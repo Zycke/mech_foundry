@@ -127,17 +127,19 @@ export class MechFoundryItem extends Item {
   }
 
   /**
-   * Repair this armor (reset damage to 0)
+   * Levels of damage that matter: BAR can't fall below 0, so damage past the
+   * armor's best BAR needs no repair of its own.
    */
-  async repairArmor() {
+  get armorDamageLevels() {
+    if (this.type !== 'armor') return 0;
+    const best = Math.max(0, ...Object.values(this.getMaxBAR()).map(v => Number(v) || 0));
+    return Math.min(Number(this.system.armorDamage) || 0, best || Infinity);
+  }
+
+  /** Repair this armor by some levels (each gives back 1 BAR), or completely. */
+  async repairArmor(levels = Infinity) {
     if (this.type !== 'armor') return;
-
-    const wasDamaged = this.system.armorDamage > 0;
-    await this.update({ 'system.armorDamage': 0 });
-
-    if (wasDamaged) {
-      ui.notifications.info(`${this.name} has been repaired.`);
-    }
+    await this.update({ 'system.armorDamage': Math.max(0, this.armorDamageLevels - levels) });
   }
 
   /**

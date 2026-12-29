@@ -145,9 +145,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
       failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
-- [x] **Armor repair cost** (`helpers/armor-repair.mjs`): the patch cost (or 10% of the price when
-      the armor has none), changed by tools, place and Technician level; never below a quarter.
-- [?] The armor repair percentages are placeholders until the user confirms them.
+- [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
+      (its patch cost) and its own Technician/Mechanical check, never untrained (p. 39), and gives
+      back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values
+      of the p. 41 table.
+- [?] Check against p. 259 (read only as a summary): what a failed check costs (*the patch*), the
+      penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
+      House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
 - [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
       standard Aerospace Fighter record-sheet heat scale. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):
