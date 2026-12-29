@@ -141,7 +141,7 @@ export async function resolveBuildingWalls(actor, walls, { backward = false, sce
     if (!res.success) {
       const dmg = Math.ceil(cfNow / 10);
       if (dmg > 0) {
-        frags.push(await resolveDamageAgainst(actor, backward ? "rear" : "front", [dmg], rolls, actor.name, { noIntercept: true }));
+        frags.push(await resolveDamageAgainst(actor, backward ? "rear" : "front", [dmg], rolls, actor.name, { noIntercept: true, kind: 'fall' }));
         notes.push(`${actor.name} crashes through the wall: ${dmg} damage (CF ${cfNow} ÷ 10)`);
       }
     }
@@ -242,7 +242,7 @@ export async function collapseBuilding(uuid, { cfBefore = 0, scene = globalThis.
       if (dmg > 0) {
         const groups = actor.type === "infantry" ? [dmg] : fiveGroups(dmg);
         frags.push(await resolveDamageAgainst(actor, "front", groups, rolls, doc.name || actor.name, {
-          noIntercept: true, locationRoller: actor.type === "mech" && elev < floors ? rollPunchLocation : null
+          noIntercept: true, kind: 'fall', locationRoller: actor.type === "mech" && elev < floors ? rollPunchLocation : null
         }));
         notes.push(`${doc.name || actor.name}: ${dmg} damage from the collapse (CF ${cfBefore} × ${floors - floor} floor${floors - floor === 1 ? "" : "s"} above ÷ 10)`);
       }

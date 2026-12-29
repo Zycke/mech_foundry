@@ -20,7 +20,6 @@
  */
 
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
-import { bearing, snapFacing } from "./tw-facing.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -410,7 +409,7 @@ export function waterPSR(depth, verb = "Entered") {
 /**
  * Terrain along a move (canvas points, centre to centre), hex by hex (each 30 m
  * travelled enters the next hex; the last is where the unit stops):
- * { hexes, mp, parts: {label: mp}, levels, prohibited: [], psr: [{key, label, mod}], landing: [], notes: [], skidTurns, walls, open }.
+ * { hexes, mp, parts: {label: mp}, levels, prohibited: [], psr: [{key, label, mod}], landing: [], notes: [], walls, open }.
  * The hexes run on from `priorMeters` moved earlier this turn, so a move costs
  * the same in one drag or several. `open` is what the hex the unit is partway
  * through has cost ({ parts, psr: [keys] }); pass it to the next move, which
@@ -422,11 +421,10 @@ export function waterPSR(depth, verb = "Entered") {
  * - 'Mech Piloting Skill Rolls for entering rubble (+0) or water (depth 1 −1,
  *   2 +0, 3+ +1), each hex entered; a jump only checks where it lands (rubble:
  *   `landing`, worked out for every move in case it is declared a jump later);
- * - skidTurns: facing changes made on pavement or ice (for a skid check when running).
  * Jumping and flying units pay no terrain costs.
  */
-export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", startFacing = null, priorMeters = 0, open = null } = {}) {
-  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], skidTurns: 0, walls: [],
+export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null } = {}) {
+  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [],
     open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
   if (!regions.length || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
@@ -479,21 +477,6 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
     if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: "Entered rubble", mod: 0 });
     if (mech && hex.water && hex.depth > 0 && !hex.ice) roll(waterPSR(hex.depth));
     prev = hex;
-  }
-  // Facing changes on pavement or ice: where each turn happens along the path.
-  if (startFacing != null && !jumped && ["mech", "tracked", "wheeled", "hover"].includes(motive)) {
-    let facing = startFacing;
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1], b = points[i];
-      if (Math.hypot(b.x - a.x, b.y - a.y) < 4) continue;
-      const dir = snapFacing(bearing(a, b));
-      if (dir === (facing + 3) % 6) continue; // backing up
-      if (dir !== facing) {
-        const h = hexAt(a, regions);
-        if (h.paved || h.ice) out.skidTurns++;
-        facing = dir;
-      }
-    }
   }
   return out;
 }

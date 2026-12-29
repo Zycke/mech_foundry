@@ -16,6 +16,7 @@
  *    columns); anti-personnel weapons use the Rifle, Ballistic column of the
  *    Generic Conventional Infantry Damage Table. Each hit rolls its own location.
  */
+import { armorTracker, fireResistant, stealthActive } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { cleanEquipmentName, findWeapon } from "./megamek-import.mjs";
 import { shieldPlatoon, unitNow, writeUnit } from "./tw-shield.mjs";
@@ -145,15 +146,29 @@ export function damageTrooper(trooper, amount) {
  * live trooper for its full value.
  * @returns a chat fragment { ba: true, groups, killed, remaining, destroyed, applied }
  */
-export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false } = {}) {
+export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false, kind = areaEffect ? 'area' : '' } = {}) {
   target = unitNow(target);
   const troopers = baTroopers(target);
+  const tracker = armorTracker('battle_armor', target.system, kind);
+  const fireproof = fireResistant(target.system);
+  /** Damage on one trooper: its suit's armor first, whatever that stops, then the soldier. */
+  const strike = (t, amount) => {
+    if (fireproof && (kind === 'flame' || kind === 'plasma')) {
+      const left = kind === 'flame' ? 0 : Math.floor(num(amount) / 2);
+      return { ...damageTrooper(t, left), notes: [`Fire-resistant armor: ${num(amount)} ${kind === 'flame' ? 'flamer' : 'plasma'} damage becomes ${left}`] };
+    }
+    const slot = { value: t.armor };
+    tracker.start();
+    const through = tracker.hit('', slot, num(amount));
+    const notes = [...tracker.notes()];
+    return { ...damageTrooper(t, notes.length ? tracker.effective + through : num(amount)), notes };
+  };
   const before = troopers.map(t => ({ ...t }));
   const groups = [];
   if (areaEffect) {
     const total = groupSizes.reduce((a, b) => a + num(b), 0);
     for (const t of troopers.filter(x => x.alive)) {
-      const r = damageTrooper(t, total);
+      const r = strike(t, total);
       groups.push({ damage: total, trooper: t.n, dice: [], ...r, area: true });
     }
   } else {
@@ -161,7 +176,7 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
       const pick = await rollRandomTrooper(troopers, rolls);
       if (!pick) { groups.push({ damage: g, trooper: null, dice: [], dealt: 0, wasted: g, killed: false }); continue; }
       const t = troopers[pick.index];
-      groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...damageTrooper(t, g) });
+      groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...strike(t, g) });
     }
   }
   const applied = await writeUnit(target, { 'system.troopers': troopersForWrite(troopers) });
@@ -173,7 +188,7 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
   return {
     ba: true, groups, applied, hasTarget: true, targetId: target.uuid, targetName: target.name,
     killed: groups.filter(g => g.killed).length, remaining, squad: troopers.length,
-    destroyed: remaining === 0, locChanges
+    destroyed: remaining === 0, locChanges, armorTotals: tracker.totals()
   };
 }
 
@@ -312,19 +327,25 @@ export function apFiredThisTurn(actor, firedMap) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Stealth armor modifier on a battle armor target for a range bracket label
- * ('Short' / 'Medium' / 'Long'). Conventional infantry attackers ignore it.
+ * Stealth armor modifier on a target for a range bracket label ('Short' /
+ * 'Medium' / 'Long'): battle armor's own, or a 'Mech's, vehicle's or fighter's
+ * while it's switched on. Conventional infantry attackers ignore it.
  */
 export function stealthMod(targetActor, bracket, attacker) {
-  if (!isBattleArmor(targetActor) || attacker?.type === 'infantry') return 0;
-  const s = STEALTH_TYPES[targetActor.system?.equipment?.stealth] || STEALTH_TYPES.none;
-  const i = ['Short', 'Medium', 'Long'].indexOf(String(bracket || '').split(' ')[0]);
-  return i < 0 ? 0 : s.mods[i];
+  return stealthAt(stealthRow(targetActor, attacker), bracket);
+}
+
+/** The modifier of a stealth row at a range bracket (extreme range as long). */
+export function stealthAt(row, bracket) {
+  const i = ['Short', 'Medium', 'Long', 'Extreme'].indexOf(String(bracket || '').split(' ')[0]);
+  return i < 0 || !row ? 0 : num(row[Math.min(i, 2)]);
 }
 
 /** Stealth mods as [short, medium, long] for the to-hit preview. */
 export function stealthRow(targetActor, attacker) {
-  if (!isBattleArmor(targetActor) || attacker?.type === 'infantry') return [0, 0, 0];
+  if (attacker?.type === 'infantry') return [0, 0, 0];
+  if (stealthActive(targetActor)) return [0, 1, 2];
+  if (!isBattleArmor(targetActor)) return [0, 0, 0];
   return (STEALTH_TYPES[targetActor.system?.equipment?.stealth] || STEALTH_TYPES.none).mods;
 }
 

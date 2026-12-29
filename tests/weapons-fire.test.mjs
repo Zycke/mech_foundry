@@ -319,4 +319,36 @@ await section('ProtoMechs', async () => {
   eq([burnt.shots[0]?.hitResult?.clusterInfo?.missiles, inferno.system.structure.legs.value], [4, 0], 'infernos burn away a location per 3 missiles');
 });
 
+await section('Special armor through the fire dialog', async () => {
+  const FRONT = { direction: { value: 'front' } };
+  const reactive = mech({ armorType: 'reactive' });
+  const lrm = { id: 'l', name: 'LRM 10', location: 'RA', damage: 1, clusterSize: 10, clusterGroup: 5, heat: 4, ammoType: 'LRM 10', ammo: 12, ...RANGES };
+  const r = await fire(mech({ weapons: [lrm] }), reactive, { form: FRONT, rolls: [12, 12, 7, 7] }); // hits; all 10 missiles; both groups on the center torso
+  eq(reactive.system.armor.ct.value, 26, 'each 5-missile group takes 2 off reactive armor');
+  ok(/tw-fire-armor.*Reactive armor/s.test(r.html), 'the dialog says what armor the target has');
+  ok(r.card.alerts.some(a => a.tag === 'ARMOR' && /10 missile damage takes off 4 armor/.test(a.text)), 'and the card what it did', JSON.stringify(r.card.alerts));
+  await undoCard({ ...r.message, id: 'reactive', update: async () => {} });
+  eq(reactive.system.armor.ct.value, 30, 'Undo puts it back');
+  const hard = mech({ armorType: 'hardened' });
+  for (const x of Object.values(hard.system.armor)) x.half = false; // as template.json fills it in
+  const one = await fire(mech({ weapons: [LASER] }), hard, { form: FRONT, rolls: [12, 7] });
+  eq([hard.system.armor.ct.value, hard.system.armor.ct.half], [28, true], 'a laser on hardened armor');
+  await undoCard({ ...one.message, id: 'hard', update: async () => {} });
+  eq([hard.system.armor.ct.value, !!hard.system.armor.ct.half], [30, false], 'the half point too');
+  inCombat();
+  const cool = mech({ armorType: 'heatDissipating' });
+  const flamer = { id: 'f', name: 'Flamer', location: 'RA', damage: 2, heat: 3, ...RANGES };
+  await fire(mech({ weapons: [flamer] }), cool, { form: { ...FRONT, m_f: { value: 'heat' } }, rolls: [12, 7] });
+  eq(cool.flags['mech-foundry'].externalHeat.value, 1, 'a flamer\'s heat on heat-dissipating armor');
+  const srm = { id: 's', name: 'SRM 6', location: 'RA', damage: 2, clusterSize: 6, heat: 4, ammoType: 'SRM 6', ammo: 0, infernoAmmo: 5, ...RANGES };
+  const cool2 = mech({ armorType: 'heatDissipating' });
+  await fire(mech({ weapons: [srm] }), cool2, { form: { ...FRONT, m_s: { value: 'inferno' } }, rolls: [12, 7, 7, 7, 7, 7] }); // 4 missiles, each its own location
+  eq(cool2.flags['mech-foundry'].externalHeat.value, 4, 'and infernos\': 1 a missile');
+  game.combat = null;
+  const ghost = mech({ armorType: 'stealth', stealthOn: true, gear: { ...templateData('Actor', 'mech').gear, ecm: 'guardian' } });
+  const far = await fire(mech({ weapons: [LASER] }), ghost, { distance: 450, rolls: [9] }); // range 15, long
+  eq([far.shots[0].tn, far.shots[0].mods.find(m => m.label === 'Stealth armor')?.value], [10, 2], 'stealth armor at long range');
+  eq((await fire(mech({ weapons: [LASER] }), ghost, { form: { secondary: { value: 'front' } } })).card, null, 'and it can\'t be a secondary target');
+});
+
 done('weapons fire');

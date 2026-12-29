@@ -12,7 +12,7 @@
 import { currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, pilotUnconscious } from "./tw-movement.mjs";
 import { heatResolvedThisTurn } from "./tw-combat.mjs";
-import { pendingPSR } from "./tw-psr.mjs";
+import { pendingPSR, psrLine } from "./tw-psr.mjs";
 import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { attachedCarrier, attachment, isInfantry, liveTroopers, squadSize, swarmersOf } from "./tw-infantry.mjs";
@@ -154,7 +154,7 @@ export function roundSummary(combat, records = turnRecords()) {
     if (psr?.reasons?.length) {
       const what = isAero(a) ? 'Control Roll' : 'Piloting Skill Roll';
       unit.chips.push({ text: `${what} pending`, red: true });
-      todo.push({ id: `roll-${cid}`, tag: 'ROLL', text: `${a.name} — ${what} (${psr.reasons.map(r => r.label).join(', ')})`, action: 'roll', actorId: a.id, combatantId: cid });
+      todo.push({ id: `roll-${cid}`, tag: 'ROLL', text: psrLine(a), action: 'roll', actorId: a.id, combatantId: cid });
     }
     return unit;
   });
@@ -201,6 +201,6 @@ export function roundSummaryHTML(combat, data = roundSummary(combat)) {
     </div>
     <div class="tw-rs-sec">Units this round</div>
     <ul class="tw-rs-units">${units}</ul>
-    <p class="tw-rs-note">Starting round ${data.round + 1} clears everyone's initiative and returns to the Initiative Phase.</p>
+    <p class="tw-rs-note">Round ${data.round + 1} starts in the Movement Phase: everyone keeps their initiative.</p>
   </section>`;
 }

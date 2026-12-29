@@ -20,8 +20,11 @@
  *   the target is in range at all. A standard network needs a working C3
  *   master; a C3i network is C3i units only. A member inside an enemy ECM
  *   bubble, or whose link to the master crosses one, is cut off.
+ * - A unit with its stealth armor on uses its ECM for that: no bubble, C3,
+ *   probe, Artemis or Narc bonus of its own (tw-armor.mjs).
  */
 import { unitGear } from "./tw-gear.mjs";
+import { stealthActive, stealthOn } from "./tw-armor.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
 import { mapAttackTerrain, unitElevation } from "./tw-terrain.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -51,7 +54,8 @@ export function ecmSources(tokens = sceneTokens()) {
   const out = [];
   for (const t of tokens) {
     const a = t?.actor;
-    if (!a || !centerOf(t) || !operating(a)) continue;
+    // A suite running its unit's stealth armor makes no bubble.
+    if (!a || !centerOf(t) || !operating(a) || stealthOn(a)) continue;
     const ecm = unitGear(a).ecm;
     if (ecm?.working) out.push({ token: t, name: a.name, range: num(ecm.range) || 6, side: sideOf(t) });
   }
@@ -98,11 +102,11 @@ function hexDist(a, b, pxPerHex = pxHex()) {
  */
 export function c3Network(token, { tokens = sceneTokens(), sources = ecmSources(tokens), pxPerHex = pxHex() } = {}) {
   const actor = token?.actor;
-  const own = actor && operating(actor) ? unitGear(actor).c3 : null;
+  const own = actor && operating(actor) && !stealthActive(actor) ? unitGear(actor).c3 : null;
   if (!own?.working || !own.network) return null;
   const side = sideOf(token);
   const all = tokens.filter(t => {
-    if (!t?.actor || !centerOf(t) || sideOf(t) !== side || !operating(t.actor)) return false;
+    if (!t?.actor || !centerOf(t) || sideOf(t) !== side || !operating(t.actor) || stealthActive(t.actor)) return false;
     const c3 = unitGear(t.actor).c3;
     return c3?.working && c3.network === own.network && (c3.role === 'c3i') === (own.role === 'c3i');
   });
@@ -151,7 +155,7 @@ export function probeReaching(attackerToken, targetToken, opts = {}) {
   const net = c3Network(attackerToken, { ...opts, sources, pxPerHex });
   const candidates = [attackerToken, ...(net?.members ?? []).filter(t => t !== attackerToken)];
   for (const t of candidates) {
-    if (!operating(t.actor)) continue;
+    if (!operating(t.actor) || stealthActive(t.actor)) continue;
     const p = unitGear(t.actor).probe;
     if (!p?.working) continue;
     const d = hexDist(t, targetToken, pxPerHex);
@@ -173,11 +177,12 @@ export function electronicWarfare(attackerToken, targetToken, opts = {}) {
   const o = { tokens, sources, pxPerHex };
   const side = sideOf(attackerToken);
   const a = centerOf(attackerToken), b = centerOf(targetToken);
+  const own = stealthActive(attackerToken?.actor) ? 'its own stealth armor' : '';
   const line = a && b ? enemyECM(side, a, b, o) : null;
   const atTarget = b ? enemyECM(side, b, b, o) : null;
   return {
-    artemisECM: line ? line.name : '',
-    narcECM: atTarget ? atTarget.name : '',
+    artemisECM: line ? line.name : own,
+    narcECM: atTarget ? atTarget.name : own,
     probe: probeReaching(attackerToken, targetToken, o),
     c3: c3Spotter(attackerToken, targetToken, o)
   };

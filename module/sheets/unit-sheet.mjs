@@ -4,8 +4,7 @@ import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } f
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
-import { torsoTwist } from "../helpers/tw-facing.mjs";
-import { setTorsoTwist, twistText } from "../helpers/tw-facing-ui.mjs";
+import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear.mjs";
@@ -17,6 +16,8 @@ import {
 } from "../helpers/tw-antimech.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE } from "../helpers/atow-conversion.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
+import { armorSheet, damageKind, stealthOn } from "../helpers/tw-armor.mjs";
+import { PATCHWORK_LOCATIONS, TECH_RATINGS, armorPoints, armorTons, armorTypeOf, armorTypes, techMatters } from "../helpers/armor-types.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -29,7 +30,7 @@ const WEIGHT_CLASSES = ['Light', 'Medium', 'Heavy', 'Assault'];
 const PILOT_HIT_MAX = 6;
 
 /** Partials every unit sheet's template uses (Foundry loads a part's `templates` before rendering it). */
-const PARTIALS = ['unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
+const PARTIALS = ['armor-type', 'armor-effects', 'unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
   .map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /**
@@ -65,11 +66,29 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   /** A new weapon's fields. */
   static NEW_WEAPON = { name: '', location: '', heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 };
 
+  /** The armor type and what the armor weighs, for the Details tab (null for units without a choice of armor). */
+  _armorInfo() {
+    const { type, system } = this.actor, types = Object.entries(armorTypes(type));
+    if (!types.length) return null;
+    const key = armorTypeOf(type, system), tons = armorTons(type, system), entered = Number(system.armorTons) > 0;
+    const suit = type === 'battle_armor';
+    return {
+      types: types.map(([k, a]) => ({ key: k, label: a.label, selected: k === key })), points: armorPoints(type, system),
+      tech: techMatters(type, key) ? system.armorTech : null, showTech: techMatters(type, key),
+      ratings: key === 'bar' ? TECH_RATINGS.map(r => ({ key: r, selected: r === system.armorRating })) : null,
+      patches: key === 'patchwork' ? Object.entries(PATCHWORK_LOCATIONS[type] ?? {}).map(([loc, label]) => ({ loc, label,
+        types: types.filter(([k]) => !['patchwork', 'bar'].includes(k)).map(([k, a]) => ({ key: k, label: a.label, selected: k === (system.armorByLoc?.[loc] || 'standard') })) })) : null,
+      weight: tons === null ? '—' : suit ? `${Math.round(tons * 1000)} kg` : `${tons} t`, entered, suit, unknown: tons === null
+    };
+  }
+
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     context.isGM = game.user.isGM;
     context.weightClasses = WEIGHT_CLASSES;
+    context.armorInfo = this._armorInfo();
+    context.armorFx = armorSheet(this.actor);
     // Per-weapon state: fired this turn (only meaningful during combat), out of
     // ammunition, destroyed (set by crits or the row's toggle).
     const fired = currentTurnKey() ? firedThisTurn(this.actor) : {};
@@ -107,7 +126,6 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
         hexes: mv.hexes,
         meters: Math.round(mv.meters),
         mpNote: mv.mp > mv.hexes ? mpBreakdown(mv) : '',
-        twist: ['mech', 'protomech'].includes(this.actor.type) ? (() => { const dir = torsoTwist(this.actor, currentTurnKey()); return { dir, left: dir < 0, right: dir > 0, text: twistText(this.actor) || 'straight' }; })() : null,
         modes: [
           { key: 'auto', label: `Auto (${label(MOVE_MODES.find(m => m.key === mv.mode))})`, selected: !mv.modeSet },
           ...MOVE_MODES.map(m => ({ key: m.key, label: `${label(m)} (+${m.mod})`, selected: mv.modeSet && mv.mode === m.key }))
@@ -182,6 +200,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       this.#boundElement = this.element;
     }
     this._applyActiveTab();
+    holdToPhases(this.element, this.actor);
   }
 
   /** Show the active tab (sheets without tabs: nothing to do). */
@@ -239,7 +258,6 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       this._updateWeapons(w => { const x = w.find(y => y.id === id); if (!x) return false; x.jammed = false; x.spent = false; });
     });
     html.on('click', '.clear-narc', (ev) => { ev.preventDefault(); this.actor.update({ 'flags.mech-foundry.narc': [] }); });
-    html.on('click', '.twist-set', (ev) => { ev.preventDefault(); setTorsoTwist(this.actor, Number(ev.currentTarget.dataset.dir)); });
     html.on('click', '.boost-arm', (ev) => { ev.preventDefault(); engageBoost(this.actor, ev.currentTarget.dataset.which); });
     html.on('change', '.turn-move-field', this._onTurnMoveChange.bind(this));
     html.on('change', '.weapon-flag', this._onWeaponFlagChange.bind(this));
@@ -491,6 +509,9 @@ function weaponNotes(w) {
   return notes;
 }
 
+/** Kinds of damage a weapon can be set to (tw-armor.mjs), for special armor. */
+const DAMAGE_TYPES = { energy: 'Energy', ballistic: 'Ballistic', missile: 'Missile', flame: 'Flamer', plasma: 'Plasma' };
+
 /** Sheet data for a weapon's details line (see tw-weapons.mjs). */
 function weaponSpecialContext(w, actor) {
   const kind = weaponKind(w);
@@ -498,6 +519,7 @@ function weaponSpecialContext(w, actor) {
   const set = w.toHit === undefined || w.toHit === null ? '' : w.toHit;
   return {
     kind, guidable: guidable(w), lbx: kind === 'lbx', rotary: kind === 'rotary',
+    damageTypes: Object.entries(DAMAGE_TYPES).map(([key, label]) => ({ key, label, selected: key === w.damageType })), autoDamageType: DAMAGE_TYPES[damageKind({ ...w, damageType: '' })] ?? 'none',
     toHitSet: set, autoToHitText: auto > 0 ? `+${auto}` : String(auto), clearable: !!(w.jammed || w.spent),
     // Special munitions this weapon can carry (a blank count = none).
     munitions: usesAmmo(w) ? munitionKeys(w).map(k => ({ key: k, field: MUNITIONS[k].field, short: MUNITIONS[k].short, label: MUNITIONS[k].label, value: w[MUNITIONS[k].field] ?? '' })) : []
@@ -514,7 +536,7 @@ export function gearContext(actor) {
   if (g.masc.has) chip('MASC', g.masc, boostArmed(actor, 'masc', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.supercharger.has) chip('Supercharger', g.supercharger, boostArmed(actor, 'supercharger', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.tsm.has) chip('TSM', g.tsm, tsmActive(actor) ? { state: 'on', title: 'active (heat 9+): +2 Walking MP, double punch / kick / club damage' } : { title: 'active at heat 9+' });
-  if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, { title: `${g.ecm.range} hexes` });
+  if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, stealthOn(actor) ? { state: 'on', title: 'running the stealth armor: no ECM bubble' } : { title: `${g.ecm.range} hexes` });
   if (g.probe.has) chip(`${{ beagle: 'Beagle', bloodhound: 'Bloodhound', clan: 'Clan', light: 'Light' }[g.probe.kind] ?? ''} Probe`, g.probe, { title: `${g.probe.range} hexes` });
   // On the map: is the unit inside an enemy ECM bubble, and who is on its C3 network now (tw-ecm.mjs)?
   const token = actor.getActiveTokens?.()[0] ?? null;

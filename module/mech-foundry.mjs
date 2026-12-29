@@ -485,11 +485,6 @@ function _registerSystemSettings() {
     default: true
   });
 
-  game.settings.register("mech-foundry", "autoFaceUnits", {
-    name: "MECHFOUNDRY.SettingAutoFaceUnits",
-    hint: "MECHFOUNDRY.SettingAutoFaceUnitsHint",
-    scope: "world", config: true, type: Boolean, default: true
-  });
   game.settings.register("mech-foundry", "tokenFacingOffset", {
     name: "MECHFOUNDRY.SettingTokenFacingOffset",
     hint: "MECHFOUNDRY.SettingTokenFacingOffsetHint",
@@ -601,16 +596,25 @@ Hooks.once("init", function() {
 // (see documents/combat.mjs) — sorting the derived combat.turns array here
 // would have no persistent effect.
 
-// A new round (or the end of combat) resets "fired this turn": refresh open
-// unit sheets so their weapon badges and Attack buttons update.
+// A new round, a new phase or the end of combat changes what a unit can do:
+// refresh open unit sheets so their weapon badges and buttons update.
 function refreshCombatantSheets(combat) {
   for (const c of combat?.combatants ?? []) {
     const sheet = c.actor?.sheet;
     if (sheet?.rendered) sheet.render(false);
   }
 }
-Hooks.on("updateCombat", (combat, changes) => { if ("round" in changes) refreshCombatantSheets(combat); });
+Hooks.on("updateCombat", (combat, changes) => {
+  if ("round" in changes || foundry.utils.hasProperty(changes, "flags.mech-foundry.phase")) refreshCombatantSheets(combat);
+});
 Hooks.on("deleteCombat", (combat) => refreshCombatantSheets(combat));
+
+// Initiative is kept for the whole fight: a unit joining after it was rolled rolls its own.
+Hooks.on("createCombatant", async (combatant) => {
+  const combat = combatant.parent;
+  if (!game.users.activeGM?.isSelf || !combat?.started || !combat.hasUnits || combat.phaseName === 'Initiative' || Number.isFinite(combatant.initiative)) return;
+  await combat.rollInitiative([combatant.id]);
+});
 
 // Total Warfare turn-phase bar in the combat tracker. The tracker re-renders
 // in parts, so an existing bar is refreshed rather than skipped.

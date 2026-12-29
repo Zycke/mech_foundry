@@ -17,6 +17,7 @@
  * never pushed. Without terrain regions both units are
  * taken to stand at the same level.
  */
+import { armorLine } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import {
@@ -315,7 +316,7 @@ export async function physicalAttack(actor) {
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   // Facing: which attacks can reach the target (arcs), and the side it's hit on.
   const facing = attackerToken && target?.center ? facingContext(actor, attackerToken, target, targetActor) : null;
-  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing, twist: facing.twist } : null;
+  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing } : null;
   const outOfArc = arcCtx ? ['punchL', 'punchR', 'kick', 'club', 'push']
     .map(t => ({ t, c: physicalArcCheck({ type: t, ...arcCtx }) })).filter(x => !x.c.ok) : [];
   const dirOpts = ATTACK_DIRECTIONS.map(d => `<option value="${d.key}"${d.key === facing?.side ? ' selected' : ''}>${d.label}${d.key === facing?.side ? ' (from facing)' : ''}</option>`).join('');
@@ -323,9 +324,10 @@ export async function physicalAttack(actor) {
   const content = `
     <div class="tw-attack-dialog">
       <p class="tw-atk-target">${target ? `Target: <strong>${esc(target.name)}</strong>${dist != null ? ` · ${dist} hex${dist === 1 ? '' : 'es'}` : ''}` : 'No target selected.'}</p>
+      ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${target?.building ? `<p class="tw-fire-map"><i class="fa-solid fa-building"></i> ${esc(target.name)}: ${esc(target.building.cls)} building, CF ${target.building.cf} — adjacent: automatic hit (punch, kick, club or physical weapon)</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-mountain"></i> From the map: ${esc(levelText(levelDiff))} · target in ${esc(map.summary.find(x => x.startsWith('target in'))?.slice(10) ?? 'clear')}</p>` : ''}
-      ${outOfArc.length ? `<p class="tw-fire-twist tw-phys-arc">Out of arc: ${esc(outOfArc.map(x => PHYSICAL_TYPES[x.t].label).join(', '))} — ${esc(outOfArc[0].c.why)}${outOfArc.length > 1 ? ' (and similar)' : ''}.</p>` : ''}
+      ${outOfArc.length ? `<p class="tw-phys-arc">Out of arc: ${esc(outOfArc.map(x => PHYSICAL_TYPES[x.t].label).join(', '))} — ${esc(outOfArc[0].c.why)}${outOfArc.length > 1 ? ' (and similar)' : ''}.</p>` : ''}
       <div class="form-group"><label>Attack</label><select name="type">${typeOpts}</select></div>
       ${actor.type === 'mech' ? `
       <div class="form-group"><label>Physical weapon <span class="tw-hint">if attacking with one</span></label><select name="weaponKey">${wpnOpts}</select></div>
@@ -483,7 +485,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       }
       notes.push(`${target?.name || 'Target'} is pushed one hex directly away — move the token; it must make a Piloting Skill Roll`);
     } else if (damage > 0) {
-      const frag = await resolveDamageAgainst(targetActor, direction, groups, rolls, target?.name || '', opts);
+      const frag = await resolveDamageAgainst(targetActor, direction, groups, rolls, target?.name || '', { ...opts, kind: 'physical' });
       hitResult = { total: damage, ...frag };
     }
 
@@ -491,7 +493,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     if (type === 'charge') {
       const back = Math.ceil(num(targetActor?.system?.tonnage) / 10);
       if (back > 0) selfResult = await resolveDamageAgainst(actor, 'front', fiveGroups(back), rolls, actor.name, {
-        noIntercept: true,
+        noIntercept: true, kind: 'physical',
         extraPSR: actor.type === 'mech' ? [{ key: 'charging', label: 'Made a successful charge', mod: 2 }] : [],
         forceMotive: actor.type === 'ground_vehicle'
       });
@@ -499,7 +501,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     }
     if (type === 'dfa') {
       selfResult = await resolveDamageAgainst(actor, 'front', fiveGroups(Math.ceil(num(actor.system.tonnage) / 5)), rolls, actor.name, {
-        noIntercept: true,
+        noIntercept: true, kind: 'physical',
         locationRoller: rollKickLocation,
         extraPSR: [{ key: 'dfaMade', label: 'Made death from above', mod: 4 }]
       });

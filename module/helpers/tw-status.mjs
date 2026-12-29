@@ -1,7 +1,7 @@
 /**
  * Token status icons for combat units, mirrored from their data so the map
  * shows what the sheets know: prone, shut down, warrior unconscious, immobile,
- * out of control, and a pending Piloting Skill Roll. Uses Foundry's status
+ * out of control, stealth armor on, and a pending Piloting Skill Roll. Uses Foundry's status
  * effects (actor.toggleStatusEffect); the client that made the change syncs.
  *
  * "Inside a Building" follows the token instead: on whenever a ground unit's
@@ -10,6 +10,7 @@
  * token moves or changes elevation, and for every token on the scene when a
  * terrain region is drawn, moved, changed (e.g. collapsed to rubble) or deleted.
  */
+import { onUnitUpdate } from "./unit-updates.mjs";
 import { pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR } from "./tw-psr.mjs";
 import { crewStunnedNow } from "./tw-combat.mjs";
@@ -17,6 +18,7 @@ import { liveTroopers } from "./tw-infantry.mjs";
 import { isProto, protoDestroyed } from "./tw-proto.mjs";
 import { buildingAround } from "./tw-buildings.mjs";
 import { TERRAIN_BEHAVIOR } from "./tw-terrain.mjs";
+import { stealthActive } from "./tw-armor.mjs";
 
 const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
@@ -29,6 +31,7 @@ export const UNIT_STATUSES = [
   { id: 'mfOutOfControl', name: 'Out of Control', img: 'icons/svg/daze.svg' },
   { id: 'mfPSR', name: 'Piloting / Control Roll Pending', img: 'icons/svg/hazard.svg' },
   { id: 'mfStunned', name: 'Crew Stunned', img: 'icons/svg/paralysis.svg' },
+  { id: 'mfStealth', name: 'Stealth Armor On', img: 'icons/svg/invisible.svg' },
   { id: 'mfInBuilding', name: 'Inside a Building', img: 'icons/svg/house.svg' }
 ];
 
@@ -71,6 +74,7 @@ export function desiredStatuses(actor) {
     mfOutOfControl: !!c.outOfControl,
     mfPSR: !!pendingPSR(actor),
     mfStunned: actor.type === 'ground_vehicle' && !!c.stunned && crewStunnedNow(actor),
+    mfStealth: stealthActive(actor),
     dead: unitDestroyed(actor) // Foundry's core defeated status (skull overlay)
   };
 }
@@ -158,7 +162,7 @@ export function registerUnitStatuses() {
   Hooks.on("canvasReady", (canvas) => syncSceneBuildingStatuses(canvas?.scene));
   Hooks.on("updateCombat", (combat, changes) => 'round' in changes || 'active' in changes ? syncStuns(combat) : undefined);
   Hooks.on("deleteCombat", (combat) => syncStuns(combat));
-  Hooks.on("updateActor", (actor, changes, options, userId) => {
+  onUnitUpdate((actor, changes, options, userId) => {
     if (userId !== game.user.id) return;
     if (UNIT_TYPES.has(actor.type)) { syncUnitStatuses(actor); return; }
     // A linked pilot / crew character changed (e.g. knocked unconscious).

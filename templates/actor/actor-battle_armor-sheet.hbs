@@ -35,6 +35,7 @@
 
     {{!-- ===================== STATUS ===================== --}}
     <div class="tab" data-tab="status">
+      {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
       {{#if attached}}
       <div class="mf-panel mf-infantry-on">
         {{#if attached.swarm}}
@@ -131,7 +132,7 @@
         <h4>Armor &amp; Manipulators <span class="hint">from the record sheet</span></h4>
         <div class="mf-stats wide">
           <label class="mf-stat"><span class="k">Armor Value (per trooper)</span><input type="number" min="0" name="system.armorValue" value="{{system.armorValue}}" {{#unless editable}}disabled{{/unless}} /></label>
-          <label class="mf-stat"><span class="k">Armor Type</span><input type="text" name="system.armorType" value="{{system.armorType}}" placeholder="e.g. Standard" {{#unless editable}}disabled{{/unless}} /></label>
+          {{> "systems/mech-foundry/templates/actor/parts/armor-type.hbs" a=armorInfo system=system editable=editable}}
           <label class="mf-stat"><span class="k">Stealth</span><select name="system.equipment.stealth" {{#unless editable}}disabled{{/unless}}>{{#each stealthOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Left Manipulator</span><select name="system.manipulators.left" {{#unless editable}}disabled{{/unless}}>{{#each manipLeft}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Right Manipulator</span><select name="system.manipulators.right" {{#unless editable}}disabled{{/unless}}>{{#each manipRight}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
@@ -139,7 +140,7 @@
         <div class="flags">
           <label class="chk" title="Attacks against the unit: +3 / +2 / +1 when it moved 0 / 1 / 2 hexes"><input type="checkbox" name="system.equipment.mimetic" {{checked equipment.mimetic}} {{#unless editable}}disabled{{/unless}}> Mimetic armor</label>
           <label class="chk" title="Attacks against the unit: +2 / +1 when it moved 0 / 1 hexes"><input type="checkbox" name="system.equipment.camo" {{checked equipment.camo}} {{#unless editable}}disabled{{/unless}}> Camo system</label>
-          <label class="chk" title="Ignores weapon heat; heat-causing weapons' damage is halved"><input type="checkbox" name="system.equipment.fireResistant" {{checked equipment.fireResistant}} {{#unless editable}}disabled{{/unless}}> Fire-resistant armor</label>
+          <label class="chk" title="Flamers and infernos do nothing to it; plasma weapons do half damage"><input type="checkbox" name="system.equipment.fireResistant" {{checked equipment.fireResistant}} {{#unless editable}}disabled{{/unless}}> Fire-resistant armor</label>
           <label class="chk" title="May ride non-Omni 'Mechs and vehicles as mechanized battle armor"><input type="checkbox" name="system.equipment.magneticClamps" {{checked equipment.magneticClamps}} {{#unless editable}}disabled{{/unless}}> Magnetic clamps</label>
           <label class="chk" title="Inner Sphere body-mounted missile launchers: no jumping or anti-'Mech attacks until jettisoned"><input type="checkbox" name="system.equipment.bodyMissiles" {{checked equipment.bodyMissiles}} {{#unless editable}}disabled{{/unless}}> Body-mounted missiles</label>
           {{#if equipment.bodyMissiles}}<label class="chk"><input type="checkbox" name="system.equipment.missilesJettisoned" {{checked equipment.missilesJettisoned}} {{#unless editable}}disabled{{/unless}}> Launchers jettisoned</label>{{/if}}

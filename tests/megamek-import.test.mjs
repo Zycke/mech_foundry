@@ -530,6 +530,19 @@ ok(eq([heavy.armor.front.max, heavy.armor.right.max, heavy.armor.left.max, heavy
 const dual = bigTank([23, 18, 18, 14, 16, 17], [['Rear Turret', 'CLLightMG'], ['Front Turret', 'CLERMediumLaser']]);
 ok(eq([dual.armor.turret.max, dual.weapons.length], [16, 2]), 'two turrets: the weapons of both');
 
+const { armorTons } = await import('../module/helpers/armor-types.mjs');
+const weigh = (type, sys) => armorTons(type, sys);
+const plate = (max) => ({ armor: { ct: { max } } });
+ok(eq([['standard', ''], ['ferroFibrous', 'is'], ['ferroFibrous', 'clan'], ['heavyFerro', ''], ['hardened', ''], ['stealth', '']].map(([armorType, armorTech]) => weigh('mech', { ...plate(160), armorType, armorTech })), [10, 9, 8.5, 8.5, 20, 10]), 'what 160 points weigh by armor type, to the next half ton');
+ok(eq([weigh('mech', { ...plate(160), armorType: 'ferroFibrous', techBase: 'Clan' }), weigh('protomech', { ...plate(27), armorType: 'edp' }), weigh('battle_armor', { armorValue: 10, armorType: 'standard', techBase: 'clan' }), weigh('ground_vehicle', { ...plate(100), armorType: 'bar', bar: 5, armorRating: 'D', tonnage: 20 }), weigh('ground_vehicle', { ...plate(9), armorType: 'patchwork' }), weigh('battle_armor', { armorValue: 10, armorType: 'Basic Stealth', techBase: 'is' })],
+  [8.5, 2.025, 0.25, 3.5, null, 0.55]), 'the unit\'s own tech base; ProtoMechs and suits by the kilogram; support vehicles by BAR and tech rating; patchwork can\'t be told; a suit\'s type typed as text');
+const ferro = parseUnitFile(`<UnitType>\nTank\n</UnitType>\n<Name>\nF\n</Name>\n<type>\nIS Level 2\n</type>\n<motion_type>\nHover\n</motion_type>\n<armor_type>\n1\n</armor_type>\n<armor_tech_level>\n2\n</armor_tech_level>\n<armor>\n40\n30\n30\n20\n</armor>\n<tonnage>\n50\n</tonnage>`, 'F.blk').system;
+ok(eq([ferro.armorType, ferro.armorTech, ferro.armorTons, weigh('ground_vehicle', ferro)], ['ferroFibrous', 'clan', undefined, 6.5]), 'a vehicle with Clan ferro-fibrous armor');
+ok(eq([heavy.armorTons, dual.armorTons], [18.5, 7]), 'vehicles whose sheet shows only part of the armor keep the weight of all of it');
+
+const mixed = parseUnitFile(['chassis:Mix', 'model:X', 'Config:Biped', 'techbase:Inner Sphere', 'mass:50', 'armor:Patchwork', 'LA armor:IS Hardened(Inner Sphere):8', 'CT armor:Clan Ferro-Fibrous(Clan):24', 'RTC armor:6', 'LL armor:IS Standard(Inner Sphere):16'].join('\n'), 'Mix.mtf').system;
+ok(eq([mixed.armorType, mixed.armorByLoc, mixed.armorTons], ['patchwork', { la: 'hardened', ct: 'ferroFibrous', ll: 'standard' }, 4]), 'patchwork armor: each location\'s type, and what it all weighs', JSON.stringify([mixed.armorByLoc, mixed.armorTons]));
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }

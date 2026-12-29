@@ -17,6 +17,8 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/actor/parts/weapon-special.hbs",
     "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs",
     "systems/mech-foundry/templates/actor/parts/unit-gear.hbs",
+    "systems/mech-foundry/templates/actor/parts/armor-type.hbs",
+    "systems/mech-foundry/templates/actor/parts/armor-effects.hbs",
     "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs",
     "systems/mech-foundry/templates/actor/parts/weapon-table.hbs",
     "systems/mech-foundry/templates/actor/actor-mech-sheet.hbs",

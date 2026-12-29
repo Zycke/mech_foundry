@@ -16,6 +16,7 @@ import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
+import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -451,17 +452,22 @@ export function parseMtf(text) {
   const hs = String(kv['heat sinks'] || '').match(/(\d+)\s*(.*)/);
   const engine = String(kv.engine || '').match(/(\d+)\s*(.*?)\s*Engine/i);
   const name = [kv.chassis, kv.model].filter(Boolean).join(' ');
-  return {
-    type: 'mech', name: kv.clanname ? `${name} (${kv.clanname})` : name, warnings,
-    system: {
+  const system = {
       tonnage: tons, weightClass: mechWeightClass(tons), techBase: kv.techbase || '', omni: /omni/i.test(config), era: kv.era || '',
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
       engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0,
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
       armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])
-    }
   };
+  // "Ferro-Fibrous(Clan)"; patchwork names each location's type before its points.
+  const read = (text) => { const m = /^(?:IS |Clan )?(.*?)\s*\((Clan|Inner Sphere)[^)]*\)/i.exec(text || ''); return [armorKey('mech', m ? m[1] : text || ''), /clan/i.test(m?.[2] || '') ? 'clan' : 'is']; };
+  const [key, tech] = read(kv.armor), at = Object.entries(kv).filter(([k]) => / armor$/.test(k) && k !== 'armor').map(([k, v]) => [k, v, num(v.split(':').pop())]);
+  const front = { rtl: 'lt', rtr: 'rt', rtc: 'ct' }; // a torso's rear has its front's armor
+  const patch = key === 'patchwork' ? at.map(([k, , n]) => { const loc = k.split(' ')[0]; return [...read(kv[`${front[loc] ?? loc} armor`]), n]; }) : null;
+  const byLoc = Object.fromEntries(at.map(([k, v]) => [ARMOR_KEYS[k], read(v)[0]]).filter(([loc]) => loc && !/Rear$/.test(loc)));
+  Object.assign(system, armorData('mech', system, { byLoc, key, tech, points: at.reduce((t, [, , n]) => t + n, 0), patch }));
+  return { type: 'mech', name: kv.clanname ? `${name} (${kv.clanname})` : name, warnings, system };
 }
 
 /* ------------------------------------------------------------------ */
@@ -509,6 +515,37 @@ export const blkName = (b) => [first(b, 'Name'), first(b, 'Model')].filter(Boole
 export const blkBio = (b) => fluffHtml([['Overview', b.overview?.join(' ')], ['Capabilities', b.capabilities?.join(' ')], ['Deployment', b.deployment?.join(' ')], ['History', b.history?.join(' ')]]);
 const ENGINE_CODES = { 0: 'Fusion', 1: 'ICE', 2: 'XL', 3: 'XXL', 4: 'Light', 5: 'Compact', 6: 'Fuel Cell', 7: 'Fission', 8: 'None' };
 
+/**
+ * The armor type of a unit: what goes in its system data. `points` is the file's
+ * total (battle armor: one trooper's), `patch` [[key, tech, points]] for armor of
+ * several types, `byLoc` which location has which. The weight is only stored where the sheet can't work it out.
+ */
+function armorData(type, sys, { key, tech, points, patch = null, byLoc = {} }) {
+  const data = { armorType: patch ? 'patchwork' : key, armorTech: tech };
+  if (patch) Object.assign(data, { armorTons: patchworkTons(type, sys, patch), armorByLoc: byLoc });
+  else if (points !== armorPoints(type, sys)) data.armorTons = armorTons(type, { ...sys, ...data }, points) ?? 0;
+  return data;
+}
+
+/** Whether a .blk unit's armor is Clan-made: by the file's tech level for it (MegaMek TechConstants), else as the unit. */
+export function blkArmorClan(b) {
+  const level = first(b, 'armor_tech_level') || first(b, 'armor_tech');
+  return level === '' ? blkClan(b) : [2, 6, 8, 10, 12].includes(num(level));
+}
+
+/** The same from a .blk file. `parts`: [name in the file, points, location on the sheet] of each location. */
+function blkArmor(b, type, sys, parts, { support = false } = {}) {
+  const tech = blkArmorClan(b) ? 'clan' : 'is';
+  const code = num(first(b, 'armor_type')), points = parts.reduce((t, [, n]) => t + n, 0);
+  if (support && code !== 7 && code !== 0) return armorData(type, { ...sys, armorType: 'bar' }, { key: 'bar', tech, points });
+  const patch = code === 7 ? parts.map(([name, n]) => [armorKey(type, num(first(b, `${name}_armor_type`))), /clan/i.test(first(b, `${name}_armor_tech`)) ? 'clan' : 'is', n]) : null;
+  const byLoc = patch ? Object.fromEntries(parts.map(([, , loc], i) => [loc, patch[i][0]]).filter(([loc]) => loc)) : {};
+  return armorData(type, sys, { key: armorKey(type, code), tech, points, patch, byLoc });
+}
+
+/** The sheet's facing for a vehicle location (a superheavy's front sides, a dual turret's rear one). */
+const FACING_OF = { Front: 'front', Right: 'right', Left: 'left', 'Front Right': 'right', 'Front Left': 'left', Rear: 'rear', Turret: 'turret', Rotor: 'rotor' };
+
 function parseVehicle(b, warnings) {
   const clan = blkClan(b);
   const tons = num(first(b, 'tonnage'));
@@ -537,17 +574,20 @@ function parseVehicle(b, warnings) {
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   const structure = Math.ceil(tons / 10);
   warnings.push(`Internal structure set to ${structure} (⌈tonnage / 10⌉, the per-location value) for the sheet's single structure pool.`);
-  return {
-    type: 'ground_vehicle', name: blkName(b), warnings,
-    system: {
+  const system = {
       tonnage: tons, weightClass: tons >= 80 ? 'Assault' : tons >= 60 ? 'Heavy' : tons >= 40 ? 'Medium' : 'Light',
       techBase: clan ? 'Clan' : 'Inner Sphere', omni: first(b, 'omni') === '1' || /omni/i.test(first(b, 'UnitType')), era: first(b, 'year'),
       movementType, movement: { cruise: num(first(b, 'cruiseMP')), flank: Math.ceil(num(first(b, 'cruiseMP')) * 1.5) },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '', hasTurret, armor,
       structure: { value: structure, max: structure },
       hasCASE: other.some(n => /case/i.test(n)), weapons, gear, biography: blkBio(b)
-    }
   };
+  // Support vehicles have armor by its Barrier Armor Rating and tech rating (A–F).
+  const support = /support/i.test(unitType);
+  if (support) Object.assign(system, { bar: num(first(b, 'barrating')) || 10, armorRating: TECH_RATINGS[num(first(b, 'armor_tech_rating'))] ?? '' });
+  const names = big ? ['Front', 'Front Right', 'Front Left', 'Rear Right', 'Rear Left', 'Rear', 'Turret', 'Front Turret'] : ['Front', 'Right', 'Left', 'Rear', ...(vtol ? ['Rotor'] : []), 'Turret', 'Front Turret'];
+  Object.assign(system, blkArmor(b, 'ground_vehicle', system, armorVals.map((n, k) => [names[k], n, FACING_OF[names[k]]]), { support }));
+  return { type: 'ground_vehicle', name: blkName(b), warnings, system };
 }
 
 function parseAero(b, warnings, type) {
@@ -566,9 +606,7 @@ function parseAero(b, warnings, type) {
   const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
-  return {
-    type, name: blkName(b), warnings,
-    system: {
+  const system = {
       tonnage: tons, weightClass: tons >= 75 ? 'Heavy' : tons >= 50 ? 'Medium' : 'Light', techBase: clan ? 'Clan' : 'Inner Sphere',
       era: first(b, 'year'), omni: first(b, 'omni') === '1',
       thrust: { safe, max: Math.ceil(safe * 1.5) }, structuralIntegrity: { value: si, max: si },
@@ -580,8 +618,12 @@ function parseAero(b, warnings, type) {
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
       hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b),
       ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
-    }
   };
+  const names = type === 'small_craft' ? ['Nose', 'Right Side', 'Left Side', 'Aft'] : ['Nose', 'Right Wing', 'Left Wing', 'Aft'];
+  Object.assign(system, blkArmor(b, type, system, armorVals.map((n, k) => [names[k], n, ['nose', 'rightWing', 'leftWing', 'aft'][k]])));
+  // Early primitive small craft: their points are what was left of the armor bought (two thirds).
+  if (type === 'small_craft' && num(first(b, 'armor_type')) === 40) system.armorTons = armorTons(type, system, Math.ceil(armorVals.reduce((t, n) => t + n, 0) / 0.66));
+  return { type, name: blkName(b), warnings, system };
 }
 
 /** Tons of cargo space in the <transporters> block (whole tons: supplies are counted in them). */
@@ -593,6 +635,9 @@ const MANIPULATOR_NAMES = [
   [/heavy\s*battle\s*claw/i, 'heavyClaw'], [/vibro/i, 'vibroClaw'], [/magnet/i, 'magneticClaw'], [/battle\s*claw/i, 'battleClaw'],
   [/armored\s*glove/i, 'armoredGlove'], [/cargo\s*lifter/i, 'cargoLifter'], [/basic\s*manipulator|manipulator/i, 'basic']
 ];
+
+/** A battle armor suit's or ProtoMech's armor type. */
+const blkSuitArmor = (b, type, sys, points) => blkArmor(b, type, sys, [['', points]]);
 
 function parseBattleArmor(b, warnings) {
   const clan = blkClan(b);
@@ -652,7 +697,8 @@ function parseBattleArmor(b, warnings) {
       squadSize: troopers, techBase: clan ? 'clan' : 'is', weightClass: BA_WEIGHT[num(first(b, 'weightclass'))] || 'medium',
       chassis: /quad/i.test(first(b, 'chassis')) ? 'quad' : 'humanoid', armorValue: num(first(b, 'armor')), troopers: [],
       movement: { ground: num(first(b, 'cruiseMP')), jump: motion === 'jump' ? jumpish : 0, vtol: motion === 'vtol' ? jumpish : 0, umu: motion === 'umu' ? jumpish : 0 },
-      manipulators, equipment, era: first(b, 'year'), weapons, biography: blkBio(b)
+      manipulators, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
+      ...blkSuitArmor(b, 'battle_armor', { armorValue: num(first(b, 'armor')) }, num(first(b, 'armor')))
     }
   };
 }
@@ -693,7 +739,7 @@ function parseProtoMech(b, warnings) {
     system: {
       tonnage: tons, techBase: clan ? 'Clan' : 'Inner Sphere', era: first(b, 'year'), chassis,
       movement: { walk: num(first(b, 'cruiseMP')), jump: num(first(b, 'jumpingMP')) + (wing ? 2 : 0) },
-      armor, structure, gear, weapons, biography: blkBio(b)
+      armor, structure, gear, weapons, biography: blkBio(b), ...blkSuitArmor(b, 'protomech', { armor }, armorPoints('protomech', { armor }))
     }
   };
 }

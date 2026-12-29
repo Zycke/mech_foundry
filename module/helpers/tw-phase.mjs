@@ -3,16 +3,18 @@
  * - movement limits: a warning when a unit's movement this turn goes past what
  *   its (current, damage- and heat-reduced) MP allow;
  * - phase enforcement: players can't move their units' tokens outside the
- *   Movement Phase (the GM can; a physical attack that displaces units lets the
+ *   Movement Phase (attacks: tw-phase-lock.mjs; the GM can; a physical attack that displaces units lets the
  *   units involved move once that turn; a world setting turns it off);
  * - the GM phase checklist in the combat tracker: what each unit has done in the
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
-import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, phaseRuleOn, vehicleEffectiveCruise } from "./tw-movement.mjs";
+import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
+import { phaseHolding } from "./tw-phase-lock.mjs";
 import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
-import { pendingPSR, queuePSR } from "./tw-psr.mjs";
+import { pendingPSR, psrPurpose, queuePSR } from "./tw-psr.mjs";
+import { onUnitUpdate } from "./unit-updates.mjs";
 import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
@@ -80,24 +82,14 @@ export function mpText(mv) {
   return mpBreakdown(mv);
 }
 
-/** Is this token's unit in the running combat? */
-function inCombat(doc) {
-  const c = game.combat;
-  if (!c?.started) return false;
-  return (c.combatants ?? []).some(x => (doc.id && x.tokenId === doc.id) || (doc.actor && x.actor === doc.actor));
-}
-
 /**
  * Why a player can't move this token now, or null. Only units in a running
  * combat are held to the Movement Phase; the GM is never blocked.
  */
 export function moveBlockReason(doc, user = game.user) {
-  if (user?.isGM || !phaseRuleOn()) return null;
-  const actor = doc?.actor;
-  if (!PHASED_TYPES.has(actor?.type) || !inCombat(doc)) return null;
-  const phase = game.combat.phaseName;
-  if (phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
-  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it${['mech', 'protomech'].includes(actor.type) ? ', or twist its torso with Shift+Q / Shift+E' : ''}.`;
+  const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
+  if (!phase || phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
+  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -133,7 +125,7 @@ export function checklistRows(combat) {
     const row = { id: c.id, name: c.name || a.name, status: '', done: false, warn: '', pending: '' };
     if (unitDestroyed(a)) { rows.push({ ...row, status: 'destroyed', done: true }); continue; }
     const psr = pendingPSR(a);
-    if (psr?.reasons?.length) row.pending = `${isAero(a) ? 'Control Roll' : 'Piloting'}: ${psr.reasons.map(r => r.label).join(', ')}`;
+    if (psr?.reasons?.length) row.pending = `${psrPurpose(isAero(a))}: ${psr.reasons.map(r => r.label).join(', ')}`;
     if (phase === 'Initiative') {
       row.done = Number.isFinite(c.initiative);
       row.status = row.done ? `initiative ${c.initiative}` : 'not rolled';
@@ -181,7 +173,7 @@ export function checklistHTML(combat) {
       <a class="tw-check-tick" data-combatant-id="${esc(r.id)}" title="Mark done / not done for this phase"><i class="far ${r.done ? 'fa-square-check' : 'fa-square'}"></i></a>
       <span class="n">${esc(r.name)}</span>
       <span class="s">${esc(r.status)}${r.warn ? ` · <b>${esc(r.warn)}</b>` : ''}</span>
-      ${r.pending ? `<span class="p" title="${esc(r.pending)}"><i class="fas fa-person-falling"></i></span>` : ''}
+      ${r.pending ? `<span class="p"><i class="fas fa-person-falling"></i> ${esc(r.pending)} <button type="button" class="tw-rs-act" data-action="roll" data-combatant-id="${esc(r.id)}">Roll</button></span>` : ''}
     </li>`).join('');
   const heatBtn = phase === 'Heat' && rows.some(r => !r.done)
     ? '<button type="button" class="tw-check-heat"><i class="fas fa-fire"></i> Resolve heat for all</button>' : '';
@@ -259,7 +251,7 @@ export function registerPhaseEnforcement() {
   });
   // Keep the GM checklist current as units move, fire and resolve heat.
   let pending = null;
-  Hooks.on("updateActor", (actor) => {
+  onUnitUpdate((actor) => {
     if (!game.user.isGM || !game.combat?.started || !PHASED_TYPES.has(actor.type)) return;
     clearTimeout(pending);
     pending = setTimeout(() => ui.combat?.render?.(), 150);

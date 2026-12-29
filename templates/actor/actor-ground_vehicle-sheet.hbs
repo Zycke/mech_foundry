@@ -33,6 +33,7 @@
 
     {{!-- ===================== STATUS ===================== --}}
     <div class="tab" data-tab="status">
+      {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
       {{> "systems/mech-foundry/templates/actor/parts/attached-infantry.hbs" ai=attachedInfantry kind="vehicle" editable=editable}}
       <div class="mf-grid2">
         <div class="mf-panel">
@@ -174,6 +175,7 @@
       <div class="mf-panel">
         <h4>Construction <span class="hint">stored as entered</span></h4>
         <div class="mf-stats wide">
+          {{> "systems/mech-foundry/templates/actor/parts/armor-type.hbs" a=armorInfo system=system editable=editable}}
           <label class="mf-stat"><span class="k">Tech Base</span><input type="text" name="system.techBase" value="{{system.techBase}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Era</span><input type="text" name="system.era" value="{{system.era}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Engine Type</span><input type="text" name="system.engineType" value="{{system.engineType}}" {{#unless editable}}disabled{{/unless}} /></label>

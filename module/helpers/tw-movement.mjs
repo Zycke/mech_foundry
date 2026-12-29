@@ -13,13 +13,15 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
+import { armorAt } from "./tw-armor.mjs";
+import { phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { concealmentMods, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
-import { facingRotation, hexsideTurns, pathFacing, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
-import { pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
+import { backwardLegs, facingRotation, hexsideTurns, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { hexAt, pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
 import { isProto, protoAttackMods, protoEffectiveMP } from "./tw-proto.mjs";
@@ -44,7 +46,8 @@ const MODE_MOD = Object.fromEntries(MOVE_MODES.map(m => [m.key, m.mod]));
  * leg or foot actuator on a leg without a hip hit is −1; a destroyed leg leaves
  * 1 Walking MP and no running; heat takes −1 per 5 points; each destroyed jump
  * jet slot is −1 Jumping MP; TSM at heat 9+ is +2. Running = Walking × 1.5,
- * rounded up — × 2 with MASC or a supercharger armed, × 2.5 with both.
+ * rounded up — × 2 with MASC or a supercharger armed, × 2.5 with both; −1 with
+ * hardened armor on a leg.
  */
 export function mechEffectiveMP(actor) {
   const sys = actor?.system || {};
@@ -71,12 +74,14 @@ export function mechEffectiveMP(actor) {
   // MASC / supercharger armed this turn: Running = Walking × 2 (× 2.5 with both).
   const gear = unitGear(actor);
   const masc = gear.masc.working && boostArmed(actor, 'masc'), sc = gear.supercharger.working && boostArmed(actor, 'supercharger');
-  const run = legsGone ? walk : boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5);
+  const heavy = !legsGone && ['ll', 'rl'].some(leg => armorAt('mech', sys, leg) === 'hardened');
+  const run = legsGone ? walk : Math.max(0, (boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5)) - (heavy ? 1 : 0));
+  if (heavy) notes.push('hardened armor: Run −1');
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
   const jump = Math.max(0, jumpBase - jets);
   if (jets) notes.push(`jump jets −${jets}`);
-  return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase };
+  return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase || heavy };
 }
 
 /**
@@ -265,11 +270,6 @@ export function targetMoveMod(hexes) {
 /*  Token movement hooks                                                */
 /* ------------------------------------------------------------------ */
 
-/** World setting: are units held to the Movement Phase? (on by default) */
-export function phaseRuleOn() {
-  try { return game.settings.get("mech-foundry", "enforceMovementPhase") !== false; } catch { return true; }
-}
-
 /** A physical attack that displaces units lets them move once this turn. */
 export function mayMoveOutOfPhase(actor) {
   const key = currentTurnKey();
@@ -325,47 +325,42 @@ function inOrder(actor, fn) {
   return next;
 }
 
-// A drag through waypoints may arrive as several moves, one per checkpoint, each
-// linked to the last by movement.chain. By token id: the facing the unit had
-// reached, the points ahead and whether it keeps its facing, for the move that
-// goes on from there.
-const legs = new Map();
+/** The rotation for a turn by hand: always one of the six facings, at least one hexside the way it was turned. */
+function turnedRotation(from, to) {
+  const was = tokenFacing({ rotation: from }), f = tokenFacing({ rotation: to });
+  if (f !== was) return facingRotation(f);
+  const by = ((num(to) - facingRotation(was)) % 360 + 540) % 360 - 180;
+  return facingRotation(Math.abs(by) < 1 ? was : (was + Math.sign(by) + 6) % 6);
+}
 
 /**
  * Track token movement while a combat is running (metres → 30 m hexes), on the
- * moving user's client. preUpdateToken turns the token to its direction of
- * travel and notes where it stood (options.mfMove, by token id — one update can
- * move several tokens). moveToken then charges the path actually travelled,
- * which is right whether Foundry performs a waypoint drag as one move or many;
+ * moving user's client. A unit keeps its facing as it moves, whatever Foundry's
+ * own auto-rotation wants; it turns only when it is turned. preUpdateToken notes
+ * where the token stood (options.mfMove, by token id — one update can move
+ * several tokens). moveToken then charges the path actually travelled, which is
+ * right whether Foundry performs a waypoint drag as one move or many;
  * updateToken charges turns on the spot. Undoing either refunds its charge.
  */
 export function registerMovementTracking() {
   Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
     if (userId !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
-    const waypoints = options.movement?.[doc.id]?.waypoints;
-    const moved = 'x' in changes || 'y' in changes || !!waypoints?.length;
+    const movement = options.movement?.[doc.id];
+    const moved = 'x' in changes || 'y' in changes || !!movement?.waypoints?.length;
     const rotated = 'rotation' in changes;
     if (!FACING_TYPES.has(actor?.type) || (!moved && !rotated)) return;
     const at = place(doc._source);
     const to = { x: changes.x ?? at.x, y: changes.y ?? at.y };
-    const start = (options.mfMove ??= {})[doc.id] = { ...at, turnOnly: !moved, turned: rotated };
+    (options.mfMove ??= {})[doc.id] = { ...at, turnOnly: !moved };
     if (undoing(doc, options)) {
       const undone = moved && !rotated ? undoneCharges(actor, doc.id, at, to) : [];
       if (undone.length) changes.rotation = undone.at(-1).from.rotation;
       return;
     }
-    // Displaced, or moved by the GM later in the turn: the facing stays.
-    if (!moved || (currentTurnKey() && !moveCounts(actor))) return;
-    // Auto-facing: the unit turns to its direction of travel along the path
-    // (a leg straight back is backing up). Alt keeps its facing.
-    const path = movePath(at, waypoints, to);
-    const leg = legs.get(doc.id);
-    const goesOn = leg && samePoint(leg.at, at) && leg.ahead.some(p => samePoint(p, path.at(-1))) ? leg : null;
-    start.keep = goesOn?.keep ?? (!autoFacing() || !!game.keyboard?.isModifierActive?.('Alt'));
-    if (start.keep || rotated) return;
-    const facing = pathFacing(goesOn?.facing ?? tokenFacing(at), path).facing;
-    if (facing !== tokenFacing(at)) changes.rotation = facingRotation(facing);
+    if (!moved) { changes.rotation = turnedRotation(at.rotation, changes.rotation); return; }
+    delete changes.rotation;
+    if (movement && !Object.isFrozen(movement)) movement.autoRotate = false;
   });
 
   Hooks.on("moveToken", (doc, movement, options, user) => {
@@ -374,20 +369,11 @@ export function registerMovementTracking() {
     const start = options.mfMove?.[doc.id] ?? { ...place(movement.origin), rotation: num(doc._source.rotation) };
     if (start.turnOnly || !FACING_TYPES.has(actor?.type)) return;
     const end = place(doc._source);
-    if (undoing(doc, options, movement)) { legs.delete(doc.id); return tracked(actor) ? inOrder(actor, () => refund(actor, doc.id, start, end)) : undefined; }
-    if (!moveCounts(actor)) { legs.delete(doc.id); return; }
+    if (undoing(doc, options, movement)) return tracked(actor) ? inOrder(actor, () => refund(actor, doc.id, start, end)) : undefined;
+    if (!moveCounts(actor)) return;
     const path = movePath(movement.origin ?? start, movement.passed?.waypoints, end);
-    const leg = legs.get(doc.id);
-    const goesOn = leg && (movement.chain ?? []).includes(leg.id) ? leg : null;
-    const facing = goesOn?.facing ?? tokenFacing(start);
-    const pf = pathFacing(facing, path, { hold: start.keep || start.turned });
-    const reached = start.turned ? tokenFacing(end) : pf.facing;
-    const pending = movement.pending?.waypoints ?? [];
-    if (pending.length) legs.set(doc.id, { id: movement.id, facing: reached, keep: !!start.keep, at: end, ahead: movePath(end, pending, end).slice(1) });
-    else legs.delete(doc.id);
     if (path.length < 2 || !tracked(actor)) return;
-    const turns = start.turned ? hexsideTurns(facing, reached) : pf.turns;
-    const move = { token: doc.id, from: { ...path[0], rotation: num(start.rotation) }, to: end, turns, backward: pf.backward, facing: start.keep ? null : facing, key: currentTurnKey(),
+    const move = { token: doc.id, from: { ...path[0], rotation: num(start.rotation) }, to: end, turns: 0, backward: backwardLegs(tokenFacing(start), path), key: currentTurnKey(),
       points: path.map(p => tokenCenter(doc, p)), scene: doc.parent ?? globalThis.canvas?.scene };
     return inOrder(actor, () => charge(actor, move)).then(t => t && terrainAftermath(actor, t, { backward: move.backward > 0 }));
   });
@@ -402,23 +388,25 @@ export function registerMovementTracking() {
     if (undoing(doc, options)) return inOrder(actor, () => refund(actor, doc.id, start, end));
     const turns = hexsideTurns(tokenFacing(start), tokenFacing(end));
     if (!turns || !moveCounts(actor)) return;
-    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey() }));
+    const here = hexAt(tokenCenter(doc, end), terrainRegions(doc.parent ?? globalThis.canvas?.scene));
+    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey() }))
+      .then(() => here.paved || here.ice ? terrainAftermath(actor, { psr: [], skidTurns: turns }) : undefined);
   });
 }
 
 const tracked = (actor) => !!currentTurnKey() && TRACKED_TYPES.has(actor?.type) && (actor.isOwner || game.user.isGM);
 
 /** Add a move (or a turn in place) to this turn's record and log what it cost. Returns the terrain it passed, if any. */
-async function charge(actor, { token, from, to, turns, backward, facing = null, key, points = null, scene = null }) {
+async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null }) {
   const rec = moveRecord(actor);
   if (rec?.key !== key) return; // the round advanced meanwhile
   const jumps = rec.modeSet && rec.mode === 'jumped';
   const d = points ? measureMeters(points) : null;
   const meters = d ? d.meters ?? num(d.hexes) * GROUND_HEX_M : 0;
   // Terrain along the path (the map's terrain regions): extra MP, prohibited
-  // terrain, Piloting Skill Rolls, facing changes on pavement.
+  // terrain, Piloting Skill Rolls.
   const regions = d?.meters > 0 ? terrainRegions(scene) : [];
-  const t = regions.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', startFacing: facing, priorMeters: rec.meters,
+  const t = regions.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
     open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
@@ -496,13 +484,8 @@ async function terrainAftermath(actor, t, { backward = false } = {}) {
     content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-mountain"></i> ${text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</div>` });
 }
 
-/** Unit types whose tokens face (and auto-face) on the map. */
+/** Unit types whose tokens face one of the six hexsides. */
 const FACING_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
-
-/** World setting: turn unit tokens to face their direction of travel. */
-function autoFacing() {
-  try { return game.settings.get("mech-foundry", "autoFaceUnits") !== false; } catch { return true; }
-}
 
 /* ------------------------------------------------------------------ */
 /*  Attack Modifiers Table                                              */

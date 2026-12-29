@@ -397,47 +397,58 @@
       "armor": {
         "head": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "ct": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "ctRear": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "lt": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "ltRear": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "rt": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "rtRear": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "la": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "ra": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "ll": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "rl": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         }
       },
       "structure": {
@@ -518,7 +529,12 @@
         "c3": "",
         "c3Network": "",
         "destroyed": {}
-      }
+      },
+      "armorType": "standard",
+      "armorTech": "",
+      "armorTons": null,
+      "armorByLoc": {},
+      "stealthOn": false
     },
     "ground_vehicle": {
       "biography": "",
@@ -541,27 +557,33 @@
       "armor": {
         "front": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "left": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "right": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "rear": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "turret": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         },
         "rotor": {
           "value": 0,
-          "max": 0
+          "max": 0,
+          "half": false
         }
       },
       "structure": {
@@ -616,7 +638,13 @@
         "c3": "",
         "c3Network": "",
         "destroyed": {}
-      }
+      },
+      "armorType": "standard",
+      "armorTech": "",
+      "armorTons": null,
+      "armorRating": "",
+      "armorByLoc": {},
+      "stealthOn": false
     },
     "aerospace_fighter": {
       "biography": "",
@@ -645,22 +673,26 @@
         "nose": {
           "value": 0,
           "max": 0,
-          "threshold": 0
+          "threshold": 0,
+          "half": false
         },
         "leftWing": {
           "value": 0,
           "max": 0,
-          "threshold": 0
+          "threshold": 0,
+          "half": false
         },
         "rightWing": {
           "value": 0,
           "max": 0,
-          "threshold": 0
+          "threshold": 0,
+          "half": false
         },
         "aft": {
           "value": 0,
           "max": 0,
-          "threshold": 0
+          "threshold": 0,
+          "half": false
         }
       },
       "heat": {
@@ -696,7 +728,12 @@
       },
       "weapons": [],
       "omni": false,
-      "hasCASE": false
+      "hasCASE": false,
+      "armorType": "standard",
+      "armorTech": "",
+      "armorTons": null,
+      "armorByLoc": {},
+      "stealthOn": false
     },
     "small_craft": {
       "biography": "",
@@ -812,7 +849,10 @@
         "mechPilots": 0,
         "vehicleCrew": 0,
         "installationCrew": 0
-      }
+      },
+      "armorType": "standard",
+      "armorTech": "",
+      "armorTons": null
     },
     "protomech": {
       "biography": "",
@@ -909,12 +949,15 @@
       },
       "weapons": [],
       "cost": 0,
-      "bv": 0
+      "bv": 0,
+      "armorType": "standard",
+      "armorTech": "",
+      "armorTons": null
     },
     "battle_armor": {
       "biography": "",
       "squadSize": 0,
-      "armorType": "",
+      "armorType": "standard",
       "techBase": "is",
       "weightClass": "medium",
       "chassis": "humanoid",
@@ -953,7 +996,9 @@
       "era": "",
       "cost": 0,
       "bv": 0,
-      "weapons": []
+      "weapons": [],
+      "armorTech": "",
+      "armorTons": null
     },
     "infantry": {
       "biography": "",

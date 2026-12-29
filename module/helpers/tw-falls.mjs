@@ -9,7 +9,7 @@ import {
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { isImmobile, linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
-import { consciousnessNumber, pendingPSR, phaseDamageSoFar, psrDamageMods, standsThisTurn, warriorDamage } from "./tw-psr.mjs";
+import { consciousnessNumber, pendingPSR, phaseDamageSoFar, psrDamageMods, standsThisTurn, warriorDamage, psrRolled } from "./tw-psr.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { knockOff, ridersOf, swarmersOf } from "./tw-infantry.mjs";
 import { rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
@@ -70,7 +70,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   const dir = rearOnly ? 'rear' : f.dir;
 
   const groups = fiveGroups(damage);
-  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true }) : null;
+  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true, kind: 'fall' }) : null;
   await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
 
   // Turn the token to its new facing (clockwise = right).
@@ -116,28 +116,33 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   };
 }
 
+/** The Piloting Skill Rolls a 'Mech owes, not yet rolled: [{ label, mods, tn, auto }]. */
+export function pendingRolls(actor) {
+  const p = pendingPSR(actor);
+  if (!p) return [];
+  const base = [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed)];
+  const unconscious = pilotUnconscious(actor), { shutdown, prone } = actor.system.conditions ?? {};
+  return p.reasons.map(r => {
+    if (prone) return { label: r.label, auto: 'already prone — no roll needed', success: true };
+    const mods = [...base];
+    if (r.mod) mods.push({ label: r.label, value: r.mod });
+    if (p.plus20 && r.key !== 'dmg20') mods.push({ label: '20+ damage this phase', value: 1 });
+    const auto = r.auto ? 'automatic fall' : unconscious ? 'warrior unconscious — automatic failure' : shutdown && r.key !== 'shutdown' ? 'reactor shut down — automatic fall' : '';
+    return { label: r.label, mods, tn: sum(mods), ...(auto ? { auto } : {}) };
+  });
+}
+
 /** Roll every Piloting Skill Roll queued on a 'Mech, in order; the first failure falls. */
 export async function rollPendingPSR(actor) {
   const p = pendingPSR(actor);
   if (!p) { ui.notifications.info(`${actor.name} has no Piloting Skill Roll pending.`); return; }
   beginRecording();
   const rolls = [], results = [];
-  const base = psrDamageMods(actor.system).filter(m => !m.gyroDestroyed);
-  const skill = pilotingMods(actor);
-  const unconscious = pilotUnconscious(actor);
-  const shutdown = !!actor.system.conditions?.shutdown;
   const prone = !!actor.system.conditions?.prone;
   let fell = false;
 
-  for (const r of p.reasons) {
-    if (prone) { results.push({ label: r.label, auto: 'already prone — no roll needed', success: true }); continue; }
-    const mods = [...skill, ...base];
-    if (r.mod) mods.push({ label: r.label, value: r.mod });
-    if (p.plus20 && r.key !== 'dmg20') mods.push({ label: '20+ damage this phase', value: 1 });
-    const res = { label: r.label, mods, tn: sum(mods) };
-    if (r.auto) res.auto = 'automatic fall';
-    else if (unconscious) res.auto = 'warrior unconscious — automatic failure';
-    else if (shutdown && r.key !== 'shutdown') res.auto = 'reactor shut down — automatic fall';
+  for (const res of pendingRolls(actor)) {
+    if (prone) { results.push(res); continue; }
     if (res.auto) res.success = false;
     else {
       const roll = await new Roll("2d6").evaluate();
@@ -148,9 +153,9 @@ export async function rollPendingPSR(actor) {
     if (!res.success) { fell = true; break; }
   }
 
-  await writeDoc(actor, { 'flags.mech-foundry.psr': { reasons: [], plus20: false } });
+  await writeDoc(actor, { 'flags.mech-foundry.psr': psrRolled(actor) });
   const fall = fell ? await resolveFall(actor, { levels: 0, rolls, plus20: p.plus20 }) : null;
-  await postCard(actor, 'Piloting Skill Roll', { results, fall, stays: !fell && !prone }, rolls);
+  await postCard(actor, 'Piloting Skill Roll', { notes: prone ? [] : ['To avoid falling.'], results, fall, stays: !fell && !prone }, rolls);
   return { results, fall };
 }
 

@@ -29,6 +29,7 @@
 
     {{!-- ===================== STATUS ===================== --}}
     <div class="tab" data-tab="status">
+      {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
       {{#if destroyed}}<div class="penalty-line dmg">▸ PROTOMECH DESTROYED</div>{{/if}}
       <div class="mf-panel">
         <h4>Armor / Structure <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
@@ -67,17 +68,6 @@
             <select class="turn-move-field" data-field="mode" {{#unless editable}}disabled{{/unless}}>{{#each turnMove.modes}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
             <input type="number" min="0" class="turn-move-field" data-field="hexes" value="{{turnMove.hexes}}" {{#unless editable}}disabled{{/unless}} /><span class="k" title="30 m per hex; token moves add up in metres">hexes · {{turnMove.meters}} m</span>{{#if turnMove.mpNote}}<span class="k mf-mp-note" title="MP spent this turn: hexes, facing changes and terrain from the map">{{turnMove.mpNote}}</span>{{/if}}
           </div>
-          {{#if turnMove.twist}}
-          <div class="mf-turnmove mf-twist" title="Torso twist for this turn (Shift+Q / Shift+E on the map): torso and arm weapons fire from the torso's facing; leg weapons and the hit table stay with the legs.">
-            <span class="k">Torso</span>
-            <span class="mf-twist-state{{#if turnMove.twist.dir}} on{{/if}}">{{turnMove.twist.text}}</span>
-            {{#if editable}}
-            <button type="button" class="twist-set{{#if turnMove.twist.left}} active{{/if}}" data-dir="-1" aria-label="Twist torso left" title="Twist left"><i class="fas fa-arrow-rotate-left"></i></button>
-            <button type="button" class="twist-set" data-dir="0" aria-label="Straighten torso" title="Straighten"{{#unless turnMove.twist.dir}} disabled{{/unless}}><i class="fas fa-arrows-up-to-line"></i></button>
-            <button type="button" class="twist-set{{#if turnMove.twist.right}} active{{/if}}" data-dir="1" aria-label="Twist torso right" title="Twist right"><i class="fas fa-arrow-rotate-right"></i></button>
-            {{/if}}
-          </div>
-          {{/if}}
           {{/if}}
         </div>
         <div class="mf-panel">
@@ -125,6 +115,7 @@
       <div class="mf-panel">
         <h4>Construction <span class="hint">stored as entered</span></h4>
         <div class="mf-stats wide">
+          {{> "systems/mech-foundry/templates/actor/parts/armor-type.hbs" a=armorInfo system=system editable=editable}}
           <label class="mf-stat"><span class="k">Tech Base</span><input type="text" name="system.techBase" value="{{system.techBase}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Era</span><input type="text" name="system.era" value="{{system.era}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Cost (C-bills)</span><input type="number" min="0" name="system.cost" value="{{system.cost}}" {{#unless editable}}disabled{{/unless}} /></label>

@@ -11,6 +11,7 @@
  * damage), so the Total Warfare Consciousness Table is only rolled for
  * sheet-only pilots.
  */
+import { hasArmor } from "./tw-armor.mjs";
 import { currentTurnKey, currentPhaseKey } from "./tw-turn.mjs";
 import { actuatorsInSlots } from "./tw-movement.mjs";
 
@@ -63,6 +64,7 @@ export async function warriorDamage(crew, points, { linked = false, rolls = [], 
  * destroyed leg +5 (ignore that leg's actuators), hip +2 (ignore that leg's
  * other crits), leg/foot actuators +1 each, gyro hit +3. A destroyed gyro is
  * an automatic fall, or +6 on the roll to avoid warrior damage in that fall.
+ * Hardened armor adds +1 to every roll.
  * The same values serve as the "Damage to 'Mech" trigger modifiers, so a
  * trigger adds nothing on top (no double counting).
  */
@@ -76,6 +78,7 @@ export function psrDamageMods(sys) {
     const n = a.upperLeg + a.lowerLeg + a.foot;
     if (n) mods.push({ label: `${label} actuator${n > 1 ? 's' : ''} ×${n}`, value: n });
   }
+  if (sys?.structure?.ct && hasArmor('mech', sys, 'hardened')) mods.push({ label: 'Hardened armor', value: 1 });
   const g = num(sys?.systemHits?.gyro);
   if (g >= 2) mods.push({ label: 'Gyro destroyed', value: 6, gyroDestroyed: true });
   else if (g === 1) mods.push({ label: 'Gyro hit', value: 3 });
@@ -87,6 +90,23 @@ export function pendingPSR(actor) {
   const p = actor?.flags?.['mech-foundry']?.psr;
   return p?.reasons?.length ? p : null;
 }
+
+const AERO = new Set(['aerospace_fighter', 'small_craft']);
+
+/** "Atlas: Piloting Skill Roll to avoid falling (20+ damage this phase)": what a unit's pending roll is for. */
+export function psrLine(actor) {
+  const why = (pendingPSR(actor)?.reasons ?? []).map(r => r.label);
+  return why.length ? `${actor.name}: ${psrPurpose(AERO.has(actor.type))} (${why.join(', ')})` : '';
+}
+
+/** What a Piloting Skill Roll (or a Control Roll) is made for. */
+export const psrPurpose = (control = false) => control ? 'Control Roll to avoid going out of control' : 'Piloting Skill Roll to avoid falling';
+
+/** How many times this unit's pending rolls have been made: a chat card's Roll button is spent once this has moved on. */
+export const psrRound = (actor) => num(actor?.flags?.['mech-foundry']?.psr?.round);
+
+/** The flag value once the pending rolls have been made. */
+export const psrRolled = (actor) => ({ reasons: [], plus20: false, round: psrRound(actor) + 1 });
 
 /** Damage taken so far this phase (resets each phase; per attack outside combat). */
 export function phaseDamageSoFar(actor) {

@@ -5,9 +5,11 @@
 
   <div class="tw-v-tally">
     <div><span class="v">{{newHeat}}</span><span class="k">heat</span></div>
-    <div><span class="v">{{change}}</span><span class="k">this turn</span></div>
+    <div><span class="v">+{{made}}</span><span class="k">gained</span></div>
+    <div><span class="v ok">−{{dissipated}}</span><span class="k">dissipated</span></div>
     <div><span class="v">+{{effects.toHit}}</span><span class="k">to-hit</span></div>
   </div>
+  <div class="tw-v-note">▸ {{#if capacity}}{{dissipated}} of {{capacity}} cooling used: {{#each cooling}}{{this.label}} {{this.value}}{{#unless @last}} + {{/unless}}{{/each}}{{else}}No cooling{{/if}}</div>
   {{#unless aero}}<div class="tw-atk-mods tw-v-effects">
     <span class="tw-mod">Move −{{effects.mp}} MP</span>
     <span class="tw-mod">Shutdown {{effects.shutdown}}</span>
@@ -20,7 +22,7 @@
 
   <div class="tw-v-sec">Details</div>
   <div class="tw-v-list">
-    <details class="tw-v-w"><summary><span class="mark"></span><span class="wn"><span class="nm">Heat breakdown</span><span class="out">{{start}} → <b>{{newHeat}}</b></span></span><span class="roll"><span class="tw-v-chev">›</span></span></summary>
+    <details class="tw-v-w"><summary><span class="mark"></span><span class="wn"><span class="nm">Heat breakdown</span><span class="out">{{start}} → <b>{{newHeat}}</b> ({{change}})</span></span><span class="roll"><span class="tw-v-chev">›</span></span></summary>
       <div class="tw-v-wd">
         <div class="tw-heat-lines">
           {{#each lines}}<div class="tw-heat-line"><span class="e">{{this.label}}</span><span class="v">{{#if (gte this.value 0)}}+{{/if}}{{this.value}}</span></div>{{/each}}
