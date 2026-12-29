@@ -62,6 +62,7 @@ import { isAero } from "./helpers/tw-aero.mjs";
 import { registerUnitStatuses } from "./helpers/tw-status.mjs";
 import { registerCombatChat } from "./helpers/tw-chat.mjs";
 import { registerToHitRefresh } from "./sheets/unit-sheet.mjs";
+import { registerCoreTheme } from "./helpers/core-theme.mjs";
 import { registerMegaMekImport } from "./helpers/megamek-import-ui.mjs";
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
@@ -563,6 +564,7 @@ registerPersonalCards();
 Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
+registerCoreTheme();
 
 // Actors tab: build a new character with the creation wizard.
 Hooks.on("renderActorDirectory", (app, element) => {
