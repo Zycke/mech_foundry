@@ -3,6 +3,7 @@ import * as XP from '../helpers/xp-math.mjs';
 import { ATOW_SKILLS, ATOW_TRAITS, ATOW_TRAIT_DESCRIPTIONS, ATOW_SUBSKILLS, SUBSKILL_ROOTS } from '../data/atow-lists.mjs';
 import { SKILL_FIELDS } from '../data/skill-fields.mjs';
 import { withSeedDefaults } from '../data/life-modules.mjs';
+import { applyRuleEffects, fieldBan, moduleRule, rulesFor, stage2Alternatives, unmetModuleRules, variantBan } from '../helpers/creation-rules.mjs';
 import { grantCharacter } from '../helpers/character-grant.mjs';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -61,7 +62,8 @@ const BOUGHT_REASONS = {
 const newChoices = (name = '') => ({
   name, player: '',
   affiliationId: '', subAffiliationKey: '',
-  birthAffiliationId: '', birthSubAffiliationKey: '', // ComStar/WoB "birth" affiliation
+  birthAffiliationId: '', birthSubAffiliationKey: '', // ComStar/WoB "birth" affiliation, or the one left
+  changedAffiliation: false,               // born into another affiliation (all XP of both halved)
   phenotypeKey: '',
   modules: { 1: '', 2: '', 3: [], 4: [] }, // stage -> id | id[]
   variants: {},                            // moduleId -> chosen variant key
@@ -125,6 +127,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       selectSubAffiliation: CharacterWizard.#onSelectSubAffiliation,
       selectBirthAffiliation: CharacterWizard.#onSelectBirthAffiliation,
       selectBirthSubAffiliation: CharacterWizard.#onSelectBirthSubAffiliation,
+      toggleChangedAffiliation: CharacterWizard.#onToggleChangedAffiliation,
       selectPhenotype: CharacterWizard.#onSelectPhenotype,
       selectStageModule: CharacterWizard.#onSelectStageModule,
       toggleStageModule: CharacterWizard.#onToggleStageModule,
@@ -266,11 +269,28 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return byStage[0].filter(d => d.system.moduleType === 'affiliation');
   }
 
+  /** The rules of the chosen affiliation(s): `own` are in force, `all` also hold those of an affiliation since left. */
+  #affiliationRules() {
+    const of = (id, sub) => { const a = this.#modulesCache?.[0]?.find(d => d.id === id); return a ? rulesFor(a.name, sub) : []; };
+    const c = this.#choices, own = of(c.affiliationId, c.subAffiliationKey);
+    const birth = this.#needsBirthAffiliation() ? of(c.birthAffiliationId, c.birthSubAffiliationKey) : [];
+    return { own: this.#hasChanged() ? own : [...birth, ...own], all: [...birth, ...own] };
+  }
+
+  /** The modules offered at a stage: some realms let a child go straight to work instead of Stage 2, up to age 18. */
+  #stageList(stage) {
+    const list = this.#modulesCache?.[stage] || [];
+    if (Number(stage) !== 2) return list;
+    const work = stage2Alternatives(this.#affiliationRules().all);
+    return [...list, ...(this.#modulesCache?.[4] || []).filter(m => work.includes(m.name))
+      .map(m => ({ ...m, system: { ...m.system, stage: 2, homeStage: 4, time: 8, notes: `In place of a Stage 2 module: the character starts work and is 18 at the end of it. ${m.system.notes || ''}`.trim() } }))];
+  }
+
   /** Every currently-selected module doc (Stages 0-3), in application order.
    * Stage 4 is applied separately (repeat-aware) — see #applyStageFour. */
   async #selectedModuleDocs() {
-    const byStage = await this.#loadModules();
-    const find = (st, id) => byStage[st]?.find(m => m.id === id) || null;
+    await this.#loadModules();
+    const find = (st, id) => this.#stageList(st).find(m => m.id === id) || null;
     const docs = [];
     const aff = find(0, this.#choices.affiliationId);
     if (aff) docs.push(aff);
@@ -298,7 +318,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const byStage = await this.#loadModules();
     const birth = byStage[0].filter(d => d.id === this.#choices.birthAffiliationId);
     return [...await this.#selectedModuleDocs(), ...birth, ...await this.#stageFourDocs()]
-      .map(d => ({ id: d.id, name: d.name, stage: Number(d.system.stage) }));
+      .map(d => ({ id: d.id, name: d.name, stage: Number(d.system.homeStage ?? d.system.stage) }));
   }
 
   /** Map every applied module *record id* to its source system data, so
@@ -359,8 +379,25 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       .map(m => ({ name: m.name, type: m.system.schoolType, selection: this.#choices.fields[m.id] }));
     return [...await this.#stageFourUnmetIssues(), ...CharacterBuilder.validate(this.#state, {
       phenotype: this.#phenotypeEntry(), phenotypeKey: this.#choices.phenotypeKey,
-      modules: await this.#modulesByRecordId(), strict: this.#isStrict(), schools, limitOf: this.#traitLimitFn()
+      modules: await this.#modulesByRecordId(), strict: this.#isStrict(), schools, limitOf: this.#traitLimitFn(),
+      casteGroup: this.#characterCasteGroup(), subKeys: this.#subKeys(), variants: this.#takenVariants()
     })];
+  }
+
+  /** The sub-affiliations held. */
+  #subKeys() { return [this.#choices.subAffiliationKey, this.#choices.birthSubAffiliationKey].filter(Boolean); }
+
+  /** The castes and branches chosen, as { key, name }. */
+  #takenVariants() {
+    const all = Object.values(this.#modulesCache || {}).flat();
+    return Object.entries(this.#choices.variants).filter(([id, key]) => key && this.#taken(id))
+      .map(([id, key]) => ({ key, name: this._asArray(all.find(m => m.id === id)?.system.variants).find(v => v.key === key)?.name || key }));
+  }
+
+  /** Is a module part of the build? (Not the affiliation a character has left.) */
+  #taken(id) {
+    const { affiliationId, birthAffiliationId, modules } = this.#choices;
+    return id === affiliationId || (id === birthAffiliationId && !this.#hasChanged()) || [modules[1], modules[2], ...modules[3], ...modules[4].map(e => e.id)].includes(id);
   }
 
   #isStrict() {
@@ -391,7 +428,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     // ComStar's own grants and 50-XP cost apply on top, at full price, and its
     // own modules stay open to the character.
     const byStage = await this.#loadModules();
-    const birthAff = aff.system.requiresBirthAffiliation
+    // A character who changed affiliation holds two as well, but each at half its
+    // cost and XP, and only the final one's restrictions apply (ATOW p. 63).
+    const changed = this.#hasChanged();
+    const birthAff = this.#needsBirthAffiliation()
       ? (byStage[0] || []).find(a => a.id === this.#choices.birthAffiliationId && !a.system.requiresBirthAffiliation)
       : null;
     const birthSub = birthAff
@@ -404,11 +444,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
     // Cultural origin: the birth affiliation when present, else the affiliation
     // itself. This drives module legality, Clan status, and the primary language.
-    const origin = birthAff || aff;
-    const originSub = birthAff ? birthSub : sub;
-    this.#state.affiliation = birthAff ? `${aff.name} (${birthAff.name})` : aff.name;
+    const origin = changed ? aff : birthAff || aff;
+    const originSub = birthAff && !changed ? birthSub : sub;
+    this.#state.affiliation = birthAff ? `${aff.name} (${changed ? 'born: ' : ''}${birthAff.name})` : aff.name;
+    this.#state.changedAffiliation = changed && !!birthAff;
+    this.#state.rules = this.#affiliationRules().own;
+    const share = (bundle) => changed ? CharacterBuilder.halve(bundle) : bundle;
     this.#state.affiliationKey = origin.system.affiliationKey || '';
-    this.#state.affiliationKeys = [...new Set([origin, aff].map(d => d.system.affiliationKey || ''))];
+    this.#state.affiliationKeys = [...new Set([origin, aff, ...(birthAff ? [birthAff] : [])].map(d => d.system.affiliationKey || ''))];
     this.#state.originSubKey = originSub?.key || '';
     this.#state.isClan = this.#state.affiliationKey === 'clan';
 
@@ -442,37 +485,39 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
     // Birth affiliation (ComStar only): full XP and full cost, applied first.
     if (birthAff) {
-      CharacterBuilder.applyModule(this.#state, birthAff.system, { id: birthAff.id, name: birthAff.name, uuid: birthAff.uuid });
+      // Leaving one Clan for another of the same affiliation: the two records need ids of their own.
+      const birthId = birthAff.id === aff.id ? `birth:${birthAff.id}` : birthAff.id;
+      CharacterBuilder.applyModule(this.#state, share(birthAff.system), { id: birthId, name: birthAff.name, uuid: birthAff.uuid });
       // Birth caste/variant (e.g. a ComStar acolyte born into a Clan).
       const birthVariant = this._asArray(birthAff.system.variants).find(v => v.key === this.#choices.variants[birthAff.id]);
-      if (birthVariant) CharacterBuilder.applyModule(this.#state, {
+      if (birthVariant) CharacterBuilder.applyModule(this.#state, share({
         stage: 0, xpCost: Number(birthVariant.xpCost) || 0, time: 0,
         fixedXP: birthVariant.fixedXP, flexibleXP: birthVariant.flexibleXP
-      }, { id: `variant:${birthAff.id}:${birthVariant.key}`, name: `${birthAff.name} — ${birthVariant.name}`, part: true });
-      if (birthSub) CharacterBuilder.applyModule(this.#state, {
+      }), { id: `variant:${birthId}:${birthVariant.key}`, name: `${birthAff.name} — ${birthVariant.name}`, part: true });
+      if (birthSub) CharacterBuilder.applyModule(this.#state, share({
         stage: 0, xpCost: 0, time: 0, fixedXP: birthSub.fixedXP, flexibleXP: birthSub.flexibleXP
-      }, { id: `birthsub:${birthSub.key}`, name: `${birthAff.name} — ${birthSub.name}`, part: true });
+      }), { id: `birthsub:${birthSub.key}`, name: `${birthAff.name} — ${birthSub.name}`, part: true });
     }
 
     // Main affiliation module.
-    CharacterBuilder.applyModule(this.#state, aff.system, { id: aff.id, name: aff.name, uuid: aff.uuid });
+    CharacterBuilder.applyModule(this.#state, share(aff.system), { id: aff.id, name: aff.name, uuid: aff.uuid });
 
     // Optional affiliation variant (e.g. a Clan Caste), picked alongside the
     // sub-affiliation in the Affiliation step.
     const affVariant = this._asArray(aff.system.variants).find(v => v.key === this.#choices.variants[aff.id]);
     if (affVariant) {
-      CharacterBuilder.applyModule(this.#state, {
+      CharacterBuilder.applyModule(this.#state, share({
         stage: 0, xpCost: Number(affVariant.xpCost) || 0, time: 0,
         fixedXP: affVariant.fixedXP, flexibleXP: affVariant.flexibleXP
-      }, { id: `variant:${aff.id}:${affVariant.key}`, name: `${aff.name} — ${affVariant.name}`, part: true });
+      }), { id: `variant:${aff.id}:${affVariant.key}`, name: `${aff.name} — ${affVariant.name}`, part: true });
     }
 
     // Optional sub-affiliation: applied as an extra Stage 0 bundle (resolved above).
     if (sub) {
       this.#state.subAffiliation = sub.name;
-      CharacterBuilder.applyModule(this.#state, {
+      CharacterBuilder.applyModule(this.#state, share({
         stage: 0, xpCost: 0, time: 0, fixedXP: sub.fixedXP, flexibleXP: sub.flexibleXP
-      }, { id: `subaff:${sub.key}`, name: `${aff.name} — ${sub.name}`, part: true });
+      }), { id: `subaff:${sub.key}`, name: `${aff.name} — ${sub.name}`, part: true });
     }
 
     // Remaining stage modules (everything except the affiliation doc), each
@@ -511,13 +556,21 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         // Lump pool: distribute saved {kind,key,amount} rows, never over the total.
         const allocs = this.#choices.lumpFlexible[pool.sourceKey] || [];
         let total = 0;
+        const used = new Map(); // XP already placed under each limit
         pool.requested = 0;
+        pool.blocked = [];
         for (const [i, a] of allocs.entries()) {
           const amt = Math.max(0, Number(a?.amount) || 0);
           if (!a?.key || amt <= 0) continue;
           pool.requested += amt;
           if (total + amt > pool.amount) continue;
           const kind = a.kind || kindForTargets(pool.targets) || 'attribute';
+          const limit = pool.limits.find(l => l.kinds.includes(kind)), under = limit?.each ? `${kind}:${a.key}` : limit;
+          if (limit && (used.get(under) || 0) + amt > limit.max) {
+            pool.blocked.push(`${kind === 'attribute' ? a.key.toUpperCase() : a.key} +${amt}`);
+            continue;
+          }
+          if (limit) used.set(under, (used.get(under) || 0) + amt);
           try {
             CharacterBuilder.addPick(this.#state, { kind, key: a.key, xp: amt, sourceKey: `${pool.sourceKey}~${a.id ?? i}`, moduleId: pool.moduleId });
             total += amt;
@@ -537,6 +590,9 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     this.#resolveSubskills();
+
+    // XP a Trait brings along for this affiliation.
+    applyRuleEffects(this.#state);
 
     // Finalization post-pass (ATOW pp.96-97), in book order: resolve opposed
     // Traits, optimize (reclaim excess XP), then buy additional XP via negatives.
@@ -585,7 +641,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#state.freeSpendLimited = limited;
     this.#resolveSubskills();
 
-    // A Trait bought or spent on above can't sit beside its opposite.
+    // Traits bought or spent on above may bring XP along too, and can't sit beside their opposites.
+    applyRuleEffects(this.#state);
     CharacterBuilder.mergeOpposedTraits(this.#state);
 
     // A Trait's level can't leave its allowed range; validate() reports the loss.
@@ -641,7 +698,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const list = byStage[4] || [];
     const cat = affiliationCategory(this.#state.affiliationKey);
     const casteGroup = this.#characterCasteGroup();
-    const count = new Map();
+    // Work taken in place of Stage 2 was the module's first time.
+    const count = new Map([[this.#choices.modules[2], 1]]);
     const unmet = [];
     this.#choices.modules[4].forEach((entry) => {
       const { iid, id } = entry;
@@ -650,7 +708,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const sys = d.system;
       // A categorical prerequisite that an earlier choice has since broken:
       // do NOT apply this instance's XP, and flag it for the Review step.
-      if (!this.#stageFourPrereqStatus(sys).met) { unmet.push({ id, name: d.name }); return; }
+      if (!this.#stageFourPrereqStatus(d).met) { unmet.push({ id, name: d.name }); return; }
       const n = count.get(id) || 0;
       count.set(id, n + 1);
       const repeat = n > 0;
@@ -696,11 +754,12 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   /** The auto sub-module whose `match` fits this character (or null). */
   #matchAutoVariant(sys, cat, casteGroup) {
     const key = this.#state.affiliationKey;
-    const subKeys = [this.#choices.subAffiliationKey, this.#choices.birthSubAffiliationKey];
-    const affName = this.#state.affiliation || '';
+    const subKeys = this.#subKeys();
+    const changed = this.#state.changedAffiliation;
+    const affName = (changed ? this.#modulesCache?.[0]?.find(a => a.id === this.#choices.affiliationId)?.name : this.#state.affiliation) || '';
     const variants = this._asArray(sys.variants);
     // An order joined after birth (ComStar) has sub-modules of its own.
-    const joined = this.#state.affiliationKeys.filter(k => k !== key);
+    const joined = changed ? [] : this.#state.affiliationKeys.filter(k => k !== key);
     return variants.find(v => this._asArray(v.match?.affiliationKeys).some(k => joined.includes(k)))
       || variants.find(v => {
         const m = v.match || {};
@@ -774,7 +833,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
       // ComStar / Word of Blake: a second "birth" affiliation, chosen from every
       // other (non-ComStar) affiliation, plus its own sub-affiliations.
-      if (chosen?.system.requiresBirthAffiliation) {
+      // The same pickers serve a character who changed affiliation.
+      context.changedAffiliation = this.#hasChanged();
+      context.canChangeAffiliation = !!chosen && !chosen.system.requiresBirthAffiliation;
+      if (chosen && this.#needsBirthAffiliation()) {
         context.needsBirthAffiliation = true;
         const options = affiliations.filter(a => !a.system.requiresBirthAffiliation);
         context.birthAffiliations = options.map(a => this.#moduleCard(a, a.id === this.#choices.birthAffiliationId, derived));
@@ -783,14 +845,13 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         context.hasBirthSubAffiliations = context.birthSubAffiliations.length > 0;
         context.birthSubAffRequired = context.hasBirthSubAffiliations && !this.#choices.birthSubAffiliationKey;
         // Birth caste picker (e.g. a ComStar acolyte born into a Clan).
-        context.birthVariantPickers = this.#variantPickersFor(birth ? [birth] : []);
+        context.birthVariantPickers = this.#variantPickersFor(birth && birth.id !== chosen.id ? [birth] : []);
         context.hasBirthVariantPickers = context.birthVariantPickers.length > 0;
       }
     }
 
     if (step.stage) {
-      const byStage = await this.#loadModules();
-      const list = byStage[step.stage] || [];
+      const list = this.#stageList(step.stage);
       const sel = this.#choices.modules[step.stage];
       // Stage 4's selections are an instance list of { iid, id } objects.
       const selectedIds = step.stage === 4
@@ -836,7 +897,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
           card.count = countById[card.id] || 0;
           card.repeatable = m.system.repeatable !== false;
           card.maxedOut = !card.repeatable && card.count >= 1;
-          const pre = this.#stageFourPrereqStatus(m.system);
+          const pre = this.#stageFourPrereqStatus(m);
           if (!pre.met && !card.count) { card.locked = true; card.lockReason = pre.reason; }
         }
         // An instance whose prereq broke after it was added is flagged (not applied).
@@ -848,7 +909,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
           return {
             index: idx, name: m ? m.name : '(removed)', isRepeat: seen[e.id] > 1,
             unmet: unmetIds.has(e.id),
-            unmetReason: unmetIds.has(e.id) ? this.#stageFourPrereqStatus(m.system).reason : ''
+            unmetReason: unmetIds.has(e.id) ? this.#stageFourPrereqStatus(m).reason : ''
           };
         });
         context.hasStage4Instances = context.stage4Instances.length > 0;
@@ -907,6 +968,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const rec = this.#state.optimizeReclaimed || {};
       context.reclaimTotal = (rec.attributes || 0) + (rec.traits || 0) + (rec.skills || 0);
       context.additionalXP = this.#state.additionalXPGained || 0;
+      context.ruleEffects = this._asArray(this.#state.ruleEffects).map(e => e.text);
     }
 
     return context;
@@ -929,9 +991,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
   #moduleCard(doc, selected, derived) {
     const sys = doc.system;
-    const allowed = CharacterBuilder.isModuleLegal(sys, CharacterBuilder.affiliationKeys(this.#state));
-    const legal = allowed && !CharacterBuilder.forbiddenCategory(sys, this.#state.affiliationKey);
-    const pre = this.#prereqStatus(sys.prerequisites, derived);
+    const bar = sys.stage > 0 ? CharacterBuilder.moduleBar(this.#state, sys, doc.name, this.#traitLimitFn()) : null;
+    const legal = !bar, allowed = !bar || !!bar.reason;
+    const byRule = selected ? unmetModuleRules(this.#state, doc.name, sys.homeStage ?? sys.stage, this.#ruleContext(sys)) : [];
+    const pre = this.#prereqStatus(sys.prerequisites, derived, moduleRule(doc.name, sys.stage).orTrait);
     const affNames = this._asArray(sys.restrictedToAffiliations)
       .map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
     return {
@@ -946,14 +1009,25 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       prereq: this.#prereqSummary(sys.prerequisites),
       hasPrereq: pre.has,
       prereqMet: pre.met,
+      ruleText: byRule.length ? `${byRule.join('; ')}.` : '',
       reqNote: sys.prerequisites?.note || '',
       notes: sys.notes || '',
       hasVariants: this._asArray(sys.variants).length > 0,
       legal,
       // Human-readable reason the module is unavailable to this character.
       restrictionText: legal ? ''
-        : allowed ? `Not available to your affiliation (${this.#state.affiliation}).`
+        : allowed ? `${bar.reason[0].toUpperCase()}${bar.reason.slice(1)} (${this.#state.affiliation}).`
         : `Available only to ${affNames || 'certain'} affiliation(s) — your affiliation (${this.#state.affiliation || 'none'}) cannot take it.${sys.notes ? ' ' + sys.notes : ''}`
+    };
+  }
+
+  /** What the written module rules are checked against while choosing. */
+  #ruleContext(sys) {
+    const own = this.#state.modules.filter(m => !m.part);
+    return {
+      limitOf: this.#traitLimitFn(), category: affiliationCategory(this.#state.affiliationKey), casteGroup: this.#characterCasteGroup(), subKeys: this.#subKeys(),
+      phenotypeKey: this.#choices.phenotypeKey || undefined, taken: own.map(m => m.name), stage1: own.find(m => m.stage === 1)?.name ?? '',
+      hasTraining: CharacterBuilder.hasTraining(this.#state, sys.prerequisites)
     };
   }
 
@@ -999,7 +1073,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   /** One selectable Skill-Field card (skills, cost, prereqs). */
   #fieldCard({ name, kind, moduleId, selected, disabled, fieldsMet, waived }, derived) {
     const def = SKILL_FIELDS[name] || { skills: [], req: {} };
-    const prereq = this.#fieldPrereqText(def.req);
+    const ban = fieldBan(this.#state, { name, type: def.type }, this.#traitLimitFn());
+    const prereq = [this.#fieldPrereqText(def.req), ban].filter(Boolean).join('; ');
     return {
       name, kind, moduleId, selected, disabled,
       skills: def.skills.join(', '),
@@ -1007,7 +1082,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       cost: FIELD_SKILL_COST * def.skills.length,
       prereq,
       hasPrereq: !!prereq,
-      prereqMet: !CharacterBuilder.unmetFieldPrereqs(this.#state, { req: def.req, waived }, derived, this.#traitLimitFn()).length,
+      prereqMet: !ban && !CharacterBuilder.unmetFieldPrereqs(this.#state, { req: def.req, waived }, derived, this.#traitLimitFn()).length,
       // A field is "locked" (greyed) when a *Field* prerequisite is unmet — e.g.
       // Doctor needs the Medical Assistant or Scientist Field first. Attribute
       // prereqs never lock (they only warn), per design.
@@ -1065,16 +1140,20 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
           selected: this.#choices.variants[m.id] === v.key,
           grants: this.#moduleGrants({ fixedXP: v.fixedXP }),
           flexible: this.#flexibleSummaries({ flexibleXP: v.flexibleXP }),
-          notes: v.notes || ''
+          notes: v.notes || '',
+          banned: this.#restriction(variantBan(this.#state, v.key, this.#traitLimitFn()))
         }))
       }));
   }
+
+  /** A rule's reason as a sentence, or ''. */
+  #restriction(why) { return why ? `${why[0].toUpperCase()}${why.slice(1)}.` : ''; }
 
   /** Small array coercion (module fields may be arrays or objects). */
   _asArray(v) { return Array.isArray(v) ? v : (v == null ? [] : Object.values(v)); }
 
   /** Whether a module's prerequisites are currently met by the build. */
-  #prereqStatus(pre, derived) {
+  #prereqStatus(pre, derived, orTrait = null) {
     if (!this.#prereqSummary(pre)) return { has: false, met: true };
     let met = !this._asArray(pre.forbidTraits).some(t => CharacterBuilder.hasTrait(this.#state, t, this.#traitLimitFn()));
     const chosen = this.#choices.phenotypeKey;
@@ -1087,7 +1166,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       if ((s?.level ?? -1) < min) met = false;
     }
     for (const [k, min] of Object.entries(pre.traits || {})) {
-      if (XP.getTraitTP(this.#state.traits[k] ?? 0) < min) met = false;
+      if (CharacterBuilder.traitTP(this.#state, k, orTrait) < min) met = false;
     }
     return { has: true, met };
   }
@@ -1257,7 +1336,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       // A constrained choice list (e.g. "choose one: Combat Sense or Pain
       // Resistance") drives the dropdown directly for skills/traits.
       const constrained = pool.choices.length && baseKind && baseKind !== 'attribute'
-        ? pool.choices.map(c => ({ value: c, label: c })) : null;
+        ? pool.choices.map(c => ({ value: c, label: pool.pairs?.[c] ? `${c} (with ${pool.pairs[c][0]} ${pool.pairs[c][1]})` : c })) : null;
       const slots = Array.from({ length: pool.count }, (_, i) => {
         const kind = baseKind || saved[i]?.kind || 'attribute';
         // A saved pick the pool no longer accepts shows as still to choose.
@@ -1297,7 +1376,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         sourceKey: pool.sourceKey,
         note: pool.note || `Distribute ${pool.amount} XP`,
         amount: pool.amount, allocated, remaining: pool.amount - allocated,
-        over: pool.requested > pool.amount, requested: pool.requested,
+        over: pool.requested > pool.amount, requested: pool.requested, blocked: (pool.blocked || []).join(', '),
         moduleName, rows
       };
     });
@@ -1402,7 +1481,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const a = this.#missingRequiredVariantFor(this.#modulesCache?.[0], [this.#choices.affiliationId]);
       if (a) return `Choose a ${a.label.toLowerCase()} for ${a.moduleName} to continue.`;
       if (this.#needsBirthAffiliation()) {
-        if (!this.#choices.birthAffiliationId) return 'Choose a birth affiliation for ComStar / Word of Blake to continue.';
+        if (!this.#choices.birthAffiliationId) return this.#hasChanged() ? 'Choose the affiliation the character was born into to continue.' : 'Choose a birth affiliation for ComStar / Word of Blake to continue.';
         if (this.#birthAffiliationHasSubs() && !this.#choices.birthSubAffiliationKey) return 'Choose a birth sub-affiliation to continue.';
         const b = this.#missingRequiredVariantFor(this.#modulesCache?.[0], [this.#choices.birthAffiliationId]);
         if (b) return `Choose a ${b.label.toLowerCase()} for your birth affiliation (${b.moduleName}) to continue.`;
@@ -1428,11 +1507,16 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return '';
   }
 
-  /** Whether the currently-chosen affiliation demands a "birth" affiliation (ComStar). */
-  #needsBirthAffiliation() {
-    const aff = this.#modulesCache?.[0]?.find(a => a.id === this.#choices.affiliationId);
-    return !!aff?.system.requiresBirthAffiliation;
+  #chosenAffiliation() { return this.#modulesCache?.[0]?.find(a => a.id === this.#choices.affiliationId); }
+
+  /** Did the character end up in another affiliation than the one born into? (ComStar's members keep theirs.) */
+  #hasChanged() {
+    const aff = this.#chosenAffiliation();
+    return !!aff && this.#choices.changedAffiliation && !aff.system.requiresBirthAffiliation;
   }
+
+  /** Whether a second, "birth" affiliation has to be chosen (ComStar, or a change of affiliation). */
+  #needsBirthAffiliation() { return !!this.#chosenAffiliation()?.system.requiresBirthAffiliation || this.#hasChanged(); }
 
   /** Whether the currently-chosen affiliation offers sub-affiliations (one is required). */
   #affiliationHasSubs() {
@@ -1494,15 +1578,19 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   /** Evaluate a Stage-4 module's CATEGORICAL prerequisites (affiliation category,
    * caste, possessed Field, prior module) — these lock the module. Attribute /
    * trait minimums are handled separately (warn-only) by #moduleCard. */
-  #stageFourPrereqStatus(sys) {
+  #stageFourPrereqStatus({ name, system: sys }) {
     const p = sys.prerequisites || {};
+    const rule = moduleRule(name, 4);
     const cat = affiliationCategory(this.#state.affiliationKey);
     const reasons = [];
     const cats = this._asArray(p.affiliationCategories);
     if (cats.length && !cats.includes(cat)) reasons.push(`requires a ${cats.join(' or ')} affiliation`);
     const forbid = this._asArray(p.forbidCategories);
     if (forbid.length && forbid.includes(cat)) reasons.push(`not available to ${forbid.join('/')} characters`);
-    const castes = this._asArray(p.castes);
+    const own = rule.byCategory?.[cat] ?? {};
+    if (own.modules && !own.modules.some(w => this.#takenModuleNames().has(w))) reasons.push(`requires the ${own.modules.join(' or ')} module first`);
+    if (rule.subs && !rule.subs.some(k => this.#subKeys().includes(k))) reasons.push('not open to your Clan');
+    const castes = own.castes ?? this._asArray(p.castes);
     if (castes.length) {
       const group = this.#characterCasteGroup();
       if (!castes.includes(group)) reasons.push(`requires the ${castes.join(' or ')} caste`);
@@ -1511,12 +1599,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     // module — any listed satisfies the requirement.
     const reqFields = this._asArray(p.fields), reqTypes = this._asArray(p.fieldTypes), reqModules = this._asArray(p.modules);
     if (reqFields.length || reqTypes.length || reqModules.length) {
-      const names = this.#takenModuleNames();
-      const hasField = CharacterBuilder.hasField(this.#state, reqFields);
-      const hasType = this.#state.fields.some(f => reqTypes.includes(f.type));
-      const hasModule = reqModules.some(r => [...names].some(n => n.includes(r) || r.includes(n)));
-      const ok = (reqFields.length && hasField) || (reqTypes.length && hasType) || (reqModules.length && hasModule);
-      if (!ok) {
+      // XP that may stand in for the training is only known once every choice is made: validate() checks it.
+      if (!rule.orXP && !CharacterBuilder.hasTraining(this.#state, p)) {
         const bits = [];
         if (reqFields.length) bits.push(`the ${reqFields.join('/')} Field`);
         if (reqTypes.length) bits.push(`a ${reqTypes.join('/')} Field`);
@@ -1533,7 +1617,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     let ids = Array.isArray(sel) ? sel : (sel ? [sel] : []);
     // Stage 4 stores { iid, id } instance objects; other stages store id strings.
     ids = ids.map(x => (x && typeof x === 'object') ? x.id : x);
-    return this.#missingRequiredVariantFor(this.#modulesCache?.[stage], ids);
+    return this.#missingRequiredVariantFor(this.#stageList(stage), ids);
   }
 
   /** First module in `ids` (looked up in `list`) that requires a variant but has none chosen. */
@@ -1711,6 +1795,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#choices.birthSubAffiliationKey = '';
     if (prev) delete this.#choices.variants[prev]; // caste is affiliation-specific
     if (prevBirth) delete this.#choices.variants[prevBirth]; // birth caste too
+    this.#dropStage2Work();
     await this.#rebuildState();
     this.render();
   }
@@ -1728,7 +1813,24 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const id = target.dataset.id || '';
     this.#choices.birthAffiliationId = this.#choices.birthAffiliationId === id ? '' : id;
     this.#choices.birthSubAffiliationKey = ''; // birth sub is birth-affiliation-specific
-    if (prev) delete this.#choices.variants[prev]; // birth caste is birth-affiliation-specific
+    this.#dropStage2Work();
+    if (prev && prev !== this.#choices.affiliationId) delete this.#choices.variants[prev]; // birth caste is birth-affiliation-specific
+    await this.#rebuildState();
+    this.render();
+  }
+
+  /** Work in place of Stage 2 goes with the affiliation that allowed it. */
+  #dropStage2Work() {
+    if (this.#choices.modules[2] && !this.#stageList(2).some(m => m.id === this.#choices.modules[2])) this.#choices.modules[2] = '';
+  }
+
+  /** The character was born into another affiliation (or wasn't, after all). */
+  static async #onToggleChangedAffiliation() {
+    const c = this.#choices, prev = c.birthAffiliationId;
+    c.changedAffiliation = !c.changedAffiliation;
+    c.birthAffiliationId = c.birthSubAffiliationKey = '';
+    if (prev && prev !== c.affiliationId) delete c.variants[prev];
+    this.#dropStage2Work();
     await this.#rebuildState();
     this.render();
   }
@@ -1858,8 +1960,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const m = list.find(x => x.id === id);
     if (!m) return;
     // Categorical prerequisite gate.
-    if (!this.#stageFourPrereqStatus(m.system).met) {
-      ui.notifications?.warn(this.#stageFourPrereqStatus(m.system).reason.replace(/^Locked — /, ''));
+    if (!this.#stageFourPrereqStatus(m).met) {
+      ui.notifications?.warn(this.#stageFourPrereqStatus(m).reason.replace(/^Locked — /, ''));
       return;
     }
     // Non-repeatable modules can be taken only once.

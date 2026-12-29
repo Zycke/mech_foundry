@@ -750,10 +750,7 @@ const LISTS = await import('../module/data/atow-lists.mjs');
 await part(() => {
   // Grants minus cost that don't cancel out, and why. Anything new here is a data error.
   const KNOWN = {
-    'Homeworld Clan/Fire Mandrill': 20,              // its note's "-20 XP to any one other Attribute" is not modelled
     'ComStar / Word of Blake/Word of Blake': -10, // needs the rulebook
-    'Clan Warrior Washout': 60, 'Scientist Caste Service': 75, 'To Serve and Protect': 50, 'Solaris VII Games': 50, // needs the rulebook
-    'Covert Operations/Free Worlds League': 100, // needs the rulebook
     Merchant: -380                    // its Diamond Shark sub-module is not modelled
   };
   /** Everything the engine granted or queued, less what it charged. */
@@ -763,7 +760,8 @@ await part(() => {
     for (const b of bundles) CB.applyModule(st, b, { id: 'x' });
     const sum = (list) => list.reduce((a, n) => a + n, 0);
     return sum(Object.values(st.attributes)) + sum(Object.values(st.skills)) + sum(Object.values(st.traits))
-      + sum(st.subskillPending.map(p => p.xp)) + sum(st.flexiblePending.map(p => p.lump ? p.amount : p.amount * p.count)) - st.spent;
+      + sum(st.subskillPending.map(p => p.xp)) + sum(st.flexiblePending.map(p => p.lump ? p.amount : p.amount * p.count))
+      + sum(st.flexiblePending.map(p => Object.values(p.pairs ?? {})[0]?.[1] ?? 0)) - st.spent; // the partner a chosen Trait brings
   };
   const wrong = [];
   for (const { name, system } of SEED) {
@@ -779,6 +777,29 @@ await part(() => {
     }
   }
   ok(wrong.length === 0, `every life module grants exactly the XP it costs (${wrong.join('; ') || 'known exceptions listed'})`);
+});
+
+/* ---- Data added to modules after they were seeded -------------------------- */
+await part(() => {
+  const old = (name) => {
+    const { system } = JSON.parse(JSON.stringify(SEED.find(x => x.name === name)));
+    const strip = (l) => (l || []).filter(e => !e.added).map(({ pairs: _p, limits: _l, ...e }) => e);
+    system.flexibleXP = strip(system.flexibleXP);
+    system.fixedXP.traits = strip(system.fixedXP.traits);
+    for (const v of [...(system.variants || []), ...(system.subAffiliations || [])]) v.flexibleXP = strip(v.flexibleXP);
+    return system;
+  };
+  const names = SEED.filter(m => LM.lifeModuleCorrection(m.name, old(m.name)) && m.system.stage !== 2).map(m => m.name);
+  ok(['Agitator', 'Clan Warrior Washout', 'Covert Operations', 'Homeworld Clan', 'Scientist Caste Service', 'Solaris VII Games', 'To Serve and Protect'].every(n => names.includes(n)),
+    `an old compendium gets the paired Traits, penalties and limits (${names.join(', ')})`);
+  const fixed = LM.lifeModuleCorrection('Solaris VII Games', old('Solaris VII Games'));
+  ok(fixed['system.fixedXP.traits'].some(t => t.name === 'Compulsion/Gambling' && t.xp === -50), 'among them the gambling Compulsion of Solaris VII');
+  const mine = old('Scientist Caste Service');
+  mine.flexibleXP[0].amount = 80;
+  ok(LM.lifeModuleCorrection('Scientist Caste Service', mine) === null, 'a pool the GM edited stays');
+  const minor = old('Minor Periphery State');
+  minor.notes = minor.notes.replace('Preparatory School or', 'High School or');
+  ok(/Preparatory School or Military/.test(LM.lifeModuleCorrection('Minor Periphery State', minor)?.['system.notes']), 'and a mistaken note is put right');
 });
 
 /* ---- Correcting an already-seeded compendium ------------------------------ */

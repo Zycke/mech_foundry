@@ -50,8 +50,8 @@ Priority things to test in a real v14 world:
       cleanup (works as is).
 - [ ] Move the large **inline-HTML dialogs** (medical checks, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
-- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet: the skill, attribute,
-      attack, add-wound, XP and add-item dialogs. Needed before V1 is removed (~v16).
+- [x] Replaced `Dialog` (appv1) with `DialogV2` in the character sheet (`helpers/form-dialog.mjs`): skill, attribute,
+      attack, wound, XP and add-item dialogs. No V1 `Dialog` is left (0.10.36).
 - [ ] `MECHFOUNDRY` config: exposed as `game.mechfoundry.config` but some sheets may
       expect `CONFIG.MECHFOUNDRY`; remove/def dead maps (`targetNumbers`, `weaponTypes`,
       and the cover/size/range modifier maps that are re-declared inline instead).
@@ -116,23 +116,22 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       (`grantsFields`, `prerequisites.forbidTraits` / `phenotypes` / `forbidCategories`); fields a
       world's compendium lacks come from the shipped module (`withSeedDefaults`), and values
       shipped wrongly are corrected once per version (`correct` in `makeFolderedSeeder`).
-- [ ] Not enforced: requirements given only as prose (Explorer's 150 XP in Connections …),
-      Agitator's +50 per Attribute, Fire Mandrill's −20 to another Attribute.
-- [?] Modules whose XP doesn't match their cost (granted − cost): Word of Blake −10, Covert
-      Operations / Free Worlds League +100, Clan Warrior Washout +60, Scientist Caste Service +75,
-      To Serve and Protect +50, Solaris VII Games +50, Merchant −380. Check against the book.
-- [?] Wizard readings (current behaviour in parentheses): affiliation-specific bans given in notes
-      (*not enforced*); a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
+- [x] **Written rules** (0.10.36): what the affiliations' notes and the modules' prose rule out or ask for is data
+      (`data/creation-rules.mjs`), checked by `helpers/creation-rules.mjs`; limits on lump XP and paired Traits sit on
+      the pools (`limits`, `pairs`). Changing affiliation (p. 63) halves both. Child labor takes the place of Stage 2.
+      Not covered: the ProtoMech dates and Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
+      to University Skills, Think Tank's "non-combat", Organized Crime without Attribute/Trait XP for Clan characters,
+      and the -100 Reputation of a Rasalhagian who joins a mercenary command.
+- [?] Needs the rulebook's pages 71-91: **Word of Blake** grants 10 XP less than it costs (p. 73); **Merchant** lacks its
+      four trader types (380 XP each, pp. 84-91); the Lost Limb / Dark Secret that comes with Covert Operations / Free
+      Worlds League is taken as -100 XP because that balances the module.
+- [x] Checked against the book's text (pp. 64-70): the Great Houses, Rasalhague, the three Periphery affiliations and the
+      Invading Clans match in full. Not checked: Homeworld Clans, Independent, ComStar / Word of Blake and Stages 1-4.
+- [?] Wizard readings (current behaviour in parentheses): a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
       Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
-- [ ] **M8 (data track)** — transcribe the full A Time of War module/affiliation catalogue
-      against the schema. **Done so far:** Capellan Confederation (accurate main + all 5
-      Commonality sub-affiliations); **all 11 Stage 1 (Early Childhood) and all 12 Stage 2
-      (Late Childhood) modules** (Clan branch/caste modules carry base data + notes for the
-      conditional branch XP). Remaining: the other Great Houses, Periphery, Clans, and the
-      Stage 3 (Higher Education) & Stage 4 (Real Life) module catalogues (still labelled
-      examples).
+- [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---
 

@@ -1,4 +1,5 @@
 import * as XP from './xp-math.mjs';
+import { affiliationBreaches, asFreeborn, moduleBan, moduleRule, unmetModuleRules } from './creation-rules.mjs';
 import { SKILL_ALIASES, TRAIT_ALIASES, computeStartingWealth } from '../data/atow-lists.mjs';
 
 /**
@@ -130,6 +131,8 @@ export class CharacterBuilder {
       affiliationKey: '',       // machine key of the cultural origin
       affiliationKeys: [],      // every key held (ComStar + birth), for module legality
       originSubKey: '',         // sub-affiliation key of the cultural origin
+      changedAffiliation: false, // born into one affiliation, ending in another
+      rules: [],                // the affiliation's written rules (creation-rules.mjs)
       affiliationLanguages: null, // { primary, secondary[] }
       subAffiliation: '',
       phenotype: '',
@@ -292,6 +295,8 @@ export class CharacterBuilder {
         targets: pool.targets || 'any',     // 'attributes' | 'skills' | 'traits' | 'any'
         choices,                            // constrained option list (empty = open)
         note: pool.note || '',
+        pairs: pool.pairs || null,          // { choice: [Trait, XP] } that comes with it
+        limits: asArray(pool.limits),       // what a lump may go to: { kinds, max, each? }
         assigned: [],                       // [{ target, amount }]  (count pools)
         allocated: 0                        // total XP placed so far (lump pools)
       });
@@ -614,6 +619,8 @@ export class CharacterBuilder {
     }
     const slot = target.slot ?? pool.assigned.length;
     CharacterBuilder.addPick(state, { ...target, xp: pool.amount, sourceKey: `${pool.sourceKey}~${slot}`, moduleId: pool.moduleId });
+    const pair = pool.pairs?.[target.key];
+    if (pair) CharacterBuilder.addTraitXP(state, pair[0], pair[1]);
     pool.assigned.push({ ...target, slot, amount: pool.amount });
     return state;
   }
@@ -680,10 +687,47 @@ export class CharacterBuilder {
     return asArray(affiliationKeys).some(k => restricted.map(String).includes(String(k || '')));
   }
 
-  /** The affiliation category a module excludes this character for, or ''. */
-  static forbiddenCategory(moduleSystem, affiliationKey) {
-    const cat = affiliationCategory(affiliationKey);
-    return cat && asArray(moduleSystem?.prerequisites?.forbidCategories).includes(cat) ? cat : '';
+  /** The affiliation category a module excludes this character for, or ''. Of several affiliations, one that may take it is enough. */
+  static forbiddenCategory(moduleSystem, affiliationKeys) {
+    const cats = asArray(affiliationKeys).map(affiliationCategory), forbidden = asArray(moduleSystem?.prerequisites?.forbidCategories);
+    return cats.length && cats.every(c => c && forbidden.includes(c)) ? cats[0] : '';
+  }
+
+  /**
+   * Why a module isn't open to this character's affiliation, or null.
+   * @returns {{code: string, reason: string}|null}  `reason` is empty when the module
+   *   is limited to other affiliations (its own list says which)
+   */
+  static moduleBar(state, system, name, limitOf = null) {
+    const freeborn = asFreeborn(state, system?.stage), keys = freeborn ? ['clan'] : CharacterBuilder.affiliationKeys(state);
+    if (!CharacterBuilder.isModuleLegal(system, keys)) return { code: 'affiliation-illegal', reason: '' };
+    const cat = CharacterBuilder.forbiddenCategory(system, freeborn || state.changedAffiliation ? keys : [state.affiliationKey]);
+    if (cat) return { code: 'category-forbidden', reason: `not available to ${CATEGORY_LABELS[cat]} characters` };
+    if (freeborn && /^Trueborn/.test(name)) return { code: 'affiliation-ban', reason: 'open to trueborn Clan characters only' };
+    const ban = moduleBan(state, name, system?.stage, limitOf);
+    return ban ? { code: 'affiliation-ban', reason: ban } : null;
+  }
+
+  /** Does the build hold one of the Fields, Field types or earlier modules a module asks for (or does it ask for none)? */
+  static hasTraining(state, pre = {}) {
+    const fields = asArray(pre.fields), types = asArray(pre.fieldTypes), wanted = asArray(pre.modules);
+    if (!fields.length && !types.length && !wanted.length) return true;
+    const names = state.modules.map(m => String(m.name || ''));
+    return (fields.length > 0 && CharacterBuilder.hasField(state, fields)) || state.fields.some(f => types.includes(f.type))
+      || wanted.some(w => names.some(n => n.includes(w) || w.includes(n)));
+  }
+
+  /** Halve everything an affiliation costs and grants, for a character who changed affiliation (ATOW p. 63). */
+  static halve(bundle) {
+    const h = (xp) => Math.floor((Number(xp) || 0) / 2), fx = bundle.fixedXP ?? {};
+    return {
+      ...bundle, xpCost: h(bundle.xpCost),
+      fixedXP: {
+        attributes: Object.fromEntries(Object.entries(fx.attributes ?? {}).map(([k, xp]) => [k, h(xp)])),
+        skills: asArray(fx.skills).map(s => ({ ...s, xp: h(s.xp) })), traits: asArray(fx.traits).map(t => ({ ...t, xp: h(t.xp) }))
+      },
+      flexibleXP: asArray(bundle.flexibleXP).map(p => ({ ...p, amount: h(p.amount) }))
+    };
   }
 
   /** Every affiliation key the character holds. */
@@ -696,6 +740,11 @@ export class CharacterBuilder {
     return computeStartingWealth(state.traits, {
       isClan: !!state.isClan, isPeriphery: affiliationCategory(state.affiliationKey) === 'periphery'
     });
+  }
+
+  /** Trait Points held in a Trait, or in one that may stand in for it (`orTrait`: { name: [names] }). */
+  static traitTP(state, name, orTrait = null) {
+    return Math.max(...[name, ...(orTrait?.[name] ?? [])].map(n => XP.getTraitTP(state.traits[n] ?? 0)));
   }
 
   /** Whether a Trait is held: at least its lowest level is fully paid for. */
@@ -821,9 +870,12 @@ export class CharacterBuilder {
    * @param {string} [opts.phenotypeKey]  chosen phenotype; undefined = don't check
    * @param {Array} [opts.schools]     Stage-3 schools: { name, type, selection }
    * @param {Function} [opts.limitOf]  Trait-limit lookup, for forbidden Traits
+   * @param {string} [opts.casteGroup]   Clan caste family
+   * @param {string[]} [opts.subKeys]    chosen sub-affiliations
+   * @param {object[]} [opts.variants]   chosen castes and branches: { key, name }
    * @returns {Array<{severity, code, message, moduleId?}>}
    */
-  static validate(state, { phenotype = null, modules = {}, strict = false, phenotypeKey, schools = [], limitOf = null } = {}) {
+  static validate(state, { phenotype = null, modules = {}, strict = false, phenotypeKey, schools = [], limitOf = null, casteGroup = '', subKeys = [], variants = [] } = {}) {
     const issues = [];
     const ruleSeverity = strict ? SEVERITY.ERROR : SEVERITY.WARNING;
     const breach = (code, message, moduleId) => issues.push({ severity: ruleSeverity, code, message, moduleId });
@@ -866,9 +918,9 @@ export class CharacterBuilder {
     // Affiliation legality of each selected module.
     for (const rec of state.modules) {
       const sys = rec.part ? null : modules[rec.id];
-      const cat = sys && CharacterBuilder.forbiddenCategory(sys, state.affiliationKey);
-      if (cat) breach('category-forbidden', `${rec.name}: not available to ${CATEGORY_LABELS[cat]} characters.`, rec.id);
-      if (sys && !CharacterBuilder.isModuleLegal(sys, CharacterBuilder.affiliationKeys(state))) {
+      const bar = sys && CharacterBuilder.moduleBar(state, { ...sys, stage: rec.stage }, rec.name, limitOf);
+      if (bar?.reason) breach(bar.code, `${rec.name}: ${bar.reason}.`, rec.id);
+      else if (bar) {
         issues.push({
           severity: SEVERITY.ERROR, code: 'affiliation-illegal',
           message: `${rec.name}: not available to ${state.affiliation || 'this affiliation'}.`,
@@ -949,7 +1001,7 @@ export class CharacterBuilder {
     // Phenotype: one is mandatory, and the engineered ones are Clan-only.
     if (phenotypeKey !== undefined) {
       if (!phenotype) breach('phenotype-missing', 'No phenotype chosen (non-Clan and freeborn characters are Normal Human).');
-      else if (phenotype.clanOnly && !state.isClan) breach('phenotype-clan-only', `${phenotype.label || phenotypeKey}: this phenotype is for Clan trueborn characters only.`);
+      else if (phenotype.clanOnly && !state.isClan && !CharacterBuilder.affiliationKeys(state).includes('clan')) breach('phenotype-clan-only', `${phenotype.label || phenotypeKey}: this phenotype is for Clan trueborn characters only.`);
     }
 
     // Stage-3 schools: Field selection and one school per type.
@@ -961,6 +1013,21 @@ export class CharacterBuilder {
     }
     for (const f of state.fields) if (f.validate) {
       for (const need of CharacterBuilder.unmetFieldPrereqs(state, f, derived, limitOf)) breach('prereq-field', `${f.label}: ${need}.`);
+    }
+
+    // The written rules of the affiliation and the modules (creation-rules.mjs).
+    const own = state.modules.filter(m => !m.part), stage1 = own.find(m => m.stage === 1)?.name ?? '';
+    for (const text of affiliationBreaches(state, { limitOf, derived, phenotypeKey, variants, stage1 })) breach('affiliation-rule', `${text[0].toUpperCase()}${text.slice(1)}.`);
+    const told = new Set();
+    for (const rec of own) {
+      const sys = modules[rec.id];
+      if (!sys || told.has(rec.name)) continue;
+      told.add(rec.name);
+      const context = {
+        limitOf, casteGroup, subKeys, phenotypeKey, stage1, category: affiliationCategory(state.affiliationKey),
+        taken: own.map(m => m.name), hasTraining: CharacterBuilder.hasTraining(state, sys.prerequisites)
+      };
+      for (const need of unmetModuleRules(state, rec.name, sys.homeStage ?? rec.stage, context)) breach('module-rule', `${rec.name}: ${need}.`, rec.id);
     }
 
     // Module prerequisites (checked at the end, most-restrictive-wins is handled
@@ -997,7 +1064,7 @@ export class CharacterBuilder {
       }
       for (const [name, min] of Object.entries(pre.traits || {})) {
         // Prerequisites are in Trait Points; each TP = 100 XP (ATOW p.66).
-        const haveTP = XP.getTraitTP(state.traits[name] ?? 0);
+        const haveTP = CharacterBuilder.traitTP(state, name, moduleRule(rec.name, rec.stage).orTrait);
         if (haveTP < min) {
           issues.push({
             severity: SEVERITY.ERROR, code: 'prereq-trait',

@@ -103,7 +103,6 @@ console.log('Edge');
     a.system.attributes.edg.total = 3;
     warnings.length = 0;
     messages.length = 0;
-    globalThis.Dialog = class { constructor(o) { this.o = o; } render() { const v = { points, timing }; return this.o.buttons.burn.callback({ find: (q) => ({ val: () => String(v[/name="(\w+)"/.exec(q)[1]]) }) }); } };
     answer({ points, timing });
     await sheet(a)._onBurnEdge(on(''));
     await new Promise(r => setTimeout(r));
@@ -139,14 +138,61 @@ console.log('Weapon attack');
     { id: 'gun', type: 'weapon', name: '<b>Gun', system: { bdFactor: 'BS', recoil: -2, burstRating: 5, weaponType: 'smallarms' } },
     { id: 'gl', type: 'weapon', name: 'Launcher', system: { bdFactor: 'AS' } }
   ]);
-  let shown = null;
-  globalThis.Dialog = class { constructor(o) { shown = o; } render() {} };
   await attempt(() => sheet(a)._onWeaponAttack(on('gun')));
-  ok(/Burst Fire/.test(shown?.content), 'a burst weapon with a second factor can fire bursts');
-  ok(!shown?.content.includes('<b>Gun'), 'names are escaped');
-  shown = null;
+  const shots = [];
+  a.rollWeaponAttack = async (...x) => { shots.push(x); };
+  ok(/Burst Fire/.test(dialogs.at(-1)?.content), 'a burst weapon with a second factor can fire bursts');
+  ok(!dialogs.at(-1)?.content.includes('<b>Gun'), 'names are escaped');
+  eq(shots.length, 0, 'closing the dialog fires nothing');
+  answer({ modifier: 2, firingMode: 'burst', burstShots: 9, controlledShots: 3, suppressionArea: '', roundsPerSqm: 7, friendlyInLoF: true, aimedShot: true, aimedLocation: 'head' });
+  await attempt(() => sheet(a)._onWeaponAttack(on('gun')));
+  eq(shots.splice(0)[0]?.[1], { modifier: 2, firingMode: 'burst', burstShots: 5, controlledShots: 3, suppressionArea: 1, roundsPerSqm: 5, target: null, ignoreCover: false, friendlyInLoF: true, aimedShot: true, aimedLocation: 'head' },
+    'a burst is fired as entered, within the limits');
+  answer({ modifier: 1, indirectFire: true, spotter: true });
   await attempt(() => sheet(a)._onWeaponAttack(on('gl')));
-  ok(/Area Effect/.test(shown?.title), 'a blast weapon with a second factor gets the area dialog');
+  ok(/Area Effect/.test(dialogs.at(-1)?.window.title), 'a blast weapon with a second factor gets the area dialog');
+  eq(shots[0]?.[1], { modifier: 1, indirectFire: true, spotter: true }, 'and goes off as entered');
+}
+
+console.log('Checks, wounds, items and XP');
+{
+  const a = actor('character', [{ id: 'guns', type: 'skill', name: 'Small Arms', system: { xp: 20 } }, { id: 'fit', type: 'trait', name: 'Fit', system: { xp: 0, cost: 2 } }]);
+  const did = [];
+  Object.assign(a, { rollSkill: async (...x) => did.push(x), rollAttribute: async (...x) => did.push(x), inflictWound: async (...x) => did.push(x), healWound: async (i) => did.push(i) });
+  answer({ modifier: -2 });
+  await attempt(() => sheet(a)._onSkillRoll(on('guns')));
+  answer({ modifier: 1, doubleCheck: true, attr2: 'rfl' }, { modifier: 'x', doubleCheck: false, attr2: 'rfl' }, null);
+  for (let i = 0; i < 3; i++) await attempt(() => sheet(a)._onAttributeRoll({ ...on(''), currentTarget: { dataset: { attribute: 'dex' } } }));
+  eq(did.splice(0), [['guns', { modifier: -2 }], ['dex', 'rfl', { modifier: 1 }], ['dex', null, { modifier: 0 }]], 'Skill, double and single Attribute checks');
+  game.user.isGM = true;
+  answer({ woundType: 'dazed', location: '' });
+  await attempt(() => sheet(a)._onAddWound(on('')));
+  eq(did.splice(0), [['dazed', null, 'GM Added']], 'a wound is added');
+  const made = [];
+  globalThis.Item = { create: async (d) => made.push(d.name) };
+  answer({ type: 'supplies' }, null);
+  for (let i = 0; i < 2; i++) await attempt(() => sheet(a)._onAddInventoryItem(on('')));
+  eq(made, ['New Field Gear'], 'an item is made, or none');
+
+  a.system.xp = { value: 100, spent: 10 };
+  const xp = () => [a.system.attributes.str.xp, a.items.get('guns').system.xp, a.system.xp.value, a.system.xp.spent];
+  a.system.attributes.str.xp = 300;
+  const s = sheet(a);
+  answer({ freeXP: false });
+  await attempt(() => s._confirmXPChange('attribute', 'str', null, 300, 350, 50));
+  eq(xp(), [350, 20, 50, 60], 'XP is paid from the pool');
+  answer({ freeXP: false }, { freeXP: true }, { freeXP: false }, null);
+  await attempt(() => s._confirmXPChange('skill', null, 'guns', 20, 80, 60));
+  eq(xp(), [350, 20, 50, 60], 'not without enough');
+  await attempt(() => s._confirmXPChange('skill', null, 'guns', 20, 80, 60));
+  eq(xp(), [350, 80, 50, 60], 'the GM can grant it for free');
+  await attempt(() => s._confirmXPChange('skill', null, 'guns', 80, 30, -50));
+  eq(xp(), [350, 30, 100, 10], 'taking XP away refunds it');
+  await attempt(() => s._confirmXPChange('skill', null, 'guns', 30, 80, 50));
+  eq(xp(), [350, 30, 100, 10], 'cancelling changes nothing');
+  answer({ freeXP: false });
+  await attempt(() => s._confirmXPChange('trait', null, 'fit', 0, 100, 100, 100));
+  eq([a.items.get('fit').system.xp, a.items.get('fit').system.purchased, a.system.xp.value], [100, true, 0], 'a Trait paid in full is purchased');
 }
 
 console.log('Medical care');

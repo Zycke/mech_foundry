@@ -36,7 +36,7 @@ applications.api.DialogV2 = {
     dialogs.push(o);
     const values = answers.shift();
     if (!values) return null;
-    const elements = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value: String(value) }]));
+    const elements = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, typeof value === 'boolean' ? { checked: value } : { value: String(value) }]));
     return o.buttons.find(b => b.default).callback(null, { form: { elements } });
   }
 };
