@@ -301,6 +301,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       pooled per weapon), per-location vehicle structure, re-importing over an existing actor, a
       compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
+- [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,
+      `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
+      reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
+      Small craft can be locations. Every remove button on actor sheets asks first.
+- [?] MTOE redesign as a flow chart: mock-ups shown, waiting for a choice. With it: Naval Ship units,
+      and Installation actors dropped into Installation units.
 - [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
 - [ ] ProtoMechs: frenzy attack, points of five, magnetic clamps, glider altitude; an armor-piercing
       critical check from AP ammunition.

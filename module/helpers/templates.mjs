@@ -27,6 +27,10 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/actor/actor-battle_armor-sheet.hbs",
     "systems/mech-foundry/templates/actor/actor-infantry-sheet.hbs",
     "systems/mech-foundry/templates/actor/actor-installation-sheet.hbs",
+    "systems/mech-foundry/templates/actor/parts/location-supplies.hbs",
+    "systems/mech-foundry/templates/actor/parts/location-personnel.hbs",
+    "systems/mech-foundry/templates/actor/parts/location-people.hbs",
+    "systems/mech-foundry/templates/apps/transfer.hbs",
 
     // Item sheets
     "systems/mech-foundry/templates/item/item-skill-sheet.hbs",

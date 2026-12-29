@@ -40,6 +40,7 @@
   <nav class="sheet-tabs tabs" data-group="primary">
     <a class="item" data-tab="locations">Locations</a>
     <a class="item" data-tab="logistics">Logistics</a>
+    <a class="item" data-tab="personnel">Personnel</a>
     <a class="item" data-tab="status">Status</a>
     <a class="item" data-tab="mtoe">MTOE</a>
     <a class="item" data-tab="assets">Assets</a>
@@ -59,10 +60,10 @@
             <span class="pool-count"><span class="pool-free">{{this.available}}</span> free / <span class="pool-assigned">{{this.assigned}}</span> assigned</span>
           </div>
           {{/each}}
-          <span class="pool-hint">Totals on the Status tab</span>
+          <span class="pool-hint">By location on the Personnel tab</span>
         </div>
 
-        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship or Installation actor here to add it as a location.</p>
+        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship, Small Craft or Installation actor here to add it as a location.</p>
 
         {{#each locations}}
         <div class="location-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
@@ -88,6 +89,14 @@
 
           {{#if this.expanded}}
           <div class="location-body">
+            {{#if this.exists}}
+            <div class="loc-aboard">
+              <span class="loc-aboard-title">People here</span>
+              {{#each this.aboard}}<span class="sum-chip {{#if this.short}}short{{/if}}">{{this.label}} <strong>{{this.here}}</strong> {{#if this.short}}(more assigned){{else}}({{this.free}} free){{/if}}</span>{{/each}}
+              {{#unless this.aboard.length}}<span class="logi-note">Nobody yet. Enter them on its sheet, or transfer them from the reserve.</span>{{/unless}}
+              <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet</button>
+            </div>
+            {{/if}}
             <div class="dept-block-header">
               <span><i class="fas fa-sitemap"></i> Departments</span>
               <span class="dept-block-note">Defined on the vessel sheet · assign crew here</span>
@@ -104,7 +113,7 @@
                 </div>
                 <input type="number" class="dept-xp xp-input" min="0" data-loc-id="{{../id}}" data-dept-id="{{this.id}}" value="{{this.xp}}" title="Total XP" {{#unless ../../editable}}disabled{{/unless}} />
 
-                <span class="staff-badge {{#if this.staffWarn}}warn{{/if}}" title="{{this.penaltyLabel}}">{{this.staffPct}}%{{this.staffSuffix}}</span>
+                <span class="staff-level {{#if this.staffNote}}warn{{/if}}">{{this.staffPct}}% staffed{{#if this.staffNote}} · {{this.staffNote}}{{/if}}</span>
                 {{#if ../../editable}}<button type="button" class="dept-roll" data-loc-id="{{../id}}" data-dept-id="{{this.id}}"
                         title="{{#if this.canRoll}}Roll a department task{{else}}Below 50% staffing — cannot roll{{/if}}"
                         {{#unless this.canRoll}}disabled{{/unless}}><i class="fas fa-dice"></i></button>{{/if}}
@@ -140,7 +149,7 @@
         {{/each}}
 
         {{#unless locations.length}}
-        <p class="empty-notice">No locations. Drag a Naval Ship or Installation actor here.</p>
+        <p class="empty-notice">No locations. Drag a Naval Ship, Small Craft or Installation actor here.</p>
         {{/unless}}
       </div>
     </div>
@@ -152,7 +161,7 @@
         {{!-- Company-wide summary (read-only) --}}
         <div class="items-header logi-summary-head">
           <h3><i class="fas fa-boxes-stacked"></i> Total Supplies — all locations</h3>
-          {{#if editable}}<button type="button" class="transfer-supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+          {{#if editable}}<button type="button" class="open-transfer" data-kind="supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
         </div>
         <div class="logi-summary">
           <div class="logi-sum-group">
@@ -173,7 +182,8 @@
           {{/if}}
         </div>
 
-        {{!-- Per-location cargo (expandable) --}}
+        {{!-- Per-location cargo (expandable; edited on the location's own sheet) --}}
+        <p class="logi-note">Supplies are kept at each location. Open its sheet to change them, or transfer them between locations.</p>
         {{#each logiLocations}}
         <div class="logi-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
           <div class="logi-card-head logi-toggle" data-loc-id="{{this.id}}">
@@ -181,67 +191,34 @@
             <img src="{{this.img}}" width="24" height="24" />
             <span class="location-name">{{this.name}}</span>
             <span class="location-type">{{this.typeLabel}}</span>
-            <span class="logi-cap {{#if this.full}}full{{/if}}"><i class="fas fa-weight-hanging"></i> {{this.used}} / {{this.capacity}} t</span>
+            <span class="logi-cap {{#if this.supplies.full}}full{{/if}}"><i class="fas fa-weight-hanging"></i> {{this.supplies.used}} / {{this.supplies.capacity}} t</span>
+            {{#if this.canEdit}}<button type="button" class="open-transfer" data-kind="supplies" data-actor-id="{{this.actorId}}"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
           </div>
 
           {{#if this.expanded}}
           <div class="logi-card-body">
-            {{#if ../editable}}{{#unless this.canEdit}}<p class="logi-note">You need ownership of {{this.name}} to change its supplies.</p>{{/unless}}{{/if}}
-            {{#if this.full}}<p class="logi-note warn">Cargo full — free space or add cargo bays on the vessel to store more.</p>{{/if}}
-
+            {{#if this.ship.length}}
             <h4 class="category-title">Ship Supplies</h4>
-            <div class="supply-grid">
-              {{#each this.ship}}
-              <div class="supply-cell">
-                <label>{{this.label}}</label>
-                <input type="number" min="0" class="cargo-ship" data-actor-id="{{../actorId}}" data-group="ship" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../canEdit}}disabled{{/unless}} />
-              </div>
-              {{/each}}
+            <div class="ship-manifest">
+              {{#each this.ship}}<div class="manifest-cell"><span class="mf-label">{{this.label}}</span><span class="mf-val">{{this.value}} t</span></div>{{/each}}
             </div>
-
-            <div class="ammo-block">
-              <div class="ammo-block-head">
-                <span><i class="fas fa-box"></i> Ship Ammo</span>
-                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
-              </div>
-              {{#each this.shipAmmo}}
-              <div class="ammo-row">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
-                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-              </div>
-              {{/each}}
-            </div>
-
-            <h4 class="category-title">Ground Forces Supplies</h4>
+            {{/if}}
             {{#each this.ground}}
-            <div class="ground-group">
-              <span class="ground-group-title">{{this.label}}</span>
-              <div class="supply-grid">
-                {{#each this.fields}}
-                <div class="supply-cell">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" class="cargo-ground" data-actor-id="{{../../actorId}}" data-group="ground" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../../canEdit}}disabled{{/unless}} />
-                </div>
-                {{/each}}
-              </div>
+            <h4 class="category-title">Ground Forces: {{this.label}}</h4>
+            <div class="ship-manifest">
+              {{#each this.fields}}<div class="manifest-cell"><span class="mf-label">{{this.label}}</span><span class="mf-val">{{this.value}} t</span></div>{{/each}}
             </div>
             {{/each}}
-
-            <div class="ammo-block">
-              <div class="ammo-block-head">
-                <span><i class="fas fa-box"></i> Ground Ammo</span>
-                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
-              </div>
-              {{#each this.groundAmmo}}
-              <div class="ammo-row wide">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="usedBy" value="{{this.usedBy}}" placeholder="Used by (unit)" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
-                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-              </div>
-              {{/each}}
-            </div>
+            {{#if this.shipAmmo.length}}
+            <h4 class="category-title">Ship Ammo</h4>
+            <div class="manifest-ammo">{{#each this.shipAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
+            {{/if}}
+            {{#if this.groundAmmo.length}}
+            <h4 class="category-title">Ground Ammo</h4>
+            <div class="manifest-ammo">{{#each this.groundAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}}{{#if this.usedBy}} <em>({{this.usedBy}})</em>{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
+            {{/if}}
+            {{#unless this.supplies.used}}<p class="empty-notice small">Nothing in store.</p>{{/unless}}
+            <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet to edit</button>
 
             {{#if this.ammoNeeds.length}}
             <div class="ammo-needs">
@@ -256,9 +233,64 @@
           {{/if}}
         </div>
         {{/each}}
-        {{#unless hasLogiLocations}}
-        <p class="empty-notice">No locations yet. Add ships/installations on the Locations tab — supplies live in their cargo bays.</p>
+        {{#unless logiLocations.length}}
+        <p class="empty-notice">No locations yet. Add ships, small craft or installations on the Locations tab.</p>
         {{/unless}}
+      </div>
+    </div>
+
+    {{!-- ==================== PERSONNEL TAB ==================== --}}
+    <div class="tab" data-tab="personnel" data-group="primary">
+      <div class="tab-content">
+        <div class="items-header logi-summary-head">
+          <h3><i class="fas fa-users"></i> Personnel — {{totalPersonnel}} people, {{assignedPersonnel}} assigned</h3>
+          {{#if editable}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+        </div>
+        <p class="logi-note">People are kept at each location and entered on its sheet. The reserve is everyone who isn't at one, such as new hires: enter them here, then transfer them.</p>
+        {{#if unposted}}
+        <div class="personnel-notice">
+          <span>{{unposted}} people in the reserve are assigned to a department or unit at a location.</span>
+          <button type="button" class="post-personnel">Send them there</button>
+        </div>
+        {{/if}}
+        <div class="personnel-scroll">
+          <table class="personnel-table">
+            <thead>
+              <tr>
+                <th class="p-type">Type</th>
+                {{#each personnelPlaces}}
+                <th class="p-place"><a class="location-open" data-actor-id="{{this.actorId}}" title="Open sheet">{{this.name}}</a>
+                  {{#if this.canTransfer}}<button type="button" class="open-transfer icon" data-kind="personnel" data-actor-id="{{this.actorId}}" title="Transfer from {{this.name}}" aria-label="Transfer from {{this.name}}"><i class="fas fa-right-left"></i></button>{{/if}}</th>
+                {{/each}}
+                <th>Reserve</th><th>Total</th><th>Assigned</th><th>Free</th><th>Salary</th>
+              </tr>
+            </thead>
+            {{#each personnelGroups}}
+            <tbody>
+              <tr class="p-group"><td colspan="{{../personnelColumns}}">{{this.label}}</td></tr>
+              {{#each this.rows}}
+              <tr>
+                <td class="p-type">{{this.label}}</td>
+                {{#each this.cells}}
+                {{#if this.reserve}}
+                <td class="{{#if this.short}}short{{/if}}"><input type="number" min="0" name="system.personnel.{{../key}}" value="{{this.value}}" aria-label="{{../label}} in reserve" {{#unless ../../../editable}}disabled{{/unless}} /></td>
+                {{else}}
+                <td class="{{#if this.short}}short{{/if}}" title="{{this.posted}} assigned here">{{this.value}}{{#if this.short}}<small>{{this.posted}} assigned</small>{{/if}}</td>
+                {{/if}}
+                {{/each}}
+                <td>{{this.total}}</td><td>{{this.assigned}}</td>
+                <td class="{{#if this.over}}short{{/if}}">{{this.available}}</td>
+                <td>{{numberFormat this.salary}}</td>
+              </tr>
+              {{/each}}
+            </tbody>
+            {{/each}}
+            <tfoot>
+              <tr><td class="p-type">Total</td>{{#each personnelPlaces}}<td>{{this.total}}</td>{{/each}}<td>{{reserveTotal}}</td><td>{{totalPersonnel}}</td><td>{{assignedPersonnel}}</td><td></td><td>{{numberFormat monthlyExpenses}}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="logi-note">Salaries are C-Bills per person per month; the bottom figure is the monthly bill. A red number means more people are assigned there than are present.</p>
       </div>
     </div>
 
@@ -273,35 +305,6 @@
             <div class="status-item"><label>MTOE Units</label><span>{{unitBoxCount}}</span></div>
             <div class="status-item"><label>Available Funds</label><span>{{numberFormat system.cbills}} C-Bills</span></div>
             <div class="status-item"><label>Monthly Salaries</label><span>{{numberFormat monthlyExpenses}} C-Bills</span></div>
-          </div>
-
-          {{!-- Personnel pool editor --}}
-          <div class="pool-editor">
-            <h3><i class="fas fa-users"></i> Personnel Pools</h3>
-            <div class="pool-editor-group">
-              <h4 class="category-title">Ship's Company</h4>
-              <div class="pool-grid">
-                {{#each crewPools}}
-                <div class="pool-edit-cell {{#if this.over}}over{{/if}}">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.total}}" {{#unless ../editable}}disabled{{/unless}} />
-                  <span class="pool-sub"><span class="pool-assigned">{{this.assigned}}</span> assigned · <span class="pool-free">{{this.available}}</span> free · {{numberFormat this.salary}} C-Bills ea.</span>
-                </div>
-                {{/each}}
-              </div>
-            </div>
-            <div class="pool-editor-group">
-              <h4 class="category-title">Embarked Personnel</h4>
-              <div class="pool-grid">
-                {{#each troopPools}}
-                <div class="pool-edit-cell {{#if this.over}}over{{/if}}">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.total}}" {{#unless ../editable}}disabled{{/unless}} />
-                  <span class="pool-sub"><span class="pool-assigned">{{this.assigned}}</span> assigned · <span class="pool-free">{{this.available}}</span> free · {{numberFormat this.salary}} C-Bills ea.</span>
-                </div>
-                {{/each}}
-              </div>
-            </div>
           </div>
 
           {{!-- Medical status framework --}}
@@ -357,7 +360,7 @@
             <span class="pool-count"><span class="pool-free">{{this.available}}</span> free / <span class="pool-assigned">{{this.assigned}}</span> assigned</span>
           </div>
           {{/each}}
-          <span class="pool-hint">Totals on the Status tab</span>
+          <span class="pool-hint">By location on the Personnel tab</span>
         </div>
 
         {{#if editable}}

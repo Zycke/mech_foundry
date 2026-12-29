@@ -1,7 +1,7 @@
 /**
  * Writes that several clients may make at the same moment.
  *
- * An actor's C-bills, a company's ledger and a ship's cargo are read, changed
+ * An actor's C-bills, a company's ledger, cargo and personnel are read, changed
  * and written back, so two people doing that at once would overwrite each
  * other. These operations run one at a time on the active GM's client (through
  * the GM relay), which reads the current values itself. With no GM online, or
@@ -10,7 +10,7 @@
  * Each operation re-checks that the requesting user owns the actors involved.
  */
 import { registerRelayHandler, relayRequest } from "./gm-relay.mjs";
-import { cargoTransferPlan } from "./cargo.mjs";
+import { companyLocations, postingPlan, transferPlan } from "./locations.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
 const VALID_MS = 8000;
@@ -31,7 +31,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, cargoTransfer: applyCargoTransfer };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, postPersonnel: applyPosting };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -66,10 +66,22 @@ export function deleteLedgerEntry(company, id) {
   return perform('ledgerDelete', { uuid: company.uuid, id });
 }
 
-/** Move supplies between two locations. `supply` is { group, key } or, for ammo, { group, name }. */
-export function transferCargo(company, from, to, supply, amount) {
-  return perform('cargoTransfer', { uuid: company.uuid, from: from.uuid, to: to.uuid, supply, amount });
+/**
+ * Move supplies, people and MTOE units between two places of a company: its
+ * locations, or the company itself (its reserve). `what`: see transferPlan.
+ * `quiet` posts no chat message.
+ */
+export function transfer(company, from, to, what, { quiet = false } = {}) {
+  return perform('transfer', { uuid: company.uuid, from: from.uuid, to: to.uuid, what, quiet });
 }
+
+/** Send the company's reserve people to the locations where their posts are. */
+export function postPersonnel(company) {
+  return perform('postPersonnel', { uuid: company.uuid });
+}
+
+/** Run `fn` after the edits this client still has under way on any of the actors. */
+const afterEdits = (actors, fn) => [...new Set(actors)].reduceRight((next, actor) => () => inTurn(actor, next), fn)();
 
 async function ownedActor(uuid, user) {
   const actor = await fromUuid(uuid);
@@ -100,28 +112,38 @@ async function applyLedgerDelete({ uuid, id }, user) {
   if (ledger.some(e => e.id === id)) await company.update({ 'system.financialLedger': ledger.filter(e => e.id !== id) });
 }
 
-async function applyCargoTransfer({ uuid, from, to, supply, amount }, user) {
+async function applyTransfer({ uuid, from, to, what, quiet }, user) {
   const company = await ownedActor(uuid, user);
   const source = await ownedActor(from, user);
   const dest = await ownedActor(to, user);
-  // After any cargo edit this client still has under way on either ship.
-  const plan = await inTurn(source, () => inTurn(dest, async () => {
-    const p = cargoTransferPlan(source, dest, supply, amount);
-    if (!p.moved) throw new Error("Nothing transferred (source empty or destination full).");
-    // One request for both ships, so the cargo can't leave one without reaching the other.
-    await Actor.updateDocuments(p.updates);
-    return p;
-  }));
-  const esc = foundry.utils.escapeHTML;
+  const places = [company, ...companyLocations(company)];
+  if (company.type !== "company" || !places.includes(source) || !places.includes(dest)) throw new Error("Both places must belong to the company.");
+  const { moved } = await afterEdits([source, dest, company], async () => {
+    const plan = transferPlan(company, source, dest, what);
+    if (plan.error) throw new Error(plan.error);
+    // One request for all of them, so nothing can leave one place without reaching the other.
+    await Actor.updateDocuments(plan.updates);
+    return plan;
+  });
+  if (quiet) return;
+  const esc = foundry.utils.escapeHTML, name = (a) => esc(a === company ? `${a.name} (reserve)` : a.name);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: company }),
     content: `<div class="mech-foundry chat-card">
-        <h3>Supply Transfer — ${esc(plan.label)}</h3>
+        <h3>Transfer</h3>
         <div class="roll-details">
-          <div>Moved <strong>${plan.moved} t</strong> from <strong>${esc(source.name)}</strong> to <strong>${esc(dest.name)}</strong></div>
-          <div>${esc(source.name)}: ${plan.fromBefore} → ${plan.fromBefore - plan.moved}</div>
-          <div>${esc(dest.name)}: ${plan.toBefore} → ${plan.toBefore + plan.moved}</div>
+          <div><strong>${name(source)}</strong> → <strong>${name(dest)}</strong></div>
+          ${moved.map(m => `<div>${esc(m)}</div>`).join('')}
         </div>
       </div>`
+  });
+}
+
+async function applyPosting({ uuid }, user) {
+  const company = await ownedActor(uuid, user);
+  const places = companyLocations(company).filter(l => l.testUserPermission(user, "OWNER"));
+  await afterEdits([company, ...places], async () => {
+    const { updates } = postingPlan(company, places);
+    if (updates.length) await Actor.updateDocuments(updates);
   });
 }

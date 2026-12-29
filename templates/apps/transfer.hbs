@@ -1,0 +1,59 @@
+{{!-- Move supplies, people and units between a company's locations (apps/transfer.mjs). --}}
+<div class="tr-content">
+  {{#if companies}}
+  <label class="tr-company">Company
+    <select name="company">{{#each companies}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+  </label>
+  {{/if}}
+  <div class="tr-route">
+    <label>From
+      <select name="from">{{#each from}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+    </label>
+    <button type="button" class="tr-swap" data-action="swap" title="Swap From and To" aria-label="Swap From and To"><i class="fas fa-right-left"></i></button>
+    <label>To
+      <select name="to">{{#each to}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+    </label>
+  </div>
+
+  <nav class="tr-tabs">
+    {{#each tabs}}<button type="button" class="{{#if active}}active{{/if}}" data-action="selectTab" data-tab="{{id}}"><i class="fas {{icon}}"></i> {{label}}{{#if picked}} <span class="tr-count">{{picked}}</span>{{/if}}</button>{{/each}}
+  </nav>
+
+  <div class="tr-list">
+    {{#if (eq tab "supplies")}}
+      {{#if suppliesNote}}<p class="tr-note">{{suppliesNote}}</p>
+      {{else}}
+      <p class="tr-note">Destination: {{room}}</p>
+      {{#each supplies}}
+      <div class="tr-row">
+        <span class="tr-name">{{label}}</span><span class="tr-here">{{tons}} t</span>
+        <input type="number" class="tr-amount" data-kind="cargo" data-key="{{id}}" min="0" max="{{tons}}" value="{{picked}}" placeholder="0" aria-label="Tons of {{label}} to move" />
+        <button type="button" data-action="takeAll">All</button>
+      </div>
+      {{else}}<p class="tr-note">No supplies here.</p>{{/each}}
+      {{/if}}
+    {{else if (eq tab "personnel")}}
+      <p class="tr-note">People in a department or MTOE unit keep their post. Units take their own people along.</p>
+      {{#each personnel}}
+      <div class="tr-row">
+        <span class="tr-name">{{label}}</span><span class="tr-here" title="{{here}} here, {{posted}} assigned">{{free}} free of {{here}}</span>
+        <input type="number" class="tr-amount" data-kind="people" data-key="{{key}}" min="0" max="{{free}}" value="{{picked}}" placeholder="0" aria-label="{{label}} to move" {{#unless free}}disabled{{/unless}} />
+        <button type="button" data-action="takeAll" {{#unless free}}disabled{{/unless}}>All</button>
+      </div>
+      {{else}}<p class="tr-note">Nobody here.</p>{{/each}}
+    {{else}}
+      {{#each units}}
+      <label class="tr-row unit" style="--depth:{{depth}}">
+        <input type="checkbox" class="tr-unit" data-unit-id="{{id}}" {{#if picked}}checked{{/if}} />
+        <span class="tr-name">{{name}} <small>{{type}}</small></span>
+        <span class="tr-here">{{crew}} crew · {{vehicles}} vehicles</span>
+      </label>
+      {{else}}<p class="tr-note">No MTOE units are based here.</p>{{/each}}
+    {{/if}}
+  </div>
+
+  <footer class="tr-footer">
+    <span class="tr-summary" role="status"></span>
+    <button type="button" data-action="transfer"><i class="fas fa-right-left"></i> Transfer</button>
+  </footer>
+</div>

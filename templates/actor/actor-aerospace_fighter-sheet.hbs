@@ -24,6 +24,10 @@
   <nav class="sheet-tabs">
     <a class="item" data-tab="status"><i class="fas fa-heart-pulse"></i> Status</a>
     <a class="item" data-tab="combat"><i class="fas fa-crosshairs"></i> Combat</a>
+    {{#if location}}
+    <a class="item" data-tab="logistics"><i class="fas fa-boxes-stacked"></i> Cargo</a>
+    <a class="item" data-tab="personnel"><i class="fas fa-users"></i> People</a>
+    {{/if}}
     <a class="item" data-tab="details"><i class="fas fa-book"></i> Details</a>
   </nav>
 
@@ -156,6 +160,16 @@
         {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}
       </div>
     </div>
+
+    {{#if location}}
+    {{!-- ===================== CARGO AND PEOPLE (small craft) ===================== --}}
+    <div class="tab" data-tab="logistics">
+      {{> "systems/mech-foundry/templates/actor/parts/location-supplies.hbs" s=location.supplies canTransfer=location.canTransfer editable=editable capacityField=true capacityValue=system.cargoCapacity capacityHint="0"}}
+    </div>
+    <div class="tab" data-tab="personnel">
+      {{> "systems/mech-foundry/templates/actor/parts/location-personnel.hbs" l=location editable=editable}}
+    </div>
+    {{/if}}
 
     {{!-- ===================== DETAILS ===================== --}}
     <div class="tab" data-tab="details">
