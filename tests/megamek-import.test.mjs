@@ -441,7 +441,8 @@ ok(eq(ss.weapons.map(row), [
   ['leftRear', 'Medium Laser', '3', '5', '', '', '', '']
 ]), 'one row per weapon bay, with its heat and attack values; rear bays in the rear arc');
 ok(eq(ss.bays.map(x => [x.name, x.components.length, x.components[0].type]), [["'Mech Bay (2 doors)", 4, 'mechCubicle'], ['Fighter Bay (1 door)', 2, 'aeroCubicle'], ['Battle Armor Bay (1 door)', 1, 'baSquadBay'], ['Infantry Bay, foot', 2, 'infantryCompartment'], ['Cargo Bay (1 door)', 1, 'cargo']]), 'transport bays become cubicles and cargo holds');
-ok(ss.bays[2].components[0].squadSize === 6 && ss.bays[4].components[0].tonnage === 101.5 && /12 crew/.test(ss.biography), 'ComStar squads of six; cargo tonnage; quarters in the notes');
+ok(ss.bays[2].components[0].squadSize === 6 && ss.bays[4].components[0].tonnage === 0 && /12 crew/.test(ss.biography), 'ComStar squads of six; the main hold takes what is left; quarters in the notes');
+ok(eq([ss.baySpace.tons, ss.quarters > 0], [4 * 150 + 2 * 150 + 12 + 2 * 5 + 101.5, true]), 'space for bays: the cubicles and the cargo in the file');
 ok(eq(ss.departments.map(d => [d.type, d.requiredPrimary, d.requiredOfficers]), [['gunnery', 5, 0], ['engineering', 12, 3]]) && ss.complement.escapePods === 4, 'crew split between departments');
 
 const WARSHIP = SHIP.replace('Dropship', 'Warship').replace('<armor>\n120\n100\n90\n80\n', '<armor>\n10\n20\n30\n40\n50\n60\n').replace('3600', '500000')

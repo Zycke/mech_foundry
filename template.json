@@ -362,7 +362,12 @@
         "mechPilots": 0,
         "vehicleCrew": 0,
         "installationCrew": 0
-      }
+      },
+      "baySpace": {
+        "tons": null,
+        "auto": false
+      },
+      "quarters": null
     },
     "mech": {
       "biography": "",

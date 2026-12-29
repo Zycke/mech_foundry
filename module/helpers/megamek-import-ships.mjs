@@ -7,6 +7,7 @@
  * integrity and fuel use follow MegaMek (WeaponType, Jumpship / Warship,
  * MissileBayWeaponHandler).
  */
+import { componentTons, openLargestHold } from './ship-tonnage.mjs';
 import { blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid } from './megamek-import.mjs';
 
 const num = (v) => Number(v) || 0;
@@ -104,7 +105,7 @@ const TRANSPORT = {
   mekbay: { name: "'Mech Bay", each: 'mechCubicle' }, mechbay: { name: "'Mech Bay", each: 'mechCubicle' },
   asfbay: { name: 'Fighter Bay', each: 'aeroCubicle' }, smallcraftbay: { name: 'Small Craft Bay', each: 'smallCraftCubicle' },
   lightvehiclebay: { name: 'Light Vehicle Bay', each: 'lightVeeCubicle' }, heavyvehiclebay: { name: 'Heavy Vehicle Bay', each: 'heavyVeeCubicle' },
-  superheavyvehiclebay: { name: 'Superheavy Vehicle Bay', each: 'heavyVeeCubicle' },
+  superheavyvehiclebay: { name: 'Superheavy Vehicle Bay', each: 'superVeeCubicle' },
   battlearmorbay: { name: 'Battle Armor Bay', each: 'baSquadBay' }, infantrybay: { name: 'Infantry Bay', each: 'infantryCompartment' },
   protomekbay: { name: 'ProtoMech Bay', each: 'protoCubicle', per: 5 },
   cargobay: { name: 'Cargo Bay', cargo: true }, liquidcargobay: { name: 'Liquid Cargo Bay', cargo: true },
@@ -118,9 +119,9 @@ const QUARTERS = {
   '1stclassquarters': ['first class', 10], '2ndclassquarters': ['second class', 7], crewquarters: ['crew', 7], steeragequarters: ['steerage', 5]
 };
 
-/** The <transporters> block → { bays, fighters, collars, quarters: [text], unknown: [text] }. */
+/** The <transporters> block → { bays, fighters, collars, quarters: [text], quarterTons, space, unknown: [text] }. */
 function readTransporters(lines, clan) {
-  const out = { bays: [], fighters: 0, collars: 0, quarters: [], unknown: [] };
+  const out = { bays: [], fighters: 0, collars: 0, quarters: [], quarterTons: 0, unknown: [] };
   for (const raw of lines) {
     const line = raw.toLowerCase().replace(/:omni$/, '').replace(/^arts/, '');
     const [kind, size = '0', doors = '0', ...rest] = line.split(':');
@@ -128,7 +129,7 @@ function readTransporters(lines, clan) {
     const n = num(size);
     if (kind === 'dockingcollar') { out.collars++; continue; }
     const quarters = QUARTERS[kind];
-    if (quarters) { const people = Math.floor(n / quarters[1]); if (people) out.quarters.push(`${people} ${quarters[0]}`); continue; }
+    if (quarters) { out.quarterTons += n; const people = Math.floor(n / quarters[1]); if (people) out.quarters.push(`${people} ${quarters[0]}`); continue; }
     const t = TRANSPORT[kind];
     if (!t) { out.unknown.push(raw); continue; }
     const bay = { id: rid(), name: t.name + (num(doors) ? ` (${plural(num(doors), 'door')})` : ''), components: [] };
@@ -136,13 +137,16 @@ function readTransporters(lines, clan) {
     if (t.each) {
       // Battle armor bits: 1 = ComStar squads of six, 2 = Clan points of five (MegaMek ParsedBayInfo).
       const squadSize = kind === 'battlearmorbay' ? (num(bits) & 1 ? 6 : num(bits) & 2 || clan ? 5 : 4) : 0;
-      for (let i = 0; i < Math.round(n * (t.per ?? 1)); i++) add(t.each, squadSize ? { squadSize } : {});
+      for (let i = 0; i < Math.round(n * (t.per ?? 1)); i++) add(t.each, { ...(squadSize ? { squadSize } : {}), ...(platoon ? { platoon } : {}) });
       if (t.each === 'aeroCubicle') out.fighters += Math.round(n);
       if (platoon) bay.name += `, ${platoon}`;
     } else if (t.cargo) add('cargo', { tonnage: n });
     else if (t.tons) bay.name += `, ${n.toLocaleString('en-US')} t`;
     out.bays.push(bay);
   }
+  // The bays' tonnage: with cubicles added or taken away, the main cargo hold takes up the difference.
+  out.space = out.bays.flatMap(b => b.components).reduce((t, c) => t + (c.type === 'cargo' ? c.tonnage : componentTons(c, clan)), 0);
+  openLargestHold(out.bays);
   return out;
 }
 
@@ -229,7 +233,7 @@ export function parseShip(b, warnings) {
         marines: num(first(b, 'marines')), battleArmor: num(first(b, 'battlearmor')),
         lifeBoats: num(first(b, 'life_boat')), escapePods: num(first(b, 'escape_pod'))
       },
-      weapons, bays: transport.bays, departments, biography: bio
+      weapons, bays: transport.bays, baySpace: { tons: transport.space, auto: false }, quarters: transport.quarterTons || null, departments, biography: bio
     }
   };
 }

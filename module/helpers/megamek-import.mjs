@@ -32,13 +32,13 @@ function catalog() {
   if (CATALOG) return CATALOG;
   const weapons = new Map(), ammo = new Map();
   const add = (map, key, obj) => { const k = norm(key); if (!map.has(k)) map.set(k, []); map.get(k).push(obj); };
-  for (const [name, keys, heat, damage, cluster, min, s, m, l, e, family, inf, flags, slots, aeroRange, toHit, av] of WEAPON_ROWS) {
-    const w = { name, heat, damage, cluster, min, s, m, l, e, family, inf, slots: slots || 1, aeroRange, toHit: toHit || 0, av, capital: flags.includes('cap'),
+  for (const [name, keys, heat, damage, cluster, min, s, m, l, e, family, inf, flags, slots, aeroRange, toHit, av, tons] of WEAPON_ROWS) {
+    const w = { name, heat, damage, cluster, min, s, m, l, e, family, inf, slots: slots || 1, aeroRange, toHit: toHit || 0, av, tons, capital: flags.includes('cap'),
       streak: flags.includes('st'), ba: flags.includes('ba'), oneShot: flags.includes('os'), clan: flags.includes('cl') };
     for (const k of keys.split('|')) add(weapons, k, w);
   }
-  for (const [name, shortName, keys, shots, rack, family, clan] of AMMO_ROWS) {
-    const a = { name, shortName, shots, rack, family, clan: !!clan };
+  for (const [name, shortName, keys, shots, rack, family, clan, tons] of AMMO_ROWS) {
+    const a = { name, shortName, shots, rack, family, clan: !!clan, tons };
     for (const k of keys.split('|')) add(ammo, k, a);
   }
   CATALOG = { weapons, ammo };

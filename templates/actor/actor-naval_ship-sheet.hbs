@@ -184,22 +184,38 @@
           <h3>Bays &amp; Cubicles</h3>
           {{#if editable}}<button type="button" class="add-bay"><i class="fas fa-plus"></i> Add Bay</button>{{/if}}
         </div>
-        <div class="cargo-readout">
-          <span>Cargo capacity: <strong>{{cargoCapacity}}</strong> t</span>
-          <span>Used: <strong>{{cargoUsed}}</strong> t</span>
-          <span>Free: <strong>{{cargoFree}}</strong> t</span>
-          <span class="logi-note">Capacity = total tonnage of the Cargo holds added to the bays below. Supplies (1 t each) are managed from the company Logistics tab.</span>
+        <div class="cargo-readout bay-space-row {{#if bayPlan.over}}over{{/if}}">
+          <label title="Blank: worked out from the ship's sheet, as shown below">Space for bays (t)
+            <input type="number" min="0" step="any" class="bay-space" value="{{bayPlan.typed}}" placeholder="{{bayPlan.estimate}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <span>Cubicles: <strong>{{bayPlan.cubicles}}</strong> t</span>
+          <span>Cargo: <strong>{{bayPlan.cargo}}</strong> t</span>
+          <span class="{{#if bayPlan.overloaded}}short{{/if}}">Loaded: <strong>{{bayPlan.loaded}}</strong> t</span>
+          <span>Free: <strong>{{bayPlan.free}}</strong> t</span>
+          {{#if editable}}{{#unless bayPlan.estimated}}<button type="button" class="bay-space-auto" title="Work the space out from the ship's sheet instead">Use unused tonnage ({{bayPlan.estimate}} t)</button>{{/unless}}{{/if}}
         </div>
+        {{#if bayPlan.over}}<p class="bay-warning">The bays are {{bayPlan.over}} t over the space for them. Remove some, make a cargo hold smaller, or raise the space.</p>{{/if}}
+        <details class="bay-sums">
+          <summary>{{#if bayPlan.estimated}}Unused tonnage: how it is worked out{{else}}What the ship's sheet leaves unused: {{bayPlan.estimate}} t{{/if}}</summary>
+          <table>
+            <tbody>
+              <tr><td>Ship tonnage</td><td>{{bayPlan.tonnage}}</td></tr>
+              {{#each bayPlan.masses}}<tr><td>{{this.label}}</td><td>−{{this.tons}}</td></tr>{{/each}}
+              <tr class="sum"><td>Unused: space for bays and cargo</td><td>{{bayPlan.estimate}}</td></tr>
+            </tbody>
+          </table>
+          <label>Quarters (t) <input type="number" min="0" name="system.quarters" value="{{bayPlan.quarters}}" placeholder="{{bayPlan.quartersHint}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <p class="logi-note">Worked out from the Vessel, Weapons and Crew tabs with the construction rules, for standard armor.{{#if bayPlan.unknown.length}} Weapons not recognised, so counted as 0 t: {{#each bayPlan.unknown}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}} If the record sheet gives the bay and cargo tonnage, enter their total above.</p>
+        </details>
 
         {{#each bays}}
         <div class="bay-panel" data-bay-id="{{this.id}}">
           <div class="bay-panel-head">
             <input type="text" class="bay-name" data-bay-id="{{this.id}}" value="{{this.name}}" placeholder="Bay name" {{#unless ../editable}}disabled{{/unless}} />
-            <span class="bay-count">{{this.components.length}} slot{{#unless (eq this.components.length 1)}}s{{/unless}}</span>
+            <span class="bay-count">{{this.components.length}} slot{{#unless (eq this.components.length 1)}}s{{/unless}} · {{this.tons}} t</span>
             {{#if ../editable}}
             <select class="add-component" data-bay-id="{{this.id}}" title="Add a cubicle or cargo hold">
               <option value="">+ Add…</option>
-              {{#each ../bayComponentTypes}}<option value="{{this.key}}">{{this.label}}</option>{{/each}}
+              {{#each ../bayComponentTypes}}<option value="{{this.key}}">{{this.label}}{{#if this.tons}} ({{this.tons}} t){{/if}}</option>{{/each}}
             </select>
             <a class="remove-bay" data-bay-id="{{this.id}}" title="Remove Bay"><i class="fas fa-trash"></i></a>
             {{/if}}
@@ -208,7 +224,7 @@
           {{#if ../editable}}
           <div class="bay-quick-add">
             {{#each ../bayComponentTypes}}
-            <button type="button" class="quick-add-component" data-bay-id="{{../id}}" data-type="{{this.key}}" title="Add {{this.label}}"><i class="fas fa-plus"></i> {{this.label}}</button>
+            <button type="button" class="quick-add-component" data-bay-id="{{../id}}" data-type="{{this.key}}" title="Add {{this.label}}"><i class="fas fa-plus"></i> {{this.label}}{{#if this.tons}} <small>{{this.tons}} t</small>{{/if}}</button>
             {{/each}}
           </div>
           {{/if}}
@@ -234,8 +250,10 @@
                     {{/if}}
                   {{/if}}
                   {{#if this.hasSquadSize}}<span class="bt-inline">Squad <input type="number" min="0" class="component-squad" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="squadSize" value="{{this.squadSize}}" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
-                  {{#if this.hasTonnage}}<span class="bt-inline">Tonnage <input type="number" min="0" class="component-tonnage" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="tonnage" value="{{this.tonnage}}" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
+                  {{#if this.platoon}}<span class="bt-inline">Platoon <select class="component-platoon" data-bay-id="{{../id}}" data-component-id="{{this.id}}" {{#unless ../../editable}}disabled{{/unless}}>{{#each ../../platoonTypes}}<option value="{{this.key}}" {{#if (eq this.key ../platoon)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></span>{{/if}}
+                  {{#if this.hasTonnage}}<span class="bt-inline">Tonnage <input type="number" min="0" class="component-tonnage" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="tonnage" value="{{this.tonnage}}" placeholder="{{this.rest}}" title="Blank: whatever the cubicles and other holds leave" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
                 </td>
+                <td class="bt-tons">{{#if this.tons}}{{this.tons}} t{{/if}}</td>
                 <td class="bt-remove">{{#if ../../editable}}<a class="remove-component" data-bay-id="{{../id}}" data-component-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}</td>
               </tr>
               {{/each}}

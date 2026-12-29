@@ -6524,3 +6524,19 @@
 .mech-foundry.company-sheet .loadout-armor-field input { width: 180px; margin-left: 4px; }
 .mech-foundry.company-sheet .loadout-row { display: flex; align-items: center; gap: 6px; flex: 1 1 100%; }
 .mech-foundry.company-sheet .loadout-row input { flex: 1 1 0; min-width: 0; }
+
+/* ---- Naval ship: space for bays ----------------------------- */
+.mech-foundry.sheet .bay-space-row input { width: 92px; height: 24px; padding: 2px 5px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
+.mech-foundry.sheet .bay-space-row button { width: auto; height: 24px; margin-left: auto; padding: 0 10px; font-size: 0.9em; line-height: 1; background: var(--mf-panel-2); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; cursor: pointer; }
+.mech-foundry.sheet .bay-space-row button:hover { border-color: var(--mf-amber); }
+.mech-foundry.sheet .bay-space-row .short strong { color: #f0a59d; }
+.mech-foundry.sheet .bay-warning { margin: 0 0 8px; padding: 5px 10px; border-left: 3px solid var(--mf-danger); background: var(--mf-panel); color: #f0a59d; font-size: 0.84em; }
+.mech-foundry.sheet .bay-sums { margin: 0 0 12px; color: var(--mf-ink-dim); font-size: 0.84em; }
+.mech-foundry.sheet .bay-sums summary { cursor: pointer; color: var(--mf-amber); }
+.mech-foundry.sheet .bay-sums table { width: auto; min-width: 320px; margin: 6px 0; border-collapse: collapse; background: none; }
+.mech-foundry.sheet .bay-sums table tbody tr td { padding: 2px 10px 2px 0; text-align: left; border: none; font-size: 1em; background: none; }
+.mech-foundry.sheet .bay-sums table tbody tr td:last-child { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; color: var(--mf-ink); }
+.mech-foundry.sheet .bay-sums table tbody tr.sum td { color: var(--mf-ink); font-weight: 700; border-top: 1px solid var(--mf-steel); }
+.mech-foundry.sheet .bay-sums input { width: 80px; height: 24px; margin-left: 6px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
+.mech-foundry.naval-ship-sheet .bay-table td.bt-tons { width: 64px; text-align: right; color: var(--mf-ink-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mech-foundry.naval-ship-sheet .bay-quick-add small { color: var(--mf-ink-dim); }

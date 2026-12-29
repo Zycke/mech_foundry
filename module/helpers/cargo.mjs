@@ -3,10 +3,11 @@
  * of its locations (ships, installations, small craft), and transfers.
  *
  * Supplies are stored on the location actor (`system.cargoSupplies`) and each
- * unit of supply weighs 1 ton. A ship's cargo capacity is the summed tonnage of
- * its Cargo bay components; used tonnage is the sum of all stored supplies.
+ * unit of supply weighs 1 ton. A ship's cargo capacity is the tonnage its
+ * cubicles leave; used tonnage is the sum of all stored supplies.
  */
 import { unitDestroyed } from "./tw-status.mjs";
+import { componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
 
 /** Ship-supply categories (numeric, tons). */
 export const SHIP_SUPPLY_FIELDS = [
@@ -46,23 +47,6 @@ export const GROUND_SUPPLY_GROUPS = [
 
 export const GROUND_SUPPLY_FIELDS = GROUND_SUPPLY_GROUPS.flatMap(g => g.fields);
 
-/** Bay component types (a bay panel holds any number of these). */
-export const BAY_COMPONENT_TYPES = [
-  { key: 'aeroCubicle', label: 'Aerospace Fighter Cubicle', unitType: 'aerospace_fighter' },
-  { key: 'smallCraftCubicle', label: 'Small Craft Cubicle', unitType: 'small_craft' },
-  { key: 'mechCubicle', label: 'Battlemech Cubicle', unitType: 'mech' },
-  { key: 'heavyVeeCubicle', label: 'Heavy Vehicle Cubicle', unitType: 'ground_vehicle' },
-  { key: 'lightVeeCubicle', label: 'Light Vehicle Cubicle', unitType: 'ground_vehicle' },
-  { key: 'baSquadBay', label: 'Battle Armor Squad Bay', unitType: 'battle_armor', hasSquadSize: true },
-  { key: 'protoCubicle', label: 'ProtoMech Cubicle', unitType: 'protomech' },
-  { key: 'infantryCompartment', label: 'Infantry Compartment', unitType: 'infantry' },
-  { key: 'cargo', label: 'Cargo', hasTonnage: true }
-];
-
-export function bayComponentDef(key) {
-  return BAY_COMPONENT_TYPES.find(t => t.key === key) || null;
-}
-
 /**
  * A location actor's bays as an array. Older ship actors stored `bays` as an
  * object ({bay1, bay2, bay3}); those are treated as no bays until re-saved.
@@ -81,25 +65,44 @@ export function blankCargoSupplies() {
   return { ship, ground, shipAmmo: [], groundAmmo: [] };
 }
 
+const tidy = (v) => Math.round(v * 10) / 10;
+
 /**
- * Total cargo tonnage available on an actor. Naval ships derive it from their
- * Cargo bay components. An installation has the storage entered on its sheet, or
- * no limit when that is blank; a small craft what is entered, else none.
+ * How a ship's tonnage for bays is used. The space is
+ *  - `entered`: the figure on its sheet (`system.baySpace.tons`; imported ships have their file's), or
+ *  - `estimate`: its tonnage less everything else on the sheet (see shipMasses), or
+ *  - `holds`: on a ship from before the space was tracked, its cubicles plus the cargo holds typed in.
+ * Cubicles come off it, and the rest is cargo. A cargo hold with a size of its
+ * own keeps it; those without share what is left.
+ * @returns {{space, source, estimate, masses, unknown, cubicles, cargo, over, rest}} tons; `rest`: of each hold without a size
+ */
+export function bayPlan(actor) {
+  const sys = actor.system, clan = isClanShip(sys), parts = bayList(actor).flatMap(b => b.components || []);
+  const holds = parts.filter(c => c.type === 'cargo'), size = (c) => Math.max(0, Number(c.tonnage) || 0);
+  const cubicles = parts.reduce((t, c) => t + componentTons(c, clan), 0), fixed = holds.reduce((t, c) => t + size(c), 0);
+  const { masses, unknown } = shipMasses(sys);
+  const estimate = Math.floor(Math.max(0, (Number(sys.tonnage) || 0) - masses.reduce((t, m) => t + m.tons, 0)));
+  const entered = sys.baySpace?.tons;
+  const source = (entered ?? '') !== '' ? 'entered' : sys.baySpace?.auto || !fixed ? 'estimate' : 'holds';
+  const space = source === 'entered' ? Math.max(0, Number(entered) || 0) : source === 'estimate' ? estimate : cubicles + fixed;
+  const cargo = Math.max(0, space - cubicles), open = holds.filter(c => !size(c)).length;
+  return {
+    space: tidy(space), source, estimate, masses, unknown, cubicles: tidy(cubicles), cargo: tidy(cargo),
+    over: tidy(Math.max(0, cubicles + fixed - space)), rest: open ? tidy(Math.max(0, cargo - fixed) / open) : 0
+  };
+}
+
+/**
+ * Total cargo tonnage available on an actor: what a naval ship's cubicles leave
+ * (see bayPlan). An installation has the storage entered on its sheet, or no
+ * limit when that is blank; a small craft what is entered, else none.
  */
 export function cargoCapacity(actor) {
   if (!actor) return 0;
-  if (actor.type !== 'naval_ship') {
-    const max = actor.system?.cargoCapacity;
-    if (actor.type === 'installation' && (max ?? '') === '') return Infinity;
-    return Math.max(0, Number(max) || 0);
-  }
-  let cap = 0;
-  for (const bay of bayList(actor)) {
-    for (const c of (bay.components || [])) {
-      if (c.type === 'cargo') cap += Number(c.tonnage) || 0;
-    }
-  }
-  return cap;
+  if (actor.type === 'naval_ship') return bayPlan(actor).cargo;
+  const max = actor.system?.cargoCapacity;
+  if (actor.type === 'installation' && (max ?? '') === '') return Infinity;
+  return Math.max(0, Number(max) || 0);
 }
 
 /** Total supply tonnage currently stored on an actor (1 ton per unit). */
@@ -213,7 +216,7 @@ export const VEHICLE_CUBICLE_TYPES = {
   aerospace_fighter: ['aeroCubicle'],
   mech: ['mechCubicle'],
   protomech: ['protoCubicle'],
-  ground_vehicle: ['heavyVeeCubicle', 'lightVeeCubicle'],
+  ground_vehicle: ['superVeeCubicle', 'heavyVeeCubicle', 'lightVeeCubicle'],
   battle_armor: ['baSquadBay']
 };
 

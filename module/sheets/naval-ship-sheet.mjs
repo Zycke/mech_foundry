@@ -1,7 +1,8 @@
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { applyTabs } from "./tabs.mjs";
-import { BAY_COMPONENT_TYPES, bayComponentDef, bayList, shipCubiclesByVehicle, mtoeVehiclesAtShip } from "../helpers/cargo.mjs";
+import { bayList, bayPlan, cargoUsed, mtoeVehiclesAtShip, shipCubiclesByVehicle } from "../helpers/cargo.mjs";
+import { BAY_COMPONENT_TYPES, PLATOON_TYPES, baSquad, bayComponentDef, componentTons, isClanShip, openLargestHold } from "../helpers/ship-tonnage.mjs";
 import { DEPARTMENT_TYPES, departmentType } from "../helpers/locations.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
@@ -201,7 +202,14 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.totalReqOfficers = totalOfficers;
 
     // Bays + components. Free cubicles are auto-filled by MTOE units based here.
-    context.bayComponentTypes = BAY_COMPONENT_TYPES;
+    const clan = isClanShip(system), plan = bayPlan(this.actor), loaded = cargoUsed(this.actor);
+    context.bayComponentTypes = BAY_COMPONENT_TYPES.map(t => ({ key: t.key, label: t.label, tons: t.hasTonnage ? '' : componentTons({ type: t.key }, clan) }));
+    context.platoonTypes = PLATOON_TYPES;
+    context.bayPlan = {
+      ...plan, tonnage: Number(system.tonnage) || 0, loaded, free: Math.round(Math.max(0, plan.cargo - loaded) * 10) / 10, overloaded: loaded > plan.cargo,
+      typed: plan.source === 'estimate' ? '' : plan.space, estimated: plan.source === 'estimate',
+      quarters: system.quarters ?? '', quartersHint: plan.masses.find(m => m.label === 'Quarters')?.tons ?? 0
+    };
 
     // Build a map of compId → MTOE-derived occupant for empty cubicles.
     const cubs = shipCubiclesByVehicle(this.actor);
@@ -219,6 +227,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.bays = bayList(this.actor).map(bay => ({
       id: bay.id,
       name: bay.name || 'Bay',
+      tons: (bay.components || []).reduce((t, c) => t + (c.type === 'cargo' ? Number(c.tonnage) || plan.rest : componentTons(c, clan)), 0),
       components: (bay.components || []).map(c => {
         const def = bayComponentDef(c.type) || {};
         const comp = {
@@ -227,8 +236,9 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
           label: def.label || c.type,
           assignable: !!def.unitType,
           hasSquadSize: !!def.hasSquadSize,
-          hasTonnage: !!def.hasTonnage
+          hasTonnage: !!def.hasTonnage, tons: componentTons(c, clan)
         };
+        if (def.hasPlatoon) comp.platoon = c.platoon || PLATOON_TYPES[0].key;
         if (def.unitType) {
           const assigned = c.unitId ? game.actors.get(c.unitId) : null;
           comp.unitId = c.unitId || '';
@@ -244,8 +254,8 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
             comp.mtoe = { actorId: occ.actorId, name: occ.name, unitName: occ.unitName, status: occ.status };
           }
         }
-        if (def.hasSquadSize) comp.squadSize = Number(c.squadSize) || 0;
-        if (def.hasTonnage) comp.tonnage = Number(c.tonnage) || 0;
+        if (def.hasSquadSize) comp.squadSize = baSquad(c, clan);
+        if (def.hasTonnage) Object.assign(comp, { tonnage: Number(c.tonnage) || '', rest: plan.rest });
         return comp;
       })
     }));
@@ -312,6 +322,9 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('change', '.component-unit', this._onComponentUnitChange.bind(this));
     html.on('change', '.component-squad', this._onComponentNumChange.bind(this));
     html.on('change', '.component-tonnage', this._onComponentNumChange.bind(this));
+    html.on('change', '.component-platoon', this._onComponentPlatoonChange.bind(this));
+    html.on('change', '.bay-space', this._onBaySpaceChange.bind(this));
+    html.on('click', '.bay-space-auto', this._onBaySpaceAuto.bind(this));
   }
 
   /* -------------------------------------------- */
@@ -331,12 +344,41 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     });
   }
 
-  /** The same for `bays`, which old ships stored as an object (see bayList). */
+  /**
+   * The same for `bays`, which old ships stored as an object (see bayList). A
+   * ship whose space for bays was never settled keeps the space it has now, so
+   * that what changes comes off the cargo.
+   */
   _updateBays(mutator) {
     return inTurn(this.actor, async () => {
-      const bays = foundry.utils.deepClone(bayList(this.actor));
+      const bays = foundry.utils.deepClone(bayList(this.actor)), update = {};
+      if (bayPlan(this.actor).source === 'holds') {
+        update['system.baySpace.tons'] = bayPlan(this.actor).space;
+        openLargestHold(bays);
+      } else if ((this.actor.system.baySpace?.tons ?? '') === '') update['system.baySpace.auto'] = true;
       if (mutator(bays) === false) return;
-      await this.actor.update({ 'system.bays': bays });
+      await this.actor.update({ ...update, 'system.bays': bays });
+      const { over } = bayPlan(this.actor);
+      if (over) ui.notifications.warn(`${this.actor.name}'s bays are ${over} t over the space for them.`);
+    });
+  }
+
+  /** Enter the ship's space for bays; blank goes back to the estimate. */
+  async _onBaySpaceChange(event) {
+    const typed = String(event.currentTarget.value).trim(), tons = Math.max(0, Number(typed) || 0);
+    await this._setBaySpace(typed === '' ? { tons: null, auto: true } : { tons, auto: false });
+  }
+
+  async _onBaySpaceAuto(event) {
+    event.preventDefault();
+    await this._setBaySpace({ tons: null, auto: true });
+  }
+
+  _setBaySpace({ tons, auto }) {
+    return inTurn(this.actor, async () => {
+      const bays = foundry.utils.deepClone(bayList(this.actor));
+      openLargestHold(bays); // some hold has to take up the difference
+      await this.actor.update({ 'system.baySpace.tons': tons, 'system.baySpace.auto': auto, 'system.bays': bays });
     });
   }
 
@@ -410,6 +452,14 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     await this._updateBays(bays => {
       const c = bays.find(b => b.id === bayId)?.components?.find(x => x.id === componentId);
       if (c) c.unitId = value;
+    });
+  }
+
+  async _onComponentPlatoonChange(event) {
+    const { bayId, componentId } = event.currentTarget.dataset, value = event.currentTarget.value;
+    await this._updateBays(bays => {
+      const c = bays.find(b => b.id === bayId)?.components?.find(x => x.id === componentId);
+      if (c) c.platoon = value;
     });
   }
 

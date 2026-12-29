@@ -179,6 +179,49 @@ await check('ammunition is only removed once confirmed', [1, 0], async () => {
   return [before, c.system.cargoSupplies.groundAmmo.length];
 });
 
+console.log('Bays and what is left for cargo');
+const bayShip = (id, components = [], o = {}) => add(id, 'naval_ship', { shipType: 'dropship_spheroid', tonnage: 3500, bays: [{ id: 'b', name: 'Bay', components }], ...o });
+const addPart = (doc, type) => new ShipSheet({ document: doc })._onQuickAddComponent(ev({ bayId: 'b', type }));
+const plan3 = (d) => { const p = cargo.bayPlan(d); return [p.space, p.cubicles, p.cargo]; };
+await check('unused tonnage is what the sheet leaves; engine, controls, structure, fuel and weapons come off it', [['Engine', 910], ['Controls', 27], ['Structure', 70], ['Fuel', 34], ['Weapons and ammunition', 30]], () => {
+  const s = bayShip('bs1', [], { movement: { safeThrust: 4, initialFuel: 1000 }, structuralIntegrity: { value: 10, max: 10 }, weapons: [{ id: 'w', name: '2× Gauss Rifle' }] });
+  return cargo.bayPlan(s).masses.map(m => [m.label, m.tons]);
+});
+await check('each cubicle comes off the cargo', [[3473, 0, 3473], [3473, 150, 3323], [3473, 358, 3115]], async () => {
+  const s = bayShip('bs2'), out = [plan3(s)];
+  await addPart(s, 'mechCubicle'); out.push(plan3(s));
+  await addPart(s, 'smallCraftCubicle'); await addPart(s, 'baSquadBay'); out.push(plan3(s));
+  return out;
+});
+await check('and is given back when it is removed', [3473, 0, 3473], async () => {
+  const s = bayShip('bs3', [{ id: 'm', type: 'mechCubicle' }]);
+  await new ShipSheet({ document: s })._onRemoveComponent(ev({ bayId: 'b', componentId: 'm' }));
+  return plan3(s);
+});
+await check('a ship from before keeps its cargo, and new cubicles come off it', [[100, 0, 100], [100, 50, 50]], async () => {
+  const s = bayShip('bs4', [{ id: 'c', type: 'cargo', tonnage: 100 }]), before = plan3(s);
+  await addPart(s, 'lightVeeCubicle');
+  return [before, plan3(s)];
+});
+await check('an entered space wins; a hold with its own size leaves the rest to the other', [[1000, 150, 850], 550, 0], () => {
+  const s = bayShip('bs5', [{ id: 'm', type: 'mechCubicle' }, { id: 'c', type: 'cargo', tonnage: 300 }, { id: 'd', type: 'cargo', tonnage: 0 }], { baySpace: { tons: 1000, auto: false } });
+  return [plan3(s), cargo.bayPlan(s).rest, cargo.bayPlan(s).over];
+});
+await check('too many bays: no cargo, and how far over', [0, 50, true], async () => {
+  const s = bayShip('bs6', [{ id: 'm', type: 'mechCubicle' }], { baySpace: { tons: 150, auto: false } });
+  await addPart(s, 'lightVeeCubicle');
+  return [cargo.cargoCapacity(s), cargo.bayPlan(s).over, /50 t over/.test(warnings.at(-1))];
+});
+await check('back to the unused tonnage', ['entered', 'estimate'], async () => {
+  const s = world.bs5, before = cargo.bayPlan(s).source;
+  await new ShipSheet({ document: s })._onBaySpaceAuto(ev({}));
+  return [before, cargo.bayPlan(s).source];
+});
+await check('platoons and squads by size: foot 5 t, jump 6 t, Clan battle armor 10 t', [5, 6, 10, 12], async () => {
+  const { componentTons: tons } = await import('../module/helpers/ship-tonnage.mjs');
+  return [tons({ type: 'infantryCompartment' }), tons({ type: 'infantryCompartment', platoon: 'jump' }), tons({ type: 'baSquadBay' }, true), tons({ type: 'baSquadBay', squadSize: 6 })];
+});
+
 console.log('People');
 const dept = { id: 'd', type: 'gunnery', requiredPrimary: 5, requiredOfficers: 1 };
 const crewed = (n, { posts = 0, reserve = {} } = {}) => {
