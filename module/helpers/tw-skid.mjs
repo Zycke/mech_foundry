@@ -105,7 +105,7 @@ export async function skidCheck(actor, { hexes = null, other = 0 } = {}) {
       const perHex = Math.ceil(fall.damage / 2);
       const total = perHex * skid;
       if (total > 0) {
-        ctx.skidFrag = await resolveDamageAgainst(actor, fall.dir, fiveGroups(total), rolls, actor.name, { noPSR: true, noIntercept: true });
+        ctx.skidFrag = await resolveDamageAgainst(actor, fall.dir, fiveGroups(total), rolls, actor.name, { noPSR: true, noIntercept: true, kind: 'fall' });
         ctx.notes.push(`Skid damage: ${skid} hex${skid === 1 ? '' : 'es'} × ${perHex} = ${total}, on the ${fall.location} column`);
       }
     } else {
@@ -189,7 +189,7 @@ export async function vehicleCrash(actor, { hexes = null, side = null } = {}) {
   const rolls = [];
   const damage = Math.ceil((hexes * num(actor.system.tonnage)) / 10);
   if (currentTurnKey()) await writeDoc(actor, { 'flags.mech-foundry.crashed': { key: currentTurnKey() } });
-  const frag = damage > 0 ? await resolveDamageAgainst(actor, side, fiveGroups(damage), rolls, actor.name, { noIntercept: true }) : null;
+  const frag = damage > 0 ? await resolveDamageAgainst(actor, side, fiveGroups(damage), rolls, actor.name, { noIntercept: true, kind: 'fall' }) : null;
   // VTOL Explosions (TW p. 198): any crash damage to internal structure blows it up.
   let exploded = false;
   if (actor.system.movementType === 'vtol' && frag?.groups?.some(g => g.structureHit) && num(actor.system.structure?.value) > 0) {

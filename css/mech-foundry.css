@@ -5994,6 +5994,14 @@
 .tw-attack-dialog fieldset.tw-terrain legend { font-size: 0.78rem; padding: 0 4px; opacity: .8; }
 
 /* Piloting Skill Rolls, falls, consciousness */
+.mech-foundry .mf-armor-fx { display: grid; gap: 4px; margin-bottom: 8px; padding: 6px 10px; border: 1px solid var(--mf-line); border-left: 3px solid #5bb8d4; border-radius: 4px; font-size: 0.78rem; }
+.mech-foundry .mf-armor-fx .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.mech-foundry .mf-armor-fx i { color: #5bb8d4; }
+.mech-foundry .mf-armor-fx .fx:not(:last-child)::after { content: "·"; margin-left: 8px; opacity: 0.6; }
+.mech-foundry .mf-armor-fx .on { color: #5bb8d4; font-weight: 700; }
+.mech-foundry .mf-armor-fx .warn { color: var(--mf-danger); }
+.mech-foundry .tw-hl-event.tw-armor-note, .mech-foundry.tw-v .tw-hl-event.tw-armor-note { color: #5bb8d4; }
+.tw-attack-dialog .tw-fire-armor { margin: 2px 0 6px; font-size: 0.85em; }
 .mech-foundry .mf-psr-banner { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px;
   border: 1px solid var(--mf-amber); border-radius: var(--mf-border-radius); background: rgba(242, 165, 58, 0.12); font-size: 0.8rem; }
 .mech-foundry .mf-psr-banner .t { flex: 1; }

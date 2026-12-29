@@ -4,7 +4,8 @@
  * `mm` is its number for the type in .blk files. Ships: see ship-tonnage.mjs.
  *
  * A unit stores `armorType` (a key below), `armorTech` ('is' / 'clan', '' = its
- * own tech base) and, where its sheet can't tell, `armorTons`.
+ * own tech base), for patchwork `armorByLoc` ({ location: key }) and, where its
+ * sheet can't tell the weight, `armorTons`.
  */
 import { SHIP_ARMOR, shipArmorPoints } from "./ship-tonnage.mjs";
 
@@ -54,6 +55,13 @@ const BAR_KG = {
   7: [0, 0, 56, 45, 40, 37], 8: [0, 0, 0, 51, 45, 42], 9: [0, 0, 0, 57, 51, 47], 10: [0, 0, 0, 63, 56, 52]
 };
 export const TECH_RATINGS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+/** Locations with armor, for patchwork (a torso's rear has the armor type of its front). */
+export const PATCHWORK_LOCATIONS = {
+  mech: { head: 'Head', ct: 'Center Torso', lt: 'Left Torso', rt: 'Right Torso', la: 'Left Arm', ra: 'Right Arm', ll: 'Left Leg', rl: 'Right Leg' },
+  ground_vehicle: { front: 'Front', left: 'Left Side', right: 'Right Side', rear: 'Rear', turret: 'Turret', rotor: 'Rotor' },
+  aerospace_fighter: { nose: 'Nose', leftWing: 'Left Wing', rightWing: 'Right Wing', aft: 'Aft' }
+};
 
 const FAMILY = { mech: 'g', ground_vehicle: 'v', aerospace_fighter: 'a' };
 const num = (v) => Number(v) || 0;

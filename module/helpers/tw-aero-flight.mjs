@@ -8,6 +8,7 @@
  * (flag `mech-foundry.psr`), so the same sheet banner, chat button and token
  * icon apply.
  */
+import { STEALTH_HEAT, stealthOn } from "./tw-armor.mjs";
 import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -176,7 +177,8 @@ export async function resolveAeroHeat(actor, preset = null) {
 
   // preset === true: resolve with the defaults (the Heat Phase does this for every unit).
   const extHeat = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey()));
-  let r = preset === true ? { weapons: weaponsHeat, engine: engineHeat, external: extHeat, sinks: dissipation } : preset;
+  const stealthHeat = stealthOn(actor) ? STEALTH_HEAT : 0;
+  let r = preset === true ? { weapons: weaponsHeat, engine: engineHeat, external: extHeat, stealth: stealthHeat, sinks: dissipation } : preset;
   if (!r) {
     r = await DialogV2.wait({
       window: { title: `Resolve Heat — ${actor.name}`, icon: "fa-solid fa-fire" },
@@ -185,10 +187,11 @@ export async function resolveAeroHeat(actor, preset = null) {
           <div class="form-group"><label>Weapons heat <span class="tw-hint">${Object.keys(fired).length} fired this turn</span></label><input type="number" name="weapons" value="${weaponsHeat}" /></div>
           <div class="form-group"><label>Engine damage (+2 per hit)</label><input type="number" name="engine" value="${engineHeat}" /></div>
           <div class="form-group"><label>Heat-causing weapons hitting it</label><input type="number" name="external" value="${extHeat}" /></div>
+          ${stealthHeat ? `<div class="form-group"><label>Stealth armor</label><input type="number" name="stealth" value="${stealthHeat}" /></div>` : ''}
           <div class="form-group"><label>Heat-sink dissipation</label><input type="number" name="sinks" value="${dissipation}" /></div>
         </div>`,
       buttons: [
-        { action: "resolve", label: "Resolve", icon: "fa-solid fa-fire", default: true, callback: (e, b) => ({ weapons: num(b.form.elements.weapons.value), engine: num(b.form.elements.engine.value), external: num(b.form.elements.external.value), sinks: num(b.form.elements.sinks.value) }) },
+        { action: "resolve", label: "Resolve", icon: "fa-solid fa-fire", default: true, callback: (e, b) => ({ weapons: num(b.form.elements.weapons.value), engine: num(b.form.elements.engine.value), external: num(b.form.elements.external.value), stealth: num(b.form.elements.stealth?.value), sinks: num(b.form.elements.sinks.value) }) },
         { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
       ],
       rejectClose: false
@@ -198,7 +201,7 @@ export async function resolveAeroHeat(actor, preset = null) {
 
   beginRecording();
   const rolls = [];
-  const newHeat = Math.max(0, current + r.weapons + r.engine + r.external - r.sinks);
+  const newHeat = Math.max(0, current + r.weapons + r.engine + r.external + num(r.stealth) - r.sinks);
   const notes = [];
   const conditions = { ...(sys.conditions || {}) };
   const roll2 = async () => { const x = await new Roll("2d6").evaluate(); rolls.push(x); return x.total; };
@@ -279,6 +282,7 @@ export async function resolveAeroHeat(actor, preset = null) {
     { label: 'Weapons fire', value: r.weapons },
     { label: 'Engine damage', value: r.engine },
     { label: 'Heat-causing weapons', value: r.external },
+    { label: 'Stealth armor', value: num(r.stealth) },
     { label: 'Heat sinks', value: -r.sinks }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
   const toHit = [8, 13, 17, 24].filter(t => newHeat >= t).length;

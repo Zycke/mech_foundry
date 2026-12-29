@@ -29,6 +29,7 @@
 
     {{!-- ===================== STATUS ===================== --}}
     <div class="tab" data-tab="status">
+      {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
       {{#if destroyed}}<div class="penalty-line dmg">▸ PROTOMECH DESTROYED</div>{{/if}}
       <div class="mf-panel">
         <h4>Armor / Structure <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>

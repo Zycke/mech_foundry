@@ -139,6 +139,16 @@ export function fragAlerts(frag, unitName = frag?.targetName || '') {
   return out;
 }
 
+/** What the struck unit's special armor did to the damage: one line per kind of damage. */
+function armorAlerts(frags) {
+  const sums = new Map();
+  for (const t of frags.flatMap(f => f?.armorTotals ?? [])) {
+    const key = `${t.label}|${t.kind}`, s = sums.get(key) ?? { ...t, damage: 0, lost: 0, through: 0 };
+    sums.set(key, { ...s, damage: s.damage + t.damage, lost: s.lost + t.lost, through: s.through + t.through });
+  }
+  return [...sums.values()].map(s => alert('ARMOR', `${s.label}: ${s.damage} ${s.kind ? `${s.kind} ` : ''}damage takes off ${s.lost} armor${s.through ? `, ${s.through} gets through` : ''}`));
+}
+
 /** Alerts for several fragments against one unit, with Piloting / Control Rolls merged into one line. */
 export function unitAlerts(frags, unitName) {
   const out = [], seen = new Set();
@@ -152,10 +162,11 @@ export function unitAlerts(frags, unitName) {
     }
     for (const r of f?.psrReasons || []) (f.controlRoll ? control : psr).add(r);
   }
+  out.push(...armorAlerts(frags));
   if (psr.size) out.push(alert('PSR', `${unitName} must roll Piloting (${[...psr].join(', ')})`, true));
   if (control.size) out.push(alert('CONTROL', `${unitName} must make a Control Roll (${[...control].join(', ')})`, true));
   // Crits before everything else, then destruction, pilot, rolls.
-  const order = ['DESTROYED', 'AMMO', 'CRIT', 'KILLED', 'PILOT', 'DAMAGE', 'MOTIVE', 'INFANTRY', 'PSR', 'CONTROL', 'APPLY'];
+  const order = ['DESTROYED', 'AMMO', 'CRIT', 'KILLED', 'PILOT', 'DAMAGE', 'ARMOR', 'MOTIVE', 'INFANTRY', 'PSR', 'CONTROL', 'APPLY'];
   return out.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
 }
 

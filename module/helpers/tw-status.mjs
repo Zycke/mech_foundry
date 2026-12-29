@@ -1,7 +1,7 @@
 /**
  * Token status icons for combat units, mirrored from their data so the map
  * shows what the sheets know: prone, shut down, warrior unconscious, immobile,
- * out of control, and a pending Piloting Skill Roll. Uses Foundry's status
+ * out of control, stealth armor on, and a pending Piloting Skill Roll. Uses Foundry's status
  * effects (actor.toggleStatusEffect); the client that made the change syncs.
  *
  * "Inside a Building" follows the token instead: on whenever a ground unit's
@@ -17,6 +17,7 @@ import { liveTroopers } from "./tw-infantry.mjs";
 import { isProto, protoDestroyed } from "./tw-proto.mjs";
 import { buildingAround } from "./tw-buildings.mjs";
 import { TERRAIN_BEHAVIOR } from "./tw-terrain.mjs";
+import { stealthActive } from "./tw-armor.mjs";
 
 const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
@@ -29,6 +30,7 @@ export const UNIT_STATUSES = [
   { id: 'mfOutOfControl', name: 'Out of Control', img: 'icons/svg/daze.svg' },
   { id: 'mfPSR', name: 'Piloting / Control Roll Pending', img: 'icons/svg/hazard.svg' },
   { id: 'mfStunned', name: 'Crew Stunned', img: 'icons/svg/paralysis.svg' },
+  { id: 'mfStealth', name: 'Stealth Armor On', img: 'icons/svg/invisible.svg' },
   { id: 'mfInBuilding', name: 'Inside a Building', img: 'icons/svg/house.svg' }
 ];
 
@@ -71,6 +73,7 @@ export function desiredStatuses(actor) {
     mfOutOfControl: !!c.outOfControl,
     mfPSR: !!pendingPSR(actor),
     mfStunned: actor.type === 'ground_vehicle' && !!c.stunned && crewStunnedNow(actor),
+    mfStealth: stealthActive(actor),
     dead: unitDestroyed(actor) // Foundry's core defeated status (skull overlay)
   };
 }

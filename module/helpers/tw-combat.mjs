@@ -24,6 +24,9 @@ import { ammoMunition } from "./megamek-import.mjs";
 import { electronicWarfare } from "./tw-ecm.mjs";
 import { animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
+import {
+  STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, heatArmor, heatThrough, piercingMod, stealthActive, stealthOn, tableCritMod
+} from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
@@ -37,7 +40,7 @@ import {
 import {
   apFiredThisTurn, attachment, baAttackHits, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, flushIntercepts,
   infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage,
-  platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthMod, stealthRow, untargetableReason
+  platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
 import {
@@ -163,8 +166,9 @@ export const REAR_ARMOR_KEY = { ct: 'ctRear', lt: 'ltRear', rt: 'rtRear' };
  * Pure: mutates `state` only. Callers accumulate every damage group for an
  * attack and save once (see resolveDamageAgainst). `contain(loc)`: does CASE in
  * that location vent what an explosion has left after destroying it?
+ * `tracker` (tw-armor.mjs armorTracker): what the unit's type of armor does to it.
  */
-export function applyMechDamageToState(state, startLoc, amount, { rear = false, internal = false, contain = null } = {}) {
+export function applyMechDamageToState(state, startLoc, amount, { rear = false, internal = false, contain = null, tracker = null } = {}) {
   const { armor, structure } = state;
   const events = [];
   const structureHits = [];
@@ -182,8 +186,8 @@ export function applyMechDamageToState(state, startLoc, amount, { rear = false, 
     const rearKey = useRear ? REAR_ARMOR_KEY[loc] : null;
     const armorSlot = rearKey ? armor[rearKey] : armor[loc];
     if (!internal && armorSlot && armorSlot.value > 0) {
-      const a = Math.min(armorSlot.value, remaining);
-      armorSlot.value -= a; remaining -= a;
+      if (tracker) remaining = tracker.hit(loc, armorSlot, remaining);
+      else { const a = Math.min(armorSlot.value, remaining); armorSlot.value -= a; remaining -= a; }
     }
     if (remaining <= 0) break;
 
@@ -531,8 +535,9 @@ function vehicleCritColumn(facing) {
  * location, apply armor→structure damage, and roll motive/critical effects as
  * the location table dictates. Mutates and saves the target once.
  */
-export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null } = {}) {
+export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '' } = {}) {
   target = unitNow(target);
+  const tracker = armorTracker('ground_vehicle', target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
   const structure = foundry.utils.deepClone(target.system.structure || { value: 0, max: 0 });
   const armorBefore = foundry.utils.deepClone(armor), structureBefore = num(structure.value);
@@ -596,16 +601,20 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
     // Damage: armor then single internal structure pool.
     let remaining = dealt, structureHit = false;
-    const slot = armor[facing];
-    if (slot && slot.value > 0) { const a = Math.min(slot.value, remaining); slot.value -= a; remaining -= a; }
+    const slot = armor[facing], armorHad = num(slot?.value);
+    tracker.start();
+    if (slot && slot.value > 0) remaining = tracker.hit(facing, slot, remaining);
+    const notes = [...tracker.notes()];
+    // An attack the armor reduced to nothing does nothing at all.
+    const nothing = tracker.stopped;
     if (remaining > 0) { structure.value = Math.max(0, (structure.value || 0) - remaining); structureHit = true; if (structure.value <= 0) destroyed = true; }
     groups.push({
       damage: g, rotorDamage: rotorHit ? dealt : null,
-      facingLabel: VEHICLE_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], structureHit
+      facingLabel: VEHICLE_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], structureHit, notes
     });
 
     // Motive system damage (†, ground vehicles). Not from a no-damage hit (infernos).
-    if (flags.includes('M') && g0 > 0) await rollMotive();
+    if (flags.includes('M') && g0 > 0 && !nothing) await rollMotive();
 
     // Critical hit: the table's marked results (2/12, or 8 on side attacks)
     // AND any hit that penetrates to internal structure. The penetration crit
@@ -613,12 +622,19 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     // tables' footnotes -- do not remove it to "match the book".
     // Armor-piercing ammunition (a hit the armor stopped) and infernos (every
     // missile, wherever it lands) roll too, with their modifier (MegaMek).
-    const tableCrit = flags.includes('C') || structureHit;
-    const special = specialCrit && (specialCrit.always || (!tableCrit && dealt > 0));
-    if (tableCrit || special) {
+    // Special armor changes some of these rolls, and a hit above the Barrier
+    // Armor Rating of a support vehicle's armor adds one (tw-armor.mjs).
+    const tableCrit = (flags.includes('C') && !nothing) || structureHit;
+    const pierce = specialCrit && !specialCrit.always && !tableCrit && dealt > 0 && !nothing ? piercingMod('ground_vehicle', target.system, facing, slot?.value) : null;
+    if (pierce?.blocked) notes.push(`No armor-piercing critical: ${pierce.label}`);
+    const special = specialCrit && !pierce?.blocked && (specialCrit.always || (!tableCrit && dealt > 0 && !nothing));
+    const overBar = !tableCrit && !special && armorHad > 0 && dealt > barrier('ground_vehicle', target.system, facing);
+    if (tableCrit || special || overBar) {
+      const plate = special ? (specialCrit.always ? (armorAt('ground_vehicle', target.system, facing) === 'hardened' && num(slot?.value) > 0 ? { value: -2, label: 'hardened armor' } : null) : pierce)
+        : structureHit || overBar ? null : tableCritMod('ground_vehicle', target.system, facing, armorHad, slot?.value);
       const cRoll = await new Roll("2d6").evaluate();
       rolls.push(cRoll);
-      const cTotal = cRoll.total + (special ? num(specialCrit.mod) : 0);
+      const cTotal = cRoll.total + (special ? num(specialCrit.mod) : 0) + num(plate?.value);
       const table = isVTOL ? VTOL_VEHICLE_CRITS : GROUND_VEHICLE_CRITS;
       const column = table[vehicleCritColumn(facing)] || {};
       ctx.facing = facing;
@@ -626,7 +642,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       const res = await applyVehicleCrit(pick.effect, ctx, rolls);
       if (res.destroyed) destroyed = true;
       critResults.push({ facingLabel: VEHICLE_FACING_LABEL[facing] || facing, roll: cTotal, effect: res.effect || pick.effect,
-        note: [special ? `${specialCrit.label ?? 'special'} ${num(specialCrit.mod)}` : '', pick.note, res.note].filter(Boolean).join('; ') });
+        note: [special ? `${specialCrit.label ?? 'special'} ${num(specialCrit.mod)}` : '', plate ? `${plate.label} ${plate.value > 0 ? '+' : ''}${plate.value}` : '', overBar ? `more than BAR ${barrier('ground_vehicle', target.system, facing)}` : '', pick.note, res.note].filter(Boolean).join('; ') });
       for (const ev of res.crewEvents || []) crewEvents.push(ev);
     }
   }
@@ -660,7 +676,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
   return {
     vehicle: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name,
-    groups, motives, critResults, destroyed, infantryLines,
+    groups, motives, critResults, destroyed, infantryLines, armorTotals: tracker.totals(),
     locChanges: [...facingChanges(armorBefore, armor, VEHICLE_FACING_LABEL), ...poolChange('Structure', structureBefore, structure.value)]
   };
 }
@@ -984,49 +1000,79 @@ function applyAeroCrit(system, crits, conditions, crew, crewEvents) {
   }
 }
 
+/** Roll the Aerospace Units Hit Location Table: { locRoll, facing, system }. */
+async function rollAeroLocation(target, direction, rolls) {
+  const table = target.type === 'small_craft' ? AERO_HIT_DROPSHIP : AERO_HIT_FIGHTER;
+  const col = direction === 'above' ? 'above' : direction === 'left' || direction === 'right' ? 'side' : direction === 'rear' ? 'aft' : 'nose';
+  const locRoll = await new Roll("2d6").evaluate();
+  rolls.push(locRoll);
+  const [token, system] = table[col][locRoll.total];
+  // From above / below a "Wing" / "Side" result has no attack side: 1D6 picks it (1–3 left, 4–6 right).
+  if (direction === 'above' && (token === 'wing' || token === 'side')) {
+    const sr = await new Roll("1d6").evaluate();
+    rolls.push(sr);
+    return { locRoll, facing: sr.total <= 3 ? 'leftWing' : 'rightWing', system };
+  }
+  return { locRoll, facing: resolveAeroFacing(token, direction), system };
+}
+
+/**
+ * Heat striking a unit, less what its armor stops: the location is only rolled
+ * for a unit whose armor matters. Returns { heat, note }.
+ */
+async function heatPastArmor(target, direction, heat, rolls, flame) {
+  const type = target.type, sys = target.system;
+  if (!heatArmor(type, sys, flame)) return { heat, note: '' };
+  let loc, left;
+  if (type === 'mech') {
+    const r = await rollMechLocation(direction);
+    rolls.push(r.roll);
+    loc = r.loc;
+    while (locationGone(target, loc) && MECH_TRANSFER[loc]) loc = MECH_TRANSFER[loc];
+    left = num(sys.armor?.[(r.rear && loc === r.loc && REAR_ARMOR_KEY[loc]) || loc]?.value);
+  } else {
+    loc = (await rollAeroLocation(target, direction, rolls)).facing;
+    left = num(sys.armor?.[loc]?.value);
+  }
+  const after = heatThrough(type, sys, loc, left, heat, { flame });
+  return { heat: after, note: after === heat ? '' : `${armorAt(type, sys, loc) === 'reflective' ? 'Reflective' : 'Heat-dissipating'} armor (${MECH_LOC_LABEL[loc] || AERO_FACING_LABEL[loc] || loc}): ${heat} heat becomes ${after}.` };
+}
+
 /**
  * Resolve a full attack against an Aerospace Fighter or Small Craft: per damage
  * group roll hit location, apply damage to the struck facing's armor, then half
  * of what's left to Structural Integrity, and roll a system critical when the
  * group's damage exceeds the facing threshold or penetrates to SI. Mutates and saves the target once.
  */
-export async function resolveAeroAttack(target, direction, groupSizes, rolls) {
+export async function resolveAeroAttack(target, direction, groupSizes, rolls, { kind = '' } = {}) {
   target = unitNow(target);
+  const tracker = armorTracker(target.type, target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
   const si = foundry.utils.deepClone(target.system.structuralIntegrity || { value: 0, max: 0 });
   const crits = foundry.utils.deepClone(target.system.crits || {});
   const conditions = foundry.utils.deepClone(target.system.conditions || {});
   const crew = foundry.utils.deepClone(target.system.crew || {});
   const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value);
-  const table = target.type === 'small_craft' ? AERO_HIT_DROPSHIP : AERO_HIT_FIGHTER;
-  const col = direction === 'above' ? 'above' : direction === 'left' || direction === 'right' ? 'side' : direction === 'rear' ? 'aft' : 'nose';
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
 
   for (const g of groupSizes) {
-    const locRoll = await new Roll("2d6").evaluate();
-    rolls.push(locRoll);
-    const [token, system] = table[col][locRoll.total];
-    let facing = resolveAeroFacing(token, direction);
-    // From above / below a "Wing" / "Side" result has no attack side: 1D6 picks it (1–3 left, 4–6 right).
-    if (direction === 'above' && (token === 'wing' || token === 'side')) {
-      const sr = await new Roll("1d6").evaluate();
-      rolls.push(sr);
-      facing = sr.total <= 3 ? 'leftWing' : 'rightWing';
-    }
+    const { locRoll, facing, system } = await rollAeroLocation(target, direction, rolls);
     const slot = armor[facing];
 
     let remaining = g, siHit = false;
     const threshold = Number(slot?.threshold) || 0;
-    if (slot && slot.value > 0) { const a = Math.min(slot.value, remaining); slot.value -= a; remaining -= a; }
+    tracker.start();
+    if (slot && slot.value > 0) remaining = tracker.hit(facing, slot, remaining);
+    const notes = [...tracker.notes()], done = tracker.effective + remaining;
     // Damage past the armor is halved, at least 1 (MegaMek TWDamageManager, per errata).
     remaining = Math.round(remaining / 2);
     if (remaining > 0) { si.value = Math.max(0, (si.value || 0) - remaining); siHit = true; if (si.value <= 0) destroyed = true; }
-    groups.push({ damage: g, facingLabel: AERO_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], siHit });
+    groups.push({ damage: g, facingLabel: AERO_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], siHit, notes });
 
     // Threshold or SI-penetration critical on the indicated system.
-    if ((threshold > 0 && g > threshold) || siHit) {
+    if ((threshold > 0 && done > threshold) || siHit) {
       applyAeroCrit(system, crits, conditions, crew, crewEvents);
       critResults.push({ facingLabel: AERO_FACING_LABEL[facing] || facing, system });
     }
@@ -1058,7 +1104,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls) {
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
 
   return {
-    aero: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name, groups, critResults, destroyed, warriorLines,
+    aero: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name, groups, critResults, destroyed, warriorLines, armorTotals: tracker.totals(),
     psrReasons: destroyed ? [] : controlReasons.map(r => r.label), controlRoll: true,
     locChanges: [...facingChanges(armorBefore, armor, AERO_FACING_LABEL), ...poolChange('SI', siBefore, si.value)]
   };
@@ -1106,6 +1152,7 @@ export async function resolveMechHeat(actor, preset = null) {
   // Movement defaults to this turn's record (token moves / the sheet's selector).
   const moved = movedThisTurn(actor);
   const stands = standsThisTurn(actor);
+  const stealthHeat = stealthOn(actor) ? STEALTH_HEAT : 0;
   const moveOpts = [['stationary', 'Stationary'], ['walked', 'Walked (+1)'], ['ran', 'Ran (+2)'], ['jumped', 'Jumped (+1/hex, min 3)']]
     .map(([k, l]) => `<option value="${k}"${k === moved.mode ? ' selected' : ''}>${l}</option>`).join('');
 
@@ -1117,11 +1164,12 @@ export async function resolveMechHeat(actor, preset = null) {
       <div class="form-group"><label>Weapons heat <span class="tw-hint">${firedCount} fired this turn</span></label><input type="number" name="weapons" value="${weaponsHeatTotal}" /></div>
       <div class="form-group"><label>Engine-hit heat</label><input type="number" name="engine" value="${engineHeat}" /></div>
       <div class="form-group"><label>Heat from enemy weapons <span class="tw-hint">flamers in heat mode etc., at most 15</span></label><input type="number" name="external" value="${extHeat}" /></div>
+      ${stealthHeat ? `<div class="form-group"><label>Stealth armor</label><input type="number" name="stealth" value="${stealthHeat}" /></div>` : ''}
       <div class="form-group"><label>Heat-sink dissipation</label><input type="number" name="sinks" value="${dissipation}" /></div>
     </div>`;
 
   // preset === true: resolve with the defaults (the Heat Phase does this for every unit).
-  const defaults = { move: moved.mode, hexes: moved.mode === 'jumped' ? moved.hexes : 0, stand: stands, weapons: weaponsHeatTotal, engine: engineHeat, external: extHeat, sinks: dissipation };
+  const defaults = { move: moved.mode, hexes: moved.mode === 'jumped' ? moved.hexes : 0, stand: stands, weapons: weaponsHeatTotal, engine: engineHeat, external: extHeat, stealth: stealthHeat, sinks: dissipation };
   const r = preset === true ? defaults : preset ?? await DialogV2.wait({
     window: { title: `Resolve Heat — ${actor.name}`, icon: "fa-solid fa-fire" },
     content,
@@ -1135,6 +1183,7 @@ export async function resolveMechHeat(actor, preset = null) {
           weapons: num(b.form.elements.weapons.value),
           engine: num(b.form.elements.engine.value),
           external: Math.min(EXTERNAL_HEAT_CAP, Math.max(0, num(b.form.elements.external?.value))),
+          stealth: num(b.form.elements.stealth?.value),
           sinks: num(b.form.elements.sinks.value)
         })
       },
@@ -1146,7 +1195,7 @@ export async function resolveMechHeat(actor, preset = null) {
 
   const moveHeat = r.move === 'jumped' ? Math.max(3, r.hexes) : (HEAT_MOVE[r.move] || 0);
   const standHeat = Math.max(0, r.stand);
-  const gain = moveHeat + standHeat + r.weapons + r.engine + num(r.external);
+  const gain = moveHeat + standHeat + r.weapons + r.engine + num(r.external) + num(r.stealth);
   const newHeat = Math.max(0, current + gain - r.sinks);
   const effects = mechHeatEffects(newHeat);
 
@@ -1246,6 +1295,7 @@ export async function resolveMechHeat(actor, preset = null) {
     { label: 'Weapons fire', value: r.weapons },
     { label: 'Engine hits', value: r.engine },
     { label: 'Enemy weapons (flamers …)', value: num(r.external) },
+    { label: 'Stealth armor', value: num(r.stealth) },
     { label: 'Heat sinks', value: -r.sinks }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
 
@@ -1263,12 +1313,13 @@ export async function resolveMechHeat(actor, preset = null) {
 /**
  * Apply an already-grouped damage total to a target of any unit type, rolling
  * the appropriate hit-location / motive / critical tables. Returns a chat-card
- * fragment (without the cluster/total wrapper the caller adds).
+ * fragment (without the cluster/total wrapper the caller adds). `kind`: the kind
+ * of damage, for special armor (tw-armor.mjs damageKind).
  */
 export async function resolveDamageAgainst(targetActor, direction, groupSizes, rolls, targetName = '', {
   noPSR = false, locationRoller = null, extraPSR = [], forceMotive = false, partialCover = false, explode = null,
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
-  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null
+  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, kind = areaEffect ? 'area' : ''
 } = {}) {
   targetActor = unitNow(targetActor);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
@@ -1277,7 +1328,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   // A unit inside a building: the building takes its share of each hit first (tw-buildings.mjs).
   if (!areaEffect && tt !== 'infantry') groupSizes = shieldGroups(targetActor, groupSizes);
   if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls);
-  if (tt === 'battle_armor') return await resolveBattleArmorDamage(targetActor, groupSizes, rolls, { areaEffect });
+  if (tt === 'battle_armor') return await resolveBattleArmorDamage(targetActor, groupSizes, rolls, { areaEffect, kind });
   // Conventional infantry: troopers eliminated per the Non-Infantry Weapon Damage table
   // (callers that know the weapon pass `platoonHit`; otherwise direct fire / physical).
   if (tt === 'infantry') {
@@ -1287,6 +1338,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   if (tt === 'mech') {
     const groups = [];
     const critChecks = [];
+    const setOff = []; // locations whose reactive armor exploded
     const critSlots = foundry.utils.deepClone(targetActor.system.critSlots || {});
     const systemHits = foundry.utils.deepClone(targetActor.system.systemHits || {});
     const heatSinks = foundry.utils.deepClone(targetActor.system.heatSinks || { count: 0, type: 'single' });
@@ -1317,11 +1369,12 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
 
     // Determining Critical Hits for each location whose structure was struck.
     // `forced`: { count, text } — critical hits without the Determining roll (MASC failure).
-    // `mod`: a modifier on the Determining roll (armor-piercing ammunition).
-    const critCheck = async (checkLocs, always = false, forced = null, mod = 0) => {
+    // `mod`: a modifier on the Determining roll (armor-piercing ammunition, special armor) and its `why`.
+    const tracker = armorTracker('mech', targetActor.system, kind);
+    const critCheck = async (checkLocs, always = false, forced = null, mod = 0, why = '') => {
       for (const cl of checkLocs) {
         const cc = forced ? { count: forced.count, total: '—', text: forced.text, blowOff: false } : await rollDeterminingCrit(cl, mod);
-        if (mod) cc.text = `${cc.text} (${specialCrit?.label ?? 'modified'} ${mod})`;
+        if (mod || why) cc.text = `${cc.text} (${why || 'modified'} ${mod > 0 ? '+' : ''}${mod})`;
         if (!forced) rolls.push(cc.roll);
         if (cc.blowOff) {
           const head = blowOffLocationState(dmgState, cl);
@@ -1337,6 +1390,20 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
             for (let tries = 0; forced && tries < 20 && (!slots[idx - 1] || slots[idx - 1].type === 'empty' || slots[idx - 1].hit)
               && slots.some(x => x && x.type !== 'empty' && !x.hit); tries++) idx = await rollCritSlotIndex(slots.length, rolls);
             const slot = slots[idx - 1];
+            // A critical on a reactive armor slot can set the location's armor off.
+            if (slot && slot.type === 'empty' && /reactive/i.test(slot.name || '') && armorAt('mech', targetActor.system, cl) === 'reactive' && num(dmgState.armor[cl]?.value) > 0) {
+              const xr = await new Roll("2d6").evaluate();
+              rolls.push(xr);
+              if (xr.total > 2) { slotResults.push({ index: idx, text: `reactive armor: rolled ${xr.total}, no critical (it explodes on a 2)` }); continue; }
+              const rear = dmgState.armor[REAR_ARMOR_KEY[cl]];
+              totalDamage += num(dmgState.armor[cl].value) + num(rear?.value) + 1;
+              dmgState.armor[cl].value = 0;
+              if (rear) rear.value = 0;
+              if (dmgState.structure[cl]) dmgState.structure[cl].value = Math.max(0, num(dmgState.structure[cl].value) - 1);
+              slotResults.push({ index: idx, text: 'REACTIVE ARMOR EXPLODES: all armor there is gone, 1 internal damage' });
+              setOff.push(cl);
+              continue;
+            }
             if (!slot || slot.type === 'empty') { slotResults.push({ index: idx, text: 'no critical (empty slot)' }); continue; }
             if (slot.hit) { slotResults.push({ index: idx, text: `${slot.name || slot.type} (already destroyed)` }); continue; }
             slot.hit = true;
@@ -1363,6 +1430,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
           critChecks.push({ locLabel: MECH_LOC_LABEL[cl] || cl, total: cc.total, text: cc.text, slots: slotResults });
         } else if (always) critChecks.push({ locLabel: MECH_LOC_LABEL[cl] || cl, total: cc.total, text: cc.text, slots: [] });
       }
+      // The internal damage of a reactive armor explosion can cause criticals of its own.
+      while (setOff.length) await critCheck(new Set([setOff.pop()]));
     };
 
     // Locations destroyed by this attack: a side torso takes its arm with it, and
@@ -1422,23 +1491,45 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         groups.push({ damage: g, locLabel: locRoll.label + (locRoll.rear ? ' (rear)' : ''), locDice: locRoll.dice, crit: false, events: g > 0 ? ['absorbed by the infantry on it'] : [] });
         continue;
       }
-      if (locRoll.loc === 'head') headHits++;
-      const dmg = applyMechDamageToState(dmgState, locRoll.loc, amount, { rear: locRoll.rear });
+      const faceOf = () => num(dmgState.armor[(locRoll.rear && hitLoc === locRoll.loc && REAR_ARMOR_KEY[hitLoc]) || hitLoc]?.value);
+      const armorHad = faceOf();
+      const inside = () => Object.values(dmgState.structure).reduce((t, s) => t + num(s?.value), 0);
+      const insideHad = inside();
+      tracker.start();
+      const dmg = applyMechDamageToState(dmgState, locRoll.loc, amount, { rear: locRoll.rear, tracker });
+      // Falls count the damage done, after the armor's effect.
+      const notes = [...tracker.notes()];
+      if (notes.length) totalDamage += tracker.effective + insideHad - inside() + num(dmg.overflow) - amount;
+      // An attack the armor reduced to nothing does nothing at all.
+      const nothing = tracker.stopped;
+      if (locRoll.loc === 'head' && !nothing) headHits++;
       groups.push({
         damage: amount, locLabel: locRoll.label + (locRoll.rear ? ' (rear)' : ''),
-        locDice: locRoll.dice, crit: locRoll.crit,
+        locDice: locRoll.dice, crit: locRoll.crit && !nothing, notes,
         events: dmg.events, destroyed: dmg.destroyed, overflow: dmg.overflow
       });
       const checkLocs = new Set(dmg.structureHits);
-      if (locRoll.crit) checkLocs.add(hitLoc);
+      const onTable = locRoll.crit && !nothing && !checkLocs.has(hitLoc);
       await critCheck(checkLocs);
-      // Armor-piercing: a hit the armor stopped still rolls for a critical hit, at a penalty.
-      if (specialCrit && !checkLocs.size && !dmg.destroyed) await critCheck(new Set([hitLoc]), true, null, num(specialCrit.mod));
+      if (onTable) {
+        const m = tableCritMod('mech', targetActor.system, hitLoc, armorHad, faceOf());
+        await critCheck(new Set([hitLoc]), !!m, null, num(m?.value), m?.label);
+      } else if (!checkLocs.size && !nothing && !dmg.destroyed) {
+        // Armor-piercing: a hit the armor stopped still rolls for a critical hit, at a penalty.
+        const m = specialCrit ? piercingMod('mech', targetActor.system, hitLoc, faceOf()) : null;
+        if (m?.blocked) notes.push(`No armor-piercing critical: ${m.label}`);
+        else if (specialCrit) await critCheck(new Set([hitLoc]), true, null, num(specialCrit.mod) + num(m?.value), [specialCrit.label ?? 'modified', m?.label].filter(Boolean).join(', '));
+        // Commercial armor: a hit above its Barrier Armor Rating.
+        else if (armorHad > 0 && amount > barrier('mech', targetActor.system, hitLoc)) await critCheck(new Set([hitLoc]), true, null, 0, `more than BAR ${barrier('mech', targetActor.system, hitLoc)}`);
+      }
       loseLocations();
     }
     // Leg / swarm attacks: one automatic Determining Critical Hits roll on the
     // struck location, on top of any the damage itself caused.
-    if (autoCrit && firstLoc && !gone(firstLoc)) await critCheck(new Set([firstLoc]), true);
+    if (autoCrit && firstLoc && !gone(firstLoc)) {
+      const hard = armorAt('mech', targetActor.system, firstLoc) === 'hardened';
+      await critCheck(new Set([firstLoc]), true, null, hard ? -2 : 0, hard ? 'hardened armor' : '');
+    }
     // Forced critical hits (a MASC failure: one on each leg) and engine hits (a supercharger failure).
     for (const fc of forceCrits) if (!locationGone(targetActor, fc.loc)) await critCheck(new Set([fc.loc]), true, { count: fc.count ?? 1, text: fc.text ?? 'Critical hit' });
     if (num(engineHits) > 0) {
@@ -1539,13 +1630,13 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       isMech: true, groups, critChecks, destroyedByCrit: state.destroyed, ammoExplosion: explosionCount > 0,
       explosionLines: [...explosionLines, ...deathNotes], pilotNote,
       warriorLines, psrReasons: psr.reasons.map(r => r.label), infantryLines,
-      locChanges: mechLocChanges(armorBefore, structureBefore, dmgState),
+      locChanges: mechLocChanges(armorBefore, structureBefore, dmgState), armorTotals: tracker.totals(),
       applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
-    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit });
+    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft') {
-    return await resolveAeroAttack(targetActor, direction, groupSizes, rolls);
+    return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind });
   }
   return {
     isMech: false, groups: groupSizes.map(g => ({ damage: g })),
@@ -1692,8 +1783,7 @@ export function previewTN(v, row) {
   const wr = { rangeS: row.s, rangeM: row.m, rangeL: row.l, rangeE: row.e, aeroRange: row.maxB, capital: row.capital, ap: row.ap, ciType: row.ciType };
   const rb = shotRange(row.mode, bracketRange(v.range, v.c3Range, wr, row.mode, row.inf), wr, row.inf);
   let tn = num(v.gunnery) + num(v.autoSum) + num(v.heat) + num(v.other) + num(v.terrain) + row.fixed + rb.mod;
-  const si = ['Short', 'Medium', 'Long'].indexOf(String(rb.bracket).split(' ')[0]);
-  if (si >= 0 && row.stealth) tn += num(row.stealth[si]);
+  tn += stealthAt(row.stealth, rb.bracket);
   if (row.mode === 'ground' && v.range != null && row.min > 0 && v.range <= row.min) tn += row.min - v.range + 1;
   if (row.mode === 'ground' && row.prone && v.range != null) tn += v.range <= 1 ? -2 : 1;
   return { tn, oor: !rb.inRange, bracket: rb.bracket, chance: rb.inRange ? hitChance(tn) : 0 };
@@ -1992,6 +2082,7 @@ export async function fireWeapons(actor, preselect = []) {
   const content = `
     <div class="tw-attack-dialog tw-fire-dialog">
       <p class="tw-atk-target">${targetName ? `Target: <strong>${esc(targetName)}</strong>` : 'No target selected — enter range manually.'}</p>
+      ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-tree"></i> From the map: ${esc(map.summary.join(' · '))}</p>` : ''}
       ${facing?.twist ? `<p class="tw-fire-twist">Torso twisted ${facing.twist > 0 ? 'right' : 'left'} this turn: torso and arm weapons fire from the torso's facing; leg weapons from the legs.</p>` : ''}
       <table class="tw-fire-weapons"><thead><tr><th></th><th>Weapon</th><th>Mode</th><th>Heat</th><th>To-hit</th></tr></thead><tbody>${weaponRows}</tbody></table>
@@ -2088,6 +2179,10 @@ export async function fireWeapons(actor, preselect = []) {
   if (!result || result === "cancel") return;
   const ids = result.ids ?? preselect;
   if (!ids.length) { ui.notifications.info("No weapons checked."); return; }
+  if (stealthActive(targetActor) && (result.terrain?.secondary ?? 'none') !== 'none') {
+    ui.notifications.warn(`${targetName}'s stealth armor is on: it can't be a secondary target.`);
+    return;
+  }
   if (isProto(actor) && protoVolleyConflict(all.filter(w => ids.includes(w.id)))) {
     ui.notifications.warn(`${actor.name} can't fire its main gun and its arm weapons in the same turn.`);
     return;
@@ -2179,7 +2274,7 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
   // C3: the range bracket from the network mate closest to the target (the minimum range stays the attacker's own).
   const bRange = bracketRange(result.range, result.ew?.c3Range, weapon, mode, isInfantry(actor));
   const rb = shotRange(mode, bRange, weapon, isInfantry(actor));
-  const stealth = mode === 'ground' ? stealthMod(targetActor, rb.bracket, actor) : 0;
+  const stealth = stealthMod(targetActor, rb.bracket, actor);
   const weaponMods = [...autoAttackMods(actor, weapon, null).filter(m => WEAPON_SPECIFIC.includes(m.key)), ...aeroWeaponMods(weapon, targetActor)]
     .map(m => ({ label: m.label, value: m.value }));
   const autos = (result.auto || []).filter(m => !(mode === 'a2g' && result.a2gType === 'bomb' && BOMB_EXCLUDED.includes(m.key)))
@@ -2272,7 +2367,9 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
     // most), from each battle armor trooper that hits.
     const key = currentTurnKey();
     const ba = baAttacker ? await baAttackHits(actor, weapon, rolls, clusterHits) : null;
-    const heat = flamerHeat(weapon) * (ba ? ba.hits : 1);
+    const struck = await heatPastArmor(targetActor, result.direction, flamerHeat(weapon) * (ba ? ba.hits : 1), rolls, true);
+    const heat = struck.heat;
+    if (struck.note) notes.push(struck.note);
     const before = externalHeat(targetActor, key);
     const after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
     // In combat it waits for the target's heat phase; outside combat it's noted for the table.
@@ -2311,11 +2408,12 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
     const ba = await baAttackHits(actor, weapon, rolls, clusterHits);
     const frag = ba.groups.length
       ? await resolveDamageAgainst(targetActor, result.direction, ba.groups, rolls, targetName, {
-        partialCover: !!result.terrain?.partialCover && targetActor?.type === 'mech'
+        partialCover: !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: weapon.ap ? '' : damageKind(weapon)
       })
       : { groups: [], applied: true, hasTarget: !!targetActor, targetName };
     hitResult = { baFire: ba, total: ba.total, ...frag };
   } else if (hit && perHit > 0) {
+    const kindOf = damageKind(weapon, munition ?? '');
     let clusterInfo = null;
     let total = perHit;
     let groupSizes = [total];
@@ -2348,7 +2446,7 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
       if (ams) await spendAMS(targetActor, ams, notes);
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
-      partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech',
+      partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : null
     });
     if (munition === 'semiguided' && !taggedThisTurn(targetActor, currentTurnKey())) notes.push('Semi-guided missiles without a TAG designation fire as standard LRMs.');
@@ -2435,8 +2533,21 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
   const tt = targetActor.type;
   if (tracksHeat(targetActor)) {
     // 2 heat a missile; behind partial cover, missiles striking the legs hit the cover instead.
-    let landed = missiles;
-    if (tt === 'mech' && result.terrain?.partialCover && result.mode !== 'aero') {
+    let landed = missiles, stopped = 0;
+    if (heatArmor(tt, targetActor.system, false)) {
+      // Each missile strikes a location: its armor stops half the heat, cover the legs.
+      const cover = tt === 'mech' && result.terrain?.partialCover && result.mode !== 'aero';
+      for (let i = 0; i < missiles; i++) {
+        const lr = await rollMechLocation(result.direction);
+        rolls.push(lr.roll);
+        if (cover && (lr.loc === 'll' || lr.loc === 'rl')) { landed--; continue; }
+        let loc = lr.loc;
+        while (locationGone(targetActor, loc) && MECH_TRANSFER[loc]) loc = MECH_TRANSFER[loc];
+        stopped += 2 - heatThrough(tt, targetActor.system, loc, targetActor.system.armor?.[(lr.rear && loc === lr.loc && REAR_ARMOR_KEY[loc]) || loc]?.value, 2);
+      }
+      if (landed < missiles) notes.push(`${missiles - landed} inferno missile${missiles - landed === 1 ? '' : 's'} struck the cover.`);
+      if (stopped) notes.push(`Heat-dissipating armor: ${2 * landed} heat becomes ${2 * landed - stopped}.`);
+    } else if (tt === 'mech' && result.terrain?.partialCover && result.mode !== 'aero') {
       for (let i = 0; i < missiles; i++) {
         const lr = await rollMechLocation(result.direction);
         rolls.push(lr.roll);
@@ -2444,7 +2555,7 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
       }
       if (landed < missiles) notes.push(`${missiles - landed} inferno missile${missiles - landed === 1 ? '' : 's'} struck the cover.`);
     }
-    const heat = 2 * landed;
+    const heat = 2 * landed - stopped;
     const key = currentTurnKey();
     const before = externalHeat(targetActor, key);
     const after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
@@ -2465,6 +2576,7 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
     return { ...base, ...await resolveProtoDamage(targetActor, [], rolls, { burn }), total: 0 };
   }
   if (tt === 'battle_armor') {
+    if (fireResistant(targetActor.system)) { notes.push(`Infernos have no effect on ${targetName}: fire-resistant armor.`); return base; }
     const pts = Math.floor(missiles / 3);
     notes.push(`Infernos: ${missiles} missile${missiles === 1 ? '' : 's'} — ${pts} point${pts === 1 ? '' : 's'} of damage (1 per 3 missiles).`);
     if (!pts) return base;

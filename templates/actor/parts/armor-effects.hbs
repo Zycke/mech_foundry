@@ -1,0 +1,12 @@
+{{!-- What the unit's special armor does in combat, and the stealth switch. Context: fx (tw-armor armorSheet), editable. --}}
+{{#if fx}}
+<div class="mf-armor-fx">
+  {{#each fx.list}}
+  <div class="row"><i class="fas fa-shield-halved"></i><strong>{{label}} armor{{#if where}} <span class="hint">{{where}}</span>{{/if}}</strong>{{#each effects}}<span class="fx">{{this}}</span>{{/each}}</div>
+  {{/each}}
+  {{#if fx.half}}<div class="row"><span class="hint">Half a point gone: {{fx.half}}</span></div>{{/if}}
+  {{#if fx.stealth}}
+  <div class="row"><label class="chk" title="Switch the stealth system on or off (in the End Phase; it counts from the next turn)"><input type="checkbox" name="system.stealthOn" {{checked fx.stealth.on}} {{#unless editable}}disabled{{/unless}}> Stealth on</label>{{#if fx.stealth.why}}<span class="warn">not working: {{fx.stealth.why}}</span>{{else if fx.stealth.active}}<span class="on">hidden</span>{{/if}}</div>
+  {{/if}}
+</div>
+{{/if}}

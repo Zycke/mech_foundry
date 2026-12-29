@@ -441,7 +441,7 @@ export async function removeSwarmers(mech, { arms = null } = {}) {
           off = true;
         } else notes.push(`${arm === 'la' ? 'Left' : 'Right'} arm succeeds — the infantry is already off.`);
       } else if (punch > 0) {
-        const frag = await resolveDamageAgainst(mech, 'front', [punch], rolls, mech.name, { locationRoller: rollPunchLocation, noIntercept: true });
+        const frag = await resolveDamageAgainst(mech, 'front', [punch], rolls, mech.name, { locationRoller: rollPunchLocation, noIntercept: true, kind: 'physical' });
         frags.push({ title: `${mech.name} punches itself (${arm === 'la' ? 'left' : 'right'} arm, ${punch})`, total: punch, ...frag });
       }
     }

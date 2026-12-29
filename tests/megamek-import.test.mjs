@@ -540,6 +540,9 @@ const ferro = parseUnitFile(`<UnitType>\nTank\n</UnitType>\n<Name>\nF\n</Name>\n
 ok(eq([ferro.armorType, ferro.armorTech, ferro.armorTons, weigh('ground_vehicle', ferro)], ['ferroFibrous', 'clan', undefined, 6.5]), 'a vehicle with Clan ferro-fibrous armor');
 ok(eq([heavy.armorTons, dual.armorTons], [18.5, 7]), 'vehicles whose sheet shows only part of the armor keep the weight of all of it');
 
+const mixed = parseUnitFile(['chassis:Mix', 'model:X', 'Config:Biped', 'techbase:Inner Sphere', 'mass:50', 'armor:Patchwork', 'LA armor:IS Hardened(Inner Sphere):8', 'CT armor:Clan Ferro-Fibrous(Clan):24', 'RTC armor:6', 'LL armor:IS Standard(Inner Sphere):16'].join('\n'), 'Mix.mtf').system;
+ok(eq([mixed.armorType, mixed.armorByLoc, mixed.armorTons], ['patchwork', { la: 'hardened', ct: 'ferroFibrous', ll: 'standard' }, 4]), 'patchwork armor: each location\'s type, and what it all weighs', JSON.stringify([mixed.armorByLoc, mixed.armorTons]));
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }

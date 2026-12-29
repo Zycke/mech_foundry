@@ -11,6 +11,7 @@
  * damage), so the Total Warfare Consciousness Table is only rolled for
  * sheet-only pilots.
  */
+import { hasArmor } from "./tw-armor.mjs";
 import { currentTurnKey, currentPhaseKey } from "./tw-turn.mjs";
 import { actuatorsInSlots } from "./tw-movement.mjs";
 
@@ -63,6 +64,7 @@ export async function warriorDamage(crew, points, { linked = false, rolls = [], 
  * destroyed leg +5 (ignore that leg's actuators), hip +2 (ignore that leg's
  * other crits), leg/foot actuators +1 each, gyro hit +3. A destroyed gyro is
  * an automatic fall, or +6 on the roll to avoid warrior damage in that fall.
+ * Hardened armor adds +1 to every roll.
  * The same values serve as the "Damage to 'Mech" trigger modifiers, so a
  * trigger adds nothing on top (no double counting).
  */
@@ -76,6 +78,7 @@ export function psrDamageMods(sys) {
     const n = a.upperLeg + a.lowerLeg + a.foot;
     if (n) mods.push({ label: `${label} actuator${n > 1 ? 's' : ''} ×${n}`, value: n });
   }
+  if (sys?.structure?.ct && hasArmor('mech', sys, 'hardened')) mods.push({ label: 'Hardened armor', value: 1 });
   const g = num(sys?.systemHits?.gyro);
   if (g >= 2) mods.push({ label: 'Gyro destroyed', value: 6, gyroDestroyed: true });
   else if (g === 1) mods.push({ label: 'Gyro hit', value: 3 });

@@ -15,10 +15,10 @@ const STABILIZERS = ['stabFront', 'stabLeft', 'stabRight', 'stabRear', 'stabTurr
 /** Hit counters fed by a slot type on the Crits tab. */
 const SYSTEM_SLOTS = ['engine', 'gyro', 'sensors', 'lifeSupport'];
 
-const down = (x) => num(x?.value) < num(x?.max);
+const down = (x) => num(x?.value) < num(x?.max) || !!x?.half; // half: a hardened armor point half gone
 const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction);
 const restoreWeapon = (w) => { w.destroyed = false; w.jammed = false; w.malfunction = false; };
-const armorFull = (armor) => Object.fromEntries(Object.entries(armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a?.max) }]));
+const armorFull = (armor) => Object.fromEntries(Object.entries(armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a?.max), ...(a?.half ? { half: false } : {}) }]));
 
 /** Heat sinks combat took off the count for a location's hit slots: one per name (a double sink fills several slots). */
 function sinksLost(slots) {
@@ -72,7 +72,7 @@ function repairMech(actor, keys, heatSinks) {
   const systemHits = { ...(sys.systemHits ?? {}) };
   const locs = keys.filter(k => k in MECH_LOCATIONS);
   for (const loc of locs) {
-    for (const k of [loc, REAR[loc]]) if (armor[k]) armor[k].value = num(armor[k].max);
+    for (const k of [loc, REAR[loc]]) if (armor[k]) Object.assign(armor[k], { value: num(armor[k].max), ...(armor[k].half ? { half: false } : {}) });
     if (structure[loc]) structure[loc].value = num(structure[loc].max);
     for (const slot of critSlots[loc] ?? []) {
       if (!slot?.hit) continue;

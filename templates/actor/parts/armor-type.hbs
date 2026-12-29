@@ -10,6 +10,10 @@
     <option value="clan" {{#if (eq a.tech "clan")}}selected{{/if}}>Clan</option>
   </select></label>
 {{/if}}
+{{#each a.patches}}
+<label class="mf-stat"><span class="k">{{label}} Armor</span>
+  <select name="system.armorByLoc.{{loc}}" {{#unless ../editable}}disabled{{/unless}}>{{#each types}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+{{/each}}
 {{#if a.ratings}}
 <label class="mf-stat"><span class="k">Armor Rating</span>
   <select name="system.armorRating" title="Tech rating of support vehicle armor" {{#unless editable}}disabled{{/unless}}><option value="">—</option>{{#each a.ratings}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{key}}</option>{{/each}}</select></label>

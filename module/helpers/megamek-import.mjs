@@ -465,7 +465,8 @@ export function parseMtf(text) {
   const [key, tech] = read(kv.armor), at = Object.entries(kv).filter(([k]) => / armor$/.test(k) && k !== 'armor').map(([k, v]) => [k, v, num(v.split(':').pop())]);
   const front = { rtl: 'lt', rtr: 'rt', rtc: 'ct' }; // a torso's rear has its front's armor
   const patch = key === 'patchwork' ? at.map(([k, , n]) => { const loc = k.split(' ')[0]; return [...read(kv[`${front[loc] ?? loc} armor`]), n]; }) : null;
-  Object.assign(system, armorData('mech', system, { key, tech, points: at.reduce((t, [, , n]) => t + n, 0), patch }));
+  const byLoc = Object.fromEntries(at.map(([k, v]) => [ARMOR_KEYS[k], read(v)[0]]).filter(([loc]) => loc && !/Rear$/.test(loc)));
+  Object.assign(system, armorData('mech', system, { byLoc, key, tech, points: at.reduce((t, [, , n]) => t + n, 0), patch }));
   return { type: 'mech', name: kv.clanname ? `${name} (${kv.clanname})` : name, warnings, system };
 }
 
@@ -517,11 +518,11 @@ const ENGINE_CODES = { 0: 'Fusion', 1: 'ICE', 2: 'XL', 3: 'XXL', 4: 'Light', 5: 
 /**
  * The armor type of a unit: what goes in its system data. `points` is the file's
  * total (battle armor: one trooper's), `patch` [[key, tech, points]] for armor of
- * several types. The weight is only stored where the sheet can't work it out.
+ * several types, `byLoc` which location has which. The weight is only stored where the sheet can't work it out.
  */
-function armorData(type, sys, { key, tech, points, patch = null }) {
+function armorData(type, sys, { key, tech, points, patch = null, byLoc = {} }) {
   const data = { armorType: patch ? 'patchwork' : key, armorTech: tech };
-  if (patch) data.armorTons = patchworkTons(type, sys, patch);
+  if (patch) Object.assign(data, { armorTons: patchworkTons(type, sys, patch), armorByLoc: byLoc });
   else if (points !== armorPoints(type, sys)) data.armorTons = armorTons(type, { ...sys, ...data }, points) ?? 0;
   return data;
 }
@@ -532,14 +533,18 @@ export function blkArmorClan(b) {
   return level === '' ? blkClan(b) : [2, 6, 8, 10, 12].includes(num(level));
 }
 
-/** The same from a .blk file. `parts`: [name in the file, points] of each location. */
+/** The same from a .blk file. `parts`: [name in the file, points, location on the sheet] of each location. */
 function blkArmor(b, type, sys, parts, { support = false } = {}) {
   const tech = blkArmorClan(b) ? 'clan' : 'is';
   const code = num(first(b, 'armor_type')), points = parts.reduce((t, [, n]) => t + n, 0);
   if (support && code !== 7 && code !== 0) return armorData(type, { ...sys, armorType: 'bar' }, { key: 'bar', tech, points });
   const patch = code === 7 ? parts.map(([name, n]) => [armorKey(type, num(first(b, `${name}_armor_type`))), /clan/i.test(first(b, `${name}_armor_tech`)) ? 'clan' : 'is', n]) : null;
-  return armorData(type, sys, { key: armorKey(type, code), tech, points, patch });
+  const byLoc = patch ? Object.fromEntries(parts.map(([, , loc], i) => [loc, patch[i][0]]).filter(([loc]) => loc)) : {};
+  return armorData(type, sys, { key: armorKey(type, code), tech, points, patch, byLoc });
 }
+
+/** The sheet's facing for a vehicle location (a superheavy's front sides, a dual turret's rear one). */
+const FACING_OF = { Front: 'front', Right: 'right', Left: 'left', 'Front Right': 'right', 'Front Left': 'left', Rear: 'rear', Turret: 'turret', Rotor: 'rotor' };
 
 function parseVehicle(b, warnings) {
   const clan = blkClan(b);
@@ -581,7 +586,7 @@ function parseVehicle(b, warnings) {
   const support = /support/i.test(unitType);
   if (support) Object.assign(system, { bar: num(first(b, 'barrating')) || 10, armorRating: TECH_RATINGS[num(first(b, 'armor_tech_rating'))] ?? '' });
   const names = big ? ['Front', 'Front Right', 'Front Left', 'Rear Right', 'Rear Left', 'Rear', 'Turret', 'Front Turret'] : ['Front', 'Right', 'Left', 'Rear', ...(vtol ? ['Rotor'] : []), 'Turret', 'Front Turret'];
-  Object.assign(system, blkArmor(b, 'ground_vehicle', system, armorVals.map((n, k) => [names[k], n]), { support }));
+  Object.assign(system, blkArmor(b, 'ground_vehicle', system, armorVals.map((n, k) => [names[k], n, FACING_OF[names[k]]]), { support }));
   return { type: 'ground_vehicle', name: blkName(b), warnings, system };
 }
 
@@ -615,7 +620,7 @@ function parseAero(b, warnings, type) {
       ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
   };
   const names = type === 'small_craft' ? ['Nose', 'Right Side', 'Left Side', 'Aft'] : ['Nose', 'Right Wing', 'Left Wing', 'Aft'];
-  Object.assign(system, blkArmor(b, type, system, armorVals.map((n, k) => [names[k], n])));
+  Object.assign(system, blkArmor(b, type, system, armorVals.map((n, k) => [names[k], n, ['nose', 'rightWing', 'leftWing', 'aft'][k]])));
   // Early primitive small craft: their points are what was left of the armor bought (two thirds).
   if (type === 'small_craft' && num(first(b, 'armor_type')) === 40) system.armorTons = armorTons(type, system, Math.ceil(armorVals.reduce((t, n) => t + n, 0) / 0.66));
   return { type, name: blkName(b), warnings, system };

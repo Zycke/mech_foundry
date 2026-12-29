@@ -13,6 +13,7 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
+import { armorAt } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { concealmentMods, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
@@ -44,7 +45,8 @@ const MODE_MOD = Object.fromEntries(MOVE_MODES.map(m => [m.key, m.mod]));
  * leg or foot actuator on a leg without a hip hit is −1; a destroyed leg leaves
  * 1 Walking MP and no running; heat takes −1 per 5 points; each destroyed jump
  * jet slot is −1 Jumping MP; TSM at heat 9+ is +2. Running = Walking × 1.5,
- * rounded up — × 2 with MASC or a supercharger armed, × 2.5 with both.
+ * rounded up — × 2 with MASC or a supercharger armed, × 2.5 with both; −1 with
+ * hardened armor on a leg.
  */
 export function mechEffectiveMP(actor) {
   const sys = actor?.system || {};
@@ -71,12 +73,14 @@ export function mechEffectiveMP(actor) {
   // MASC / supercharger armed this turn: Running = Walking × 2 (× 2.5 with both).
   const gear = unitGear(actor);
   const masc = gear.masc.working && boostArmed(actor, 'masc'), sc = gear.supercharger.working && boostArmed(actor, 'supercharger');
-  const run = legsGone ? walk : boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5);
+  const heavy = !legsGone && ['ll', 'rl'].some(leg => armorAt('mech', sys, leg) === 'hardened');
+  const run = legsGone ? walk : Math.max(0, (boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5)) - (heavy ? 1 : 0));
+  if (heavy) notes.push('hardened armor: Run −1');
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
   const jump = Math.max(0, jumpBase - jets);
   if (jets) notes.push(`jump jets −${jets}`);
-  return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase };
+  return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase || heavy };
 }
 
 /**

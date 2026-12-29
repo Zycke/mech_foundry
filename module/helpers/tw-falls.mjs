@@ -70,7 +70,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   const dir = rearOnly ? 'rear' : f.dir;
 
   const groups = fiveGroups(damage);
-  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true }) : null;
+  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true, kind: 'fall' }) : null;
   await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
 
   // Turn the token to its new facing (clockwise = right).
