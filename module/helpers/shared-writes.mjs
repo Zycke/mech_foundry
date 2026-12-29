@@ -10,7 +10,7 @@
  * Each operation re-checks that the requesting user owns the actors involved.
  */
 import { registerRelayHandler, relayRequest } from "./gm-relay.mjs";
-import { companyLocations, postingPlan, transferPlan } from "./locations.mjs";
+import { companyLocations, transferPlan } from "./locations.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
 const VALID_MS = 8000;
@@ -31,7 +31,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, postPersonnel: applyPosting };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -67,17 +67,11 @@ export function deleteLedgerEntry(company, id) {
 }
 
 /**
- * Move supplies, people and MTOE units between two places of a company: its
- * locations, or the company itself (its reserve). `what`: see transferPlan.
- * `quiet` posts no chat message.
+ * Move supplies, staff and MTOE units between two places of a company: its
+ * locations, or the company itself (its reserves). `what`: see transferPlan.
  */
-export function transfer(company, from, to, what, { quiet = false } = {}) {
-  return perform('transfer', { uuid: company.uuid, from: from.uuid, to: to.uuid, what, quiet });
-}
-
-/** Send the company's reserve people to the locations where their posts are. */
-export function postPersonnel(company) {
-  return perform('postPersonnel', { uuid: company.uuid });
+export function transfer(company, from, to, what) {
+  return perform('transfer', { uuid: company.uuid, from: from.uuid, to: to.uuid, what });
 }
 
 /** Run `fn` after the edits this client still has under way on any of the actors. */
@@ -112,7 +106,7 @@ async function applyLedgerDelete({ uuid, id }, user) {
   if (ledger.some(e => e.id === id)) await company.update({ 'system.financialLedger': ledger.filter(e => e.id !== id) });
 }
 
-async function applyTransfer({ uuid, from, to, what, quiet }, user) {
+async function applyTransfer({ uuid, from, to, what }, user) {
   const company = await ownedActor(uuid, user);
   const source = await ownedActor(from, user);
   const dest = await ownedActor(to, user);
@@ -125,8 +119,7 @@ async function applyTransfer({ uuid, from, to, what, quiet }, user) {
     await Actor.updateDocuments(plan.updates);
     return plan;
   });
-  if (quiet) return;
-  const esc = foundry.utils.escapeHTML, name = (a) => esc(a === company ? `${a.name} (reserve)` : a.name);
+  const esc = foundry.utils.escapeHTML, name = (a) => esc(a === company ? `${a.name} (reserves)` : a.name);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: company }),
     content: `<div class="mech-foundry chat-card">
@@ -136,14 +129,5 @@ async function applyTransfer({ uuid, from, to, what, quiet }, user) {
           ${moved.map(m => `<div>${esc(m)}</div>`).join('')}
         </div>
       </div>`
-  });
-}
-
-async function applyPosting({ uuid }, user) {
-  const company = await ownedActor(uuid, user);
-  const places = companyLocations(company).filter(l => l.testUserPermission(user, "OWNER"));
-  await afterEdits([company, ...places], async () => {
-    const { updates } = postingPlan(company, places);
-    if (updates.length) await Actor.updateDocuments(updates);
   });
 }

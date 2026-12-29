@@ -305,6 +305,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Named people (0.10.30, `helpers/roster.mjs`): MTOE units take people from the reserves, with names and a
+      medical condition tied to the pilot or crew on their vehicle's sheet. Ship departments are staffed on the
+      ship's sheet. `spaceLacking` (`helpers/cargo.mjs`) checks cubicles and infantry compartments. Command
+      units. Older companies are brought up to date when the GM loads the world (`upgradeCompanies`).
+- [x] Ship bays by tonnage (0.10.29, `helpers/ship-tonnage.mjs`, `bayPlan` in `helpers/cargo.mjs`): cubicles
+      come off the space for bays and the rest is cargo. The space is entered, from the imported file, or the
+      ship's unused tonnage. Checked against MegaMek's ship library. Not modelled: special armor, L-F
+      batteries, extra fire control, repair and DropShuttle bays.
 - [x] MTOE as a command chart (0.10.28, `helpers/mtoe.mjs`, `sheets/mtoe-chart.mjs`): like units
       stack, details open below; Naval Ship units; ships and installations dropped into units.
       Personnel tab: a line per location. Try the drag and drop and the lines in the app.

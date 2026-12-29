@@ -35,52 +35,76 @@
     {{/unless}}
     <label>Readiness
       <select class="mtoe-box-status" data-box-id="{{d.id}}" {{#unless editable}}disabled{{/unless}}>{{#each statuses}}<option value="{{this.key}}" {{#if (eq this.key ../d.status)}}selected{{/if}}>{{this.key}}</option>{{/each}}</select></label>
-    <label>XP · {{d.veterancy}} ({{#if (gte d.vetMod 0)}}+{{/if}}{{d.vetMod}})
-      <input type="number" class="mtoe-xp" min="0" data-box-id="{{d.id}}" value="{{d.xp}}" {{#unless editable}}disabled{{/unless}} /></label>
+    <label>XP · {{d.vet.label}} ({{#if (gte d.vet.mod 0)}}+{{/if}}{{d.vet.mod}})
+      {{#if d.command}}<input type="number" value="{{d.vet.xp}}" title="The average of all its sub-units" disabled />
+      {{else}}<input type="number" class="mtoe-xp" min="0" data-box-id="{{d.id}}" value="{{d.vet.xp}}" {{#unless editable}}disabled{{/unless}} />{{/if}}</label>
   </div>
 
-  {{#if d.mismatch}}<p class="mtoe-warning small"><i class="fas fa-triangle-exclamation"></i> {{d.mismatch}}</p>{{/if}}
-  {{#if d.peopleNote}}<p class="logi-note {{#if d.peopleShort}}warn{{/if}}">{{d.peopleNote}}</p>{{/if}}
+  {{#if d.problem}}<p class="mtoe-warning small"><i class="fas fa-triangle-exclamation"></i> {{d.problem}}.</p>{{/if}}
+  {{#if d.command}}<p class="logi-note">A command unit only holds sub-units. Its veterancy is the average XP of all the units under it.</p>{{/if}}
 
-  {{#if d.headcount}}
-  <div class="mtoe-headcounts">
-    <span class="mtoe-sub">{{d.troopLabel}}</span>
-    {{#each d.headcount}}<label>{{this.status}} <input type="number" min="0" class="mtoe-headcount" data-box-id="{{../d.id}}" data-status="{{this.status}}" value="{{this.count}}" {{#unless ../editable}}disabled{{/unless}} /></label>{{/each}}
+  {{#if d.troopLabel}}
+  <div class="mtoe-people-head">
+    <span class="mtoe-sub">{{d.troopLabel}}: {{d.strength}}{{#if d.killed}} <small>+ {{d.killed}} killed</small>{{/if}}</span>
+    {{#if editable}}
+    <span class="people-add">
+      <input type="number" class="people-count" min="1" max="{{d.spare}}" value="1" aria-label="How many to add" {{#unless d.spare}}disabled{{/unless}} />
+      <button type="button" class="add-personnel" data-box-id="{{d.id}}" {{#unless d.spare}}disabled{{/unless}}><i class="fas fa-user-plus"></i> Add from reserves</button>
+      <small>{{d.spare}} in reserves</small>
+    </span>
+    {{#if isGM}}<button type="button" class="mtoe-gm-options {{#if d.gmEdit}}active{{/if}}" title="Edit names and medical conditions"><i class="fas fa-user-gear"></i> {{#if d.gmEdit}}Done{{else}}GM options{{/if}}</button>{{/if}}
+    {{/if}}
   </div>
   {{/if}}
 
-  {{#if (or d.paired d.vehicleCount)}}
+  {{#if d.roster.length}}
   <table class="mtoe-roster">
-    <thead><tr>{{#if d.paired}}<th>{{d.troopLabel}} ({{d.crewCount}})</th>{{/if}}<th>{{d.vehicleLabel}} ({{d.vehicleCount}})</th><th>{{#if d.ships}}Crew{{/if}}</th><th>Condition</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Medical</th>{{#if d.paired}}<th>{{d.vehicleLabel}}</th><th>Condition</th>{{/if}}<th></th></tr></thead>
     <tbody>
       {{#each d.roster}}
       <tr>
+        {{#if this.person}}
+        <td>{{#if ../d.gmEdit}}<input type="text" class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="name" value="{{this.person.name}}" aria-label="Name" {{#if this.person.character}}disabled title="The character linked on the unit's own sheet"{{/if}} />{{else}}{{this.person.name}}{{/if}}</td>
+        <td>{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="status" aria-label="Medical condition of {{this.person.name}}">
+              {{#each ../medicalConditions}}<option value="{{this}}" {{#if (eq this ../person.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
+            {{else}}<span class="med-status med-{{this.person.status}}">{{this.person.status}}</span>{{/if}}</td>
+        {{else}}<td class="mt-none">No crew</td><td></td>{{/if}}
         {{#if ../d.paired}}
-        <td>{{#if this.person}}<select class="person-status" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" aria-label="Status" {{#unless ../editable}}disabled{{/unless}}>
-              {{#each ../personStatuses}}<option value="{{this}}" {{#if (eq this ../person.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
-            {{#if ../editable}}<a class="remove-personnel" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" title="Remove this person"><i class="fas fa-trash"></i></a>{{/if}}{{else}}—{{/if}}</td>
+        <td>{{#if this.person}}{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="vehicleId" aria-label="What {{this.person.name}} crews">
+              <option value="">—</option>
+              {{#each ../d.allVehicles}}<option value="{{this.actorId}}" {{#if (eq this.actorId ../vehicle.actorId)}}selected{{/if}}>{{this.name}}</option>{{/each}}</select>
+            {{else}}{{> "systems/mech-foundry/templates/actor/parts/mtoe-vehicle.hbs" v=this.vehicle}}{{/if}}{{else}}{{> "systems/mech-foundry/templates/actor/parts/mtoe-vehicle.hbs" v=this.vehicle}}{{/if}}
+          {{#if this.vehicle}}{{#if ../editable}}<a class="mtoe-unit-remove" data-box-id="{{../d.id}}" data-actor-id="{{this.vehicle.actorId}}" title="Take {{this.vehicle.name}} out of this unit"><i class="fas fa-trash"></i></a>{{/if}}{{/if}}</td>
+        <td>{{> "systems/mech-foundry/templates/actor/parts/mtoe-condition.hbs" v=this.vehicle boxId=../d.id statuses=../vehicleStatuses editable=../editable}}</td>
         {{/if}}
-        <td>{{#if this.vehicle}}<a class="mtoe-unit-open {{#unless this.vehicle.exists}}missing{{/unless}}" data-actor-id="{{this.vehicle.actorId}}" title="Open sheet">{{this.vehicle.name}}</a>{{else}}—{{/if}}</td>
-        <td>{{#if this.vehicle.crew}}{{this.vehicle.crew}}{{/if}}</td>
-        <td>{{#if this.vehicle}}{{#if this.vehicle.derivedStatus}}
-              <span class="vehicle-status-derived status-{{this.vehicle.derivedStatus}}" title="From its armor and structure">{{this.vehicle.derivedStatus}}</span>
-              {{else}}<select class="vehicle-status" data-box-id="{{../d.id}}" data-actor-id="{{this.vehicle.actorId}}" aria-label="Condition" {{#unless ../editable}}disabled{{/unless}}>
-                {{#each ../vehicleStatuses}}<option value="{{this}}" {{#if (eq this ../vehicle.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>{{/if}}{{/if}}</td>
-        <td>{{#if this.vehicle}}{{#if ../editable}}<a class="mtoe-unit-remove" data-box-id="{{../d.id}}" data-actor-id="{{this.vehicle.actorId}}" title="Take out of this unit"><i class="fas fa-trash"></i></a>{{/if}}{{/if}}</td>
+        <td>{{#if this.person}}{{#if ../editable}}<a class="remove-personnel" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" title="Take {{this.person.name}} out of this unit"><i class="fas fa-user-minus"></i></a>{{/if}}{{/if}}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+  {{/if}}
+
+  {{#if d.vehicles.length}}
+  <table class="mtoe-roster">
+    <thead><tr><th>{{d.vehicleLabel}}</th><th>{{#if d.anchored}}Crew{{/if}}</th><th>Condition</th><th></th></tr></thead>
+    <tbody>
+      {{#each d.vehicles}}
+      <tr>
+        <td>{{> "systems/mech-foundry/templates/actor/parts/mtoe-vehicle.hbs" v=this}}</td>
+        <td>{{this.crew}}</td>
+        <td>{{> "systems/mech-foundry/templates/actor/parts/mtoe-condition.hbs" v=this boxId=../d.id statuses=../vehicleStatuses editable=../editable}}</td>
+        <td>{{#if ../editable}}<a class="mtoe-unit-remove" data-box-id="{{../d.id}}" data-actor-id="{{this.actorId}}" title="Take out of this unit"><i class="fas fa-trash"></i></a>{{/if}}</td>
       </tr>
       {{/each}}
     </tbody>
   </table>
   {{/if}}
   {{#if d.departments}}
-  <p class="logi-note">{{#each d.departments}}{{this.label}} {{this.assigned}}/{{this.required}}{{#unless @last}} · {{/unless}}{{/each}}. Assign crew on the Locations tab.</p>
+  <p class="logi-note">{{#each d.departments}}{{this.label}} {{this.assigned}}/{{this.required}}{{#unless @last}} · {{/unless}}{{/each}}. Assign crew on the ship's own sheet.</p>
   {{/if}}
-  {{#if editable}}
-  <div class="mtoe-panel-foot">
-    {{#if d.paired}}<button type="button" class="add-personnel" data-box-id="{{d.id}}"><i class="fas fa-user-plus"></i> Add {{d.troopLabel}}</button>{{/if}}
-    <span class="drop-zone small">Drag {{d.dropLabel}} here</span>
-  </div>
-  {{/if}}
+  {{#if editable}}{{#unless d.command}}
+  <div class="mtoe-panel-foot"><span class="drop-zone small">Drag {{d.dropLabel}} here</span></div>
+  {{/unless}}{{/if}}
 
   {{#if d.loadout}}
   <div class="loadout-block">

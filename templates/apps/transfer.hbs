@@ -33,10 +33,10 @@
       {{else}}<p class="tr-note">No supplies here.</p>{{/each}}
       {{/if}}
     {{else if (eq tab "personnel")}}
-      <p class="tr-note">People in a department or MTOE unit keep their post. Units take their own people along.</p>
+      <p class="tr-note">Crew who work in a department stay. Infantry, vehicle crews and pilots go where their units go.</p>
       {{#each personnel}}
       <div class="tr-row">
-        <span class="tr-name">{{label}}</span><span class="tr-here" title="{{here}} here, {{posted}} assigned">{{free}} free of {{here}}</span>
+        <span class="tr-name">{{label}}</span><span class="tr-here" title="{{here}} here, {{posted}} in departments">{{free}} free of {{here}}</span>
         <input type="number" class="tr-amount" data-kind="people" data-key="{{key}}" min="0" max="{{free}}" value="{{picked}}" placeholder="0" aria-label="{{label}} to move" {{#unless free}}disabled{{/unless}} />
         <button type="button" data-action="takeAll" {{#unless free}}disabled{{/unless}}>All</button>
       </div>

@@ -11,3 +11,6 @@ export function applyTabs(sheet) {
   for (const n of navs) n.onclick = (ev) => { ev.preventDefault(); active.set(sheet, n.dataset.tab); show(); };
   show();
 }
+
+/** Choose the tab a sheet shows at its next render. */
+export const openTab = (sheet, tab) => { active.set(sheet, tab); };

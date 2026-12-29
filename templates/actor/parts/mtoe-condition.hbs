@@ -1,0 +1,3 @@
+{{#if v}}{{#if v.derivedStatus}}<span class="vehicle-status-derived status-{{v.derivedStatus}}" title="From its armor and structure">{{v.derivedStatus}}</span>
+{{else}}<select class="vehicle-status" data-box-id="{{boxId}}" data-actor-id="{{v.actorId}}" aria-label="Condition" {{#unless editable}}disabled{{/unless}}>
+{{#each statuses}}<option value="{{this}}" {{#if (eq this ../v.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>{{/if}}{{/if}}

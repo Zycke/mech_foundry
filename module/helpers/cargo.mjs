@@ -3,10 +3,11 @@
  * of its locations (ships, installations, small craft), and transfers.
  *
  * Supplies are stored on the location actor (`system.cargoSupplies`) and each
- * unit of supply weighs 1 ton. A ship's cargo capacity is the summed tonnage of
- * its Cargo bay components; used tonnage is the sum of all stored supplies.
+ * unit of supply weighs 1 ton. A ship's cargo capacity is the tonnage its
+ * cubicles leave; used tonnage is the sum of all stored supplies.
  */
 import { unitDestroyed } from "./tw-status.mjs";
+import { PLATOON_TYPES, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
 
 /** Ship-supply categories (numeric, tons). */
 export const SHIP_SUPPLY_FIELDS = [
@@ -46,23 +47,6 @@ export const GROUND_SUPPLY_GROUPS = [
 
 export const GROUND_SUPPLY_FIELDS = GROUND_SUPPLY_GROUPS.flatMap(g => g.fields);
 
-/** Bay component types (a bay panel holds any number of these). */
-export const BAY_COMPONENT_TYPES = [
-  { key: 'aeroCubicle', label: 'Aerospace Fighter Cubicle', unitType: 'aerospace_fighter' },
-  { key: 'smallCraftCubicle', label: 'Small Craft Cubicle', unitType: 'small_craft' },
-  { key: 'mechCubicle', label: 'Battlemech Cubicle', unitType: 'mech' },
-  { key: 'heavyVeeCubicle', label: 'Heavy Vehicle Cubicle', unitType: 'ground_vehicle' },
-  { key: 'lightVeeCubicle', label: 'Light Vehicle Cubicle', unitType: 'ground_vehicle' },
-  { key: 'baSquadBay', label: 'Battle Armor Squad Bay', unitType: 'battle_armor', hasSquadSize: true },
-  { key: 'protoCubicle', label: 'ProtoMech Cubicle', unitType: 'protomech' },
-  { key: 'infantryCompartment', label: 'Infantry Compartment', unitType: 'infantry' },
-  { key: 'cargo', label: 'Cargo', hasTonnage: true }
-];
-
-export function bayComponentDef(key) {
-  return BAY_COMPONENT_TYPES.find(t => t.key === key) || null;
-}
-
 /**
  * A location actor's bays as an array. Older ship actors stored `bays` as an
  * object ({bay1, bay2, bay3}); those are treated as no bays until re-saved.
@@ -81,25 +65,44 @@ export function blankCargoSupplies() {
   return { ship, ground, shipAmmo: [], groundAmmo: [] };
 }
 
+const tidy = (v) => Math.round(v * 10) / 10;
+
 /**
- * Total cargo tonnage available on an actor. Naval ships derive it from their
- * Cargo bay components. An installation has the storage entered on its sheet, or
- * no limit when that is blank; a small craft what is entered, else none.
+ * How a ship's tonnage for bays is used. The space is
+ *  - `entered`: the figure on its sheet (`system.baySpace.tons`; imported ships have their file's), or
+ *  - `estimate`: its tonnage less everything else on the sheet (see shipMasses), or
+ *  - `holds`: on a ship from before the space was tracked, its cubicles plus the cargo holds typed in.
+ * Cubicles come off it, and the rest is cargo. A cargo hold with a size of its
+ * own keeps it; those without share what is left.
+ * @returns {{space, source, estimate, masses, unknown, cubicles, cargo, over, rest}} tons; `rest`: of each hold without a size
+ */
+export function bayPlan(actor) {
+  const sys = actor.system, clan = isClanShip(sys), parts = bayList(actor).flatMap(b => b.components || []);
+  const holds = parts.filter(c => c.type === 'cargo'), size = (c) => Math.max(0, Number(c.tonnage) || 0);
+  const cubicles = parts.reduce((t, c) => t + componentTons(c, clan), 0), fixed = holds.reduce((t, c) => t + size(c), 0);
+  const { masses, unknown } = shipMasses(sys);
+  const estimate = Math.floor(Math.max(0, (Number(sys.tonnage) || 0) - masses.reduce((t, m) => t + m.tons, 0)));
+  const entered = sys.baySpace?.tons;
+  const source = (entered ?? '') !== '' ? 'entered' : sys.baySpace?.auto || !fixed ? 'estimate' : 'holds';
+  const space = source === 'entered' ? Math.max(0, Number(entered) || 0) : source === 'estimate' ? estimate : cubicles + fixed;
+  const cargo = Math.max(0, space - cubicles), open = holds.filter(c => !size(c)).length;
+  return {
+    space: tidy(space), source, estimate, masses, unknown, cubicles: tidy(cubicles), cargo: tidy(cargo),
+    over: tidy(Math.max(0, cubicles + fixed - space)), rest: open ? tidy(Math.max(0, cargo - fixed) / open) : 0
+  };
+}
+
+/**
+ * Total cargo tonnage available on an actor: what a naval ship's cubicles leave
+ * (see bayPlan). An installation has the storage entered on its sheet, or no
+ * limit when that is blank; a small craft what is entered, else none.
  */
 export function cargoCapacity(actor) {
   if (!actor) return 0;
-  if (actor.type !== 'naval_ship') {
-    const max = actor.system?.cargoCapacity;
-    if (actor.type === 'installation' && (max ?? '') === '') return Infinity;
-    return Math.max(0, Number(max) || 0);
-  }
-  let cap = 0;
-  for (const bay of bayList(actor)) {
-    for (const c of (bay.components || [])) {
-      if (c.type === 'cargo') cap += Number(c.tonnage) || 0;
-    }
-  }
-  return cap;
+  if (actor.type === 'naval_ship') return bayPlan(actor).cargo;
+  const max = actor.system?.cargoCapacity;
+  if (actor.type === 'installation' && (max ?? '') === '') return Infinity;
+  return Math.max(0, Number(max) || 0);
 }
 
 /** Total supply tonnage currently stored on an actor (1 ton per unit). */
@@ -213,7 +216,7 @@ export const VEHICLE_CUBICLE_TYPES = {
   aerospace_fighter: ['aeroCubicle'],
   mech: ['mechCubicle'],
   protomech: ['protoCubicle'],
-  ground_vehicle: ['heavyVeeCubicle', 'lightVeeCubicle'],
+  ground_vehicle: ['superVeeCubicle', 'heavyVeeCubicle', 'lightVeeCubicle'],
   battle_armor: ['baSquadBay']
 };
 
@@ -234,18 +237,14 @@ export function shipCubiclesByVehicle(actor) {
   return out;
 }
 
-/**
- * Every MTOE vehicle currently assigned to a ship (by any company), grouped by
- * vehicle type. Optionally exclude one MTOE box (used when re-checking that box).
- */
-export function mtoeVehiclesAtShip(shipId, excludeBoxId = null) {
+/** Every MTOE vehicle currently assigned to a ship (by any company), grouped by vehicle type. */
+export function mtoeVehiclesAtShip(shipId) {
   const out = {};
   for (const vt of Object.keys(VEHICLE_CUBICLE_TYPES)) out[vt] = [];
   for (const company of game.actors) {
     if (company.type !== 'company') continue;
     for (const box of (company.system?.mtoe || [])) {
       if (box.locationId !== shipId) continue;
-      if (excludeBoxId && box.id === excludeBoxId) continue;
       for (const u of (box.units || [])) {
         const a = game.actors.get(u.actorId);
         const vt = a?.type;
@@ -259,42 +258,75 @@ export function mtoeVehiclesAtShip(shipId, excludeBoxId = null) {
   return out;
 }
 
-/** Count a box's vehicles by actor type. */
-export function boxVehicleNeeds(box) {
-  const need = {};
-  for (const u of (box.units || [])) {
-    const a = game.actors.get(u.actorId);
-    const vt = a?.type;
-    if (vt) need[vt] = (need[vt] || 0) + 1;
-  }
-  return need;
+/* -------------------------------------------- */
+/*  Space for units                             */
+/* -------------------------------------------- */
+
+/** People in a full platoon (mechanized: a squad), [Inner Sphere, Clan]. */
+const PLATOON_SIZE = { foot: [28, 25], jump: [21, 20], motorized: [28, 25], mechanized: [7, 5] };
+
+/** Tons of infantry compartment a conventional infantry unit takes, by its tokens, else as foot infantry by its people. */
+function infantryTons(box, clan) {
+  const actors = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean);
+  const share = (kind, people) => {
+    const type = PLATOON_TYPES.find(p => p.key === kind) ?? PLATOON_TYPES[0];
+    return type.tons * people / (PLATOON_SIZE[type.key][clan ? 1 : 0]);
+  };
+  if (actors.length) return actors.filter(a => a.type === 'infantry').reduce((t, a) => t + share(a.system.platoonType, Number(a.system.troopers?.max) || 0), 0);
+  return share('foot', (box.personnel || []).filter(p => p.status !== 'KIA').length);
 }
 
-/**
- * Free cubicles of a vehicle type on a ship (total − manual − other MTOE).
- * Unlimited at installations and for unit types no cubicle holds (conventional
- * infantry). A small craft carries troops only.
- */
-export function freeCubicles(shipActor, vehicleType, excludeBoxId = null) {
-  if (!shipActor) return 0;
-  if (shipActor.type === 'small_craft') return ['battle_armor', 'infantry'].includes(vehicleType) ? Infinity : 0;
-  if (shipActor.type !== 'naval_ship' || !VEHICLE_CUBICLE_TYPES[vehicleType]) return Infinity;
-  const cubs = shipCubiclesByVehicle(shipActor)[vehicleType] || [];
-  const manual = cubs.filter(c => c.manualUnitId).length;
-  const mtoe = (mtoeVehiclesAtShip(shipActor.id, excludeBoxId)[vehicleType] || []).length;
-  return cubs.length - manual - mtoe;
-}
+const SPACES = {
+  mech: 'Mech cubicle', protomech: 'ProtoMech cubicle', aerospace_fighter: 'fighter cubicle', battle_armor: 'battle armor squad bay',
+  super: 'superheavy vehicle cubicle', heavy: 'heavy vehicle cubicle', light: 'light vehicle cubicle', infantry: 'infantry compartment'
+};
 
 /**
- * Whether a ship has room for a box's equipment. Returns {ok} or
- * {ok:false, vehicleType, need, free} describing the shortfall.
+ * What a place lacks to hold the given MTOE blocks besides those already based
+ * there: [{ label, plural, need, have, short }]. Only kinds of space the given
+ * blocks use count. An installation has room for all; a small craft carries
+ * troops only. A vehicle fits a cubicle for its weight or heavier.
  */
-export function canFitBoxAtShip(shipActor, box, excludeBoxId = null) {
-  if (!shipActor) return { ok: false, reason: 'no-ship' };
-  const need = boxVehicleNeeds(box);
-  for (const vt of Object.keys(need)) {
-    const free = freeCubicles(shipActor, vt, excludeBoxId);
-    if (need[vt] > free) return { ok: false, vehicleType: vt, need: need[vt], free };
+export function spaceLacking(place, boxes) {
+  if (!place || place.type === 'installation') return [];
+  const ship = place.type === 'naval_ship', clan = isClanShip(place.system);
+  const parts = ship ? bayList(place).flatMap(b => b.components || []) : [];
+  // A cubicle with a unit put in it by hand is taken (by that unit, should it be in one of these blocks).
+  const byHand = new Set(parts.map(c => game.actors.get(c.unitId)?.id).filter(Boolean));
+  const have = (...types) => parts.filter(c => types.includes(c.type) && !game.actors.get(c.unitId)).length;
+  const count = (list) => {
+    const n = { mech: 0, protomech: 0, aerospace_fighter: 0, battle_armor: 0, super: 0, heavy: 0, light: 0, infantry: 0 };
+    for (const box of list) {
+      for (const u of box.units || []) {
+        const a = game.actors.get(u.actorId);
+        if (!a || byHand.has(a.id)) continue;
+        const tons = Number(a.system.tonnage) || 0;
+        const kind = a.type === 'ground_vehicle' ? (tons > 100 ? 'super' : tons > 50 ? 'heavy' : 'light') : a.type;
+        if (kind !== 'infantry' && kind in n) n[kind]++;
+      }
+      if (!box.type || box.type === 'infantry') n.infantry += infantryTons(box, clan);
+    }
+    return n;
+  };
+  const ids = new Set(boxes.map(b => b.id)), others = [];
+  for (const c of game.actors) if (c.type === 'company') others.push(...(c.system.mtoe || []).filter(b => b.locationId === place.id && !ids.has(b.id)));
+  const added = count(boxes), need = count([...others, ...boxes]);
+
+  const out = [];
+  const lack = (kind, needed, has) => {
+    if (!added[kind] || needed <= has) return;
+    out.push({ kind, label: SPACES[kind], plural: `${SPACES[kind]}s`, need: needed, have: has, short: needed - has });
+  };
+  for (const [kind, type] of [['mech', 'mechCubicle'], ['protomech', 'protoCubicle'], ['aerospace_fighter', 'aeroCubicle']]) lack(kind, need[kind], have(type));
+  const heavySpare = Math.max(0, have('superVeeCubicle') - need.super), heavy = have('heavyVeeCubicle') + heavySpare;
+  lack('super', need.super, have('superVeeCubicle'));
+  lack('heavy', need.heavy, heavy);
+  lack('light', need.light, have('lightVeeCubicle') + Math.max(0, heavy - need.heavy));
+  if (ship) {
+    lack('battle_armor', need.battle_armor, have('baSquadBay'));
+    const tons = parts.filter(c => c.type === 'infantryCompartment' && !game.actors.get(c.unitId)).reduce((t, c) => t + componentTons(c, clan), 0);
+    // In foot platoon compartments, the usual kind.
+    if (need.infantry > tons + 1e-6) lack('infantry', Math.ceil(need.infantry / PLATOON_TYPES[0].tons - 1e-6), Math.floor(tons / PLATOON_TYPES[0].tons));
   }
-  return { ok: true };
+  return out;
 }

@@ -26,6 +26,7 @@ import { MechFoundryProtoMechSheet } from "./sheets/protomech-sheet.mjs";
 import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
 import { isLocation } from "./helpers/locations.mjs";
+import { registerRosterSync, upgradeCompanies } from "./helpers/roster.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
@@ -245,6 +246,7 @@ Hooks.once('ready', async function() {
   // Add the built-in items this world hasn't been given yet (active GM only; never
   // throws), then rebuild the skill / trait lists FROM the compendia so GM edits
   // reach the wizard.
+  await upgradeCompanies();
   await seedCompendia();
   try { await rebuildReferenceConfig(); }
   catch (err) { console.error("mech-foundry | Reading the skill and trait compendia failed", err); }
@@ -572,6 +574,7 @@ Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
 registerCoreTheme();
+registerRosterSync();
 
 // Actors tab: build a new character with the creation wizard.
 Hooks.on("renderActorDirectory", (app, element) => {

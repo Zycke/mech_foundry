@@ -4,8 +4,8 @@
  * name and type under the same parent are one box, a stack; what is under a
  * stack is the units of all of its members, stacked again.
  */
-import { unitDamageStatus } from "./cargo.mjs";
-import { blockTree, blockType, departmentType, personnelAt } from "./locations.mjs";
+import { spaceLacking, unitDamageStatus } from "./cargo.mjs";
+import { blockTree, blockType, boxAnchor, boxBase, departmentType, lackingText, living, personnelAt } from "./locations.mjs";
 
 /** Unit readiness, worst last. `level` colors the dot. */
 export const UNIT_STATUSES = [
@@ -15,22 +15,44 @@ const rank = (box) => Math.max(0, UNIT_STATUSES.findIndex(s => s.key === box.sta
 const people = (n) => n === 1 ? '1 person' : `${n} people`;
 const some = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-/** Crew of a ship in a company: assigned to its departments and required by them, or just the people aboard. */
-export function shipCrew(company, ship) {
-  const depts = ship?.system.departments || [];
-  const posts = (company.system.locations || []).find(l => l.actorId === ship?.id)?.deptAssignments || {};
-  const n = (v) => Math.max(0, Number(v) || 0);
+/** Veterancy tiers with their roll modifiers, 100 XP each. */
+const VETERANCY = [{ label: 'Green', mod: -1 }, { label: 'Regular', mod: 0 }, { label: 'Veteran', mod: 1 }, { label: 'Elite', mod: 2 }];
+const XP_PER_LEVEL = 100;
+
+/** XP → its veterancy tier, and the way to the next one. */
+export function veterancy(xp) {
+  const total = Math.max(0, Math.trunc(Number(xp) || 0)), index = Math.min(VETERANCY.length - 1, Math.floor(total / XP_PER_LEVEL));
+  const into = index === VETERANCY.length - 1 ? XP_PER_LEVEL : total - index * XP_PER_LEVEL;
+  return { xp: total, index, ...VETERANCY[index], into, pct: Math.round(into / XP_PER_LEVEL * 100) };
+}
+
+/** A unit's XP. A command unit's is the average of all the units under it that aren't command units themselves. */
+export function unitXP(boxes, box) {
+  if (!blockType(box).command) return Math.max(0, Number(box.xp) || 0);
+  const under = blockTree(boxes, box.id).filter(b => !blockType(b).command);
+  return under.length ? Math.floor(under.reduce((t, b) => t + Math.max(0, Number(b.xp) || 0), 0) / under.length) : 0;
+}
+
+/** Crew of a ship: working in its departments and required by them, or just the people aboard. */
+export function shipCrew(ship) {
+  const depts = ship?.system.departments || [], n = (v) => Math.max(0, Number(v) || 0);
+  const departments = depts.map(d => ({ label: departmentType(d.type).label, assigned: n(d.assignedPrimary) + n(d.assignedOfficers), required: n(d.requiredPrimary) + n(d.requiredOfficers) }));
   return {
-    departments: depts.map(d => ({ label: departmentType(d.type).label, assigned: n(posts[d.id]?.primary) + n(posts[d.id]?.officers), required: n(d.requiredPrimary) + n(d.requiredOfficers) })),
-    assigned: depts.reduce((s, d) => s + n(posts[d.id]?.primary) + n(posts[d.id]?.officers), 0),
-    required: depts.reduce((s, d) => s + n(d.requiredPrimary) + n(d.requiredOfficers), 0),
+    departments, assigned: departments.reduce((s, d) => s + d.assigned, 0), required: departments.reduce((s, d) => s + d.required, 0),
     aboard: Object.values(personnelAt(ship)).reduce((s, v) => s + v, 0)
   };
 }
 
+/** What a unit's base lacks to hold it: "No space at Dark Star: it lacks …", or ''. */
+export function spaceProblem(box) {
+  if (boxAnchor(box)) return '';
+  const base = game.actors.get(boxBase(box)), lacking = spaceLacking(base, [box]);
+  return lacking.length ? `No space at ${base.name}: it ${lackingText(lacking)}` : '';
+}
+
 /** A unit's strength in a few words, and what is wrong with it. */
 export function blockSummary(company, box) {
-  const def = blockType(box), count = (box.personnel || []).length;
+  const def = blockType(box), alive = living(box), count = alive.length;
   const linked = (box.units || []).map(u => ({ actor: game.actors.get(u.actorId), status: u.status }));
   const actors = linked.map(l => l.actor).filter(Boolean), warnings = [], parts = [];
   const lost = linked.length - actors.length;
@@ -38,8 +60,14 @@ export function blockSummary(company, box) {
   const destroyed = linked.filter(l => (l.actor && unitDamageStatus(l.actor) || l.status) === 'Destroyed').length;
   if (destroyed) warnings.push(`${destroyed} destroyed`);
 
-  if (def.key === 'naval') {
-    const crews = actors.map(a => shipCrew(company, a));
+  const problem = spaceProblem(box);
+  if (problem) warnings.push(problem);
+
+  if (def.command) {
+    const under = blockTree(company.system.mtoe || [], box.id).slice(1).filter(b => !blockType(b).command);
+    parts.push(under.length ? some(under.length, 'unit') : 'No sub-units yet');
+  } else if (def.key === 'naval') {
+    const crews = actors.map(a => shipCrew(a));
     const sum = (k) => crews.reduce((s, c) => s + c[k], 0);
     if (!actors.length) parts.push('No ship yet');
     else if (sum('required')) {
@@ -50,8 +78,11 @@ export function blockSummary(company, box) {
   } else {
     if (count) parts.push(people(count));
     if (actors.length && def.noun) parts.push(some(actors.length, def.noun));
-    if (!parts.length) parts.push(def.key === 'installation' && !actors.length ? 'No installation yet' : 'Empty');
-    if (def.paired && count !== linked.length) warnings.push(count > linked.length ? 'More crew than vehicles' : 'More vehicles than crew');
+    if (def.key === 'installation') parts.push(actors.length ? `${shipCrew(actors[0]).aboard} there` : 'No installation yet');
+    const wounded = alive.filter(p => p.status === 'Wounded').length;
+    if (wounded) parts.push(`${wounded} wounded`);
+    if (!parts.length) parts.push('Empty');
+    if (def.paired && linked.some(l => !alive.some(p => p.vehicleId === l.actor?.id))) warnings.push('A vehicle has no crew');
   }
   return { people: count, text: parts.join(' · '), warnings };
 }
@@ -95,14 +126,16 @@ export function mtoeChart(company, { selected = null, collapsed = new Set() } = 
     const inside = new Set(list.flatMap(b => blockTree(all, b.id)).map(b => b.id)).size - n;
     const children = nodes(list);
     const status = UNIT_STATUSES[rank(worst)];
+    const vets = [...new Set(list.map(b => veterancy(unitXP(all, b)).index))].sort().map(i => VETERANCY[i].label);
     return {
       id: first.id, ids: list.map(b => b.id), idList: list.map(b => b.id).join(' '),
       name: first.name || 'Unit', type: def.key, total: n,
       stack: n > 1, badge: even ? (each > 1 ? `×${each}` : '') : `×${n} in all`,
       call: calls.length > 4 ? `${calls.slice(0, 3).join(' · ')} +${calls.length - 3}` : calls.join(' · '),
       meta: same ? `${sums[0].text}${n > 1 && sums[0].people ? ' each' : ''}` : people(sums.reduce((s, x) => s + x.people, 0)),
+      veterancy: vets.length > 1 ? `${vets[0]}–${vets.at(-1)}` : vets[0],
       level: status.level, warn: warnings.join('; '),
-      title: [def.label, n > 1 ? `${n} units in all` : '', status.key, ...warnings].filter(Boolean).join(' · '),
+      title: [def.label, n > 1 ? `${n} units in all` : '', status.key, vets.join('–'), ...warnings].filter(Boolean).join(' · '),
       selected: list.some(b => b.id === selected),
       hasChildren: inside > 0, collapsed: hidden, inside, children: hidden ? [] : children
     };

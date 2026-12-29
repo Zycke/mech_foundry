@@ -1,8 +1,0 @@
-<h4 class="category-title">{{title}}</h4>
-<div class="supply-grid">
-  {{#each rows}}
-  <div class="supply-cell {{#if short}}short{{/if}}"><label>{{label}}</label>
-    <input type="number" min="0" name="system.personnel.{{key}}" value="{{here}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} />
-    <span class="pool-sub">{{#if short}}{{posted}} assigned, only {{here}} here{{else}}{{posted}} assigned · {{free}} free{{/if}}</span></div>
-  {{/each}}
-</div>

@@ -168,6 +168,8 @@
     </div>
     <div class="tab" data-tab="personnel">
       {{> "systems/mech-foundry/templates/actor/parts/location-personnel.hbs" l=location editable=editable}}
+      <h4 class="category-title">Units based here</h4>
+      {{> "systems/mech-foundry/templates/actor/parts/location-units.hbs" l=location}}
     </div>
     {{/if}}
 

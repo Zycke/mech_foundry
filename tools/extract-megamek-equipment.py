@@ -75,6 +75,9 @@ for dp, dns, fns in os.walk(WDIR):
             fm = re.search(r'(?<![\w.])(?:this\.)?' + f + r'\s*=\s*([^;]+);', body)
             if fm:
                 d[f] = value(fm.group(1))
+        tm = re.search(r'(?<![\w.])(?:this\.)?tonnage\s*=\s*([\d.]+)f?\s*;', body)
+        if tm:
+            d['tons'] = float(tm.group(1))
         am = re.search(r'ammoType\s*=\s*(?:AmmoType\.)?AmmoTypeEnum\.(\w+)', body)
         if am:
             d['ammoType'] = am.group(1)
@@ -183,6 +186,7 @@ for cls, d in classes.items():
         # MML: record the LRM mode (the SRM mode is 3/6/9, 2 damage per missile).
         w.update({'mn': 6, 's': 7, 'm': 14, 'l': 21, 'e': 28})
     w['av'] = attack_values(r)
+    w['t'] = r.get('tons', 0)
     weapons.append(w)
 
 # ---- Ammo ----
@@ -197,24 +201,25 @@ for m in re.finditer(r'private static AmmoType (create\w+)\(\)\s*\{(.*?)\n    \}
     keys = [x for x in [im.group(1) if im else None, nm.group(1), *re.findall(r'ammo\.addLookupName\(\s*"([^"]+)"', b)] if x]
     g = lambda f: (re.search(r'ammo\.' + f + r'\s*=\s*(-?\d+)\s*;', b) or [None, None])[1]
     at = re.search(r'ammo\.ammoType\s*=\s*(?:AmmoType\.)?AmmoTypeEnum\.(\w+)', b)
+    tons = re.search(r'ammo\.tonnage\s*=\s*([\d.]+)f?\s*;', b)
     short = re.search(r'ammo\.shortName\s*=\s*"([^"]+)"', b)
     ammo.append({'cl': 1 if re.search(r'create(CL|Clan)', m.group(1)) else 0, 'n': nm.group(1), 'sn': short.group(1) if short else None, 'k': sorted(set(keys), key=keys.index),
                  'shots': int(g('shots')) if g('shots') else None, 'rack': int(g('rackSize')) if g('rackSize') else None,
-                 'a': at.group(1) if at else None, 'kg': bool(re.search(r'kgPerShot', b))})
+                 'a': at.group(1) if at else None, 't': float(tons.group(1)) if tons else 1, 'kg': bool(re.search(r'kgPerShot', b))})
 
 d = {'weapons': weapons, 'ammo': ammo}
 print(len(weapons), 'weapons', len(ammo), 'ammo')
 
 # ---- Write the catalog module ----
-esc = lambda s: json.dumps(s, ensure_ascii=False)
+whole = lambda v: int(v) if v == int(v) else v
 lines = []
 for w in sorted(d['weapons'], key=lambda w: (w['n'], w['k'][0])):
     flags = ''.join(f for f in ('st', 'ba', 'os', 'cl', 'cap') if w.get(f))
-    row = [w['n'], '|'.join(w['k']), w['h'], w['d'] if w['d'] is not None else None, w['c'], w['mn'], w['s'], w['m'], w['l'], w['e'], w.get('a') or '', w.get('i') or '', flags, w['sl'], w['ar'], w['th'], w['av']]
+    row = [w['n'], '|'.join(w['k']), w['h'], w['d'] if w['d'] is not None else None, w['c'], w['mn'], w['s'], w['m'], w['l'], w['e'], w.get('a') or '', w.get('i') or '', flags, w['sl'], w['ar'], w['th'], w['av'], whole(w['t'])]
     lines.append('  ' + json.dumps(row, ensure_ascii=False, separators=(',', ':')))
 alines = []
 for a in sorted(d['ammo'], key=lambda a: (a['n'], a['k'][0])):
-    row = [a['n'], a['sn'] or '', '|'.join(a['k']), a['shots'] or 0, a['rack'] or 0, a['a'] or '', a['cl']]
+    row = [a['n'], a['sn'] or '', '|'.join(a['k']), a['shots'] or 0, a['rack'] or 0, a['a'] or '', a['cl'], whole(a['t'])]
     alines.append('  ' + json.dumps(row, ensure_ascii=False, separators=(',', ':')))
 out = f'''/**
  * Total Warfare weapon and ammunition catalog for the record-sheet importer.
@@ -229,10 +234,11 @@ out = f'''/**
  *   variable / special), cluster (launcher size, 0 = single), min, short, medium,
  *   long, extreme, ammo family, infantry damage class, flags, critical slots,
  *   aerospace range bracket, to-hit modifier (e.g. −2 pulse lasers), attack values
- *   in a ship's weapon bay at short / medium / long / extreme range]
+ *   in a ship's weapon bay at short / medium / long / extreme range, tons]
  *   flags: st = Streak (all missiles hit), ba = battle armor weapon, os = one-shot,
  *   cl = Clan, cap = capital or sub-capital scale (its attack values too).
- * Ammo rows: [name, short name, names ("|"), shots per ton, rack size, family, clan (1/0)]
+ * Ammo rows: [name, short name, names ("|"), shots per ton, rack size, family, clan (1/0),
+ *   tons of a full load of those shots]
  */
 
 export const WEAPON_ROWS = [
