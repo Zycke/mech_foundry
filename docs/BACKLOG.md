@@ -149,7 +149,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       (its patch cost) and its own Technician/Mechanical check, never untrained (p. 39), and gives
       back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values
       of the p. 41 table.
-- [?] Check against p. 259 (read only as a summary): what a failed check costs (*the patch*), the
+- [x] **Decided:** a failed armor repair check wastes the patch.
+- [?] Check against p. 259 (read only as a summary): the
       penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
       House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
 - [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the

@@ -5,8 +5,7 @@
  *
  * Tools and place change the roll, with the values of the Action Check
  * Modifiers table (p. 41) and the +1 the equipment list gives each kit. Which
- * place counts as which condition, and that a failed check uses up the patch,
- * are house rules.
+ * place counts as which condition is a house rule. A failed check wastes the patch.
  */
 import { postRoll } from './dice-mechanics.mjs';
 import { changeCBills } from './shared-writes.mjs';
