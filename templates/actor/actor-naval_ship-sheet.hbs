@@ -11,7 +11,9 @@
             {{#each shipTypes}}<option value="{{this.key}}" {{#if (eq this.key ../shipType)}}selected{{/if}}>{{this.label}}</option>{{/each}}
           </select>
         </label>
-        <label>Tonnage <input type="number" min="0" name="system.tonnage" value="{{system.tonnage}}" placeholder="0" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="short">Tonnage <input type="number" min="0" name="system.tonnage" value="{{system.tonnage}}" placeholder="0" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="short">Tech Base <input type="text" name="system.techBase" value="{{system.techBase}}" placeholder="Inner Sphere" /></label>
+        <label class="short">Year <input type="text" name="system.era" value="{{system.era}}" placeholder="3025" /></label>
         <label>Class <input type="text" name="system.vessel.class" value="{{system.vessel.class}}" placeholder="e.g. Union" /></label>
         <label>Role <input type="text" name="system.vessel.role" value="{{system.vessel.role}}" placeholder="e.g. Assault Transport" /></label>
       </div>
@@ -36,7 +38,7 @@
 
         {{!-- Armor arcs --}}
         <div class="items-header"><h3>Armor</h3></div>
-        <div class="ship-armor-grid">
+        <div class="ship-armor-grid{{#if bigShip}} six{{/if}}">
           {{#each arcFields}}
           <div class="armor-arc">
             <span class="arc-label">{{this.label}}</span>
@@ -44,6 +46,21 @@
               <input type="number" min="0" name="system.armor.{{this.key}}.value" value="{{lookup (lookup ../system.armor this.key) 'value'}}" title="Current" {{#unless ../editable}}disabled{{/unless}} />
               <span class="arc-sep">/</span>
               <input type="number" min="0" name="system.armor.{{this.key}}.max" value="{{lookup (lookup ../system.armor this.key) 'max'}}" title="Max" {{#unless ../editable}}disabled{{/unless}} />
+            </div>
+          </div>
+          {{/each}}
+        </div>
+
+        {{!-- Structural integrity, K-F drive, jump sail --}}
+        <div class="items-header"><h3>Integrity</h3></div>
+        <div class="ship-armor-grid">
+          {{#each integrityFields}}
+          <div class="armor-arc">
+            <span class="arc-label">{{this.label}}</span>
+            <div class="arc-inputs">
+              <input type="number" min="0" name="system.{{this.key}}.value" value="{{lookup (lookup ../system this.key) 'value'}}" title="Current" {{#unless ../editable}}disabled{{/unless}} />
+              <span class="arc-sep">/</span>
+              <input type="number" min="0" name="system.{{this.key}}.max" value="{{lookup (lookup ../system this.key) 'max'}}" title="Max" {{#unless ../editable}}disabled{{/unless}} />
             </div>
           </div>
           {{/each}}
@@ -62,6 +79,29 @@
             {{/each}}
           </div>
           {{/each}}
+          <div class="ship-stats-col">
+            <div class="ship-stat">
+              <label>Heat Sink Type</label>
+              <select name="system.heatSinkType" {{#unless editable}}disabled{{/unless}}>
+                <option value="single" {{#if (eq system.heatSinkType "single")}}selected{{/if}}>Single</option>
+                <option value="double" {{#if (eq system.heatSinkType "double")}}selected{{/if}}>Double</option>
+              </select>
+            </div>
+          </div>
+          {{#if bigShip}}
+          <div class="ship-stats-col">
+            <div class="ship-stat">
+              <label>Docking Collars</label>
+              <input type="number" min="0" name="system.dockingCollars" value="{{system.dockingCollars}}" {{#unless editable}}disabled{{/unless}} />
+            </div>
+          </div>
+          <div class="ship-stats-col">
+            <div class="ship-stat">
+              <label>Grav Decks</label>
+              <input type="text" name="system.gravDecks" value="{{system.gravDecks}}" {{#unless editable}}disabled{{/unless}} />
+            </div>
+          </div>
+          {{/if}}
         </div>
 
         {{!-- Turn track --}}
@@ -254,6 +294,18 @@
     {{!-- ==================== CREW & DEPARTMENTS TAB ==================== --}}
     <div class="tab" data-tab="crew" data-group="primary">
       <div class="tab-content">
+        <div class="items-header"><h3>Complement</h3></div>
+        <div class="ship-stats-cols">
+          {{#each complementFields}}
+          <div class="ship-stats-col ship-complement">
+            <div class="ship-stat">
+              <label>{{this.label}}</label>
+              <input type="number" min="0" name="system.complement.{{this.key}}" value="{{lookup ../system.complement this.key}}" {{#unless ../editable}}disabled{{/unless}} />
+            </div>
+          </div>
+          {{/each}}
+        </div>
+
         <div class="items-header weapons-bar">
           <h3>Departments &amp; Crew Requirements</h3>
           {{#if editable}}<button type="button" class="add-ship-dept"><i class="fas fa-plus"></i> Add Department</button>{{/if}}

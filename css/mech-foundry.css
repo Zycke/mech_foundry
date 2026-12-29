@@ -5624,6 +5624,15 @@
 /* ============================================================= */
 .mech-foundry.naval-ship-sheet .ship-stats-cols { display: flex; gap: 10px; flex-wrap: wrap; }
 .mech-foundry.naval-ship-sheet .ship-stats-col { display: flex; flex-direction: column; gap: 6px; flex: 1 1 150px; }
+.mech-foundry.naval-ship-sheet .ship-stats-col.ship-complement { flex: 1 1 90px; }
+.mech-foundry.naval-ship-sheet .ship-idfields label.short input { width: 100px; }
+.mech-foundry.naval-ship-sheet .ship-idfields label { white-space: nowrap; }
+.mech-foundry.naval-ship-sheet .ship-armor-grid.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mech-foundry.naval-ship-sheet table.arc-weapons { table-layout: fixed; }
+.mech-foundry.naval-ship-sheet .arc-weapons th { width: 54px; }
+.mech-foundry.naval-ship-sheet .arc-weapons th.w-name { width: auto; }
+.mech-foundry.naval-ship-sheet .arc-weapons th.w-ammo { width: 24%; }
+.mech-foundry.naval-ship-sheet .arc-weapons .w-ammo input { text-align: left; }
 
 .mech-foundry.naval-ship-sheet .bay-panel-head { flex-wrap: wrap; }
 .mech-foundry.naval-ship-sheet .bay-panel-head .add-component {

@@ -236,7 +236,42 @@
         "right": {
           "value": 0,
           "max": 0
+        },
+        "aftLeft": {
+          "value": 0,
+          "max": 0
+        },
+        "aftRight": {
+          "value": 0,
+          "max": 0
         }
+      },
+      "structuralIntegrity": {
+        "value": 0,
+        "max": 0
+      },
+      "kfDrive": {
+        "value": 0,
+        "max": 0
+      },
+      "sail": {
+        "value": 0,
+        "max": 0
+      },
+      "techBase": "",
+      "era": "",
+      "heatSinkType": "single",
+      "dockingCollars": 0,
+      "gravDecks": "",
+      "complement": {
+        "crew": 0,
+        "officers": 0,
+        "gunners": 0,
+        "passengers": 0,
+        "marines": 0,
+        "battleArmor": 0,
+        "lifeBoats": 0,
+        "escapePods": 0
       },
       "movement": {
         "safeThrust": 0,

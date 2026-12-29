@@ -635,6 +635,12 @@ criticals and cluster grouping:
   and swarm attacks with their own table columns (mechanized platoons can't); their swarm damage
   is their standard damage in 2-point groups with no automatic crit, and a hit that strikes a
   swarming platoon is taken whole. Can't be punched, clubbed or charged; kicks / DFAs +3.
+- **Ship import** (`megamek-import-ships.mjs`): DropShips, JumpShips, WarShips and space stations
+  become Naval Ship actors: armor (four or six facings), SI, K-F drive and sail integrity, thrust,
+  fuel, heat sinks, docking collars, grav decks, complement, transport bays as cubicles / cargo
+  holds, and one weapon row per weapon bay (heat, attack value by range, ammunition; capital rows
+  are marked, 1 = 10 standard points). Crew goes to Gunnery and Engineering departments. Their
+  attacks and damage are not automated.
 - **Record-sheet importer** (`megamek-import.mjs`, UI `megamek-import-ui.mjs`): the Actors sidebar's
   "Import MegaMek Units" button reads MegaMek `.mtf` ('Mechs) and `.blk` files (combat vehicles and
   VTOLs, aerospace and conventional fighters, small craft, battle armor, conventional infantry) —

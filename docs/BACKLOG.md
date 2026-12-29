@@ -296,8 +296,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       jettisoning launchers as an action.
 - [ ] Importer follow-ups: equipment effects the importer only lists (targeting computers,
       A-Pods, PPC capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
-      tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, DropShips and
-      larger craft, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
+      tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
       VSP, Snub-nose PPC import with 0 damage), one-shot launchers, per-bin ammunition (bins are
       pooled per weapon), per-location vehicle structure, re-importing over an existing actor, a
       compendium of common designs.

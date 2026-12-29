@@ -8,7 +8,7 @@ Reads each weapon class under common/weapons (resolving stats inherited from
 parent classes) and the ammunition definitions in common/equipment/AmmoType.java,
 keeping game statistics and the equipment names MegaMek unit files use.
 """
-import json, os, re, sys
+import json, math, os, re, sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else 'megamek/megamek/src/megamek/common'
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'module/data/tw-equipment.mjs'
@@ -25,6 +25,9 @@ INF_CLASS = {
     'WEAPON_BURST_3D6': 'burst:3d6', 'WEAPON_BURST_4D6': 'burst:4d6', 'WEAPON_BURST_5D6': 'burst:5d6',
     'WEAPON_BURST_6D6': 'burst:6d6', 'WEAPON_BURST_7D6': 'burst:7d6'}
 NUM_FIELDS = ['criticalSlots', 'toHitModifier', 'heat', 'damage', 'rackSize', 'minimumRange', 'shortRange', 'mediumRange', 'longRange', 'extremeRange']
+
+
+AV_FIELDS = ['shortAV', 'medAV', 'longAV', 'extAV']
 
 
 def body_of(src, cls):
@@ -85,6 +88,13 @@ for dp, dns, fns in os.walk(WDIR):
             d['maxRange'] = {'SHORT': 'short', 'MED': 'medium', 'LONG': 'long', 'EXT': 'extreme'}[mr.group(1)]
         if re.search(r'\bcapital\s*=\s*true', body):
             d['capital'] = True
+        for f in AV_FIELDS:
+            vm = re.search(r'(?<![\w.])(?:this\.)?' + f + r'\s*=\s*([^;]+);', body)
+            if vm:
+                d[f] = vm.group(1).strip()
+        bm = re.search(r'double getBaseAeroDamage\(\)\s*\{\s*return\s+([^;]+);', src)
+        if bm:
+            d['baseAero'] = bm.group(1).strip()
         classes[cls] = d
 
 
@@ -102,6 +112,26 @@ def resolved(cls, seen=()):
     out['lookups'] = d['lookups']
     out['dir'] = d['dir']
     return out
+
+
+def attack_values(r):
+    """Aerospace attack values at short / medium / long / extreme range (0 = out of range)."""
+    out = []
+    for f in AV_FIELDS:
+        tok, hops = str(r.get(f, 0)), 0
+        while hops < 5 and not re.fullmatch(r'-?[\d.]+', tok):
+            hops += 1
+            name = tok.replace('this.', '').strip()
+            if name.startswith('getBaseAeroDamage'):
+                # LB-X: 60% of its damage, rounded up; Improved ATM: 2 per missile.
+                tok = {'Math.ceil(0.6 * this.damage)': lambda: str(math.ceil(0.6 * r['damage'])),
+                       '2 * this.getRackSize()': lambda: str(2 * r['rackSize'])}.get(r.get('baseAero'), lambda: 'x')()
+            else:
+                tok = str(r.get(name, 'x'))
+        out.append(float(tok) if re.fullmatch(r'-?[\d.]+', tok) else None)
+    if None in out:
+        print('attack value not read:', r.get('name'), [r.get(f) for f in AV_FIELDS])
+    return [int(v) if v is not None and v == int(v) else v or 0 for v in out]
 
 
 # Per-missile damage by ammo family (MissileWeapon damage comes from the cluster table).
@@ -152,8 +182,7 @@ for cls, d in classes.items():
     if ammo == 'MML' and not w['s']:
         # MML: record the LRM mode (the SRM mode is 3/6/9, 2 damage per missile).
         w.update({'mn': 6, 's': 7, 'm': 14, 'l': 21, 'e': 28})
-    if w.get('cap'):
-        continue
+    w['av'] = attack_values(r)
     weapons.append(w)
 
 # ---- Ammo ----
@@ -180,8 +209,8 @@ print(len(weapons), 'weapons', len(ammo), 'ammo')
 esc = lambda s: json.dumps(s, ensure_ascii=False)
 lines = []
 for w in sorted(d['weapons'], key=lambda w: (w['n'], w['k'][0])):
-    flags = ''.join(f for f in ('st', 'ba', 'os', 'cl') if w.get(f))
-    row = [w['n'], '|'.join(w['k']), w['h'], w['d'] if w['d'] is not None else None, w['c'], w['mn'], w['s'], w['m'], w['l'], w['e'], w.get('a') or '', w.get('i') or '', flags, w['sl'], w['ar'], w['th']]
+    flags = ''.join(f for f in ('st', 'ba', 'os', 'cl', 'cap') if w.get(f))
+    row = [w['n'], '|'.join(w['k']), w['h'], w['d'] if w['d'] is not None else None, w['c'], w['mn'], w['s'], w['m'], w['l'], w['e'], w.get('a') or '', w.get('i') or '', flags, w['sl'], w['ar'], w['th'], w['av']]
     lines.append('  ' + json.dumps(row, ensure_ascii=False, separators=(',', ':')))
 alines = []
 for a in sorted(d['ammo'], key=lambda a: (a['n'], a['k'][0])):
@@ -194,14 +223,15 @@ out = f'''/**
  * minimum / short / medium / long / extreme range, shots per ton) and the
  * equipment names MegaMek unit files use (display, internal and lookup names),
  * extracted from the MegaMek project's equipment definitions so that its
- * .mtf / .blk files can be read. Capital-scale weapons are omitted.
+ * .mtf / .blk files can be read.
  *
  * Weapon rows: [name, names ("|"), heat, damage (per missile for launchers; null =
  *   variable / special), cluster (launcher size, 0 = single), min, short, medium,
  *   long, extreme, ammo family, infantry damage class, flags, critical slots,
- *   aerospace range bracket, to-hit modifier (e.g. −2 pulse lasers)]
+ *   aerospace range bracket, to-hit modifier (e.g. −2 pulse lasers), attack values
+ *   in a ship's weapon bay at short / medium / long / extreme range]
  *   flags: st = Streak (all missiles hit), ba = battle armor weapon, os = one-shot,
- *   cl = Clan.
+ *   cl = Clan, cap = capital or sub-capital scale (its attack values too).
  * Ammo rows: [name, short name, names ("|"), shots per ton, rack size, family, clan (1/0)]
  */
 

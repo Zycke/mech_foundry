@@ -54,6 +54,7 @@ export const BAY_COMPONENT_TYPES = [
   { key: 'heavyVeeCubicle', label: 'Heavy Vehicle Cubicle', unitType: 'ground_vehicle' },
   { key: 'lightVeeCubicle', label: 'Light Vehicle Cubicle', unitType: 'ground_vehicle' },
   { key: 'baSquadBay', label: 'Battle Armor Squad Bay', unitType: 'battle_armor', hasSquadSize: true },
+  { key: 'infantryCompartment', label: 'Infantry Compartment', unitType: 'infantry' },
   { key: 'cargo', label: 'Cargo', hasTonnage: true }
 ];
 

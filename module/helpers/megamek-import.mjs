@@ -1,7 +1,7 @@
 /**
  * Record-sheet importer: reads MegaMek unit files — `.mtf` ('Mechs) and `.blk`
  * (combat vehicles and VTOLs, aerospace fighters, small craft, battle armor,
- * conventional infantry) — into this system's unit actor data.
+ * conventional infantry, and the ships in megamek-import-ships.mjs) — into this system's unit actor data.
  *
  * Pure parsing (no Foundry document calls), so it runs under plain Node for
  * tests: `parseUnitFile(text, fileName)` → { type, name, system, warnings }.
@@ -11,13 +11,14 @@
  * fighter Structural Integrity (the higher of ⌊t/10⌋ and Safe Thrust) and
  * armor thresholds (⌈armor/10⌉).
  */
+import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { gearFromNames } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
-const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
+export const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[\s\-_]+/g, '');
 
 /* ------------------------------------------------------------------ */
@@ -30,8 +31,8 @@ function catalog() {
   if (CATALOG) return CATALOG;
   const weapons = new Map(), ammo = new Map();
   const add = (map, key, obj) => { const k = norm(key); if (!map.has(k)) map.set(k, []); map.get(k).push(obj); };
-  for (const [name, keys, heat, damage, cluster, min, s, m, l, e, family, inf, flags, slots, aeroRange, toHit] of WEAPON_ROWS) {
-    const w = { name, heat, damage, cluster, min, s, m, l, e, family, inf, slots: slots || 1, aeroRange, toHit: toHit || 0,
+  for (const [name, keys, heat, damage, cluster, min, s, m, l, e, family, inf, flags, slots, aeroRange, toHit, av] of WEAPON_ROWS) {
+    const w = { name, heat, damage, cluster, min, s, m, l, e, family, inf, slots: slots || 1, aeroRange, toHit: toHit || 0, av, capital: flags.includes('cap'),
       streak: flags.includes('st'), ba: flags.includes('ba'), oneShot: flags.includes('os'), clan: flags.includes('cl') };
     for (const k of keys.split('|')) add(weapons, k, w);
   }
@@ -118,6 +119,8 @@ function weaponEntry(w, location, extra = {}) {
   if (w.oneShot) entry.oneShot = true;
   if (w.aeroRange) entry.aeroRange = w.aeroRange;
   if (w.toHit) entry.toHit = w.toHit;
+  // Capital-scale weapons do ten standard points for each of theirs.
+  if (w.capital) { entry.capital = true; entry.damage = Math.round((w.av[0] || entry.damage) * 10); }
   // One large missile (Thunderbolt) puts all its damage in one location, not in 5-point groups.
   if (w.cluster === 1 && num(w.damage) > 5) entry.clusterGroup = 'each';
   if (w.inf?.startsWith('burst:')) { entry.infClass = 'burst'; entry.burst = w.inf.slice(6); }
@@ -456,7 +459,7 @@ export function readBlk(text) {
   }
   return out;
 }
-const first = (b, k) => b[k]?.[0] ?? '';
+export const first = (b, k) => b[k]?.[0] ?? '';
 
 /** Load a location's equipment lines into weapons / ammo bins. */
 function loadEquipment(lines, location, { clan }, weapons, catalogOf, bins, other) {
@@ -482,9 +485,9 @@ function loadEquipment(lines, location, { clan }, weapons, catalogOf, bins, othe
   linkArtemis(inOrder);
 }
 
-const blkClan = (b) => /clan/i.test(first(b, 'type'));
-const blkName = (b) => [first(b, 'Name'), first(b, 'Model')].filter(Boolean).join(' ');
-const blkBio = (b) => fluffHtml([['Overview', b.overview?.join(' ')], ['Capabilities', b.capabilities?.join(' ')], ['Deployment', b.deployment?.join(' ')], ['History', b.history?.join(' ')]]);
+export const blkClan = (b) => /clan/i.test(first(b, 'type'));
+export const blkName = (b) => [first(b, 'Name'), first(b, 'Model')].filter(Boolean).join(' ');
+export const blkBio = (b) => fluffHtml([['Overview', b.overview?.join(' ')], ['Capabilities', b.capabilities?.join(' ')], ['Deployment', b.deployment?.join(' ')], ['History', b.history?.join(' ')]]);
 const ENGINE_CODES = { 0: 'Fusion', 1: 'ICE', 2: 'XL', 3: 'XXL', 4: 'Light', 5: 'Compact', 6: 'Fuel Cell', 7: 'Fission', 8: 'None' };
 
 function parseVehicle(b, warnings) {
@@ -549,7 +552,8 @@ function parseAero(b, warnings, type) {
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '',
       heatSinks: { count: num(first(b, 'heatsinks')), type: num(first(b, 'sink_type')) === 1 ? 'double' : 'single' },
       fuel: num(first(b, 'fuel')),
-      armor: { nose: loc(0), leftWing: loc(1), rightWing: loc(2), aft: loc(3) },
+      // The file lists nose, right wing, left wing, aft.
+      armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
       hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b)
     }
@@ -675,8 +679,10 @@ export function parseBlk(text) {
       return parseBattleArmor(b, warnings);
     case 'Infantry':
       return parseInfantry(b, warnings);
+    case 'Dropship': case 'Jumpship': case 'Warship': case 'SpaceStation':
+      return parseShip(b, warnings);
     default:
-      throw new Error(`Unsupported unit type "${unitType || 'unknown'}" (DropShips, JumpShips, WarShips, ProtoMechs and space stations aren't supported).`);
+      throw new Error(`Unsupported unit type "${unitType || 'unknown'}" (ProtoMechs, gun emplacements, buildings and handheld weapons aren't supported).`);
   }
 }
 
