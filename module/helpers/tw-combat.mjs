@@ -8,6 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
+import { physicalHeat } from "./tw-melee.mjs";
 import {
   actorSkillRating, applyCrewDamage, CREW_DAMAGE, VEHICLE_DRIVING_SKILLS
 } from "./atow-conversion.mjs";
@@ -1195,7 +1196,8 @@ export async function resolveMechHeat(actor, preset = null) {
   // Only weapons actually fired this turn (via their Attack buttons) generate heat.
   const fired = firedThisTurn(actor);
   const firedCount = Object.keys(fired).length;
-  const weaponsHeatTotal = Object.values(fired).reduce((s, h) => s + num(h), 0);
+  const vibro = physicalHeat(actor, currentTurnKey()); // vibroblades
+  const weaponsHeatTotal = Object.values(fired).reduce((s, h) => s + num(h), 0) + vibro;
 
   // Heat from enemy flamers etc. this turn (capped at 15).
   const extHeat = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey()));
@@ -1211,7 +1213,7 @@ export async function resolveMechHeat(actor, preset = null) {
       <div class="form-group"><label>Movement</label><select name="move">${moveOpts}</select></div>
       <div class="form-group"><label>Jump hexes</label><input type="number" name="hexes" value="${moved.mode === 'jumped' ? moved.hexes : 0}" /></div>
       <div class="form-group"><label>Stand attempts</label><input type="number" name="stand" value="${stands}" /></div>
-      <div class="form-group"><label>Weapons heat <span class="tw-hint">${firedCount} fired this turn</span></label><input type="number" name="weapons" value="${weaponsHeatTotal}" /></div>
+      <div class="form-group"><label>Weapons heat <span class="tw-hint">${firedCount} fired this turn${vibro ? `, vibroblade ${vibro}` : ''}</span></label><input type="number" name="weapons" value="${weaponsHeatTotal}" /></div>
       <div class="form-group"><label>Engine-hit heat</label><input type="number" name="engine" value="${engineHeat}" /></div>
       <div class="form-group"><label>Heat from enemy weapons <span class="tw-hint">flamers in heat mode etc., at most 15</span></label><input type="number" name="external" value="${extHeat}" /></div>
       ${stealthHeat ? `<div class="form-group"><label>Stealth armor</label><input type="number" name="stealth" value="${stealthHeat}" /></div>` : ''}

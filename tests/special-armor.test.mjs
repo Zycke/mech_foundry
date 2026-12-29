@@ -50,6 +50,8 @@ const spill = mech('hardened', { armor: { ...mech('').system.armor, la: L(1) }, 
 await hit(spill, 14, [10, 3], 'energy'); // the arm: 2 stopped, 2 structure, 10 on to the torso
 eq([spill.system.structure.la.value, spill.system.armor.lt.value], [0, 5], 'damage going on to the next location meets its armor too');
 
+eq((await after('standard', 14, 'physical'))[1].critChecks.length, 0, "a hit of more than 10 doesn't pierce ordinary armor");
+
 console.log('What falls count');
 const psr = async (type, kind) => (await hit(mech(type), Array(5).fill(5), [CT, CT, CT, 5, 5], kind)).psrReasons.length;
 eq([await psr('standard', 'missile'), await psr('reactive', 'missile')], [1, 0], '25 missile damage forces a Piloting roll, but not once reactive armor halves it');

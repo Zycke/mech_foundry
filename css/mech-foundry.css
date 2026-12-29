@@ -6197,6 +6197,10 @@
 .tw-fire-dialog tr.tw-fw-oa .tw-fw-name { opacity: 0.75; }
 .tw-fire-dialog .tw-fw-arc { display: block; color: var(--mf-hazard, #e8b13a); }
 .tw-attack-dialog .tw-phys-arc { margin: 0 0 4px; font-size: 0.8rem; color: #5fd3e6; }
+.tw-attack-dialog .tw-phys-preview { margin: 2px 0 6px; padding: 4px 8px; border-left: 3px solid #f0a429; background: rgba(240, 164, 41, 0.1); }
+.tw-attack-dialog .tw-phys-preview .no { color: #e2604f; }
+.tw-attack-dialog .tw-phys-blocked { margin: 0 0 6px; font-size: 0.8rem; opacity: 0.85; }
+.tw-attack-dialog .tw-phys-blocked ul { margin: 2px 0 0; padding-left: 18px; }
 .mech-foundry .mf-off-phase { opacity: 0.45; }
 .tw-fire-dialog .tw-fire-map { margin: 0 0 4px; font-size: 0.8rem; color: #8fc27a; }
 .tw-fire-dialog .tw-fire-map i { margin-right: 3px; }

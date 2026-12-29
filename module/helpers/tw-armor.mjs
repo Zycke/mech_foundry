@@ -150,11 +150,11 @@ export function piercingMod(type, sys, loc, left) {
   return barrier(type, sys, loc) < 10 ? { value: 2, label: `BAR ${barrier(type, sys, loc)} armor` } : null;
 }
 
-/** A location's Barrier Armor Rating (10: full combat armor). */
+/** A location's Barrier Armor Rating: a harder hit may pierce it. Full combat armor has none (Infinity). */
 export function barrier(type, sys, loc) {
   const key = armorAt(type, sys, loc);
   if (key === 'bar') return num(sys.bar) || 10;
-  return key === 'commercial' && type === 'mech' ? 5 : 10;
+  return key === 'commercial' && type === 'mech' ? 5 : Infinity;
 }
 
 /** Heat from an enemy weapon after the armor of the location it strikes. `flame`: a flamer, not an inferno. */

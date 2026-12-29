@@ -9,6 +9,7 @@
  * Scope is deliberately narrow — the GM client re-validates every request:
  *  - `update`: only combat-unit damage fields, or `system.unconscious: true`
  *    on a character / NPC.
+ *  - `displace`: a unit's token, moved a few hexes by a physical attack.
  *  - `medical`: healing a character / NPC (First Aid, Stabilize, Surgery).
  *  - `cardState`: which buttons of a personal combat card were used.
  *  - `cbills`, `ledgerDelete`, `transfer`: money, cargo and people, one at a time
@@ -47,7 +48,7 @@ const UPDATE_WHITELIST = {
   npc: ['system.unconscious']
 };
 
-const handlers = { update: handleUpdate, medical: handleMedical, cardState: handleCardState };
+const handlers = { update: handleUpdate, medical: handleMedical, cardState: handleCardState, displace: handleDisplace };
 const pending = new Map();
 
 /** Register a GM-side handler for a relay op. The handler must validate its payload. */
@@ -130,6 +131,38 @@ export async function writeDoc(doc, data) {
   else applied = await relayRequest('update', { uuid: doc.uuid, data });
   if (snapshot) recordPrior(doc, data, snapshot.prior, applied);
   return applied;
+}
+
+/** How far a relayed displacement may take a token, in hexes. */
+const DISPLACE_HEXES = 3;
+/** Options of a token update that isn't the unit's own movement (no MP, no phase lock, facing kept). */
+export const DISPLACED = Object.freeze({ mfSystem: true, mfDisplaced: true });
+
+/** Move a displaced unit's token (`at`: its new x and y), directly or through the GM. Undo puts it back. */
+export async function writeToken(doc, at) {
+  if (!doc) return false;
+  const prior = { x: doc.x, y: doc.y };
+  let applied = true;
+  if (doc.isOwner || game.user.isGM) await doc.update(at, { ...DISPLACED });
+  else applied = await relayRequest('displace', { uuid: doc.uuid, ...at });
+  recordPrior(doc, at, prior, applied);
+  return applied;
+}
+
+async function handleDisplace({ uuid, x, y } = {}) {
+  const doc = await fromUuid(uuid);
+  const why = tokenMoveBlock(doc, { x, y });
+  if (why) throw new Error(why);
+  const { sceneHexPixels } = await import("./tw-scale.mjs");
+  if (Math.hypot(x - doc.x, y - doc.y) > DISPLACE_HEXES * sceneHexPixels(doc.parent)) throw new Error("Too far for a displacement");
+  await doc.update({ x, y }, { ...DISPLACED });
+  return true;
+}
+
+/** Why this isn't a combat unit's token being put somewhere, or ''. */
+function tokenMoveBlock(doc, data) {
+  if (doc?.documentName !== "Token" || !UPDATE_WHITELIST[doc.actor?.type] || ["character", "npc"].includes(doc.actor.type)) return "not a combat unit's token";
+  return Object.keys(data).length === 2 && Number.isFinite(data.x) && Number.isFinite(data.y) ? '' : "not a position";
 }
 
 function recordPrior(doc, data, priorValues, applied) {
@@ -270,6 +303,7 @@ export function cardWriteBlock(doc, data) {
   if (doc?.documentName === "RegionBehavior") {
     try { checkBuildingUpdate(doc, data); return ''; } catch (e) { return e.message; }
   }
+  if (doc?.documentName === "Token") return tokenMoveBlock(doc, data);
   if (doc?.documentName !== "Actor") return "not a combat unit";
   if (["character", "npc"].includes(doc.type)) {
     return keys.length === 1 && typeof data["system.unconscious"] === "boolean" ? '' : `field(s) not allowed on a character: ${keys.join(", ")}`;

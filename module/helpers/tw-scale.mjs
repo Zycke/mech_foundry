@@ -76,6 +76,13 @@ export function pixelsPerMeter() {
   return num(grid?.size) / Math.max(1e-6, num(grid?.distance || 1) * perUnit);
 }
 
+/** Canvas pixels per ground hex on a scene (it need not be the one on screen). */
+export function sceneHexPixels(scene = globalThis.canvas?.scene) {
+  const grid = scene?.grid?.size ? scene.grid : globalThis.canvas?.grid;
+  const per = sceneUnitMeters(scene?.grid?.units);
+  return num(grid?.size) / Math.max(1e-6, num(grid?.distance || 1) * (per === 'hex' ? GROUND_HEX_M : per ?? 1)) * GROUND_HEX_M;
+}
+
 /** "95 m" / "1.2 km" for hints. */
 export function formatMeters(m) {
   const v = num(m);

@@ -11,6 +11,7 @@
  * fighter Structural Integrity (the higher of ⌊t/10⌋ and Safe Thrust) and
  * armor thresholds (⌈armor/10⌉).
  */
+import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
@@ -448,7 +449,7 @@ export function parseMtf(text) {
   if (listed && listed !== weapons.length) warnings.push(`The file lists ${listed} weapons; ${weapons.length} were found in the critical slots.`);
   const equipNames = Object.values(critSlots).flat().filter(s => s.type === 'equipment' && !/artemis/i.test(s.name)).map(s => s.name);
   const known = gearFromNames(equipNames).used; // MASC, TSM, ECM, probes, C3: read from the slots (tw-gear.mjs)
-  const unknown = equipNames.filter(n => !known.includes(n));
+  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n)); // physical weapons: tw-melee.mjs
   if (unknown.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(unknown)].join(', ')}.`);
 
   // Heat sinks: "20 Single" / "17 Clan Double" / "10 IS Double".

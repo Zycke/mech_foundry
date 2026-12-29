@@ -1,3 +1,4 @@
+import { carriedMelee } from "../helpers/tw-melee.mjs";
 import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
 import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } from "../helpers/tw-movement.mjs";
@@ -543,6 +544,8 @@ export function gearContext(actor) {
   if (g.masc.has) chip('MASC', g.masc, boostArmed(actor, 'masc', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.supercharger.has) chip('Supercharger', g.supercharger, boostArmed(actor, 'supercharger', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.tsm.has) chip('TSM', g.tsm, tsmActive(actor) ? { state: 'on', title: 'active (heat 9+): +2 Walking MP, double punch / kick / club damage' } : { title: 'active at heat 9+' });
+  for (const m of carriedMelee(actor, { fittings: true })) chip(`${m.label} (${m.loc.toUpperCase()})`, { working: m.works, name: m.label },
+    { title: m.key === 'claw' ? 'punches at +1 for tonnage / 7' : m.key === 'talons' ? 'kicks do half as much again' : 'in the Physical Attack window' });
   if (g.tc.has) chip('Targeting Computer', g.tc, { title: '−1 to hit with direct-fire weapons, or an aimed shot at +3' });
   if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, stealthOn(actor) ? { state: 'on', title: 'running the stealth armor: no ECM bubble' } : { title: `${g.ecm.range} hexes` });
   if (g.probe.has) chip(`${{ beagle: 'Beagle', bloodhound: 'Bloodhound', clan: 'Clan', light: 'Light' }[g.probe.kind] ?? ''} Probe`, g.probe, { title: `${g.probe.range} hexes` });

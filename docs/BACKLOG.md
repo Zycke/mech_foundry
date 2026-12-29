@@ -204,8 +204,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       from facing, physical-attack arcs (punch / kick / club / push). Deferred (by decision):
       quad 'Mechs, mule kicks. Open: lateral shifts, rear-facing arm flips, turret facing for locked turrets (assumed forward),
       facing costs for aerospace (thrust, via the Maneuver helper today).
-- [ ] Token displacement: pushes, charges, death from above, skids, sideslips (chat card
-      tells players what to move).
+- [x] Token displacement (0.10.37, `tw-displace.mjs`): pushes, charges, death from above, skids and sideslips move the
+      tokens (world setting "Move Displaced Units"), with map edge, height, prohibited terrain, water, falls, buildings, domino
+      effects and accidental charges; Undo puts them back. Not modelled: the Piloting roll to step out of a domino effect, units that
+      haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
       checklist, End Phase round summary; facing changes count against MP. Open: movement order
       by initiative isn't enforced.
@@ -292,8 +294,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
       self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
       jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), physical weapons
-      (hatchets, swords) into the physical-attack dialog, quad / tripod / LAM 'Mechs, field guns and custom infantry
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, field guns and custom infantry
       weapons, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure, re-importing over an existing actor, a compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
@@ -301,6 +302,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Physical weapons (0.10.37, `tw-melee.mjs`): read from the critical slots into the attack window (hatchet, sword, saws, mace, lance,
+      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, shields, spikes,
+      industrial TSM, a chain whip's trip.
 - [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
       heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
       damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).

@@ -520,6 +520,14 @@ function _registerSystemSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register("mech-foundry", "autoDisplace", {
+    name: "MECHFOUNDRY.SettingAutoDisplace",
+    hint: "MECHFOUNDRY.SettingAutoDisplaceHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
 
   /* ---- Character creation (GM-tunable) --------------------------------- */
 
