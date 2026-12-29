@@ -338,6 +338,7 @@ ok(weaponNamed(parseUnitFile(TANK.replace('SRM 6\n', 'Thunderbolt 15\n'), 'T.blk
 const artTank = parseUnitFile(variant(TANK, ['IS Ammo SRM-6', 'IS Ammo LRM-15 Artemis-capable'], ['SRM 6', 'LRM 15\nISArtemisIV']), 'Artemis Tank.blk');
 ok(weaponNamed(artTank, 'LRM 15')?.ammo === 8 && weaponNamed(artTank, 'LRM 15').guidance === 'artemis4' && !artTank.warnings.some(w => /ammunition/.test(w)), '.blk: Artemis-capable ammunition is ammunition, not a fire-control unit');
 
+ok(eq(['nose', 'leftWing', 'rightWing', 'aft'].map(k => parseUnitFile(FIGHTER.replace(/<armor>[\s\S]*?<\/armor>/, '<armor>\n10\n20\n30\n40\n</armor>'), 'F.blk').system.armor[k].max), [10, 30, 20, 40]), 'fighter armor: the file lists the right wing first');
 ok(fs.hasCASE === true && parseUnitFile(FIGHTER.replace('Clan Level 2', 'IS Level 2'), 'IS Fighter.blk').system.hasCASE === false, 'Clan fighters have CASE');
 const craft = parseUnitFile(variant(FIGHTER, ['AeroSpaceFighter', 'SmallCraft'], ['<Nose Equipment>', '<Left Side Equipment>\n(R) ER Medium Laser\nER Medium Laser\n</Left Side Equipment>\n<Nose Equipment>']), 'Craft.blk');
 ok(eq(craft.system.weapons.map(w => w.location).sort(), ['Left Wing', 'Left Wing (rear)', 'Nose']), 'small craft: rear-mounted side weapons');
@@ -350,10 +351,180 @@ ok(suit.system.equipment.bodyMissiles === false, 'only body-mounted launchers ha
 
 ok(parseUnitFile(variant(INF, ['Rifle (Auto)', 'Submachine Gun'], ['<secondn>\n2', '<secondn>\n0']), 'SMG.blk').system.weaponType === 'rifleBallistic', 'submachine guns are rifles, not machine guns');
 
+/* ---- Ships ------------------------------------------------------------- */
+ok(eq([findWeapon('Naval PPC (Heavy)').av, findWeapon('Naval PPC (Heavy)').capital, findWeapon('LRM 20').av, findWeapon('LRM 20').capital], [[15, 15, 15, 15], true, [12, 12, 12, 0], false]), 'attack values by range; capital weapons are marked');
+const SHIP = `<UnitType>
+Dropship
+</UnitType>
+<Name>
+Test Carrier
+</Name>
+<type>
+IS Level 2
+</type>
+<motion_type>
+Spheroid
+</motion_type>
+<transporters>
+mekbay:4.0:2:1::-1:0
+asfbay:2.0:1:2::-1:0
+battlearmorbay:1.0:1:3::-1:1
+infantrybay:2.0:0:4:Foot:-1:0
+cargobay:101.5:1:5::-1:0
+crewquarters:84.0:0:-1::-1:0
+</transporters>
+<SafeThrust>
+3
+</SafeThrust>
+<heatsinks>
+90
+</heatsinks>
+<sink_type>
+1
+</sink_type>
+<fuel>
+2400
+</fuel>
+<armor>
+120
+100
+90
+80
+</armor>
+<Nose Equipment>
+(B) ISLRM20
+ISArtemisIV
+ISLRM20
+ISArtemisIV
+IS Ammo LRM-20 Artemis-capable:24
+(B) ISERLargeLaser
+ISMediumLaser
+</Nose Equipment>
+<Left Side Equipment>
+(B) ISMediumLaser
+(R) (B) ISMediumLaser
+</Left Side Equipment>
+<structural_integrity>
+9
+</structural_integrity>
+<tonnage>
+3600
+</tonnage>
+<designtype>
+1
+</designtype>
+<crew>
+20
+</crew>
+<officers>
+3
+</officers>
+<gunners>
+5
+</gunners>
+<life_boat>
+2
+</life_boat>
+<escape_pod>
+4
+</escape_pod>
+`;
+const ship = parseUnitFile(SHIP, 'Carrier.blk'), ss = ship.system;
+ok(ship.type === 'naval_ship' && ss.shipType === 'dropship_spheroid' && ss.tonnage === 3600 && ss.structuralIntegrity.max === 9, 'a DropShip becomes a Naval Ship');
+ok(eq(['nose', 'left', 'right', 'aft', 'aftLeft'].map(k => ss.armor[k].max), [120, 90, 100, 80, 0]), 'armor: nose, right, left, aft');
+ok(eq([ss.movement.safeThrust, ss.movement.maxThrust, ss.movement.currentFuel, ss.movement.fighters, ss.movement.heatSinks, ss.movement.tonsBurnDay], [3, 5, 2400, 2, 90, 1.84]), 'thrust, fuel, fighters, heat sinks, fuel use');
+const row = (w) => [w.arc, w.name, w.heat, w.short, w.medium, w.long, w.ext, w.ammo];
+ok(eq(ss.weapons.map(row), [
+  ['nose', '2× LRM 20 (Artemis IV)', '12', '32', '32', '32', '', 'LRM 20 ×24'],
+  ['nose', 'ER Large Laser, Medium Laser', '15', '13', '8', '8', '', ''],
+  ['leftFront', 'Medium Laser', '3', '5', '', '', '', ''],
+  ['leftRear', 'Medium Laser', '3', '5', '', '', '', '']
+]), 'one row per weapon bay, with its heat and attack values; rear bays in the rear arc');
+ok(eq(ss.bays.map(x => [x.name, x.components.length, x.components[0].type]), [["'Mech Bay (2 doors)", 4, 'mechCubicle'], ['Fighter Bay (1 door)', 2, 'aeroCubicle'], ['Battle Armor Bay (1 door)', 1, 'baSquadBay'], ['Infantry Bay, foot', 2, 'infantryCompartment'], ['Cargo Bay (1 door)', 1, 'cargo']]), 'transport bays become cubicles and cargo holds');
+ok(ss.bays[2].components[0].squadSize === 6 && ss.bays[4].components[0].tonnage === 101.5 && /12 crew/.test(ss.biography), 'ComStar squads of six; cargo tonnage; quarters in the notes');
+ok(eq(ss.departments.map(d => [d.type, d.requiredPrimary, d.requiredOfficers]), [['gunnery', 5, 0], ['engineering', 12, 3]]) && ss.complement.escapePods === 4, 'crew split between departments');
+
+const WARSHIP = SHIP.replace('Dropship', 'Warship').replace('<armor>\n120\n100\n90\n80\n', '<armor>\n10\n20\n30\n40\n50\n60\n').replace('3600', '500000')
+  .replace(/<Nose Equipment>[\s\S]*<\/Left Side Equipment>/, `<Nose Equipment>
+(B) Capital Missile Launcher (AR10 Launcher)
+Capital Missile Launcher (AR10 Launcher)
+Ammo AR10 Barracuda:10
+Ammo AR10 Killer Whale:5
+</Nose Equipment>
+<Left Broadsides Equipment>
+(B) Naval Autocannon (NAC/40)
+Ammo NAC/40:40
+</Left Broadsides Equipment>
+<Aft Right Side Equipment>
+(B) Naval Laser 55
+</Aft Right Side Equipment>`)
+  .replace('cargobay', 'dockingcollar\ndockingcollar\ncargobay') + '<sail>\n1\n</sail>\n<grav_decks>\n45\n60\n</grav_decks>\n';
+const ws = parseUnitFile(WARSHIP, 'War.blk').system;
+ok(ws.shipType === 'warship' && eq(['nose', 'left', 'right', 'aft', 'aftLeft', 'aftRight'].map(k => ws.armor[k].max), [10, 20, 30, 40, 50, 60]), 'a WarShip has six armor facings');
+ok(eq([ws.kfDrive.max, ws.sail.max, ws.dockingCollars, ws.gravDecks], [Math.ceil(2 + 226250 / 25000), 1 + Math.ceil(55 / 20), 2, '45 m, 60 m']), 'K-F drive and sail integrity, docking collars, grav decks');
+ok(eq(ws.weapons.map(w => [...row(w).slice(0, 6), w.capital]), [['nose', '2× AR10 Launcher', '40', '4–8', '4–8', '4–8', true], ['rwRear', 'Naval Laser 55', '85', '5.5', '5.5', '5.5', true], ['leftBroadside', 'NAC/40', '135', '40', '40', '', true]]), 'capital bays, broadside arcs, and an AR10 as strong as the missile it fires');
+ok(parseUnitFile(WARSHIP.replace('Warship', 'Jumpship').replace('<sail>\n1', '<sail>\n0'), 'J.blk').system.sail.max === 0 && parseUnitFile(WARSHIP.replace('Warship', 'SpaceStation'), 'S.blk').system.kfDrive.max === 0, 'no sail when the file says so; stations have no drive');
+
+/* ---- ProtoMechs -------------------------------------------------------- */
+const PROTO = `<UnitType>
+ProtoMek
+</UnitType>
+<Name>
+Testling
+</Name>
+<Model>
+2
+</Model>
+<type>
+Clan Level 2
+</type>
+<motion_type>
+Biped
+</motion_type>
+<cruiseMP>
+5
+</cruiseMP>
+<jumpingMP>
+4
+</jumpingMP>
+<armor>
+3
+8
+2
+1
+6
+4
+</armor>
+<Body Equipment>
+ProtoMechJumpJet
+EIInterface
+CLMyomerBooster
+Clan Ammo SRM-2 (10)
+</Body Equipment>
+<Torso Equipment>
+CLSRM2
+CLECMSuite
+ProtoMagneticClamp
+</Torso Equipment>
+<Main Gun Equipment>
+CLERMediumLaser
+</Main Gun Equipment>
+<tonnage>
+7.0
+</tonnage>
+`;
+const pm = parseUnitFile(PROTO, 'Testling 2.blk');
+ok(pm.type === 'protomech' && pm.name === 'Testling 2' && !pm.warnings.length && eq([pm.system.tonnage, pm.system.chassis, pm.system.movement], [7, 'biped', { walk: 5, jump: 4 }]), 'a ProtoMech');
+ok(eq(['head', 'torso', 'ra', 'la', 'legs', 'mainGun'].map(k => [pm.system.armor[k].max, pm.system.structure[k].value]), [[3, 2], [8, 7], [2, 2], [1, 2], [6, 4], [4, 1]]), 'armor from the file, structure from the table');
+ok(eq(pm.system.weapons.map(w => [w.name, w.location, w.ammo]), [['SRM 2', 'Torso', 10], ['ER Medium Laser', 'Main Gun', 0]]), 'weapons, with ammunition counted in shots');
+ok(eq([pm.system.gear.ecm, pm.system.gear.booster, pm.system.gear.magneticClamp, pm.system.gear.probe], ['clan', true, true, '']), 'ECM, myomer booster, magnetic clamp');
+const glider = parseUnitFile(PROTO.replace('Biped', 'WiGE').replace('6\n4\n</armor>', '6\n</armor>').replace('ProtoMagneticClamp', 'ProtoMechPartialWing'), 'G.blk').system;
+ok(eq([glider.chassis, glider.structure.mainGun.max, glider.movement.jump], ['glider', 0, 6]), 'a glider without a main gun; a partial wing adds 2 Jumping MP');
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
-try { parseUnitFile('<UnitType>\nDropship\n</UnitType>\n', 'Big.blk'); } catch (e) { threw = e.message; }
-ok(/Unsupported unit type/.test(threw || ''), 'DropShips are refused with a clear message');
+try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }
+ok(/Unsupported unit type/.test(threw || ''), 'gun emplacements are refused with a clear message');
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll MegaMek import checks passed.');
 process.exit(failed ? 1 : 0);

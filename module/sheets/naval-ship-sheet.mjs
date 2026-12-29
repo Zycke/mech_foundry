@@ -10,11 +10,34 @@ import { inTurn } from "../helpers/shared-writes.mjs";
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
 
+/** Armor facings: four on a DropShip, six on the larger ships. */
 const ARC_FIELDS = [
   { key: 'nose', label: 'Nose' },
-  { key: 'aft', label: 'Aft' },
   { key: 'left', label: 'Left' },
-  { key: 'right', label: 'Right' }
+  { key: 'right', label: 'Right' },
+  { key: 'aft', label: 'Aft' }
+];
+const BIG_SHIP_ARC_FIELDS = [
+  { key: 'nose', label: 'Nose' },
+  { key: 'left', label: 'Fore Left' },
+  { key: 'right', label: 'Fore Right' },
+  { key: 'aft', label: 'Aft' },
+  { key: 'aftLeft', label: 'Aft Left' },
+  { key: 'aftRight', label: 'Aft Right' }
+];
+
+/** Integrity tracks besides armor; the drive and sail only on ships that jump. */
+const INTEGRITY_FIELDS = [
+  { key: 'structuralIntegrity', label: 'Structural Integrity' },
+  { key: 'kfDrive', label: 'K-F Drive', jump: true },
+  { key: 'sail', label: 'Jump Sail', jump: true }
+];
+
+/** People aboard and the means to leave. */
+const COMPLEMENT_FIELDS = [
+  { key: 'crew', label: 'Crew (all)' }, { key: 'officers', label: 'Officers' }, { key: 'gunners', label: 'Gunners' },
+  { key: 'passengers', label: 'Passengers' }, { key: 'marines', label: 'Marines' }, { key: 'battleArmor', label: 'Battle Armor' },
+  { key: 'lifeBoats', label: 'Life Boats' }, { key: 'escapePods', label: 'Escape Pods' }
 ];
 
 // Movement & Vitals arranged as columns of stacked pairs.
@@ -38,7 +61,8 @@ const SHIP_TYPES = [
   { key: 'dropship_spheroid', label: 'DropShip (Spheroid)' },
   { key: 'dropship_aerodyne', label: 'DropShip (Aerodyne)' },
   { key: 'warship', label: 'WarShip' },
-  { key: 'jumpship', label: 'JumpShip' }
+  { key: 'jumpship', label: 'JumpShip' },
+  { key: 'station', label: 'Space Station' }
 ];
 
 const SHIP_ARCS = {
@@ -64,6 +88,8 @@ const SHIP_ARCS = {
     { key: 'leftRear', label: 'Left Rear' }, { key: 'rightRear', label: 'Right Rear' }
   ]
 };
+
+SHIP_ARCS.station = SHIP_ARCS.jumpship;
 
 function shipArcs(shipType) {
   return SHIP_ARCS[shipType] || SHIP_ARCS.dropship_spheroid;
@@ -129,7 +155,6 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
       isGM: game.user.isGM,
       actor: this.actor,
       system,
-      arcFields: ARC_FIELDS,
       movementColumns: MOVEMENT_COLUMNS,
       weaponColumns: WEAPON_COLUMNS,
       trackTurns: TRACK_TURNS.map((key, i) => ({ key, num: i + 1 })),
@@ -145,6 +170,11 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
     const arcs = shipArcs(shipType);
     context.shipTypes = SHIP_TYPES;
     context.shipType = shipType;
+    const dropship = shipType.startsWith('dropship'), jumps = ['jumpship', 'warship'].includes(shipType);
+    context.arcFields = dropship ? ARC_FIELDS : BIG_SHIP_ARC_FIELDS;
+    context.integrityFields = INTEGRITY_FIELDS.filter(f => jumps || !f.jump);
+    context.bigShip = !dropship;
+    context.complementFields = COMPLEMENT_FIELDS;
     const byArc = new Map(arcs.map(a => [a.key, []]));
     const orphans = [];
     for (const w of context.weapons) {
@@ -433,7 +463,7 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
     event.preventDefault();
     const arc = event.currentTarget.dataset.arc || '';
     await this._updateList('weapons', weapons => {
-      weapons.push({ id: foundry.utils.randomID(), name: '', heat: '', arc, short: '', medium: '', long: '', ext: '' });
+      weapons.push({ id: foundry.utils.randomID(), name: '', heat: '', arc, short: '', medium: '', long: '', ext: '', capital: false, ammo: '' });
     });
   }
 
@@ -462,7 +492,8 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
 
   async _onWeaponFieldChange(event) {
     const { weaponId, field } = event.currentTarget.dataset;
-    const value = event.currentTarget.value;
+    const input = event.currentTarget;
+    const value = input.type === 'checkbox' ? input.checked : input.value;
     await this._updateList('weapons', weapons => {
       const w = weapons.find(x => x.id === weaponId);
       if (!w) return false;

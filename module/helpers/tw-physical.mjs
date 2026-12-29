@@ -175,7 +175,8 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   const tt = target?.type;
   if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt)) return 'Aerospace units cannot be targeted by physical attacks.';
   if (target && untargetableReason(target)) return untargetableReason(target);
-  const lowTarget = tt === 'ground_vehicle' || isInfantry(target);
+  // Units no taller than one level: ProtoMechs too.
+  const lowTarget = tt === 'ground_vehicle' || tt === 'protomech' || isInfantry(target);
   // Level difference (target − attacker) from the map; null = same level assumed.
   const d = levelDiff == null ? 0 : levelDiff;
   const prone = tt === 'mech' && !!target.system?.conditions?.prone;
@@ -225,6 +226,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     if (type === 'charge' && mv.mode === 'jumped') return 'A unit that jumped this turn cannot charge.';
     if (type === 'dfa' && mv.mode !== 'jumped') return "Death from above needs a jump this turn (set the sheet's movement to Jumped).";
     if (type === 'charge' && isInfantry(target)) return 'Infantry cannot be charged.';
+    if (type === 'charge' && tt === 'protomech') return 'ProtoMechs cannot be charged.';
     if (type === 'charge' && isMech && tt === 'ground_vehicle') return "Vehicles may not be charged by 'Mechs.";
     if (type === 'charge' && tt === 'mech' && target.system?.conditions?.prone) return 'The target has fallen: the charge cannot be made.';
     if (type === 'charge' && (d > unitHeight(actor) || -d > unitHeight(target))) return `The target is ${lv(d)}: a charge only reaches a target within one level.`;

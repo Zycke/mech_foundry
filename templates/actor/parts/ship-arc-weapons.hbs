@@ -4,16 +4,20 @@
     <tr>
       <th class="w-name">Weapon</th>
       {{#each weaponColumns}}<th>{{this.label}}</th>{{/each}}
+      <th title="Capital-scale attack values: 1 = 10 standard points">Cap.</th>
+      <th class="w-ammo">Ammunition</th>
       {{#if editable}}<th>Arc</th><th></th>{{/if}}
     </tr>
   </thead>
   <tbody>
     {{#each weapons}}
     <tr class="ship-weapon-row" draggable="{{#if ../editable}}true{{else}}false{{/if}}" data-weapon-id="{{this.id}}">
-      <td class="w-name"><input type="text" class="weapon-field" data-weapon-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Weapon" {{#unless ../editable}}disabled{{/unless}} /></td>
+      <td class="w-name"><input type="text" class="weapon-field" data-weapon-id="{{this.id}}" data-field="name" value="{{this.name}}" title="{{this.name}}" placeholder="Weapon" {{#unless ../editable}}disabled{{/unless}} /></td>
       {{#each ../weaponColumns}}
       <td><input type="text" class="weapon-field" data-weapon-id="{{../id}}" data-field="{{this.key}}" value="{{lookup .. this.key}}" {{#unless ../../editable}}disabled{{/unless}} /></td>
       {{/each}}
+      <td class="w-cap"><input type="checkbox" class="weapon-field" data-weapon-id="{{this.id}}" data-field="capital" {{#if this.capital}}checked{{/if}} title="Capital-scale attack values: 1 = 10 standard points" {{#unless ../editable}}disabled{{/unless}} /></td>
+      <td class="w-ammo"><input type="text" class="weapon-field" data-weapon-id="{{this.id}}" data-field="ammo" value="{{this.ammo}}" title="{{this.ammo}}" {{#unless ../editable}}disabled{{/unless}} /></td>
       {{#if ../editable}}
       <td>
         <select class="weapon-arc" data-weapon-id="{{this.id}}" title="Move to arc">

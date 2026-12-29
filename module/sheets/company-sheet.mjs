@@ -75,6 +75,7 @@ const LOCATION_ACTOR_TYPES = {
 
 const UNIT_ACTOR_TYPE_LABELS = {
   mech: 'Mech',
+  protomech: 'ProtoMech',
   ground_vehicle: 'Ground Vehicle',
   aerospace_fighter: 'Aerospace Fighter',
   battle_armor: 'Battle Armor',
@@ -87,7 +88,7 @@ const UNIT_ACTOR_TYPE_LABELS = {
  * loadout (one armor type + weapons). Installation blocks have no vehicle.
  */
 const BLOCK_TYPES = [
-  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech'], vehicleLabel: 'Mechs' },
+  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech', 'protomech'], vehicleLabel: 'Mechs / ProtoMechs' },
   { key: 'aerospace', label: 'Aerospace', troop: 'aeroPilots', vehicles: ['aerospace_fighter'], vehicleLabel: 'Fighters' },
   { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicles: ['ground_vehicle'], vehicleLabel: 'Vehicles' },
   { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicles: ['battle_armor', 'infantry'], vehicleLabel: 'Battle Armor / Infantry', loadout: true },

@@ -54,6 +54,8 @@ export const BAY_COMPONENT_TYPES = [
   { key: 'heavyVeeCubicle', label: 'Heavy Vehicle Cubicle', unitType: 'ground_vehicle' },
   { key: 'lightVeeCubicle', label: 'Light Vehicle Cubicle', unitType: 'ground_vehicle' },
   { key: 'baSquadBay', label: 'Battle Armor Squad Bay', unitType: 'battle_armor', hasSquadSize: true },
+  { key: 'protoCubicle', label: 'ProtoMech Cubicle', unitType: 'protomech' },
+  { key: 'infantryCompartment', label: 'Infantry Compartment', unitType: 'infantry' },
   { key: 'cargo', label: 'Cargo', hasTonnage: true }
 ];
 
@@ -187,6 +189,7 @@ export function unitDamageStatus(actor) {
 export const VEHICLE_CUBICLE_TYPES = {
   aerospace_fighter: ['aeroCubicle'],
   mech: ['mechCubicle'],
+  protomech: ['protoCubicle'],
   ground_vehicle: ['heavyVeeCubicle', 'lightVeeCubicle'],
   battle_armor: ['baSquadBay']
 };

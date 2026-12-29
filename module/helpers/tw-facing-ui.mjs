@@ -13,8 +13,10 @@
 import { currentTurnKey } from "./tw-turn.mjs";
 import { arcSectors, facingRotation, torsoTwist, tokenFacing } from "./tw-facing.mjs";
 
-const TURNING = new Set(['mech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
-const MARKED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft']);
+const TURNING = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
+/** Units with a torso to twist. */
+const twists = (actor) => ['mech', 'protomech'].includes(actor?.type);
+const MARKED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft']);
 
 const setting = (key, fallback) => { try { return game.settings.get("mech-foundry", key); } catch { return fallback; } };
 
@@ -30,7 +32,7 @@ export async function turnSelected(dir, tokens = canvas?.tokens?.controlled ?? [
 
 /** Twist the selected 'Mechs' torsos one hexside (−1 left, +1 right) for this turn. */
 export async function twistSelected(dir, tokens = canvas?.tokens?.controlled ?? []) {
-  const mechs = tokens.filter(t => t.actor?.type === 'mech' && t.actor.isOwner);
+  const mechs = tokens.filter(t => twists(t.actor) && t.actor.isOwner);
   for (const t of mechs) {
     const cur = torsoTwist(t.actor, currentTurnKey());
     if (!await setTorsoTwist(t.actor, cur + dir)) continue;
@@ -45,7 +47,7 @@ export async function twistSelected(dir, tokens = canvas?.tokens?.controlled ?? 
  */
 export async function setTorsoTwist(actor, dir) {
   const key = currentTurnKey();
-  if (actor?.type !== 'mech') return false;
+  if (!twists(actor)) return false;
   if (!key) { ui.notifications.info("Torso twists last for a combat turn: start the combat first."); return false; }
   const next = Math.max(-1, Math.min(1, Math.trunc(Number(dir) || 0)));
   const cur = torsoTwist(actor, key);
@@ -60,7 +62,7 @@ export async function setTorsoTwist(actor, dir) {
 
 /** "twisted right" / "twisted left" / "" for this turn. */
 export function twistText(actor, short = false) {
-  const t = actor?.type === 'mech' ? torsoTwist(actor, currentTurnKey()) : 0;
+  const t = twists(actor) ? torsoTwist(actor, currentTurnKey()) : 0;
   if (!t) return '';
   return short ? `twisted ${t > 0 ? 'R' : 'L'}` : `twisted ${t > 0 ? 'right' : 'left'}`;
 }
@@ -121,9 +123,9 @@ function addHudButtons(hud, html) {
   const wrap = document.createElement('div');
   wrap.className = 'mf-facing-hud';
   const btn = (cls, icon, title) => `<button type="button" class="control-icon ${cls}" title="${title}" aria-label="${title}"><i class="fas ${icon}"></i></button>`;
-  const now = token.actor.type === 'mech' ? ` — torso now ${twistText(token.actor) || 'straight'}` : '';
+  const now = twists(token.actor) ? ` — torso now ${twistText(token.actor) || 'straight'}` : '';
   wrap.innerHTML = btn('mf-turn-l', 'fa-rotate-left', 'Turn left one hexside (Q)') + btn('mf-turn-r', 'fa-rotate-right', 'Turn right one hexside (E)')
-    + (token.actor.type === 'mech' ? btn('mf-twist-l', 'fa-arrow-rotate-left', `Twist torso left (Shift+Q)${now}`) + btn('mf-twist-r', 'fa-arrow-rotate-right', `Twist torso right (Shift+E)${now}`) : '')
+    + (twists(token.actor) ? btn('mf-twist-l', 'fa-arrow-rotate-left', `Twist torso left (Shift+Q)${now}`) + btn('mf-twist-r', 'fa-arrow-rotate-right', `Twist torso right (Shift+E)${now}`) : '')
     + (MARKED.has(token.actor.type) ? btn(`mf-arcs${setting('showFiringArcs', true) !== false ? ' active' : ''}`, 'fa-chart-pie', `${setting('showFiringArcs', true) !== false ? 'Hide' : 'Show'} firing arcs (Shift+F)`) : '');
   col.append(wrap);
   const on = (sel, fn) => wrap.querySelector(sel)?.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
@@ -182,7 +184,7 @@ export function drawFacing(token) {
     const { root, g, arcLabels } = marker;
     const w = token.w, h = token.h, r = Math.max(w, h) / 2;
     const legs = tokenFacing(token.document) * 60;
-    const twist = actor.type === 'mech' ? torsoTwist(actor, currentTurnKey()) : 0;
+    const twist = twists(actor) ? torsoTwist(actor, currentTurnKey()) : 0;
     const torso = legs + twist * 60;
     const arcs = token.controlled && setting('showFiringArcs', true) !== false ? arcRadius(w, h, setting('firingArcLength', 1)) : 0;
     // Tokens refresh on every animation frame: only redraw when something here changed.

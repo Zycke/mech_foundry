@@ -1605,30 +1605,38 @@
 
 .mech-foundry.item-sheet .sheet-header {
   display: flex;
-  gap: 10px;
-  padding: 10px;
-  background: var(--mf-primary);
-  margin-bottom: 10px;
+  flex: 0 0 auto;
 }
 
 .mech-foundry.item-sheet .item-img {
+  flex: 0 0 auto;
   width: 50px;
   height: 50px;
-  border: 2px solid var(--mf-accent);
-  border-radius: var(--mf-border-radius);
+  object-fit: cover;
+  border: 1px solid var(--mf-steel);
+  border-radius: 2px;
+  cursor: pointer;
 }
 
 .mech-foundry.item-sheet .header-fields {
   flex: 1;
+  min-width: 0;
 }
 
-.mech-foundry.item-sheet .header-fields input {
-  width: 100%;
-  font-size: 1.3em;
-  background: transparent;
+/* The name field grows with its text: core gives inputs a fixed height, which cut it off. */
+.mech-foundry.item-sheet .header-fields h1 {
+  margin: 0;
   border: none;
-  border-bottom: 1px solid var(--mf-accent);
-  color: var(--mf-light);
+  overflow: visible;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.mech-foundry.item-sheet .header-fields h1 input {
+  width: 100%;
+  height: auto;
+  padding: 2px 4px;
+  font-size: 1.5rem;
+  line-height: 1.3;
 }
 
 .mech-foundry.item-sheet .sheet-content {
@@ -1645,7 +1653,6 @@
   font-weight: bold;
   font-size: 0.9em;
   margin-bottom: 4px;
-  color: var(--mf-dark);
 }
 
 /* Item sheet input width control */
@@ -1712,12 +1719,17 @@
 
 .mech-foundry.item-sheet h3 {
   margin: 15px 0 8px 0;
-  padding: 4px 8px;
-  background: var(--mf-secondary);
-  color: var(--mf-light);
-  font-size: 0.9em;
-  font-weight: bold;
-  border-radius: var(--mf-border-radius);
+  padding: 4px 8px 4px 10px;
+  background: linear-gradient(90deg, var(--mf-panel-2), var(--mf-panel));
+  border: 1px solid var(--mf-line);
+  border-left: 3px solid var(--mf-amber);
+  border-radius: 2px;
+  color: var(--mf-amber);
+  font-family: var(--mf-font-head);
+  font-size: 0.85em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .mech-foundry.item-sheet .tab.details {
@@ -4823,53 +4835,40 @@
 .mech-foundry .weapon-modes th { font-family: var(--mf-font-head); }
 .mech-foundry .weapon-modes tr.active { background: rgba(210, 160, 60, 0.16); font-weight: 600; }
 
-/* ---- Item sheets: dark theme matching the character sheet ----
-   Foundry's ApplicationV2 windows are dark, so we own a dark background on our
-   wrapper and use light/orange/teal text (like the actor sheet) for contrast. */
-.mech-foundry.item-sheet .window-content,
-.mech-foundry.item-sheet .item-sheet-content {
-  background: var(--mf-dark);
-  color: var(--mf-light);
+/* ---- One palette on every sheet ----
+   Older rules (tables, buttons, chips) take their colors from the variables of
+   the first, teal theme; here those become the dark steel-and-amber ones.
+   Chat cards and dialogs keep the originals. */
+.mech-foundry.sheet {
+  --mf-primary: var(--mf-panel-2);
+  --mf-secondary: var(--mf-steel);
+  --mf-accent: var(--mf-amber);
+  --mf-dark: var(--mf-panel-2);
+  --mf-light: var(--mf-ink);
+  --mf-border: var(--mf-line);
+  background-color: var(--mf-bg);
+  color: var(--mf-ink);
   color-scheme: dark;
 }
-.mech-foundry.item-sheet .item-sheet-content,
-.mech-foundry.item-sheet .tab { color: var(--mf-light); }
-/* Labels stand out in warm off-white; section headers stay teal (below). */
-.mech-foundry.item-sheet label,
-.mech-foundry.item-sheet .form-group label {
-  color: #e9e2d5;
-  font-weight: bold;
-}
-.mech-foundry.item-sheet .tab input,
-.mech-foundry.item-sheet .tab select,
-.mech-foundry.item-sheet .tab textarea {
-  background: #0a2530;
-  color: var(--mf-light);
-  border: 1px solid var(--mf-secondary);
-}
-.mech-foundry.item-sheet .tab input::placeholder { color: #7d8f94; }
-.mech-foundry.item-sheet .tab input:disabled,
-.mech-foundry.item-sheet .tab select:disabled {
-  background: #16333f;
-  color: #9db3bb;
-}
-/* Section headers (h3) already teal-on-light; keep them but ensure contrast. */
-.mech-foundry.item-sheet h3 { color: var(--mf-light); }
-.mech-foundry.item-sheet .sheet-tabs .item { color: #cfe0e6; }
-/* Active tab: light text on a teal highlight (the amber highlight washed out the
-   label). Override the themed amber background + glow. */
-.mech-foundry.item-sheet .sheet-tabs .item.active {
-  color: #ffffff;
-  background: var(--mf-primary);
-  border-color: var(--mf-primary);
-  box-shadow: none;
-  font-weight: bold;
-}
+/* … where such a color was used for text. */
+.mech-foundry.sheet :is(.movement-value, .score-display, .effects-category .section-title, .active-modifiers-summary h4, .subsection-title, .always-active) { color: var(--mf-amber); }
+.mech-foundry.sheet :is(.condition-track label, .movement-item label, .effect-controls a, .add-wound, .heal-wound, .weapon-reload, .ammo-load-into-weapon, .armor-toggle,
+  .ammo-type, .ammo-type-cell, .loaded-indicator, .stance-toggle.active, .wound-severeStrain .wound-type, .carry-status-toggle[data-status="carried"]) { color: #aab6bf; }
+.mech-foundry.sheet :is(.add-wound, .heal-wound, .weapon-reload, .ammo-load-into-weapon, .effect-controls a):hover { color: var(--mf-amber-2); }
+.mech-foundry.sheet table th { background: var(--mf-panel-2); color: var(--mf-ink-dim); }
+/* (:where keeps this below the tables that set their own lines) */
+.mech-foundry:where(.sheet) table td { border-bottom-color: var(--mf-line); }
+.mech-foundry.sheet :is(.inventory-empty, .no-equipped-items, .no-effects, .no-wounds, .no-ammo-warning) { color: var(--mf-ink-dim); }
+.mech-foundry.sheet a.item-create { background: var(--mf-panel-2); border: 1px solid var(--mf-steel); color: var(--mf-ink); }
+.mech-foundry.sheet a.item-create:hover { border-color: var(--mf-amber); color: var(--mf-amber-2); }
+
+.mech-foundry.item-sheet .item-sheet-content label { color: #aab6bf; }
+.mech-foundry.item-sheet .item-sheet-content input:disabled,
+.mech-foundry.item-sheet .item-sheet-content select:disabled { color: var(--mf-ink-dim); opacity: 0.8; }
+.mech-foundry.item-sheet .item-sheet-content ::placeholder { color: #66727c; }
 .mech-foundry.item-sheet .hint,
-.mech-foundry.item-sheet .hint-inline { color: #9db3bb; }
-.mech-foundry.item-sheet .weapon-modes th { color: var(--mf-warning); }
-.mech-foundry.item-sheet .weapon-modes td { color: var(--mf-light); }
-.mech-foundry.item-sheet .weapon-modes tr.active { background: rgba(211, 160, 60, 0.22); }
+.mech-foundry.item-sheet .hint-inline { color: var(--mf-ink-dim); }
+.mech-foundry.item-sheet .weapon-modes th { color: var(--mf-amber); }
 
 /* ============================================================
    Equipment Shop (ApplicationV2)
@@ -5640,6 +5639,15 @@
 /* ============================================================= */
 .mech-foundry.naval-ship-sheet .ship-stats-cols { display: flex; gap: 10px; flex-wrap: wrap; }
 .mech-foundry.naval-ship-sheet .ship-stats-col { display: flex; flex-direction: column; gap: 6px; flex: 1 1 150px; }
+.mech-foundry.naval-ship-sheet .ship-stats-col.ship-complement { flex: 1 1 90px; }
+.mech-foundry.naval-ship-sheet .ship-idfields label.short input { width: 100px; }
+.mech-foundry.naval-ship-sheet .ship-idfields label { white-space: nowrap; }
+.mech-foundry.naval-ship-sheet .ship-armor-grid.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mech-foundry.naval-ship-sheet table.arc-weapons { table-layout: fixed; }
+.mech-foundry.naval-ship-sheet .arc-weapons th { width: 54px; }
+.mech-foundry.naval-ship-sheet .arc-weapons th.w-name { width: auto; }
+.mech-foundry.naval-ship-sheet .arc-weapons th.w-ammo { width: 24%; }
+.mech-foundry.naval-ship-sheet .arc-weapons .w-ammo input { text-align: left; }
 
 .mech-foundry.naval-ship-sheet .bay-panel-head { flex-wrap: wrap; }
 .mech-foundry.naval-ship-sheet .bay-panel-head .add-component {
@@ -5965,6 +5973,12 @@
 .mech-foundry.mech-sheet .skillpair .sk.derived .skv { color: var(--mf-ok); cursor: help; }
 
 /* ---- Vehicle / aero facing armor bars (horizontal) ---- */
+/* ProtoMech: one line per location — name, armor, structure, critical hits. */
+.mech-foundry.mech-sheet .protorow { display: grid; grid-template-columns: 130px 1fr 1fr 58px; gap: 12px; align-items: center; margin-bottom: 6px; }
+.mech-foundry.mech-sheet .protorow .pl { font-size: 0.78rem; color: var(--mf-ink); }
+.mech-foundry.mech-sheet .protorow .facingrow { margin-bottom: 0; }
+.mech-foundry.mech-sheet .protorow .pips { display: flex; gap: 3px; }
+.mech-foundry.mech-sheet .protorow.gone { opacity: 0.6; }
 .mech-foundry.mech-sheet .facingrow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .mech-foundry.mech-sheet .facingrow .fl { flex: 0 0 88px; font-size: 0.74rem; color: var(--mf-ink-dim); }
 .mech-foundry.mech-sheet .facingrow .fv { flex: 0 0 auto; display: inline-flex; align-items: baseline; font-family: var(--mf-font-mono); font-size: 0.76rem; }
@@ -6338,3 +6352,169 @@
 .mech-foundry .mf-anim-table input[type="text"] { width: 100%; min-width: 10em; }
 .mech-foundry .mf-anim-table input.n { width: 4em; }
 .mech-foundry details.mf-anim { overflow-x: auto; }
+
+/* ============================================================
+   Foundry's own journal and roll table windows (and their
+   sidebar lists) in the palette of the system's sheets. The
+   mf-core-ui class is added by helpers/core-theme.mjs. Most
+   colors go through core's own variables, so parts not named
+   here follow too.
+   ============================================================ */
+.mf-core-ui {
+  --color-text-primary: var(--mf-ink);
+  --color-text-secondary: #aab6bf;
+  --color-text-tertiary: var(--mf-ink-dim);
+  --color-text-subtle: var(--mf-ink-dim);
+  --color-text-emphatic: #ffffff;
+  --color-text-title: var(--mf-amber-2);
+  --color-text-hyperlink: var(--mf-amber);
+  --color-form-label: #aab6bf;
+  --color-form-label-hover: var(--mf-amber-2);
+  --color-form-hint: var(--mf-ink-dim);
+  --color-border: var(--mf-line);
+  --color-fieldset-border: var(--mf-line);
+  --color-scrollbar: var(--mf-steel);
+  --table-background-color: transparent;
+  --table-header-bg-color: var(--mf-panel-2);
+  --table-row-color-odd: var(--mf-panel);
+  --table-row-color-even: transparent;
+  --input-background-color: #0f1317;
+  --input-disabled-background-color: #171c21;
+  --input-text-color: var(--mf-ink);
+  --input-border-color: var(--mf-line);
+  --input-hover-border-color: var(--mf-steel);
+  --input-focus-outline-color: var(--mf-amber);
+  --input-placeholder-color: #66727c;
+  --button-background-color: var(--mf-panel-2);
+  --button-text-color: var(--mf-ink);
+  --button-border-color: var(--mf-steel);
+  --button-hover-background-color: #2c3741;
+  --button-hover-text-color: var(--mf-amber-2);
+  --button-hover-border-color: var(--mf-amber);
+  --button-focus-outline-color: var(--mf-amber);
+  --content-link-background: var(--mf-panel-2);
+  --content-link-border-color: var(--mf-steel);
+  --content-link-text-color: var(--mf-ink);
+  --content-link-icon-color: var(--mf-amber);
+  color: var(--mf-ink);
+  color-scheme: dark;
+}
+
+/* Windows */
+.mf-core-ui.application .window-content {
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0 2px, transparent 2px 4px),
+    var(--mf-bg);
+  color: var(--mf-ink);
+}
+.mf-core-ui :is(h1, h2, h3, h4, h5, h6):not(.window-title) {
+  color: var(--mf-amber);
+  font-family: var(--mf-font-head);
+  text-shadow: none;
+}
+.mf-core-ui :is(h1, h2) { border-bottom-color: var(--mf-steel); }
+.mf-core-ui hr { border-color: var(--mf-line); }
+.mf-core-ui :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  background: #0f1317;
+  border: 1px solid var(--mf-line);
+  border-radius: 2px;
+  color: var(--mf-ink);
+}
+.mf-core-ui :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--mf-amber);
+  box-shadow: 0 0 0 1px rgba(242,165,58,0.35);
+}
+.mf-core-ui a.content-link,
+.mf-core-ui a.inline-roll {
+  background: var(--mf-panel-2);
+  border-color: var(--mf-steel);
+  color: var(--mf-ink);
+}
+.mf-core-ui a.content-link > i,
+.mf-core-ui a.inline-roll > i { color: var(--mf-amber); }
+.mf-core-ui a:not(.content-link, .inline-roll):hover { color: var(--mf-amber-2); text-shadow: none; }
+
+/* Tables: a roll table's results, and tables written in a journal page */
+.mf-core-ui table {
+  background: transparent;
+  border: 1px solid var(--mf-line);
+  border-collapse: collapse;
+}
+.mf-core-ui table :is(thead, thead tr, th) {
+  background: var(--mf-panel-2);
+  color: var(--mf-amber);
+  font-family: var(--mf-font-head);
+  text-shadow: none;
+}
+.mf-core-ui table thead { border-bottom: 1px solid var(--mf-steel); }
+.mf-core-ui table tbody tr { background: transparent; border-bottom: 1px solid var(--mf-line); }
+.mf-core-ui table tbody tr:nth-child(odd) { background: var(--mf-panel); }
+.mf-core-ui table tbody tr.drawn { opacity: 0.55; }
+.mf-core-ui table td { color: var(--mf-ink); }
+
+/* Header with the name, and tabs */
+.mf-core-ui .sheet-header,
+.mf-core-ui .journal-header {
+  background: linear-gradient(135deg, #10151a 0%, #202a33 60%, #171d23 100%);
+  border: 1px solid var(--mf-line);
+  border-bottom: 2px solid var(--mf-amber);
+  border-radius: 3px;
+}
+.mf-core-ui .sheet-header { padding: 8px 10px; }
+.mf-core-ui .sheet-header :is(h1, input[name="name"]) { font-size: 1.5rem; }
+.mf-core-ui .sheet-header img { border: 1px solid var(--mf-steel); border-radius: 2px; }
+.mf-core-ui .sheet-header :is(h1, input[name="name"]),
+.mf-core-ui .journal-header .title {
+  height: auto;
+  background: transparent;
+  border: none;
+  color: var(--mf-amber-2);
+  font-family: var(--mf-font-head);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+.mf-core-ui nav.tabs { border-color: var(--mf-line); }
+.mf-core-ui nav.tabs [data-tab] {
+  color: var(--mf-ink-dim);
+  font-family: var(--mf-font-head);
+  letter-spacing: 0.08em;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+.mf-core-ui nav.tabs [data-tab].active { color: var(--mf-amber); border-color: var(--mf-amber); }
+
+/* Journal: the page list beside the text */
+.mf-core-ui .journal-sidebar {
+  background: var(--mf-panel);
+  border-right: 1px solid var(--mf-line);
+  color: var(--mf-ink);
+}
+.mf-core-ui .journal-sidebar .toc :is(li, a, .page-title, .page-heading) { color: #aab6bf; text-shadow: none; }
+.mf-core-ui .journal-sidebar .toc li.active > :is(.page-heading, .page-title),
+.mf-core-ui .journal-sidebar .toc li.active > .page-heading .page-title { color: var(--mf-amber); }
+.mf-core-ui .journal-sidebar .toc :is(.page-heading, .heading):hover { background: var(--mf-panel-2); }
+.mf-core-ui .journal-entry-content { background: transparent; color: var(--mf-ink); }
+.mf-core-ui .journal-page-content { color: var(--mf-ink); font-family: var(--mf-font-body); }
+.mf-core-ui blockquote {
+  background: var(--mf-panel);
+  border-left: 3px solid var(--mf-amber);
+  color: #aab6bf;
+  padding: 4px 10px;
+}
+.mf-core-ui :is(pre, code) { background: #0f1317; border-color: var(--mf-line); color: var(--mf-ink); }
+.mf-core-ui section.secret { background: rgba(77, 91, 104, 0.18); border: 1px dashed var(--mf-steel); }
+.mf-core-ui prose-mirror menu,
+.mf-core-ui .editor menu { background: var(--mf-panel-2); border-color: var(--mf-line); }
+
+/* Sidebar lists: Journal and Roll Tables */
+.mf-core-ui.directory { background: var(--mf-bg); }
+.mf-core-ui.directory .directory-item { border-color: var(--mf-line); }
+.mf-core-ui.directory .directory-item:not(.folder):hover { background: var(--mf-panel-2); }
+.mf-core-ui.directory .directory-item:not(.folder) :is(a, .entry-name) { color: var(--mf-ink); text-shadow: none; }
+.mf-core-ui.directory .directory-item:not(.folder):hover :is(a, .entry-name) { color: var(--mf-amber-2); }
+/* Folders keep the color their owner gave them. */
+.mf-core-ui.directory .folder-header :is(h3, .folder-name) { color: #ffffff; }
+.mf-core-ui.directory .folder-header { border-left: 3px solid var(--mf-amber); }

@@ -1,0 +1,145 @@
+<div class="unit-sheet-content mech-sheet-content actor-sheet-content">
+
+  {{!-- ===================== Header ===================== --}}
+  <header class="mech-header">
+    <img class="profile-img" src="{{actor.img}}" data-action="editImage" data-edit="img" title="{{actor.name}}" height="64" width="64" />
+    <div class="header-id">
+      <h1><input name="name" type="text" value="{{actor.name}}" placeholder="ProtoMech Name" {{#unless editable}}disabled{{/unless}} /></h1>
+      <div class="header-sub">
+        <input class="sub-field" name="system.tonnage" type="number" min="2" max="15" value="{{system.tonnage}}" title="Tonnage" {{#unless editable}}disabled{{/unless}} /><span class="unit">t</span>
+        <select class="sub-field wide" name="system.chassis" title="Chassis" {{#unless editable}}disabled{{/unless}}>
+          {{#each chassisOptions}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+    </div>
+    <div class="header-totals">
+      <span class="tot-badge armor {{#if armorTotal.damaged}}dmg{{/if}}">ARMOR {{armorTotal.value}} / {{armorTotal.max}}</span>
+      <span class="tot-badge struct {{#if structureTotal.damaged}}dmg{{/if}}">STRUCT {{structureTotal.value}} / {{structureTotal.max}}</span>
+    </div>
+  </header>
+
+  {{!-- ===================== Tabs ===================== --}}
+  <nav class="sheet-tabs">
+    <a class="item" data-tab="status"><i class="fas fa-heart-pulse"></i> Status</a>
+    <a class="item" data-tab="combat"><i class="fas fa-crosshairs"></i> Combat</a>
+    <a class="item" data-tab="details"><i class="fas fa-book"></i> Details</a>
+  </nav>
+
+  <section class="sheet-body">
+
+    {{!-- ===================== STATUS ===================== --}}
+    <div class="tab" data-tab="status">
+      {{#if destroyed}}<div class="penalty-line dmg">▸ PROTOMECH DESTROYED</div>{{/if}}
+      <div class="mf-panel">
+        <h4>Armor / Structure <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
+        {{#each locations}}
+        <div class="protorow{{#if gone}} gone{{/if}}">
+          <span class="pl">{{label}}{{#if gone}} <span class="w-badge dmg">DESTROYED</span>{{/if}}</span>
+          <div class="facingrow {{#if armor.damaged}}dmg{{/if}}">
+            <span class="fv" title="Armor"><input type="number" min="0" name="system.armor.{{key}}.value" value="{{armor.value}}" aria-label="{{label}} armor" {{#unless ../editable}}disabled{{/unless}} /><span class="mx">/{{armor.max}}</span></span>
+            <span class="fbar armor"><span style="width: {{armor.pct}}%"></span></span>
+          </div>
+          <div class="facingrow {{#if structure.damaged}}dmg{{/if}}">
+            <span class="fv" title="Internal structure"><input type="number" min="0" name="system.structure.{{key}}.value" value="{{structure.value}}" aria-label="{{label}} structure" {{#unless ../editable}}disabled{{/unless}} /><span class="mx">/{{structure.max}}</span></span>
+            <span class="fbar struct"><span style="width: {{structure.pct}}%"></span></span>
+          </div>
+          <span class="pips" title="Critical hits">{{#each pips}}<i class="crit-pip {{#if this}}on{{/if}}" data-loc="{{../key}}" data-level="{{add @index 1}}"></i>{{/each}}</span>
+        </div>
+        {{/each}}
+        {{#each effects}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
+      </div>
+
+      <div class="mf-grid2">
+        <div class="mf-panel">
+          <h4>Movement</h4>
+          <div class="mf-stats">
+            <label class="mf-stat"><span class="k">Walk</span><input type="number" min="0" name="system.movement.walk" value="{{system.movement.walk}}" {{#unless editable}}disabled{{/unless}} /></label>
+            <div class="mf-stat"><span class="k">Run</span><span class="v derived">{{fullRun}}</span></div>
+            <label class="mf-stat"><span class="k">Jump</span><input type="number" min="0" name="system.movement.jump" value="{{system.movement.jump}}" {{#unless editable}}disabled{{/unless}} /></label>
+          </div>
+          {{#if mp.reduced}}
+          <div class="mf-effmp" title="Current MP after damage">Now: Walk <strong>{{mp.walk}}</strong> · Run <strong>{{mp.run}}</strong> · Jump <strong>{{mp.jump}}</strong> <span class="hint">({{#each mp.notes}}{{this}}{{#unless @last}}, {{/unless}}{{/each}})</span></div>
+          {{/if}}
+          {{#if glider}}<label class="mf-elev" title="Each near miss damages a glider's wings: −1 MP">Wing hits <input type="number" min="0" name="system.wingHits" value="{{system.wingHits}}" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
+          {{#if turnMove}}
+          <div class="mf-turnmove" title="Used for attack modifiers and heat. Distance moved adds up automatically as the token moves during combat (30 m per hex; any part of a hex counts).">
+            <span class="k">This turn</span>
+            <select class="turn-move-field" data-field="mode" {{#unless editable}}disabled{{/unless}}>{{#each turnMove.modes}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+            <input type="number" min="0" class="turn-move-field" data-field="hexes" value="{{turnMove.hexes}}" {{#unless editable}}disabled{{/unless}} /><span class="k" title="30 m per hex; token moves add up in metres">hexes · {{turnMove.meters}} m</span>{{#if turnMove.mpNote}}<span class="k mf-mp-note" title="MP spent this turn: hexes, facing changes and terrain from the map">{{turnMove.mpNote}}</span>{{/if}}
+          </div>
+          {{#if turnMove.twist}}
+          <div class="mf-turnmove mf-twist" title="Torso twist for this turn (Shift+Q / Shift+E on the map): torso and arm weapons fire from the torso's facing; leg weapons and the hit table stay with the legs.">
+            <span class="k">Torso</span>
+            <span class="mf-twist-state{{#if turnMove.twist.dir}} on{{/if}}">{{turnMove.twist.text}}</span>
+            {{#if editable}}
+            <button type="button" class="twist-set{{#if turnMove.twist.left}} active{{/if}}" data-dir="-1" aria-label="Twist torso left" title="Twist left"><i class="fas fa-arrow-rotate-left"></i></button>
+            <button type="button" class="twist-set" data-dir="0" aria-label="Straighten torso" title="Straighten"{{#unless turnMove.twist.dir}} disabled{{/unless}}><i class="fas fa-arrows-up-to-line"></i></button>
+            <button type="button" class="twist-set{{#if turnMove.twist.right}} active{{/if}}" data-dir="1" aria-label="Twist torso right" title="Twist right"><i class="fas fa-arrow-rotate-right"></i></button>
+            {{/if}}
+          </div>
+          {{/if}}
+          {{/if}}
+        </div>
+        <div class="mf-panel">
+          <h4>Equipment</h4>
+          <div class="mf-gear-grid">
+            <label>ECM <select name="system.gear.ecm" {{#unless editable}}disabled{{/unless}}>{{#each ecmOptions}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label>Active probe <select name="system.gear.probe" {{#unless editable}}disabled{{/unless}}>{{#each probeOptions}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+            <label class="chk" title="Running MP is twice Walking MP"><input type="checkbox" name="system.gear.booster" {{checked system.gear.booster}} {{#unless editable}}disabled{{/unless}}> Myomer booster</label>
+            <label class="chk" title="Destroyed by any torso critical"><input type="checkbox" name="system.gear.magneticClamp" {{checked system.gear.magneticClamp}} {{#unless editable}}disabled{{/unless}}> Magnetic clamp</label>
+          </div>
+          {{#if clampLost}}<div class="penalty-line">▸ Magnetic clamp destroyed</div>{{/if}}
+        </div>
+      </div>
+
+      {{> "systems/mech-foundry/templates/actor/parts/pilot-block.hbs"}}
+    </div>
+
+    {{!-- ===================== COMBAT ===================== --}}
+    <div class="tab" data-tab="combat">
+      <div class="mf-panel">
+        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+        <p class="hint">Main gun and arm weapons can't fire in the same turn. ProtoMechs track no heat.</p>
+        {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
+        {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="proto"}}
+        {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}
+      </div>
+    </div>
+
+    {{!-- ===================== DETAILS ===================== --}}
+    <div class="tab" data-tab="details">
+      <div class="mf-panel">
+        <h4>Armor &amp; Structure — Maximums <span class="hint">enter once from the record sheet; 0 structure = no such location</span></h4>
+        <table class="setup-table">
+          <thead><tr><th>Location</th><th>Armor</th><th>Structure</th></tr></thead>
+          <tbody>
+            {{#each allLocations}}
+            <tr><td class="loc-name">{{label}}</td>
+              <td><input type="number" min="0" name="system.armor.{{key}}.max" value="{{armor.max}}" {{#unless ../editable}}disabled{{/unless}} /></td>
+              <td><input type="number" min="0" name="system.structure.{{key}}.max" value="{{structure.max}}" {{#unless ../editable}}disabled{{/unless}} /></td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+        {{#if editable}}<div class="mf-actions"><button type="button" class="proto-structure" title="Set the internal structure for this tonnage and chassis"><i class="fas fa-table"></i> Standard structure</button></div>{{/if}}
+      </div>
+      <div class="mf-panel">
+        <h4>Construction <span class="hint">stored as entered</span></h4>
+        <div class="mf-stats wide">
+          <label class="mf-stat"><span class="k">Tech Base</span><input type="text" name="system.techBase" value="{{system.techBase}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat"><span class="k">Era</span><input type="text" name="system.era" value="{{system.era}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat"><span class="k">Cost (C-bills)</span><input type="number" min="0" name="system.cost" value="{{system.cost}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat"><span class="k">Battle Value</span><input type="number" min="0" name="system.bv" value="{{system.bv}}" {{#unless editable}}disabled{{/unless}} /></label>
+        </div>
+      </div>
+      <div class="mf-panel">
+        <h4>Notes / Biography</h4>
+        <div class="editor-container">
+          {{#if editable}}
+          <prose-mirror name="system.biography" data-document-uuid="{{actor.uuid}}" value="{{system.biography}}" collaborate="false" toggled="true">{{{enrichedBiography}}}</prose-mirror>
+          {{else}}{{{enrichedBiography}}}{{/if}}
+        </div>
+      </div>
+    </div>
+
+  </section>
+</div>

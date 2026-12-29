@@ -130,44 +130,7 @@
         </div>
       </div>
 
-      <div class="mf-panel">
-        <h4>Pilot</h4>
-        <div class="pilot">
-          <div class="pic">{{#if pilotLinked}}<img src="{{pilotLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
-          <div class="info">
-            <div class="pname-line">
-              {{#if pilotLinked}}
-                <span class="pname pilot-open" title="Open linked actor">{{pilotLinked.name}}</span>
-                <span class="link linked"><i class="fas fa-link"></i> linked</span>
-                {{#if editable}}<a class="pilot-unlink" title="Unlink"><i class="fas fa-unlink"></i></a>{{/if}}
-              {{else}}
-                <input class="pname-in" type="text" name="system.pilot.name" value="{{pilot.name}}" placeholder="Pilot name" {{#unless editable}}disabled{{/unless}} />
-                {{#if editable}}<a class="link pilot-link"><i class="fas fa-link"></i> link PC/NPC</a>{{/if}}
-              {{/if}}
-            </div>
-            <div class="consc" title="Consciousness / pilot hits">
-              {{#each pilot.pips}}<span class="consc-pip {{#if this}}taken{{/if}}" data-level="{{add @index 1}}">{{add @index 1}}</span>{{/each}}
-            </div>
-            <div class="consc-state">
-              {{#if pilot.dead}}<span class="w-badge dmg">KILLED</span>
-              {{else if pilot.unconscious}}<span class="w-badge dmg">UNCONSCIOUS</span>
-                {{#if editable}}{{#unless pilotLinked}}<button type="button" class="wake-roll" title="Consciousness roll to wake"><i class="fas fa-dice"></i> Wake roll</button>{{/unless}}{{/if}}
-              {{/if}}
-              {{#unless pilotLinked}}<label class="chk" title="Unconscious (Warrior Consciousness Table)"><input type="checkbox" name="system.pilot.unconscious" {{checked pilot.unconscious}} {{#unless editable}}disabled{{/unless}}> Out</label>{{/unless}}
-            </div>
-          </div>
-          <div class="skillpair">
-            <div class="sk {{#if pilot.gunneryDerived}}derived{{/if}}"><span class="k">Gun</span>
-              {{#if pilot.gunneryDerived}}<span class="skv" title="{{pilot.gunnerySource}}">{{pilot.gunnery}}</span>
-              {{else}}<input type="number" min="0" name="system.pilot.gunnery" title="Total Warfare rating: added to the target number, so lower is better. From an A Time of War skill level: Base TN − level (8 − level for Gunnery / Piloting / Driving; 7 − level for Small Arms)." value="{{pilot.gunnery}}" {{#unless editable}}disabled{{/unless}} />{{/if}}
-            </div>
-            <div class="sk {{#if pilot.pilotingDerived}}derived{{/if}}"><span class="k">Pilot</span>
-              {{#if pilot.pilotingDerived}}<span class="skv" title="{{pilot.pilotingSource}}">{{pilot.piloting}}</span>
-              {{else}}<input type="number" min="0" name="system.pilot.piloting" title="Total Warfare rating: added to the target number, so lower is better. From an A Time of War skill level: Base TN − level (8 − level for Gunnery / Piloting / Driving; 7 − level for Small Arms)." value="{{pilot.piloting}}" {{#unless editable}}disabled{{/unless}} />{{/if}}
-            </div>
-          </div>
-        </div>
-      </div>
+      {{> "systems/mech-foundry/templates/actor/parts/pilot-block.hbs"}}
     </div>
 
     {{!-- ===================== COMBAT ===================== --}}

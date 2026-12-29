@@ -1,5 +1,5 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
-import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
+import { MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn, resolveMechHeat, standardMechSlots, SLOT_TYPES } from "../helpers/tw-combat.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
 import { mechEffectiveMP } from "../helpers/tw-movement.mjs";
@@ -29,9 +29,6 @@ const SYSTEM_HITS = [
   { key: 'sensors', label: 'Sensors', max: 2 },
   { key: 'lifeSupport', label: 'Life Support', max: 2 }
 ];
-
-/** Pilot hit ladder length (0 undamaged … 6 dead). */
-const PILOT_HIT_MAX = 6;
 
 /**
  * BattleMech Actor Sheet (Foundry v14, ApplicationV2).
@@ -129,43 +126,9 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
       return { ...def, taken, pips: Array.from({ length: def.max }, (_, i) => i < taken) };
     });
 
-    // Pilot block + optional actor link.
-    const pilot = sys.pilot || {};
-    const linked = pilot.actorId ? game.actors.get(pilot.actorId) : null;
-    const hits = Math.max(0, Math.min(PILOT_HIT_MAX, Number(pilot.hits) || 0));
-    context.pilot = {
-      name: pilot.name ?? '',
-      gunnery: pilot.gunnery ?? 4,
-      piloting: pilot.piloting ?? 5,
-      hits,
-      pips: Array.from({ length: PILOT_HIT_MAX }, (_, i) => i < hits),
-      gunneryDerived: false,
-      pilotingDerived: false,
-      unconscious: !!pilot.unconscious,
-      dead: hits >= PILOT_HIT_MAX
-    };
-    context.pilotLinked = linked ? { id: linked.id, uuid: linked.uuid, name: linked.name, img: linked.img } : null;
-
-    // When linked, derive Gunnery/Piloting live from the character's AToW skills
-    // (TW Rating = Base TN − Skill Level; A Time of War pp. 42-43).
-    if (linked) {
-      const g = actorSkillRating(linked, MECH_GUNNERY_SKILLS);
-      const p = actorSkillRating(linked, MECH_PILOTING_SKILLS);
-      if (g) {
-        context.pilot.gunnery = g.rating;
-        context.pilot.gunneryDerived = true;
-        context.pilot.gunnerySource = `${linked.name}: ${g.skillName} Lvl ${g.level}`;
-      }
-      if (p) {
-        context.pilot.piloting = p.rating;
-        context.pilot.pilotingDerived = true;
-        context.pilot.pilotingSource = `${linked.name}: ${p.skillName} Lvl ${p.level}`;
-      }
-    }
+    Object.assign(context, this._pilotContext(MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS));
 
     context.conditions = sys.conditions || {};
-    // Linked pilots' consciousness is the character's AToW condition.
-    if (linked) context.pilot.unconscious = !!linked.system?.unconscious;
     const psr = pendingPSR(this.actor);
     context.psrPending = psr ? psr.reasons.map(r => r.label) : null;
     context.heatSinks = sys.heatSinks || { count: 0, type: 'single' };
@@ -240,7 +203,6 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
   _activateMechListeners(html) {
     if (!this.isEditable) return;
     html.on('click', '.sys-pip', this._onSystemHitPip.bind(this));
-    html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
     html.on('click', '.resolve-heat', (ev) => {
       ev.preventDefault();
       if (heatResolvedThisTurn(this.actor)) return ui.notifications.warn(`${this.actor.name}'s heat has already been resolved this turn.`);
@@ -327,34 +289,5 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     const current = Number(this.actor.system.systemHits?.[sys]) || 0;
     const next = current === lvl ? lvl - 1 : lvl;
     await this.actor.update({ [`system.systemHits.${sys}`]: Math.max(0, next) });
-  }
-
-  /**
-   * Click a consciousness pip: set pilot hits, or clear if already at that level.
-   * When hits increase and a character is linked, apply the AToW pilot-hit damage
-   * (1B/3 per hit, MechWarrior/Pilot/Crew Damage Table) to that character.
-   */
-  async _onPilotHitPip(event) {
-    event.preventDefault();
-    const lvl = parseInt(event.currentTarget.dataset.level);
-    const current = Number(this.actor.system.pilot?.hits) || 0;
-    const next = Math.max(0, current === lvl ? lvl - 1 : lvl);
-    await this.actor.update({ 'system.pilot.hits': next });
-    const delta = next - current;
-    if (delta > 0) await this._applyPilotHits(delta);
-  }
-
-  /** Apply `count` pilot-hit damage events to the linked character. */
-  async _applyPilotHits(count) {
-    const linked = game.actors.get(this.actor.system.pilot?.actorId);
-    if (!linked) return;
-    let applied = 0;
-    for (let i = 0; i < count; i++) {
-      if (!(await applyCrewDamage(linked, CREW_DAMAGE.pilotHit))) break;
-      applied++;
-    }
-    if (applied) {
-      ui.notifications.info(`${this.actor.name}: applied ${applied} pilot hit(s) to ${linked.name} (${CREW_DAMAGE.pilotHit.bd} damage each).`);
-    }
   }
 }

@@ -635,9 +635,24 @@ criticals and cluster grouping:
   and swarm attacks with their own table columns (mechanized platoons can't); their swarm damage
   is their standard damage in 2-point groups with no automatic crit, and a hit that strikes a
   swarming platoon is taken whole. Can't be punched, clubbed or charged; kicks / DFAs +3.
+- **ProtoMechs** (`tw-proto.mjs`, `tw-proto-damage.mjs`; after MegaMek's ProtoMek): armor, structure
+  and critical hits by location, no heat and no Piloting Skill Rolls. Hit table 2D6: 2 main gun,
+  3 / 11 near miss (a glider's wings: −1 MP), 4 right arm, 5 / 9 legs, 6–8 torso, 10 left arm, 12 head;
+  excess goes on to the torso. Criticals: head +1 to hit each (two: no long range), arms +1 for
+  their weapons and the main gun, legs and torso slow it, a torso critical also destroys a torso
+  weapon (1D6), three destroy it; shaded criticals and lost locations hurt the pilot. The main gun
+  and arm weapons can't fire in one turn. Infernos burn away a location per 3 missiles. 'Mechs can
+  kick them, not charge them. Not modelled: their own physical (frenzy) attack, points of five
+  moving together, magnetic clamps riding a 'Mech, glider altitude, EI Interface.
+- **Ship import** (`megamek-import-ships.mjs`): DropShips, JumpShips, WarShips and space stations
+  become Naval Ship actors: armor (four or six facings), SI, K-F drive and sail integrity, thrust,
+  fuel, heat sinks, docking collars, grav decks, complement, transport bays as cubicles / cargo
+  holds, and one weapon row per weapon bay (heat, attack value by range, ammunition; capital rows
+  are marked, 1 = 10 standard points). Crew goes to Gunnery and Engineering departments. Their
+  attacks and damage are not automated.
 - **Record-sheet importer** (`megamek-import.mjs`, UI `megamek-import-ui.mjs`): the Actors sidebar's
   "Import MegaMek Units" button reads MegaMek `.mtf` ('Mechs) and `.blk` files (combat vehicles and
-  VTOLs, aerospace and conventional fighters, small craft, battle armor, conventional infantry) —
+  VTOLs, aerospace and conventional fighters, small craft, ProtoMechs, battle armor, conventional infantry) —
   several files at once, or pasted text — creates one actor per unit (optionally into a folder)
   and whispers the import notes to the user. Weapon statistics come from a catalog generated from
   MegaMek's equipment definitions (`module/data/tw-equipment.mjs`, regenerated with

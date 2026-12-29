@@ -24,6 +24,8 @@ export const MECH_SKILL_BASE_TN = 8;
  */
 export const MECH_GUNNERY_SKILLS = ["Gunnery/'Mech", "Gunnery"];
 export const MECH_PILOTING_SKILLS = ["Piloting/'Mech", "Piloting"];
+export const PROTO_GUNNERY_SKILLS = ["Gunnery/ProtoMech", "Gunnery"];
+export const PROTO_PILOTING_SKILLS = ["Piloting/ProtoMech", "Piloting"];
 export const VEHICLE_GUNNERY_SKILLS = ["Gunnery/Ground Vehicle", "Gunnery/Vehicle", "Gunnery"];
 export const VEHICLE_DRIVING_SKILLS = ["Driving/Ground Vehicles", "Driving/Ground Vehicle", "Driving"];
 export const AERO_GUNNERY_SKILLS = ["Gunnery/Aerospace", "Gunnery"];
