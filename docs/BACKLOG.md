@@ -18,8 +18,10 @@ Priority things to test in a real v14 world:
 - [ ] **V2 stub sheets** (Ship, Vehicle) open, render, and save name/image/biography.
 - [ ] **AOE / suppression** Scene Regions port: `canvas.regions.placeRegion`, region
       shapes (circle / line), scatter, token detection, chat output.
-- [ ] **Opposed melee across two clients**: single-responder selection (no duplicate
-      GM prompt), unlinked-token defender uses token actor, Roll survives the socket.
+- [ ] **Opposed melee across two clients**: the defender's own player is asked (else the GM),
+      an unlinked token uses its own actor, Block / Both Deal Damage shows for everyone.
+- [ ] **Apply Damage** on a card by the target's owner, not the attacker: once only, and shown
+      as applied on every client.
 - [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
@@ -43,9 +45,9 @@ Priority things to test in a real v14 world:
       cleanup (works as is).
 - [ ] Move the large **inline-HTML dialogs** (First Aid/Stabilize/Surgery, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
-- [ ] Replace `Dialog` (appv1) with `DialogV2`: 17 in the character sheet (First Aid /
-      Stabilize / Surgery, XP, confirmations…) and 1 in `opposed-rolls.mjs` — needed before V1 is
-      removed (~v16); every unit-combat dialog already uses DialogV2.
+- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet (First Aid / Stabilize /
+      Surgery, XP, confirmations…) — needed before V1 is removed (~v16); every other dialog
+      already uses DialogV2.
 
 ## 2. Design decisions needed (do NOT auto-fix)
 

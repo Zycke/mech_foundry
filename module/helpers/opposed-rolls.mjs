@@ -408,82 +408,28 @@ export class OpposedRollHelper {
       "systems/mech-foundry/templates/dialog/defender-prompt.hbs",
       {
         attackerName: data.attackerName,
+        defenderName: actor.name,
         weaponName: data.weaponName || "Melee Attack",
         options: options
       }
     );
 
-    // Store reference to options for use in callback
-    const defenseOptions = options;
-    const helper = this;
-
-    return new Promise((resolve) => {
-      let resolved = false;
-
-      const dialog = new Dialog({
-        title: "Defend Against Attack",
-        content: content,
-        buttons: {
-          defend: {
-            icon: '<i class="fas fa-shield-alt"></i>',
-            label: "Defend",
-            callback: async (html) => {
-              if (resolved) return;
-              resolved = true;
-
-              // Get the form element - html is a jQuery object wrapping the dialog content
-              const formElement = html[0].querySelector('form.defender-prompt-dialog');
-
-              let selectedOption = null;
-              let modifier = 0;
-
-              if (formElement) {
-                // Use FormData to extract values
-                const formData = new FormData(formElement);
-                selectedOption = formData.get('defenseOption');
-                modifier = parseInt(formData.get('modifier')) || 0;
-              }
-
-              // Fallback: try direct query
-              if (!selectedOption) {
-                const checked = html[0].querySelector('input[name="defenseOption"]:checked');
-                selectedOption = checked?.value;
-              }
-
-              // Fallback: try jQuery on entire html
-              if (!selectedOption) {
-                selectedOption = html.find('input[name="defenseOption"]:checked').val();
-              }
-
-              // Final fallback: use first non-decline option
-              if (!selectedOption && defenseOptions.length > 0) {
-                const firstNonDecline = defenseOptions.find(o => o.type !== 'decline');
-                selectedOption = firstNonDecline ? firstNonDecline.id : defenseOptions[0].id;
-              }
-
-              const defenseResult = await helper._makeDefenseRoll(
-                actor,
-                selectedOption,
-                modifier,
-                defenseOptions
-              );
-
-              resolve(defenseResult);
-            }
-          }
-        },
-        default: "defend",
-        close: () => {
-          // If closed without clicking button, treat as declined
-          if (!resolved) {
-            resolved = true;
-            resolve({ declined: true, mos: -3, success: false });
-          }
+    const choice = await foundry.applications.api.DialogV2.wait({
+      window: { title: `Defend — ${actor.name}`, icon: "fa-solid fa-shield-halved" },
+      position: { width: 400 },
+      content,
+      buttons: [{
+        action: "defend", label: "Defend", icon: "fa-solid fa-shield-halved", default: true,
+        callback: (_event, button) => {
+          const f = button.form.elements;
+          return { option: f.defenseOption?.value || null, modifier: parseInt(f.modifier.value) || 0 };
         }
-      }, { width: 400 });
-
-      dialog.render(true);
+      }],
+      rejectClose: false
     });
+    // Closed without choosing: no defense.
+    if (!choice?.option) return { declined: true, mos: -3, success: false };
+    return this._makeDefenseRoll(actor, choice.option, choice.modifier, options);
   }
 
   /**

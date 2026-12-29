@@ -403,19 +403,9 @@ function _registerHandlebarsHelpers() {
     return a < b;
   });
 
-  // Less than or equal
-  Handlebars.registerHelper('lte', function(a, b) {
-    return a <= b;
-  });
-
   // Greater than
   Handlebars.registerHelper('gt', function(a, b) {
     return a > b;
-  });
-
-  // Calculate Link Attribute Modifier from value (single source of truth)
-  Handlebars.registerHelper('linkMod', function(value) {
-    return MechFoundryActor.getLinkModifier(value);
   });
 
   // Format modifier with sign
@@ -452,26 +442,6 @@ function _registerHandlebarsHelpers() {
     return str;
   });
 
-  // Calculate damage capacity from BOD
-  Handlebars.registerHelper('damageCapacity', function(bod) {
-    return bod * 2;
-  });
-
-  // Calculate fatigue capacity from WIL
-  Handlebars.registerHelper('fatigueCapacity', function(wil) {
-    return wil * 2;
-  });
-
-  // Calculate walk movement
-  Handlebars.registerHelper('walkMovement', function(str, rfl) {
-    return str + rfl;
-  });
-
-  // Calculate run movement
-  Handlebars.registerHelper('runMovement', function(str, rfl) {
-    return 10 + str + rfl;
-  });
-
   // Math operations
   Handlebars.registerHelper('add', function(a, b) {
     return a + b;
@@ -481,21 +451,13 @@ function _registerHandlebarsHelpers() {
     return a - b;
   });
 
-  Handlebars.registerHelper('multiply', function(a, b) {
-    return a * b;
-  });
-
-  Handlebars.registerHelper('divide', function(a, b) {
-    return Math.floor(a / b);
-  });
-
-  // Absolute value
   // "+ 2" / "- 3", for showing what a roll is made of; negate=true flips the sign.
   Handlebars.registerHelper('signed', function(value, options) {
     const n = (Number(value) || 0) * (options?.hash?.negate ? -1 : 1);
     return n < 0 ? `- ${-n}` : `+ ${n}`;
   });
 
+  // Absolute value
   Handlebars.registerHelper('abs', function(value) {
     return Math.abs(value);
   });
@@ -508,12 +470,6 @@ function _registerHandlebarsHelpers() {
   // Not equal
   Handlebars.registerHelper('ne', function(a, b) {
     return a !== b;
-  });
-
-  // Percentage calculation
-  Handlebars.registerHelper('percentage', function(current, max) {
-    if (max === 0) return 0;
-    return Math.round((current / max) * 100);
   });
 
   // Repeat helper for damage/fatigue bubbles
