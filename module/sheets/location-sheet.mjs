@@ -48,19 +48,44 @@ export const LocationSheetMixin = (Base) => class extends Base {
     };
   }
 
-  /** The MTOE units based here, a line each; those that are alike share one. */
+  /**
+   * The MTOE units based here, a line each, sub-units under and further in than
+   * the unit they report to (or the nearest one above it that is here). Units
+   * under the same one that are alike share a line.
+   */
   _unitsHere() {
-    const rows = new Map();
-    for (const { company, box } of unitsAt(this.actor)) {
+    const rows = [];
+    for (const company of new Set(unitsAt(this.actor).map(u => u.company))) {
       if (!company.testUserPermission(game.user, "LIMITED")) continue;
-      const row = {
-        id: box.id, companyId: company.id, company: company.name, name: box.name || 'Unit', callsign: box.callsign || '', type: blockType(box).label,
-        strength: blockSummary(company, box).text, veterancy: veterancy(unitXP(company.system.mtoe, box)).label, status: box.status || UNIT_STATUSES[0].key, count: 1
+      const all = company.system.mtoe || [], byId = new Map(all.map(b => [b.id, b]));
+      const here = unitsAt(this.actor).filter(u => u.company === company).map(u => u.box), ids = new Set(here.map(b => b.id));
+      const above = (box) => {
+        const seen = new Set([box.id]);
+        for (let id = box.parentId; byId.has(id) && !seen.has(id); id = byId.get(id).parentId) { if (ids.has(id)) return id; seen.add(id); }
+        return '';
       };
-      const key = JSON.stringify({ ...row, id: '' });
-      if (rows.has(key)) rows.get(key).count++; else rows.set(key, row);
+      const parent = new Map(here.map(b => [b.id, above(b)])), done = new Set();
+      const add = (parents, depth) => {
+        const lines = new Map();
+        for (const box of here) {
+          if (done.has(box.id) || !parents.has(parent.get(box.id))) continue;
+          done.add(box.id);
+          const row = {
+            companyId: company.id, company: company.name, name: box.name || 'Unit', callsign: box.callsign || '', type: blockType(box).label,
+            strength: blockSummary(company, box).text, veterancy: veterancy(unitXP(all, box)).label, status: box.status || UNIT_STATUSES[0].key, depth
+          };
+          const key = JSON.stringify(row);
+          if (!lines.has(key)) lines.set(key, { ...row, id: box.id, ids: new Set() });
+          lines.get(key).ids.add(box.id);
+        }
+        for (const { ids: alike, ...row } of lines.values()) {
+          rows.push({ ...row, count: alike.size, many: alike.size > 1 });
+          add(alike, depth + 1);
+        }
+      };
+      add(new Set(['']), 0);
     }
-    return [...rows.values()].map(r => ({ ...r, many: r.count > 1 }));
+    return rows;
   }
 
   _activateLocationListeners(html) {

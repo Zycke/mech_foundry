@@ -80,6 +80,19 @@ export function findAmmo(name, opts = {}) {
   return base !== name ? findAmmo(base, opts) : null;
 }
 
+/** An ammunition bin's name on a ship's sheet: "LRM 20", "Machine Gun [Full]". */
+export const shipAmmoName = (name) => name.replace(/\s*Ammo\b|\s*\[(IS|Clan)\]/gi, '').trim();
+
+let LABELS = null;
+/** Ammunition by that name. */
+export function findAmmoLabel(label, opts = {}) {
+  if (!LABELS) {
+    LABELS = new Map();
+    for (const a of new Set([...catalog().ammo.values()].flat())) { const k = norm(shipAmmoName(a.name)); LABELS.set(k, [...(LABELS.get(k) ?? []), a]); }
+  }
+  return pick(LABELS.get(norm(label)), opts);
+}
+
 /** The special munition an ammunition bin holds (tw-weapons.mjs MUNITIONS), or null for standard rounds. */
 export function ammoMunition(name) {
   const n = String(name ?? '');
@@ -221,13 +234,16 @@ const IS_TABLE = {
   60: [3, 20, 14, 10, 14], 65: [3, 21, 15, 10, 15], 70: [3, 22, 15, 11, 15], 75: [3, 23, 16, 12, 16], 80: [3, 25, 17, 13, 17],
   85: [3, 27, 18, 14, 18], 90: [3, 29, 19, 15, 19], 95: [3, 30, 20, 16, 20], 100: [3, 31, 21, 17, 21],
   105: [4, 32, 22, 17, 22], 110: [4, 33, 23, 18, 23], 115: [4, 35, 24, 19, 24], 120: [4, 36, 25, 20, 25],
-  125: [4, 38, 26, 21, 26], 130: [4, 39, 27, 21, 27], 135: [4, 41, 28, 22, 28], 140: [4, 42, 29, 23, 29]
+  125: [4, 38, 26, 21, 26], 130: [4, 39, 27, 21, 27], 135: [4, 41, 28, 22, 28], 140: [4, 42, 29, 23, 29],
+  145: [4, 44, 31, 24, 31], 150: [4, 45, 32, 25, 32], 155: [4, 47, 33, 26, 33], 160: [4, 48, 34, 26, 34], 165: [4, 50, 35, 27, 35], 170: [4, 51, 36, 28, 36],
+  175: [4, 53, 37, 29, 37], 180: [4, 54, 38, 30, 38], 185: [4, 56, 39, 31, 39], 190: [4, 57, 40, 31, 40], 195: [4, 59, 41, 32, 41], 200: [4, 60, 42, 33, 42]
 };
 
-export function mechInternalStructure(tons) {
-  const t = Math.min(140, Math.max(10, Math.round(num(tons) / 5) * 5));
+/** A 'Mech's structure by location. A four-legged one has legs where others have arms. */
+export function mechInternalStructure(tons, quad = false) {
+  const t = Math.min(200, Math.max(10, Math.round(num(tons) / 5) * 5));
   const [head, ct, side, arm, leg] = IS_TABLE[t];
-  return { head, ct, lt: side, rt: side, la: arm, ra: arm, ll: leg, rl: leg };
+  return { head, ct, lt: side, rt: side, la: quad ? leg : arm, ra: quad ? leg : arm, ll: leg, rl: leg };
 }
 
 export function mechWeightClass(tons) {
@@ -342,7 +358,9 @@ export function parseMtf(text) {
     // Patchwork armor names the type first: "IS Reactive(Inner Sphere):26".
     if (kv[key] !== undefined) { const v = num(kv[key].split(':').pop()); armor[loc] = { value: v, max: v }; }
   }
-  const is = mechInternalStructure(tons);
+  const is = mechInternalStructure(tons, /quad/i.test(kv.config || ''));
+  // Two critical slots of equipment fit in one slot of a superheavy 'Mech.
+  const slotsOf = (w) => tons > 100 ? Math.ceil(w.slots / 2) : w.slots;
   for (const [loc, v] of Object.entries(is)) structure[loc] = { value: v, max: v };
 
   // Critical slots → our slot model; weapons are built from runs of their slots
@@ -361,7 +379,7 @@ export function parseMtf(text) {
       const slot = { name: c.name, type: c.type, hit: false };
       if (c.type === 'weapon') {
         const key = `${c.weapon.name}|${c.rear}`;
-        if (!run || run.key !== key || run.count >= c.weapon.slots) {
+        if (!run || run.key !== key || run.count >= slotsOf(c.weapon)) {
           const entry = weaponEntry(c.weapon, `${LOC_CODE[loc]}${c.rear ? ' (R)' : ''}`);
           weapons.push(entry);
           catalogOf.set(entry.id, c.weapon);
@@ -392,10 +410,10 @@ export function parseMtf(text) {
   for (const w of [...weapons]) {
     const cw = catalogOf.get(w.id);
     const loc = Object.keys(LOC_CODE).find(k => LOC_CODE[k] === w.location.slice(0, 2));
-    if (!cw || !loc || runLen(w.id, loc) >= cw.slots) continue;
+    if (!cw || !loc || runLen(w.id, loc) >= slotsOf(cw)) continue;
     for (const other of [ADJ[loc], ...Object.keys(ADJ).filter(k => ADJ[k] === loc)].filter(Boolean)) {
-      const mate = weapons.find(x => x !== w && x.name === w.name && catalogOf.get(x.id) === cw && x.location.slice(0, 2) === LOC_CODE[other] && runLen(x.id, other) < cw.slots);
-      if (!mate || runLen(w.id, loc) + runLen(mate.id, other) !== cw.slots) continue;
+      const mate = weapons.find(x => x !== w && x.name === w.name && catalogOf.get(x.id) === cw && x.location.slice(0, 2) === LOC_CODE[other] && runLen(x.id, other) < slotsOf(cw));
+      if (!mate || runLen(w.id, loc) + runLen(mate.id, other) !== slotsOf(cw)) continue;
       const keep = ['la', 'ra', 'll', 'rl'].includes(loc) ? mate : w, drop = keep === w ? mate : w;
       for (const sl of Object.values(critSlots).flat()) if (sl.weaponId === drop.id) sl.weaponId = keep.id;
       weapons.splice(weapons.indexOf(drop), 1);
@@ -499,13 +517,17 @@ function parseVehicle(b, warnings) {
   const movementType = unitType === 'VTOL' || motion === 'vtol' ? 'vtol' : ({ tracked: 'tracked', wheeled: 'wheeled', hover: 'hover', naval: 'naval', hydrofoil: 'hydrofoil', submarine: 'submarine', wige: 'wige' }[motion] || 'tracked');
   const armorVals = (b.armor || []).map(num);
   const vtol = movementType === 'vtol';
-  const hasTurret = vtol ? armorVals.length >= 6 : armorVals.length >= 5;
-  if (/super|large/i.test(unitType) || armorVals.length > (vtol ? 6 : 5)) warnings.push('Superheavy / dual-turret layouts aren\'t modelled; extra locations were dropped.');
+  // Superheavy and large support vehicles have two facings on each side: front, front right, front left, rear right, rear left, rear, turrets.
+  const big = 'Front Right Equipment' in b;
+  const [front, right, left, rear, turret, second] = big ? [0, 1, 2, 5, 6, 7] : vtol ? [0, 1, 2, 3, 5, 6] : [0, 1, 2, 3, 4, 5];
+  const hasTurret = armorVals.length > turret;
   const av = (i) => ({ value: armorVals[i] ?? 0, max: armorVals[i] ?? 0 });
-  const armor = { front: av(0), right: av(1), left: av(2), rear: av(3), turret: { value: 0, max: 0 }, rotor: { value: 0, max: 0 } };
-  if (vtol) { armor.rotor = av(4); if (hasTurret) armor.turret = av(5); } else if (hasTurret) armor.turret = av(4);
+  const armor = { front: av(front), right: av(right), left: av(left), rear: av(rear), turret: av(turret), rotor: vtol ? av(4) : av(-1) };
+  if (big) warnings.push(`The sheet has one side facing where this vehicle has two: it shows the front sides' armor. The rear sides have ${armorVals[3] ?? 0} (right) and ${armorVals[4] ?? 0} (left).`);
+  if (armorVals.length > second) warnings.push(`The sheet has one turret where this vehicle has two: it shows the rear turret's armor, with the weapons of both. The front turret has ${armorVals[second]}.`);
   const weapons = [], catalogOf = new Map(), bins = [], other = [];
-  for (const [tag, loc] of [['Front Equipment', 'Front'], ['Right Equipment', 'Right'], ['Left Equipment', 'Left'], ['Rear Equipment', 'Rear'], ['Turret Equipment', 'Turret'], ['Rotor Equipment', 'Rotor'], ['Body Equipment', 'Body']]) {
+  for (const [tag, loc] of [['Front Equipment', 'Front'], ['Right Equipment', 'Right'], ['Left Equipment', 'Left'], ['Rear Equipment', 'Rear'], ['Turret Equipment', 'Turret'], ['Rear Turret Equipment', 'Turret'], ['Front Turret Equipment', 'Turret'],
+    ['Front Right Equipment', 'Right'], ['Rear Right Equipment', 'Right'], ['Front Left Equipment', 'Left'], ['Rear Left Equipment', 'Left'], ['Rotor Equipment', 'Rotor'], ['Body Equipment', 'Body']]) {
     loadEquipment(b[tag], loc, { clan }, weapons, catalogOf, bins, other);
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
@@ -697,13 +719,15 @@ function parseInfantry(b, warnings) {
   const weaponType = platoonWeaponType(secondary || first(b, 'Primary'));
   const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: platoonType === 'mechanized' ? motion : 'tracked', weaponType };
   const g = genericPlatoon(sys);
+  // Support weapons slow a platoon when a squad has more than one (Total Warfare's generic platoons do).
+  const mp = num(first(b, 'secondn')) === 1 ? genericPlatoon({ ...sys, weaponType: 'rifleBallistic' }) : g;
   warnings.push(`Platoon imported with the generic ${CI_WEAPONS[weaponType]} damage and range tables (from ${secondary ? `secondary "${secondary}"` : `primary "${first(b, 'Primary')}"`}); MP from the Generic Conventional Infantry Units Table.`);
   if (b['Field Guns Equipment']?.length) warnings.push('Field guns aren\'t modelled.');
   return {
     type: 'infantry', name: blkName(b), warnings,
     system: {
       ...sys, troopers: { value: troopers, max: troopers, wound: 0 },
-      movement: { ground: g?.ground ?? 1, jump: g?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
+      movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };
 }

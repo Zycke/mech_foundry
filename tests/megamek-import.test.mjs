@@ -522,6 +522,14 @@ ok(eq([pm.system.gear.ecm, pm.system.gear.booster, pm.system.gear.magneticClamp,
 const glider = parseUnitFile(PROTO.replace('Biped', 'WiGE').replace('6\n4\n</armor>', '6\n</armor>').replace('ProtoMagneticClamp', 'ProtoMechPartialWing'), 'G.blk').system;
 ok(eq([glider.chassis, glider.structure.mainGun.max, glider.movement.jump], ['glider', 0, 6]), 'a glider without a main gun; a partial wing adds 2 Jumping MP');
 
+/* ---- Checked against MegaMek's own reading of the files ----------------- */
+ok(eq([mechInternalStructure(80, true).la, mechInternalStructure(80).la, mechInternalStructure(150).ct], [17, 13, 45]), "a four-legged 'Mech has legs in front too; superheavies up to 200 t");
+const bigTank = (armor, tags) => parseUnitFile(`<UnitType>\nTank\n</UnitType>\n<Name>\nBig\n</Name>\n<type>\nIS Level 3\n</type>\n<motion_type>\nTracked\n</motion_type>\n<cruiseMP>\n2\n</cruiseMP>\n<armor>\n${armor.join('\n')}\n</armor>\n${tags.map(([t, w]) => `<${t} Equipment>\n${w}\n</${t} Equipment>`).join('\n')}\n<tonnage>\n150\n</tonnage>`, 'Big.blk').system;
+const heavy = bigTank([60, 45, 44, 35, 34, 33, 41], [['Front Right', 'ISMediumLaser(ST)'], ['Rear Left', 'ISMediumLaser'], ['Turret', 'ISLongTomCannon']]);
+ok(eq([heavy.armor.front.max, heavy.armor.right.max, heavy.armor.left.max, heavy.armor.rear.max, heavy.armor.turret.max, heavy.weapons.map(w => w.location).sort()], [60, 45, 44, 33, 41, ['Left', 'Right', 'Turret']]), 'a superheavy vehicle: rear and turret armor, weapons of all its sides');
+const dual = bigTank([23, 18, 18, 14, 16, 17], [['Rear Turret', 'CLLightMG'], ['Front Turret', 'CLERMediumLaser']]);
+ok(eq([dual.armor.turret.max, dual.weapons.length], [16, 2]), 'two turrets: the weapons of both');
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }

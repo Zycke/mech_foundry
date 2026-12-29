@@ -2,12 +2,15 @@ import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { applyTabs } from "./tabs.mjs";
 import { bayList, bayPlan, cargoUsed, mtoeVehiclesAtShip, shipCubiclesByVehicle } from "../helpers/cargo.mjs";
-import { BAY_COMPONENT_TYPES, PLATOON_TYPES, baSquad, bayComponentDef, componentTons, isClanShip, openLargestHold } from "../helpers/ship-tonnage.mjs";
+import {
+  BAY_COMPONENT_TYPES, CARGO_KINDS, PLATOON_TYPES, SHIP_ARMOR, baSquad, bayComponentDef, cargoUse, componentTons, isClanShip, openLargestHold, shipArmorPoints
+} from "../helpers/ship-tonnage.mjs";
 import { DEPARTMENT_TYPES, STAFF_TYPES, departmentType, staffPosted } from "../helpers/locations.mjs";
 import { veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 
+const tidy = (v) => Math.round(v * 10) / 10;
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
 
@@ -197,14 +200,23 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.deptTotals = Object.fromEntries(['assignedPrimary', 'requiredPrimary', 'assignedOfficers', 'requiredOfficers']
       .map(k => [k, (system.departments || []).reduce((t, d) => t + n(d[k]), 0)]));
 
+    // The captain: an NPC (or character) dropped on the sheet.
+    const captain = game.actors.get(system.captainId);
+    context.captain = captain ? { id: captain.id, name: captain.name, img: captain.img, role: captain.system.role || '' } : null;
+    context.captainMissing = !!system.captainId && !captain;
+
     // Bays + components. Free cubicles are auto-filled by MTOE units based here.
     const clan = isClanShip(system), plan = bayPlan(this.actor), loaded = cargoUsed(this.actor);
-    context.bayComponentTypes = BAY_COMPONENT_TYPES.map(t => ({ key: t.key, label: t.label, tons: t.hasTonnage ? '' : componentTons({ type: t.key }, clan) }));
+    context.bayComponentTypes = BAY_COMPONENT_TYPES.map(t => ({ key: t.key, label: t.label, tons: t.hasTonnage || t.hasMass ? '' : componentTons({ type: t.key }, clan) }));
     context.platoonTypes = PLATOON_TYPES;
+    context.cargoKinds = CARGO_KINDS;
+    // Armor made for this size of ship.
+    context.armorTypes = Object.entries(SHIP_ARMOR).filter(([, a]) => a[dropship ? 'drop' : 'big']).map(([key, a]) => ({ key, label: a.label }));
+    context.armorPoints = shipArmorPoints(system);
     context.bayPlan = {
       ...plan, tonnage: Number(system.tonnage) || 0, loaded, free: Math.round(Math.max(0, plan.cargo - loaded) * 10) / 10, overloaded: loaded > plan.cargo,
       typed: plan.source === 'estimate' ? '' : plan.space, estimated: plan.source === 'estimate',
-      quarters: system.quarters ?? '', quartersHint: plan.masses.find(m => m.label === 'Quarters')?.tons ?? 0
+      otherTons: Number(system.otherTons) || '', quarters: system.quarters ?? '', quartersHint: plan.masses.find(m => m.label === 'Quarters')?.tons ?? 0
     };
 
     // Build a map of compId → MTOE-derived occupant for empty cubicles.
@@ -223,7 +235,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.bays = bayList(this.actor).map(bay => ({
       id: bay.id,
       name: bay.name || 'Bay',
-      tons: (bay.components || []).reduce((t, c) => t + (c.type === 'cargo' ? Number(c.tonnage) || plan.rest : componentTons(c, clan)), 0),
+      tons: tidy((bay.components || []).reduce((t, c) => t + (c.type === 'cargo' ? Number(c.tonnage) / cargoUse(c) || plan.rest : componentTons(c, clan)), 0)),
       components: (bay.components || []).map(c => {
         const def = bayComponentDef(c.type) || {};
         const comp = {
@@ -251,7 +263,8 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
           }
         }
         if (def.hasSquadSize) comp.squadSize = baSquad(c, clan);
-        if (def.hasTonnage) Object.assign(comp, { tonnage: Number(c.tonnage) || '', rest: plan.rest });
+        if (def.hasTonnage) Object.assign(comp, { tonnage: Number(c.tonnage) || '', rest: tidy(plan.rest * cargoUse(c)), cargoKind: c.cargoKind || 'standard', tons: tidy(Number(c.tonnage) / cargoUse(c) || plan.rest) });
+        if (def.hasMass) Object.assign(comp, { hasMass: true, mass: Number(c.mass) || '' });
         return comp;
       })
     }));
@@ -289,7 +302,29 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     applyTabs(this);
   }
 
+  /** @override — An NPC or character dropped anywhere on the sheet becomes the ship's captain. */
+  async _onDropActor(event, actor) {
+    if (!this.isEditable) return null;
+    if (!['npc', 'character'].includes(actor.type)) {
+      ui.notifications.warn(`${actor.name} can't captain a ship: drop an NPC or character here.`);
+      return null;
+    }
+    if (actor.pack) {
+      ui.notifications.warn(`Import ${actor.name} from its compendium into the world first, then drop it here.`);
+      return null;
+    }
+    await this.actor.update({ 'system.captainId': actor.id });
+    return actor;
+  }
+
+  async _onCaptainRemove(event) {
+    event.preventDefault();
+    const name = game.actors.get(this.actor.system.captainId)?.name ?? 'the captain';
+    if (await confirmRemove(`${name} as captain of ${this.actor.name}`, 'Their own sheet is not changed.')) await this.actor.update({ 'system.captainId': '' });
+  }
+
   _activateListeners(html) {
+    html.on('click', '.captain-open', (ev) => { ev.preventDefault(); game.actors.get(this.actor.system.captainId)?.sheet.render(true); }); // viewers too
     html.on('click', '.component-open', this._onComponentOpen.bind(this)); // viewers too
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
@@ -304,6 +339,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('dragleave', '.arc-panel', (ev) => ev.currentTarget.classList.remove('drag-over'));
     html.on('drop', '.arc-panel', this._onWeaponDrop.bind(this));
     // Bays quick-add.
+    html.on('click', '.captain-remove', this._onCaptainRemove.bind(this));
     html.on('click', '.quick-add-component', this._onQuickAddComponent.bind(this));
     html.on('click', '.add-ship-dept', this._onAddDept.bind(this));
     html.on('click', '.remove-ship-dept', this._onRemoveDept.bind(this));
@@ -319,7 +355,8 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('change', '.component-unit', this._onComponentUnitChange.bind(this));
     html.on('change', '.component-squad', this._onComponentNumChange.bind(this));
     html.on('change', '.component-tonnage', this._onComponentNumChange.bind(this));
-    html.on('change', '.component-platoon', this._onComponentPlatoonChange.bind(this));
+    html.on('change', '.component-platoon, .component-cargo-kind', this._onComponentKindChange.bind(this));
+    html.on('change', '.component-mass', this._onComponentNumChange.bind(this));
     html.on('change', '.bay-space', this._onBaySpaceChange.bind(this));
     html.on('click', '.bay-space-auto', this._onBaySpaceAuto.bind(this));
   }
@@ -452,11 +489,12 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     });
   }
 
-  async _onComponentPlatoonChange(event) {
-    const { bayId, componentId } = event.currentTarget.dataset, value = event.currentTarget.value;
+  /** What kind of platoon a compartment is for, or of cargo hold (`field`: platoon, cargoKind). */
+  async _onComponentKindChange(event) {
+    const { bayId, componentId, field } = event.currentTarget.dataset, value = event.currentTarget.value;
     await this._updateBays(bays => {
       const c = bays.find(b => b.id === bayId)?.components?.find(x => x.id === componentId);
-      if (c) c.platoon = value;
+      if (c && ['platoon', 'cargoKind'].includes(field)) c[field] = value;
     });
   }
 

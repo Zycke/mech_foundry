@@ -367,7 +367,13 @@
         "tons": null,
         "auto": false
       },
-      "quarters": null
+      "quarters": null,
+      "captainId": "",
+      "armorType": "standard",
+      "armorTech": "",
+      "civilian": false,
+      "lfBattery": false,
+      "otherTons": 0
     },
     "mech": {
       "biography": "",

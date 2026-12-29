@@ -18,6 +18,14 @@
         <label>Role <input type="text" name="system.vessel.role" value="{{system.vessel.role}}" placeholder="e.g. Assault Transport" /></label>
       </div>
     </div>
+    <div class="ship-captain {{#unless captain}}empty{{/unless}}">
+      <span class="captain-title">Captain</span>
+      {{#if captain}}
+      <a class="captain-open" title="Open {{captain.name}}"><img src="{{captain.img}}" alt="" width="44" height="44" /><span>{{captain.name}}</span></a>
+      {{#if captain.role}}<small>{{captain.role}}</small>{{/if}}
+      {{#if editable}}<a class="captain-remove" title="Remove the captain" aria-label="Remove the captain"><i class="fas fa-trash"></i></a>{{/if}}
+      {{else}}<span class="captain-hint">{{#if captainMissing}}Their actor was deleted. {{/if}}{{#if editable}}Drag an NPC here{{else}}None{{/if}}</span>{{/if}}
+    </div>
   </header>
 
   {{!-- Tabs --}}
@@ -37,7 +45,10 @@
       <div class="tab-content">
 
         {{!-- Armor arcs --}}
-        <div class="items-header"><h3>Armor</h3></div>
+        <div class="items-header ship-armor-head"><h3>Armor</h3>
+          <label title="Sets what the armor weighs: {{armorPoints}} points per ton on this ship">Type
+            <select name="system.armorType" {{#unless editable}}disabled{{/unless}}>{{#each armorTypes}}<option value="{{this.key}}" {{#if (eq this.key ../system.armorType)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></label>
+        </div>
         <div class="ship-armor-grid{{#if bigShip}} six{{/if}}">
           {{#each arcFields}}
           <div class="armor-arc">
@@ -199,12 +210,17 @@
           <table>
             <tbody>
               <tr><td>Ship tonnage</td><td>{{bayPlan.tonnage}}</td></tr>
-              {{#each bayPlan.masses}}<tr><td>{{this.label}}</td><td>−{{this.tons}}</td></tr>{{/each}}
+              {{#each bayPlan.masses}}<tr><td>{{this.label}}{{#if this.note}} <small>({{this.note}})</small>{{/if}}</td><td>{{#if this.tons}}−{{/if}}{{this.tons}}</td></tr>{{/each}}
               <tr class="sum"><td>Unused: space for bays and cargo</td><td>{{bayPlan.estimate}}</td></tr>
             </tbody>
           </table>
+          <div class="bay-sums-fields">
+          <label>Other equipment (t) <input type="number" min="0" step="any" name="system.otherTons" value="{{bayPlan.otherTons}}" placeholder="0" {{#unless editable}}disabled{{/unless}} /></label>
+          <label><input type="checkbox" name="system.civilian" {{checked system.civilian}} {{#unless editable}}disabled{{/unless}} /> Civilian design</label>
+          {{#if bigShip}}<label><input type="checkbox" name="system.lfBattery" {{checked system.lfBattery}} {{#unless editable}}disabled{{/unless}} /> L-F battery</label>{{/if}}
           <label>Quarters (t) <input type="number" min="0" name="system.quarters" value="{{bayPlan.quarters}}" placeholder="{{bayPlan.quartersHint}}" {{#unless editable}}disabled{{/unless}} /></label>
-          <p class="logi-note">Worked out from the Vessel, Weapons and Crew tabs with the construction rules, for standard armor.{{#if bayPlan.unknown.length}} Weapons not recognised, so counted as 0 t: {{#each bayPlan.unknown}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}} If the record sheet gives the bay and cargo tonnage, enter their total above.</p>
+          </div>
+          <p class="logi-note">Worked out from the Vessel, Weapons and Crew tabs with the construction rules.{{#if bayPlan.unknown.length}} Weapons not recognised, so counted as 0 t: {{#each bayPlan.unknown}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}} If the record sheet gives the bay and cargo tonnage, enter their total above.</p>
         </details>
 
         {{#each bays}}
@@ -250,8 +266,10 @@
                     {{/if}}
                   {{/if}}
                   {{#if this.hasSquadSize}}<span class="bt-inline">Squad <input type="number" min="0" class="component-squad" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="squadSize" value="{{this.squadSize}}" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
-                  {{#if this.platoon}}<span class="bt-inline">Platoon <select class="component-platoon" data-bay-id="{{../id}}" data-component-id="{{this.id}}" {{#unless ../../editable}}disabled{{/unless}}>{{#each ../../platoonTypes}}<option value="{{this.key}}" {{#if (eq this.key ../platoon)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></span>{{/if}}
-                  {{#if this.hasTonnage}}<span class="bt-inline">Tonnage <input type="number" min="0" class="component-tonnage" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="tonnage" value="{{this.tonnage}}" placeholder="{{this.rest}}" title="Blank: whatever the cubicles and other holds leave" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
+                  {{#if this.platoon}}<span class="bt-inline">Platoon <select class="component-platoon" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="platoon" {{#unless ../../editable}}disabled{{/unless}}>{{#each ../../platoonTypes}}<option value="{{this.key}}" {{#if (eq this.key ../platoon)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></span>{{/if}}
+                  {{#if this.hasMass}}<span class="bt-inline">Tonnage <input type="number" min="0" class="component-mass" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="mass" value="{{this.mass}}" placeholder="0" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
+                  {{#if this.cargoKind}}<span class="bt-inline"><select class="component-cargo-kind" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="cargoKind" aria-label="Kind of cargo hold" {{#unless ../../editable}}disabled{{/unless}}>{{#each ../../cargoKinds}}<option value="{{this.key}}" {{#if (eq this.key ../cargoKind)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></span>{{/if}}
+                  {{#if this.hasTonnage}}<span class="bt-inline">Carries (t) <input type="number" min="0" class="component-tonnage" data-bay-id="{{../id}}" data-component-id="{{this.id}}" data-field="tonnage" value="{{this.tonnage}}" placeholder="{{this.rest}}" title="Blank: whatever the cubicles and other holds leave" {{#unless ../../editable}}disabled{{/unless}} /></span>{{/if}}
                 </td>
                 <td class="bt-tons">{{#if this.tons}}{{this.tons}} t{{/if}}</td>
                 <td class="bt-remove">{{#if ../../editable}}<a class="remove-component" data-bay-id="{{../id}}" data-component-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}</td>

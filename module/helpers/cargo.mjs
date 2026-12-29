@@ -7,7 +7,7 @@
  * cubicles leave; used tonnage is the sum of all stored supplies.
  */
 import { unitDestroyed } from "./tw-status.mjs";
-import { PLATOON_TYPES, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
+import { PLATOON_TYPES, cargoUse, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
 
 /** Ship-supply categories (numeric, tons). */
 export const SHIP_SUPPLY_FIELDS = [
@@ -73,22 +73,27 @@ const tidy = (v) => Math.round(v * 10) / 10;
  *  - `estimate`: its tonnage less everything else on the sheet (see shipMasses), or
  *  - `holds`: on a ship from before the space was tracked, its cubicles plus the cargo holds typed in.
  * Cubicles come off it, and the rest is cargo. A cargo hold with a size of its
- * own keeps it; those without share what is left.
- * @returns {{space, source, estimate, masses, unknown, cubicles, cargo, over, rest}} tons; `rest`: of each hold without a size
+ * own keeps it; those without share what is left. Special holds carry less than
+ * they weigh (see CARGO_KINDS).
+ * @returns {{space, source, estimate, masses, unknown, cubicles, cargo, over, rest}} tons; `cargo`: what can be
+ *   carried; `rest`: tonnage for each hold without a size
  */
 export function bayPlan(actor) {
   const sys = actor.system, clan = isClanShip(sys), parts = bayList(actor).flatMap(b => b.components || []);
   const holds = parts.filter(c => c.type === 'cargo'), size = (c) => Math.max(0, Number(c.tonnage) || 0);
-  const cubicles = parts.reduce((t, c) => t + componentTons(c, clan), 0), fixed = holds.reduce((t, c) => t + size(c), 0);
+  const cubicles = parts.reduce((t, c) => t + componentTons(c, clan), 0), fixed = holds.reduce((t, c) => t + size(c) / cargoUse(c), 0);
   const { masses, unknown } = shipMasses(sys);
   const estimate = Math.floor(Math.max(0, (Number(sys.tonnage) || 0) - masses.reduce((t, m) => t + m.tons, 0)));
   const entered = sys.baySpace?.tons;
   const source = (entered ?? '') !== '' ? 'entered' : sys.baySpace?.auto || !fixed ? 'estimate' : 'holds';
   const space = source === 'entered' ? Math.max(0, Number(entered) || 0) : source === 'estimate' ? estimate : cubicles + fixed;
-  const cargo = Math.max(0, space - cubicles), open = holds.filter(c => !size(c)).length;
+  const left = Math.max(0, space - cubicles - fixed), open = holds.filter(c => !size(c)), share = open.length ? left / open.length : 0;
+  // What a hold with a size of its own no longer has room for is lost; space without a hold is plain cargo space.
+  const kept = fixed > 0 ? Math.min(1, Math.max(0, space - cubicles) / fixed) : 1;
+  const cargo = holds.reduce((t, c) => t + size(c), 0) * kept + (open.length ? open.reduce((t, c) => t + share * cargoUse(c), 0) : left);
   return {
     space: tidy(space), source, estimate, masses, unknown, cubicles: tidy(cubicles), cargo: tidy(cargo),
-    over: tidy(Math.max(0, cubicles + fixed - space)), rest: open ? tidy(Math.max(0, cargo - fixed) / open) : 0
+    over: tidy(Math.max(0, cubicles + fixed - space)), rest: tidy(share)
   };
 }
 

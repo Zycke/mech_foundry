@@ -6,7 +6,7 @@
   <tbody>
     {{#each l.units}}
     <tr>
-      <td><a class="location-unit-open" data-company-id="{{companyId}}" data-box-id="{{id}}" title="Show in {{company}}">{{name}}</a>{{#if many}} ×{{count}}{{/if}}{{#if callsign}} <span class="mt-call">{{callsign}}</span>{{/if}}</td>
+      <td class="unit-name" style="--depth:{{depth}}">{{#if depth}}<span class="unit-branch" aria-hidden="true"></span>{{/if}}<a class="location-unit-open" data-company-id="{{companyId}}" data-box-id="{{id}}" title="Show in {{company}}">{{name}}</a>{{#if many}} ×{{count}}{{/if}}{{#if callsign}} <span class="mt-call">{{callsign}}</span>{{/if}}</td>
       <td>{{type}}</td><td>{{strength}}</td><td>{{veterancy}}</td><td>{{status}}</td>
     </tr>
     {{/each}}
