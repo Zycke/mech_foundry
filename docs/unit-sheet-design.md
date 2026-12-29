@@ -480,7 +480,8 @@ criticals and cluster grouping:
   a destroyed location (or an arm whose side torso is gone) can't fire; a side torso's loss takes
   its arm and counts its (XL) engine slots as engine hits; a head destroyed or blown off, or a
   center torso destroyed by an ammo explosion, kills the warrior (linked character: unconscious, as for the cockpit house
-  rule); ICE / fuel cell engine hits add no heat but roll 2D6 (+3 / +6) for a 10+ explosion; jump
+  rule), and so does reactor failure, a house rule (third engine hit, or an engine explosion); a center torso
+  destroyed by ordinary damage leaves the warrior unharmed; ICE / fuel cell engine hits add no heat but roll 2D6 (+3 / +6) for a 10+ explosion; jump
   jet slots; a multi-slot heat sink is lost once; punch / kick halving rounds down; life support
   1 point at 15+ heat, 2 at 25+ (AToW crew-damage bands, chosen over TW's 26+). Destroyed units get Foundry's defeated (skull) status.
 - **Effective MP & movement PSRs:** the mech sheet shows current Walk / Run / Jump after damage

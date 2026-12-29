@@ -85,6 +85,19 @@ const m5 = mech({ engine: 2 });
 const f5 = await hit(m5, 16, LT, 2);
 eq([m5.system.systemHits.engine, f5.destroyedByCrit], [2, false], 'two (Clan XL) do not');
 
+console.log('The warrior');
+eq(m4.system.pilot.hits, 6, 'reactor failure kills a sheet-only warrior');
+eq(m5.system.pilot.hits, 0, 'two engine hits do not');
+const m6 = mech();
+m6.system.armor.ct.value = 0;
+m6.system.structure.ct.value = 5;
+const f6 = await hit(m6, 5, 7, 2); // front hit location 7: center torso; critical roll 2: none
+eq([f6.destroyedByCrit, m6.system.pilot.hits, f6.warriorLines], [true, 0, []], 'a center torso destroyed by ordinary damage leaves the warrior unharmed');
+const m7 = mech();
+m7.system.systemHits.engine = 3;
+await hit(m7, 1, LT, 2);
+eq(m7.system.pilot.hits, 0, 'a reactor that had already failed does nothing more');
+
 console.log('Single-missile weapons');
 eq([2, 7, 8, 12].map(r => T.clusterHits(1, r)), [1, 1, 1, 1], 'one missile never scores two hits');
 eq([T.clusterHits(6, 7), T.clusterHits(20, 7), T.clusterHits(2, 12)], [4, 12, 2], 'the cluster table is unchanged for real launchers');

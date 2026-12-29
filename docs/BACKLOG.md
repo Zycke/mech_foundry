@@ -51,7 +51,7 @@ Priority things to test in a real v14 world:
 - [ ] Move the large **inline-HTML dialogs** (medical checks, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
 - [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet: the skill, attribute,
-      attack, add-wound, armor repair, XP and add-item dialogs. Needed before V1 is removed (~v16).
+      attack, add-wound, XP and add-item dialogs. Needed before V1 is removed (~v16).
 - [ ] `MECHFOUNDRY` config: exposed as `game.mechfoundry.config` but some sheets may
       expect `CONFIG.MECHFOUNDRY`; remove/def dead maps (`targetNumbers`, `weaponTypes`,
       and the cover/size/range modifier maps that are re-declared inline instead).
@@ -142,10 +142,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
-- [?] **House choices** (current behaviour in parentheses): a center torso destroyed by ordinary
-      damage and its warrior (*unharmed*); a prone 'Mech kicking, clubbing or pushing (*allowed at
-      +2; MegaMek forbids it*); repairing personal armor charges its patch cost (*free*); an ammo BD
-      factor and the weapon's own (*replaces them*).
+- [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
+- [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
+      failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
+- [x] **Armor repair cost** (`helpers/armor-repair.mjs`): the patch cost (or 10% of the price when
+      the armor has none), changed by tools, place and Technician level; never below a quarter.
+- [?] The armor repair percentages are placeholders until the user confirms them.
 - [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
       standard Aerospace Fighter record-sheet heat scale. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):

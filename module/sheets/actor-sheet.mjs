@@ -5,6 +5,7 @@ import { ItemEffectsHelper } from '../helpers/effects-helper.mjs';
 import { writePatient } from '../helpers/gm-relay.mjs';
 import { MechFoundryItem } from '../documents/item.mjs';
 import { CharacterWizard } from '../apps/character-wizard.mjs';
+import { repairArmorDialog } from '../helpers/armor-repair.mjs';
 import { ShopApplication } from '../apps/shop.mjs';
 
 const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -1355,31 +1356,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       return;
     }
 
-    const patchCost = item.system.patchCost || 0;
-    const content = `
-      <p>Repair <strong>${esc(item.name)}</strong>?</p>
-      <p>Current Damage: <strong>${armorDamage}</strong></p>
-      ${patchCost > 0 ? `<p>Patch Cost: <strong>${patchCost} C-bills</strong></p>` : ''}
-    `;
-
-    new Dialog({
-      title: `Repair Armor - ${item.name}`,
-      content: content,
-      buttons: {
-        repair: {
-          icon: '<i class="fas fa-wrench"></i>',
-          label: "Repair",
-          callback: async () => {
-            await item.repairArmor();
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "repair"
-    }).render(true);
+    await repairArmorDialog(this.actor, item);
   }
 
   /** Burn Edge points. */

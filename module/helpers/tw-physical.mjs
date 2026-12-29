@@ -169,6 +169,9 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   const bothPunches = done.length === 1 && ['punchL', 'punchR'].includes(done[0]) && ['punchL', 'punchR'].includes(type) && done[0] !== type;
   if (done.length && !bothPunches) return `${actor.name} has already made a physical attack this turn (only two punches can combine).`;
 
+  // Clubs include swung physical weapons, as in MegaMek. Punches stay possible at +2.
+  if (isMech && sys.conditions?.prone && ['kick', 'club', 'push', 'weapon'].includes(type)) return `${actor.name} is prone: it can only punch.`;
+
   const tt = target?.type;
   if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt)) return 'Aerospace units cannot be targeted by physical attacks.';
   if (target && untargetableReason(target)) return untargetableReason(target);

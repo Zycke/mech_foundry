@@ -147,6 +147,8 @@ console.log('Physical attacks');
   eq([block('punchL', prone), block('punchL', prone, 1), block('punchL', up)], [true, false, false], "a prone 'Mech is punched only from a level below");
   eq([block('club', unit('mech', { conditions: { prone: true } })), block('kick', prone), block('kick', prone, -1), block('kick', up, -1)], [true, false, true, false], 'and kicked only on the same level');
   ok(/prone/i.test(phys.physicalBlock(a, 'push', { target: prone }) ?? ''), 'and never pushed');
+  const why = (type) => /it can only punch/.test(phys.physicalBlock(prone, type, { target: up, arm: 'ra', weaponKey: 'hatchet' }) ?? '');
+  eq(['kick', 'club', 'push', 'weapon', 'punchL'].map(why), [true, true, true, true, false], "a prone 'Mech can only punch");
   a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }] } } };
   eq(block('kick', up), false, 'one leg fired: the other can kick');
   a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }, { id: 'r', heat: 3 }] } } };

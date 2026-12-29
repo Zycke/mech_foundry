@@ -271,7 +271,8 @@ async function rollCritSlotIndex(count, rolls) {
 
 /**
  * The warrior is killed (cockpit crit, head destroyed or blown off, center torso
- * destroyed by an ammunition explosion). House rule: a *linked* character is knocked
+ * destroyed by an ammunition explosion, reactor failure). A center torso destroyed
+ * by ordinary damage leaves the warrior unharmed. House rule: a *linked* character is knocked
  * unconscious instead; a sheet-only pilot is marked killed on the hit ladder.
  */
 function killWarrior(crew, state, cause) {
@@ -1294,7 +1295,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       structure: foundry.utils.deepClone(targetActor.system.structure || {})
     };
     const state = {
-      destroyed: false, pilotUnconscious: false,
+      destroyed: false, pilotUnconscious: false, engineExploded: false,
       ice: /\bice\b|internal combustion|fuel[\s-]?cell/i.test(targetActor.system.engineType || '')
     };
     const structureBefore = foundry.utils.deepClone(targetActor.system.structure || {});
@@ -1351,7 +1352,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
               const er = await new Roll("2d6").evaluate();
               rolls.push(er);
               const total = er.total + (n === 2 ? 3 : n >= 3 ? 6 : 0);
-              if (total >= 10) { state.destroyed = true; text += ` — rolled ${total}: ENGINE EXPLODES, unit destroyed`; }
+              if (total >= 10) { state.destroyed = state.engineExploded = true; text += ` — rolled ${total}: ENGINE EXPLODES, unit destroyed`; }
               else text += ` — rolled ${total}: no explosion`;
             }
             slotResults.push({ index: idx, text });
@@ -1481,6 +1482,10 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       loseLocations();
     }
     loseLocations();
+    // House rule: a reactor failing under this attack (third engine hit, or an engine explosion) takes the warrior with it.
+    if (!state.warriorOut && (state.engineExploded || (num(systemHits.engine) >= 3 && num(targetActor.system.systemHits?.engine) < 3))) {
+      warriorLines.push(killWarrior(crew, state, 'Reactor failure'));
+    }
 
     // Warrior damage: 1 per head hit, 2 for an ammunition explosion. A linked
     // pilot takes the matching A Time of War damage after the save.
