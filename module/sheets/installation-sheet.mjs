@@ -15,4 +15,11 @@ export class MechFoundryInstallationSheet extends MechFoundryActorSheetV2 {
   static PARTS = {
     body: { template: "systems/mech-foundry/templates/actor/actor-installation-sheet.hbs" }
   };
+
+  /** @override — Limited permission shows only the portrait and name. */
+  _configureRenderParts(options) {
+    const parts = super._configureRenderParts(options);
+    if (this.actor.limited) parts.body = { template: "systems/mech-foundry/templates/actor/actor-limited-sheet.hbs" };
+    return parts;
+  }
 }

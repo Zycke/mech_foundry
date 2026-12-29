@@ -22,7 +22,9 @@ Priority things to test in a real v14 world:
       an unlinked token uses its own actor, Block / Both Deal Damage shows for everyone.
 - [ ] **Apply Damage** on a card by the target's owner, not the attacker: once only, and shown
       as applied on every client.
-- [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`.
+- [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`; its skill level,
+      ammo / reload, armor, gear and effects controls.
+- [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
       behaviours, saves its type / level / depth, colours and names the region; the fire dialog
@@ -43,45 +45,10 @@ Priority things to test in a real v14 world:
 - [ ] Character sheet internals: its ~60 jQuery-style handlers still run through
       `_activateSheetListeners` in `_onRender`; converting them to V2 `actions` is optional
       cleanup (works as is).
-- [ ] Move the large **inline-HTML dialogs** (First Aid/Stabilize/Surgery, weapon
+- [ ] Move the large **inline-HTML dialogs** (medical checks, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
-- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet (First Aid / Stabilize /
-      Surgery, XP, confirmations…) — needed before V1 is removed (~v16); every other dialog
-      already uses DialogV2.
-
-## 2. Design decisions needed (do NOT auto-fix)
-
-- [x] ~~**Company sheet math (H4/B2)**: unit readiness/health averaging is wrong~~ —
-      obsolete; the personnel-item averaging model was removed in the company overhaul
-      (personnel are now numeric pools, no per-member skill/health averaging).
-- [ ] **Logistics auto-population**: Ship/ground ammo needs and per-chassis spare-parts/
-      maintenance sums should pull from unit sheets' weapon/equipment data once those
-      placeholder unit sheets carry real data models. Currently manual entry.
-- [?] **Token bars (M1)**: `system.json` sets `primaryTokenAttribute: "damage"` /
-      `secondaryTokenAttribute: "fatigue"`, but `company` and the unit actor types
-      (`naval_ship` / `mech` / `ground_vehicle` / `aerospace_fighter` / `battle_armor` /
-      `installation`) lack those fields → empty bars. Decide what (if anything) those
-      bars should show.
-
-## 3. Intentional divergences (leave as-is)
-
-- [x] **Wound system is deliberate homebrew** — confirmed intentional. Do NOT align it
-      to the rulebook's Specific Wound Effects table. (Also noted in CLAUDE.md.)
-
-## 4. Localization (partial)
-
-- [x] Special-roll labels (Fumble/Stunning/Miraculous) + damage-type names.
-- [ ] Full i18n pass: inline chat HTML in `actor.mjs`, all dialog strings, company
-      sheet, wound names/descriptions, `ui.notifications`, effects helper. Large —
-      best paired with the template-extraction / V2 work.
-
-## 5. Cleanups / improvements (from the review; quality, not bugs)
-
-- [ ] **Template partials**: the character Inventory tab repeats ~8 near-identical
-      category tables; the Biography tab repeats the life-stage block 5×.
-- [ ] Consolidate the two item-create paths (`_onItemCreate` vs `_onAddInventoryItem`).
-- [ ] Handlebars helpers: register all logical helpers (`and`/`or`/`not`) or rely on
-      core consistently (currently half-and-half).
+- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet: the skill, attribute,
+      attack, add-wound, armor repair, XP and add-item dialogs. Needed before V1 is removed (~v16).
 - [ ] `MECHFOUNDRY` config: exposed as `game.mechfoundry.config` but some sheets may
       expect `CONFIG.MECHFOUNDRY`; remove/def dead maps (`targetNumbers`, `weaponTypes`,
       and the cover/size/range modifier maps that are re-declared inline instead).

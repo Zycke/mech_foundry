@@ -20,9 +20,13 @@
           <label>Vehicle Type</label>
           <select name="system.vehicleType">
             <option value="hover" {{#if (eq system.vehicleType "hover")}}selected{{/if}}>Hover/WIGE</option>
-            <option value="wheeled" {{#if (eq system.vehicleType "wheeled")}}selected{{/if}}>Wheeled/Tracked</option>
+            <option value="wheeled" {{#if (eq system.vehicleType "wheeled")}}selected{{/if}}>Wheeled</option>
+            <option value="tracked" {{#if (eq system.vehicleType "tracked")}}selected{{/if}}>Tracked</option>
             <option value="vtol" {{#if (eq system.vehicleType "vtol")}}selected{{/if}}>Fixed-Wing/VTOL</option>
-            <option value="water" {{#if (eq system.vehicleType "water")}}selected{{/if}}>Water</option>
+            {{!-- Stored as "naval" or "water" --}}
+            {{#if (eq system.vehicleType "water")}}<option value="water" selected>Naval</option>{{else}}
+            <option value="naval" {{#if (eq system.vehicleType "naval")}}selected{{/if}}>Naval</option>
+            {{/if}}
           </select>
         </div>
         <div class="form-group">
@@ -72,6 +76,7 @@
             <option value="B" {{#if (eq system.fuel.type "B")}}selected{{/if}}>B (Battery)</option>
             <option value="H" {{#if (eq system.fuel.type "H")}}selected{{/if}}>H (Hydrogen)</option>
             <option value="P" {{#if (eq system.fuel.type "P")}}selected{{/if}}>P (Petrochemical/ICE)</option>
+            <option value="Fusion" {{#if (eq system.fuel.type "Fusion")}}selected{{/if}}>Fusion</option>
           </select>
         </div>
         <div class="form-group">

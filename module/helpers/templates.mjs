@@ -8,6 +8,8 @@ export const preloadHandlebarsTemplates = async function() {
     // Actor sheets
     "systems/mech-foundry/templates/actor/actor-character-sheet.hbs",
     "systems/mech-foundry/templates/actor/actor-npc-sheet.hbs",
+    "systems/mech-foundry/templates/actor/actor-limited-sheet.hbs",
+    "systems/mech-foundry/templates/actor/parts/carry-status.hbs",
     "systems/mech-foundry/templates/actor/actor-company-sheet.hbs",
     "systems/mech-foundry/templates/actor/actor-naval_ship-sheet.hbs",
     "systems/mech-foundry/templates/actor/parts/ship-arc-weapons.hbs",
@@ -38,7 +40,7 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/item/item-healthcare-sheet.hbs",
     "systems/mech-foundry/templates/item/item-prosthetics-sheet.hbs",
     "systems/mech-foundry/templates/item/item-drugpoison-sheet.hbs",
-    "systems/mech-foundry/templates/item/item-activeeffect-sheet.hbs",
+    "systems/mech-foundry/templates/item/item-activeEffect-sheet.hbs",
     "systems/mech-foundry/templates/item/item-ammo-sheet.hbs",
     "systems/mech-foundry/templates/item/item-personnel-sheet.hbs",
     "systems/mech-foundry/templates/item/item-supplies-sheet.hbs",

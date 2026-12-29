@@ -13,8 +13,9 @@ function typeFor(cls) {
   const c = (cls || '').toLowerCase();
   if (c.includes('hover') || c.includes('wige')) return 'hover';
   if (c.includes('vtol') || c.includes('rotor')) return 'vtol';
-  if (c.includes('naval') || c.includes('water')) return 'water';
-  return 'wheeled'; // Wheeled/Tracked
+  if (c.includes('naval') || c.includes('water')) return 'naval';
+  if (c.includes('track')) return 'tracked';
+  return 'wheeled';
 }
 
 /** Expand a raw vehicle record into a seed entry { folder, subfolder, item }. */

@@ -2,11 +2,25 @@ import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { MechFoundryActor } from '../documents/actor.mjs';
 import { OpposedRollHelper } from '../helpers/opposed-rolls.mjs';
 import { ItemEffectsHelper } from '../helpers/effects-helper.mjs';
+import { writePatient } from '../helpers/gm-relay.mjs';
+import { MechFoundryItem } from '../documents/item.mjs';
 import { CharacterWizard } from '../apps/character-wizard.mjs';
 import { ShopApplication } from '../apps/shop.mjs';
 
-const { HandlebarsApplicationMixin } = foundry.applications.api;
+const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
+
+/** User-typed text (names) made safe to put into dialog and chat HTML. */
+const esc = (t) => foundry.utils.escapeHTML(String(t ?? ''));
+
+const signed = (n) => `${n >= 0 ? '+' : ''}${n}`;
+
+/** Item types these sheets show. Any other type would sit on the actor unseen. */
+const SHEET_ITEM_TYPES = new Set(['skill', 'trait', 'weapon', 'armor', 'electronics', 'healthcare', 'prosthetics',
+  'drugpoison', 'vehicle', 'fuel', 'supplies', 'ammo', 'activeEffect']);
+
+/** Status checkboxes that other code also changes (damage sets some of them). */
+const STATUS_FIELDS = ['bleeding', 'stun', 'unconscious', 'criticallyInjured', 'stabilized', 'dying'];
 
 /**
  * Actor sheet for characters and NPCs (Foundry v14 ApplicationV2).
@@ -49,7 +63,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   /** @override — add a "Character Builder" control for player characters. */
   _getHeaderControls() {
     const controls = super._getHeaderControls();
-    if (this.actor.type === 'character') {
+    if (this.actor.type === 'character' && this.isEditable) {
       controls.push({
         icon: 'fa-solid fa-hat-wizard',
         label: 'MECHFOUNDRY.WizardTitle',
@@ -66,22 +80,52 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
   /** Open the step-by-step character-creation wizard for this actor. */
   static _onLaunchWizard() {
+    if (!this.isEditable) return;
     new CharacterWizard({ actor: this.actor }).render(true);
   }
 
   /** Open the equipment shop bound to this actor. */
   static _onOpenShop() {
+    if (!this.isEditable) return;
     new ShopApplication({ actor: this.actor }).render(true);
   }
 
-  /** @override — C-Bills is a comma-formatted text field for readability; strip
-   *  the separators back to a plain number before it is written to the actor. */
+  /**
+   * @override — C-Bills is a comma-formatted text field for readability; strip
+   * the separators back to a plain number before it is written to the actor.
+   * Text that isn't a number, and damage above capacity, keep the old value.
+   */
   _processFormData(event, form, formData) {
     const data = super._processFormData(event, form, formData);
-    const raw = foundry.utils.getProperty(data, 'system.cbills');
-    if (typeof raw === 'string') {
-      const n = Number(raw.replace(/[,\s]/g, ''));
-      foundry.utils.setProperty(data, 'system.cbills', Number.isFinite(n) ? n : 0);
+    const sys = data.system;
+    if (!sys) return data;
+    const field = (name) => form.elements[`system.${name}`];
+
+    if (typeof sys.cbills === 'string') {
+      const n = Number(sys.cbills.replace(/[,\s]/g, ''));
+      if (Number.isFinite(n)) sys.cbills = n;
+      else {
+        ui.notifications.warn(`"${sys.cbills}" is not a number of C-Bills.`);
+        delete sys.cbills;
+        field('cbills').value = field('cbills').defaultValue;
+      }
+    }
+
+    for (const [key, label] of [['damage', 'Standard Damage'], ['fatigue', 'Fatigue']]) {
+      const input = field(`${key}.value`);
+      if (!input || !sys[key] || input.value === input.defaultValue) continue;
+      if (input.max !== '' && sys[key].value > Number(input.max)) {
+        ui.notifications.error(`${label} cannot exceed maximum of ${input.max}!`);
+        delete sys[key].value;
+        input.value = input.defaultValue;
+      } else if (!(sys[key].value > 0)) sys[key].value = 0; // blank or negative
+    }
+
+    // Write a status only when its box was clicked: some are derived, and a
+    // change of damage in the same submission may set them.
+    for (const key of STATUS_FIELDS) {
+      const box = field(key);
+      if (box && box.checked === box.defaultChecked) delete sys[key];
     }
     return data;
   }
@@ -94,7 +138,8 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   /** @override */
   _configureRenderParts(options) {
     const parts = super._configureRenderParts(options);
-    parts.form = { template: `systems/mech-foundry/templates/actor/actor-${this.actor.type}-sheet.hbs` };
+    const view = this.actor.limited ? 'limited' : this.actor.type;
+    parts.form = { template: `systems/mech-foundry/templates/actor/actor-${view}-sheet.hbs` };
     return parts;
   }
 
@@ -149,9 +194,18 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     if (allowed === false) return;
     switch (data.type) {
       case "Item": return this._onDropItem(event, data);
-      case "ActiveEffect": return this._onDropActiveEffect?.(event, data);
-      case "Folder": return this._onDropFolder?.(event, data);
+      case "Folder": return this._onDropFolder(event, data);
     }
+  }
+
+  /** Add every item of a dropped item folder. */
+  async _onDropFolder(event, data) {
+    if (!this.actor.isOwner) return;
+    const folder = await Folder.implementation.fromDropData(data);
+    if (folder?.type !== "Item") return;
+    // A compendium folder lists index entries, not items.
+    const items = await Promise.all(folder.contents.map(i => i.toObject ? i : fromUuid(i.uuid)));
+    return this._onDropItemCreate(items.filter(Boolean).map(i => i.toObject()));
   }
 
   /**
@@ -162,7 +216,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   _onSortItem(event, itemData) {
     const items = this.actor.items;
     const source = items.get(itemData._id);
-    const dropTarget = event.target.closest("[data-item-id]");
+    const dropTarget = event.target.closest(".item[data-item-id]");
     if (!dropTarget) return;
     const target = items.get(dropTarget.dataset.itemId);
     if (!target || source.id === target.id) return;
@@ -170,10 +224,10 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const siblings = [];
     for (const el of dropTarget.parentElement.children) {
       const sid = el.dataset.itemId;
-      if (sid && sid !== source.id) siblings.push(items.get(sid));
+      if (sid && sid !== source.id && items.has(sid)) siblings.push(items.get(sid));
     }
 
-    const sortUpdates = foundry.utils.SortingHelpers.performIntegerSort(source, { target, siblings });
+    const sortUpdates = foundry.utils.performIntegerSort(source, { target, siblings });
     const updateData = sortUpdates.map(u => ({ _id: u.target.id, sort: u.update.sort }));
     return this.actor.updateEmbeddedDocuments("Item", updateData);
   }
@@ -212,20 +266,15 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
   /** @override */
   async _prepareContext(options) {
-    const actorData = this.document.toObject(false);
+    // Limited permission shows only the portrait and name.
+    if (this.actor.limited) return { actor: this.actor };
 
     const context = {
       editable: this.isEditable,
-      owner: this.document.isOwner,
-      limited: this.document.limited,
       actor: this.actor,
       document: this.document,
-      system: actorData.system,
-      flags: actorData.flags,
-      config: game.mechfoundry?.config || {},
-      rollData: this.actor.getRollData(),
-      isGM: game.user.isGM,
-      cssClass: this.isEditable ? "editable" : "locked"
+      system: this.document.toObject(false).system,
+      isGM: game.user.isGM
     };
 
     // Prepare XP costs for attributes
@@ -237,11 +286,8 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     // Enrich biography
     context.enrichedBiography = await foundry.applications.ux.TextEditor.implementation.enrichHTML(
       this.actor.system.biography,
-      { relativeTo: this.actor }
+      { secrets: this.document.isOwner, relativeTo: this.actor }
     );
-
-    // Prepare life stages data with default modules for single-module stages
-    context.lifeStagesData = this._prepareLifeStagesData(context.system);
 
     // Read-only summary of a character-wizard build (if this actor was created
     // or rebuilt through the wizard).
@@ -307,8 +353,6 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const traits = [];
     const weapons = [];
     const armor = [];
-    const equipment = [];
-    const vehicles = [];
     const activeEffects = [];
 
     // Initialize inventory categories
@@ -322,10 +366,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       vehicles: [],
       fuel: [],
       gear: [],
-      ammo: []
+      ammo: [],
+      other: [] // items of types this sheet has no list for, so they can still be removed
     };
-
-    let totalWeight = 0;
 
     // Get items directly from the actor and convert to plain objects
     // In Foundry v11+, we need to explicitly get items from the actor
@@ -333,11 +376,12 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       const itemData = i.toObject(false);
       itemData._id = i.id; // Ensure _id is set for template data-item-id attributes
       return itemData;
-    });
+    }).sort((a, b) => (a.sort || 0) - (b.sort || 0));
 
     // Iterate through items, allocating to containers
     for (let i of items) {
       i.img = i.img || Item.DEFAULT_ICON;
+      i.canEquip = MechFoundryItem.EQUIPPABLE_TYPES.includes(i.type);
 
       // Calculate effective skill level (with link modifiers baked in)
       if (i.type === 'skill') {
@@ -388,7 +432,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
         }
         const level = Number(i.system.cost) || 0;
         i.detail = {
-          descHTML,
+          descHTML: foundry.utils.cleanHTML(descHTML),
           level,
           levelSigned: `${level > 0 ? '+' : ''}${level}`,
           range: meta?.tp ? `${meta.tp} TP` : '',
@@ -438,13 +482,10 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
             i.isEnergyWeapon = i.system.loadedAmmoCategory === 'energy';
           }
         }
+        // Carries its own ammunition (bows, tranq guns): no ammo item to load.
+        i.selfContained = !i.system.ammoType && i.system.ammo?.max > 0;
         weapons.push(i);
         inventory.weapons.push(i);
-        // Add weight if equipped or carried
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'armor') {
         // Calculate current BAR values (after armor damage)
@@ -461,76 +502,38 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
         armor.push(i);
         inventory.armor.push(i);
-        // Add weight if equipped or carried
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
-      }
-      else if (i.type === 'equipment') {
-        equipment.push(i);
       }
       else if (i.type === 'vehicle') {
-        vehicles.push(i);
         inventory.vehicles.push(i);
-        // Vehicles don't contribute to carried weight
       }
       else if (i.type === 'electronics') {
         inventory.electronics.push(i);
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'healthcare') {
         inventory.healthcare.push(i);
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'prosthetics') {
         inventory.prosthetics.push(i);
-        // Prosthetics don't have mass field
       }
       else if (i.type === 'drugpoison') {
         inventory.drugpoisons.push(i);
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'fuel') {
         inventory.fuel.push(i);
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'supplies') {
         inventory.gear.push(i);
-        const status = i.system.carryStatus || 'carried';
-        if (status !== 'stored') {
-          totalWeight += parseFloat(i.system.mass) || 0;
-        }
       }
       else if (i.type === 'ammo') {
         // Add isFull flag for stacking display
         i.isFull = i.system.quantity.value === i.system.quantity.max;
-        // Add loaded weapon info if applicable
-        if (i.system.loadedInWeapon) {
-          const loadedWeapon = this.actor.items.get(i.system.loadedInWeapon);
-          if (loadedWeapon) {
-            i.loadedInWeaponName = loadedWeapon.name;
-          }
-        }
+        i.loadedInWeaponName = this.actor.getWeaponHolding(this.actor.items.get(i._id))?.name;
         inventory.ammo.push(i);
-        // Ammo adds to weight
-        totalWeight += parseFloat(i.system.mass) || 0;
       }
       else if (i.type === 'activeEffect') {
         activeEffects.push(i);
       }
+      else inventory.other.push(i);
     }
 
     // Sort skills alphabetically
@@ -541,8 +544,6 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     context.traits = traits;
     context.weapons = weapons;
     context.armor = armor;
-    context.equipment = equipment;
-    context.vehicles = vehicles;
 
     // Filter equipped items for combat tab
     // weapons/armor here are plain objects (toObject), so check carryStatus
@@ -550,25 +551,23 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     context.equippedWeapons = weapons.filter(w => w.system.carryStatus === 'equipped');
     context.equippedArmor = armor.filter(a => a.system.carryStatus === 'equipped');
 
-    // Calculate total armor per body part
+    // Protection per body part: the best layer counts, as in combat (getBAR)
     context.totalArmor = this._calculateTotalArmor(context.equippedArmor);
 
-    // Add inventory data
-    inventory.totalWeight = totalWeight.toFixed(1);
+    // Weight and encumbrance are derived on the actor, where they limit movement.
     inventory.hasItems = Object.values(inventory)
       .some(arr => Array.isArray(arr) && arr.length > 0);
-
-    // Calculate encumbrance (use total STR including modifiers)
-    const str = context.system.attributes?.str?.total || 5;
-    const encumbrance = this._calculateEncumbrance(str, totalWeight);
-    inventory.encumbrance = encumbrance;
+    inventory.encumbrance = context.system.encumbrance ?? {};
+    inventory.totalWeight = (inventory.encumbrance.carriedWeight ?? 0).toFixed(1);
+    // Everything but weapons, armor and ammunition in one list (NPC sheet).
+    inventory.misc = ['electronics', 'healthcare', 'prosthetics', 'drugpoisons', 'gear', 'vehicles', 'fuel', 'other'].flatMap(k => inventory[k]);
 
     context.inventory = inventory;
 
     // Calculate highest equipped BAR (M type as default)
     context.equippedBAR = armor
       .filter(a => a.system.carryStatus === 'equipped')
-      .reduce((max, a) => Math.max(max, a.system.bar?.m || 0), 0);
+      .reduce((max, a) => Math.max(max, a.currentBar.m), 0);
 
     // Add active effects - split into categories
     context.activeEffects = activeEffects;
@@ -601,9 +600,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
         for (const mod of modifiers) {
           let targetLabel = mod.target;
           if (mod.targetType === 'attribute') {
-            targetLabel = mod.target.toUpperCase();
+            targetLabel = String(mod.target ?? '').toUpperCase();
           } else if (mod.targetType === 'movement') {
-            targetLabel = mod.target.charAt(0).toUpperCase() + mod.target.slice(1);
+            targetLabel = String(mod.target ?? '').capitalize();
           }
           const isMultiplicative = mod.operation === 'multiply';
           activeModifiersSummary.push({
@@ -654,117 +653,19 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   }
 
   /**
-   * Calculate total armor per body part from equipped armor
+   * Protection per body part from equipped armor. Layers don't add up: for each
+   * damage type the highest current BAR covering the location applies.
    * @param {Array} equippedArmor Array of equipped armor items
-   * @returns {Object} Total armor values per location
+   * @returns {Object} Armor values per location
    */
   _calculateTotalArmor(equippedArmor) {
-    const totalArmor = {
-      head: { m: 0, b: 0, e: 0, x: 0, isDamaged: false },
-      torso: { m: 0, b: 0, e: 0, x: 0, isDamaged: false },
-      arms: { m: 0, b: 0, e: 0, x: 0, isDamaged: false },
-      legs: { m: 0, b: 0, e: 0, x: 0, isDamaged: false }
-    };
-
-    for (const armor of equippedArmor) {
-      const coverage = armor.system.coverage || {};
-      // Use currentBar (after damage) instead of system.bar
-      const bar = armor.currentBar || armor.system.bar || { m: 0, b: 0, e: 0, x: 0 };
-
-      if (coverage.head) {
-        totalArmor.head.m += bar.m || 0;
-        totalArmor.head.b += bar.b || 0;
-        totalArmor.head.e += bar.e || 0;
-        totalArmor.head.x += bar.x || 0;
-        if (armor.isDamaged) totalArmor.head.isDamaged = true;
-      }
-      if (coverage.torso) {
-        totalArmor.torso.m += bar.m || 0;
-        totalArmor.torso.b += bar.b || 0;
-        totalArmor.torso.e += bar.e || 0;
-        totalArmor.torso.x += bar.x || 0;
-        if (armor.isDamaged) totalArmor.torso.isDamaged = true;
-      }
-      if (coverage.arms) {
-        totalArmor.arms.m += bar.m || 0;
-        totalArmor.arms.b += bar.b || 0;
-        totalArmor.arms.e += bar.e || 0;
-        totalArmor.arms.x += bar.x || 0;
-        if (armor.isDamaged) totalArmor.arms.isDamaged = true;
-      }
-      if (coverage.legs) {
-        totalArmor.legs.m += bar.m || 0;
-        totalArmor.legs.b += bar.b || 0;
-        totalArmor.legs.e += bar.e || 0;
-        totalArmor.legs.x += bar.x || 0;
-        if (armor.isDamaged) totalArmor.legs.isDamaged = true;
-      }
+    const totalArmor = {};
+    for (const location of ['head', 'torso', 'arms', 'legs']) {
+      const layers = equippedArmor.filter(a => a.system.coverage?.[location]);
+      const best = (type) => Math.max(0, ...layers.map(a => a.currentBar[type]));
+      totalArmor[location] = { m: best('m'), b: best('b'), e: best('e'), x: best('x'), isDamaged: layers.some(a => a.isDamaged) };
     }
-
     return totalArmor;
-  }
-
-  /**
-   * Calculate encumbrance level based on STR and carried weight
-   * @param {number} str Character's STR score
-   * @param {number} weight Total carried weight in kg
-   * @returns {Object} Encumbrance data
-   */
-  _calculateEncumbrance(str, weight) {
-    // Encumbrance thresholds based on STR
-    const thresholds = {
-      0: { encumbered: 0.1, veryEncumbered: 0.5, overloaded: 1 },
-      1: { encumbered: 5, veryEncumbered: 10, overloaded: 15 },
-      2: { encumbered: 10, veryEncumbered: 20, overloaded: 25 },
-      3: { encumbered: 15, veryEncumbered: 30, overloaded: 50 },
-      4: { encumbered: 20, veryEncumbered: 40, overloaded: 75 },
-      5: { encumbered: 30, veryEncumbered: 60, overloaded: 100 },
-      6: { encumbered: 40, veryEncumbered: 80, overloaded: 125 },
-      7: { encumbered: 55, veryEncumbered: 110, overloaded: 150 },
-      8: { encumbered: 70, veryEncumbered: 140, overloaded: 200 },
-      9: { encumbered: 85, veryEncumbered: 170, overloaded: 250 },
-      10: { encumbered: 100, veryEncumbered: 200, overloaded: 300 }
-    };
-
-    let limits;
-    if (str <= 10) {
-      limits = thresholds[str] || thresholds[5];
-    } else {
-      // STR 11+: (STR x 15)kg, (STR x 30)kg, (STR x 45)kg
-      limits = {
-        encumbered: str * 15,
-        veryEncumbered: str * 30,
-        overloaded: str * 45
-      };
-    }
-
-    // Determine encumbrance level
-    let level = 'unencumbered';
-    let effects = '';
-    let movementMultiplier = 1;
-
-    if (weight >= limits.overloaded) {
-      level = 'overloaded';
-      effects = 'Movement reduced to 1 (crawl only)';
-      movementMultiplier = 0; // Special case - set to 1
-    } else if (weight >= limits.veryEncumbered) {
-      level = 'veryEncumbered';
-      effects = 'Triple MP cost, +1 fatigue/turn if moving (except walk/crawl) or melee';
-      movementMultiplier = 1/3;
-    } else if (weight >= limits.encumbered) {
-      level = 'encumbered';
-      effects = 'Double MP cost, +1 fatigue/turn if sprinting or melee';
-      movementMultiplier = 0.5;
-    }
-
-    return {
-      level,
-      label: level === 'veryEncumbered' ? 'Very Encumbered' :
-             level.charAt(0).toUpperCase() + level.slice(1),
-      effects,
-      limits,
-      movementMultiplier
-    };
   }
 
   /* -------------------------------------------- */
@@ -809,58 +710,11 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     }
   }
 
+  /** Bind once per frame. Editing handlers check permission when used, as ownership can change while the sheet is open. */
   _activateSheetListeners(html) {
-    // Render the item sheet for viewing/editing
-    html.on('click', '.item-edit', (ev) => {
-      // Get item ID from button's data attribute first, then fall back to parent
-      const btn = $(ev.currentTarget);
-      const itemId = btn.data("itemId") || btn.parents(".item").data("itemId");
-      const item = this.actor.items.get(itemId);
-      if (item) item.sheet.render(true);
-    });
+    const edit = (handler) => (ev) => { if (this.isEditable) return handler.call(this, ev); };
 
-    // Everything below here is only needed if the sheet is editable
-    if (!this.isEditable) return;
-
-    // Add Inventory Item
-    html.on('click', '.item-create', this._onItemCreate.bind(this));
-
-    // Delete Inventory Item
-    html.on('click', '.item-delete', (ev) => {
-      // Get item ID from button's data attribute first, then fall back to parent
-      const btn = $(ev.currentTarget);
-      const itemId = btn.data("itemId") || btn.parents(".item").data("itemId");
-      const item = this.actor.items.get(itemId);
-      if (!item) return;
-      const container = btn.parents(".item");
-      item.delete();
-      container.slideUp(200, () => this.render(false));
-    });
-
-    // Rollable abilities - Skills
-    html.on('click', '.skill-roll', this._onSkillRoll.bind(this));
-
-    // Attribute rolls
-    html.on('click', '.attribute-roll', this._onAttributeRoll.bind(this));
-
-    // Toggle armor equipped
-    html.on('click', '.armor-toggle', this._onArmorToggle.bind(this));
-
-    // Condition actions
-    html.on('click', '.clear-stun', this._onClearStun.bind(this));
-    html.on('click', '.recover-fatigue', this._onRecoverFatigue.bind(this));
-    html.on('click', '.consciousness-check', this._onConsciousnessCheck.bind(this));
-
-    // Edge burning
-    html.on('click', '.burn-edge', this._onBurnEdge.bind(this));
-
-    // XP spending (button clicks - kept for backwards compatibility)
-    html.on('click', '.add-xp-btn', this._onAddXP.bind(this));
-
-    // XP input field changes
-    html.on('change', '.attr-xp-input', this._onAttributeXPChange.bind(this));
-    html.on('change', '.skill-xp-input', this._onSkillXPChange.bind(this));
-    html.on('change', '.trait-xp-input', this._onTraitXPChange.bind(this));
+    html.on('click', '.item-edit', (ev) => this._itemOf(ev.currentTarget)?.sheet.render(true));
 
     // Click a trait name to expand/collapse its description + current-rank detail.
     html.on('click', '.trait-toggle', (ev) => {
@@ -873,57 +727,65 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       caret?.classList.toggle('fa-caret-right', nowHidden);
     });
 
-    // Condition monitor max validation
-    html.on('change', '.condition-input', this._onConditionChange.bind(this));
+    // Items
+    html.on('click', '.item-create', edit(this._onItemCreate));
+    html.on('click', '.item-delete', edit(this._onItemDelete));
+    html.on('click', '.add-inventory-item', edit(this._onAddInventoryItem));
+    html.on('click', '.carry-status-toggle', edit(this._onCarryStatusToggle));
+    html.on('click', '.armor-toggle', edit(this._onArmorToggle));
+    html.on('click', '.armor-repair', edit(this._onArmorRepair));
 
-    // Condition box click (damage/fatigue bubbles)
-    html.on('click', '.condition-box', this._onConditionBoxClick.bind(this));
-
-    // Add Inventory Item (with type selection dialog)
-    html.on('click', '.add-inventory-item', this._onAddInventoryItem.bind(this));
-
-    // Carry status toggle
-    html.on('click', '.carry-status-toggle', this._onCarryStatusToggle.bind(this));
-
-    // Weapon attack roll
-    html.on('click', '.weapon-attack-roll', this._onWeaponAttack.bind(this));
-
-    // Weapon reload
-    html.on('click', '.weapon-reload', this._onWeaponReload.bind(this));
+    // Rolls
+    html.on('click', '.skill-roll', edit(this._onSkillRoll));
+    html.on('click', '.attribute-roll', edit(this._onAttributeRoll));
+    html.on('click', '.weapon-attack-roll', edit(this._onWeaponAttack));
+    html.on('click', '.burn-edge', edit(this._onBurnEdge));
 
     // Weapon ammo management
-    html.on('click', '.weapon-unload', this._onWeaponUnload.bind(this));
-    html.on('click', '.weapon-load-ammo', this._onWeaponLoadAmmo.bind(this));
-    html.on('click', '.ammo-load-into-weapon', this._onAmmoLoadIntoWeapon.bind(this));
+    html.on('click', '.weapon-reload', edit(this._onWeaponReload));
+    html.on('click', '.weapon-unload', edit(this._onWeaponUnload));
+    html.on('click', '.ammo-load-into-weapon', edit(this._onAmmoLoadIntoWeapon));
 
-    // Life Modules event handlers
-    html.on('click', '.add-language', this._onAddLanguage.bind(this));
-    html.on('click', '.remove-language', this._onRemoveLanguage.bind(this));
-    html.on('click', '.add-module', this._onAddModule.bind(this));
-    html.on('click', '.remove-module', this._onRemoveModule.bind(this));
-    html.on('click', '.add-entry', this._onAddEntry.bind(this));
-    html.on('click', '.remove-entry', this._onRemoveEntry.bind(this));
+    // XP input field changes (characters), skill level (NPCs)
+    html.on('change', '.attr-xp-input', edit(this._onAttributeXPChange));
+    html.on('change', '.skill-xp-input', edit(this._onSkillXPChange));
+    html.on('change', '.trait-xp-input', edit(this._onTraitXPChange));
+    html.on('change', '.skill-level-input', edit(this._onSkillLevelChange));
 
-    // Phenotype selection handler
-    html.on('change', '.phenotype-select', this._onPhenotypeChange.bind(this));
+    // Conditions and medical care
+    html.on('click', '.clear-stun', edit(this._onClearStun));
+    html.on('click', '.recover-fatigue', edit(this._onRecoverFatigue));
+    html.on('click', '.consciousness-check', edit(this._onConsciousnessCheck));
+    html.on('click', '.condition-box', edit(this._onConditionBoxClick));
+    html.on('click', '.first-aid', edit(this._onFirstAid));
+    html.on('click', '.stabilize-patient', edit(this._onStabilize));
+    html.on('click', '.surgery', edit(this._onSurgery));
+    html.on('click', '.heal-wound', edit(this._onHealWound));
+    html.on('click', '.add-wound', edit(this._onAddWound));
 
-    // Active Effect toggle
-    html.on('change', '.effect-toggle', this._onEffectToggle.bind(this));
-
-    // Item Effect toggle (for toggleable effects from equipped items)
-    html.on('change', '.item-effect-toggle', this._onItemEffectToggle.bind(this));
-
-    // Medical actions
-    html.on('click', '.first-aid', this._onFirstAid.bind(this));
-    html.on('click', '.stabilize-patient', this._onStabilize.bind(this));
-    html.on('click', '.surgery', this._onSurgery.bind(this));
-    html.on('click', '.heal-wound', this._onHealWound.bind(this));
-    html.on('click', '.add-wound', this._onAddWound.bind(this));
-
-    // Armor repair
-    html.on('click', '.armor-repair', this._onArmorRepair.bind(this));
+    // Effects
+    html.on('change', '.effect-toggle', edit(this._onEffectToggle));
+    html.on('change', '.item-effect-toggle', edit(this._onItemEffectToggle));
 
     // Drag-out of items is handled by the V2 DragDrop set up in the constructor.
+  }
+
+  /** The item a control belongs to: its own data-item-id, else its row's. */
+  _itemOf(el) {
+    return this.actor.items.get(el.dataset.itemId || el.closest('.item[data-item-id]')?.dataset.itemId);
+  }
+
+  /** Delete an item after confirmation. */
+  async _onItemDelete(event) {
+    event.preventDefault();
+    const item = this._itemOf(event.currentTarget);
+    if (!item) return;
+    const ok = await DialogV2.confirm({
+      window: { title: `Delete ${item.name}` },
+      content: `<p>Delete <strong>${esc(item.name)}</strong>?${item.system.xp ? ` The ${item.system.xp} XP invested in it is not refunded.` : ''}</p>`,
+      rejectClose: false
+    });
+    if (ok) await item.delete();
   }
 
   /**
@@ -979,7 +841,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     if (hasTarget) {
       targetHtml = `
         <div class="form-group target-info">
-          <label>Target: <strong>${targetName}</strong></label>
+          <label>Target: <strong>${esc(targetName)}</strong></label>
         </div>
         <hr/>
       `;
@@ -988,7 +850,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const dialogContent = `
       <form class="skill-roll-dialog">
         <div class="form-group">
-          <label>Skill: <strong>${skill.name}</strong></label>
+          <label>Skill: <strong>${esc(skill.name)}</strong></label>
         </div>
         <div class="form-group">
           <label>Target Number: <strong>${skill.system.targetNumber || 7}</strong></label>
@@ -1032,6 +894,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     event.preventDefault();
     const element = event.currentTarget;
     const attributeKey = element.dataset.attribute;
+    const double = event.shiftKey; // Shift+click: start with a double check
 
     // Check for selected target
     const target = OpposedRollHelper.getTarget();
@@ -1043,7 +906,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     if (hasTarget) {
       targetHtml = `
         <div class="form-group target-info">
-          <label>Target: <strong>${targetName}</strong></label>
+          <label>Target: <strong>${esc(targetName)}</strong></label>
         </div>
         <hr/>
       `;
@@ -1065,11 +928,11 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
         ${targetHtml}
         <div class="form-group">
           <label>
-            <input type="checkbox" name="doubleCheck"/>
+            <input type="checkbox" name="doubleCheck" ${double ? 'checked' : ''}/>
             Double Attribute Check (TN 18)
           </label>
         </div>
-        <div class="form-group double-attr-select" style="display: none;">
+        <div class="form-group double-attr-select" ${double ? '' : 'style="display: none;"'}>
           <label>Second Attribute</label>
           <select name="attr2">${attr2Options}</select>
         </div>
@@ -1154,601 +1017,221 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     return this.actor.rollConsciousness();
   }
 
+  /** The single targeted actor, or null (with a warning). Without a target: this character, if `self` is allowed. */
+  _getPatient(action, self) {
+    const targets = Array.from(game.user.targets);
+    if (targets.length > 1) {
+      ui.notifications.warn(`Please target exactly one creature for ${action}.`);
+      return null;
+    }
+    const patient = targets.length ? targets[0].actor : (self ? this.actor : null);
+    if (!patient) {
+      ui.notifications.warn(targets.length || self ? `No valid target for ${action}.`
+        : `Please target a creature for ${action}. You cannot perform ${action.toLowerCase()} on yourself.`);
+    }
+    return patient;
+  }
+
   /**
-   * First Aid action - heal damage on target
-   * Targets: Self (with -2 penalty) or targeted creature
-   * Cannot be used on Critically Injured/Dying targets unless they are Stabilized
-   * @param {Event} event
-   * @private
+   * A medical check: ask for the kit and modifier, roll, apply the result to the
+   * patient and post the card. The kit's charge is spent once the result stands.
+   * @param {object} o
+   * @param {string} o.title          Dialog and card heading
+   * @param {Actor} o.patient
+   * @param {string} o.skill          Skill rolled ("MedTech")
+   * @param {string[]} o.untrained    Attributes rolled without the skill
+   * @param {string} o.bonusField     The kit's bonus field ("medTechBonus")
+   * @param {number} o.targetNumber
+   * @param {Array} [o.fixed]         Further modifiers: [label, value]
+   * @param {string} [o.fields]       More form HTML
+   * @param {string} o.hint           What success does
+   * @param {function} o.resolve      ({ success, mos, wound }) → text for the card, or null when the patient couldn't be updated
+   */
+  async _medicalCheck({ title, patient, skill, untrained, bonusField, targetNumber, fixed = [], fields = '', hint, resolve }) {
+    const skillItem = this.actor.items.find(i => i.type === 'skill' && i.name.toLowerCase().includes(skill.toLowerCase()));
+    // Skill level is derived from XP (system.level is display-only and never saved).
+    // XP below Level 0 means untrained, which takes the attribute check.
+    const level = skillItem ? MechFoundryActor.getSkillLevelFromXP(skillItem.system?.xp) : -1;
+    const trained = level >= 0;
+    const attributes = trained ? [skillItem.system.linkedAttribute1, skillItem.system.linkedAttribute2].filter(Boolean) : untrained;
+    const linkMod = attributes.reduce((sum, k) => sum + (this.actor.system.attributes[k]?.linkMod || 0), 0);
+    const baseMod = (trained ? level : 0) + linkMod;
+    const checkName = trained ? skill : `${untrained.map(k => k.toUpperCase()).join('+')} Check`;
+    const mods = fixed.filter(([, v]) => v);
+
+    const kits = this.actor.items.filter(i => i.type === 'healthcare' && i.system.carryStatus !== 'stored' &&
+      (!i.system.charges?.max || i.system.charges.value > 0));
+    const kitOptions = kits.map(i => {
+      const { value, max } = i.system.charges ?? {};
+      return `<option value="${i.id}">${esc(i.name)}${i.system[bonusField] ? ` [${signed(i.system[bonusField])}]` : ''}${max ? ` (${value}/${max})` : ''}</option>`;
+    }).join('');
+
+    const form = await DialogV2.wait({
+      window: { title: `${title} - ${patient.name}` },
+      content: `
+        <div class="form-group">
+          <label>Patient</label>
+          <span><strong>${esc(patient.name)}</strong>${patient.uuid === this.actor.uuid ? ' (Self)' : ''}</span>
+        </div>
+        ${fields}
+        <div class="form-group">
+          <label>Healthcare Item</label>
+          <select name="kit"><option value="">None</option>${kitOptions}</select>
+        </div>
+        <div class="form-group">
+          <label>Modifier (+/-)</label>
+          <input type="number" name="modifier" value="0"/>
+        </div>
+        <p class="hint">
+          <strong>${checkName}:</strong> ${trained ? `Level ${level}, ` : ''}link ${signed(linkMod)}${mods.map(([l, v]) => `, ${l} ${signed(v)}`).join('')} = ${signed(baseMod + mods.reduce((t, [, v]) => t + v, 0))}<br>
+          <strong>Target Number:</strong> ${targetNumber}<br>
+          <strong>Effect:</strong> ${hint}
+        </p>`,
+      buttons: [
+        { action: 'roll', label: `Roll ${checkName}`, icon: 'fa-solid fa-dice', default: true,
+          callback: (ev, button) => {
+            const el = button.form.elements;
+            return { kit: el.kit.value, modifier: parseInt(el.modifier.value) || 0, wound: Number(el.wound?.value) };
+          } },
+        { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }
+      ],
+      rejectClose: false
+    });
+    if (!form || form === 'cancel') return;
+
+    const kit = this.actor.items.get(form.kit);
+    const bonus = kit?.system[bonusField] || 0;
+    if (bonus) mods.push([kit.name, bonus]);
+    if (form.modifier) mods.push(['Mod', form.modifier]);
+    const totalMod = baseMod + mods.reduce((t, [, v]) => t + v, 0);
+
+    const roll = new Roll('2d6');
+    await roll.evaluate();
+    const result = roll.total + totalMod;
+    const mos = result - targetNumber;
+    const success = mos >= 0;
+
+    const text = await resolve({ success, mos, wound: form.wound });
+    if (text === null) ui.notifications.warn(`${title}: the result could not be applied to ${patient.name}. A GM must be online to change a patient you don't own.`);
+    else if (kit?.system.charges?.max > 0) {
+      await kit.update({ 'system.charges.value': Math.max(0, kit.system.charges.value - 1) });
+    }
+
+    ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+      content: `
+        <div class="mech-foundry roll-result">
+          <h3>${title}</h3>
+          <div class="roll-details">
+            <span class="roll-target-name">Patient: ${esc(patient.name)}</span>
+            <span class="roll-formula">2d6 ${signed(totalMod)} (${checkName}${mods.map(([l, v]) => `, ${esc(l)} ${signed(v)}`).join('')})</span>
+            <span class="roll-result">${roll.total} ${signed(totalMod)} = <strong>${result}</strong></span>
+            <span class="roll-target">TN: ${targetNumber}</span>
+            <span class="roll-mos ${success ? 'success' : 'failure'}">MoS: ${mos} - ${success ? 'SUCCESS' : 'FAILURE'}</span>
+            <br>${text ?? '<strong>Not applied</strong> - the GM must apply this result.'}
+          </div>
+        </div>`,
+      rolls: [roll]
+    });
+  }
+
+  /**
+   * First Aid: heal the targeted patient, or this character (at -2). Not on a
+   * critically injured or dying patient until stabilized, and once per combat.
    */
   async _onFirstAid(event) {
     event.preventDefault();
+    const patient = this._getPatient('First Aid', true);
+    if (!patient) return;
 
-    // Get target - can be self or targeted token
-    const targets = Array.from(game.user.targets);
-    let targetActor = null;
-    let isSelfTarget = false;
-
-    if (targets.length === 0) {
-      targetActor = this.actor;
-      isSelfTarget = true;
-    } else if (targets.length === 1) {
-      targetActor = targets[0].actor;
-      isSelfTarget = targetActor.id === this.actor.id;
-    } else {
-      ui.notifications.warn("Please target exactly one creature for First Aid.");
+    if ((patient.system.criticallyInjured || patient.system.dying) && !patient.system.stabilized) {
+      ui.notifications.warn(`${patient.name} is critically injured or dying and must be stabilized before First Aid can be applied.`);
+      return;
+    }
+    // Once per combat, for those fighting in it; the end of the combat clears the mark (mech-foundry.mjs).
+    const fighting = () => !!game.combat?.started && [...game.combat.combatants].some(c => c.actor?.uuid === patient.uuid);
+    if (fighting() && patient.system.firstAidUsedThisCombat) {
+      ui.notifications.warn(`First Aid has already been used on ${patient.name} this combat.`);
       return;
     }
 
-    if (!targetActor) {
-      ui.notifications.warn("No valid target for First Aid.");
-      return;
-    }
-
-    // Check if target has Critically Injured or Dying status without Stabilized
-    const isCriticalOrDying = targetActor.system.criticallyInjured || targetActor.system.dying;
-    const isStabilized = targetActor.system.stabilized;
-    if (isCriticalOrDying && !isStabilized) {
-      ui.notifications.warn(`${targetActor.name} is critically injured or dying and must be stabilized before First Aid can be applied.`);
-      return;
-    }
-
-    // Check if first aid already used on this patient this combat
-    const firstAidUsed = targetActor.system.firstAidUsedThisCombat || false;
-    if (firstAidUsed) {
-      ui.notifications.warn(`First Aid has already been used on ${targetActor.name} this combat.`);
-      return;
-    }
-
-    // Check if MedTech skill is present
-    const medtechSkill = this.actor.items.find(i => i.type === 'skill' && i.name.toLowerCase().includes('medtech'));
-    // Skill level is derived from XP (system.level is display-only and never saved).
-    // XP below Level 0 means untrained, which takes the attribute check below.
-    const skillLevel = medtechSkill ? MechFoundryActor.getSkillLevelFromXP(medtechSkill.system?.xp) : -1;
-    const hasSkill = skillLevel >= 0;
-
-    // Calculate modifier based on skill or attribute check
-    let baseMod = 0;
-    let checkType = '';
-    if (hasSkill) {
-      const linkedAttr1 = medtechSkill.system?.linkedAttribute1;
-      const linkedAttr2 = medtechSkill.system?.linkedAttribute2;
-      let linkMod = 0;
-      if (linkedAttr1) linkMod += this.actor.system.attributes[linkedAttr1]?.linkMod || 0;
-      if (linkedAttr2) linkMod += this.actor.system.attributes[linkedAttr2]?.linkMod || 0;
-      baseMod = skillLevel + linkMod;
-      checkType = `MedTech ${skillLevel}${linkMod >= 0 ? '+' : ''}${linkMod}`;
-    } else {
-      baseMod = this.actor.system.attributes.int?.linkMod || 0;
-      checkType = `INT ${baseMod >= 0 ? '+' : ''}${baseMod}`;
-    }
-
-    const targetNumber = 7;
-    const selfModifier = isSelfTarget ? -2 : 0;
-
-    // Get healthcare items for bonuses
-    const healthcareItems = this.actor.items.filter(i =>
-      i.type === 'healthcare' &&
-      i.system.carryStatus === 'carried' &&
-      (i.system.charges.max === 0 || i.system.charges.value > 0)
-    );
-
-    let healthcareOptions = '<option value="">None</option>';
-    for (const item of healthcareItems) {
-      const charges = item.system.charges.max > 0 ? ` (${item.system.charges.value}/${item.system.charges.max})` : '';
-      const bonus = item.system.medTechBonus ? ` [+${item.system.medTechBonus}]` : '';
-      healthcareOptions += `<option value="${item.id}">${item.name}${bonus}${charges}</option>`;
-    }
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Patient</label>
-          <span><strong>${targetActor.name}</strong>${isSelfTarget ? ' (Self)' : ''}</span>
-        </div>
-        <div class="form-group">
-          <label>Healthcare Item</label>
-          <select name="healthcareItem">${healthcareOptions}</select>
-        </div>
-        <div class="form-group">
-          <label>Modifier (+/-)</label>
-          <input type="number" name="modifier" value="0" style="width: 60px;"/>
-        </div>
-        <p class="hint">
-          <strong>${hasSkill ? 'MedTech Skill Check' : 'INT Attribute Check'}:</strong> ${checkType}${isSelfTarget ? ' (Self: -2)' : ''} = ${baseMod + selfModifier}<br>
-          <strong>Target Number:</strong> ${targetNumber}<br>
-          <strong>Effect:</strong> Heal MoS/2 damage (min 1) on success
-        </p>
-      </form>
-    `;
-
-    const targetActorRef = targetActor;
-    const selfMod = selfModifier;
-    const baseModRef = baseMod;
-    const hasSkillRef = hasSkill;
-
-    new Dialog({
-      title: `First Aid - ${targetActor.name}`,
-      content: content,
-      buttons: {
-        roll: {
-          label: hasSkill ? "Roll MedTech" : "Roll INT Check",
-          callback: async (html) => {
-            const healthcareItemId = html.find('[name="healthcareItem"]').val();
-            const inputModifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-
-            let bonus = 0;
-            let healthcareItem = null;
-            if (healthcareItemId) {
-              healthcareItem = this.actor.items.get(healthcareItemId);
-              if (healthcareItem) bonus = healthcareItem.system.medTechBonus || 0;
-            }
-
-            const totalMod = baseModRef + bonus + selfMod + inputModifier;
-            const roll = new Roll('2d6');
-            await roll.evaluate();
-            const result = roll.total + totalMod;
-            const mos = result - targetNumber;
-            const success = mos >= 0;
-
-            if (healthcareItem && healthcareItem.system.charges.max > 0) {
-              await healthcareItem.update({'system.charges.value': Math.max(0, healthcareItem.system.charges.value - 1)});
-            }
-
-            let actionResult = '';
-            if (success) {
-              const healAmount = Math.max(1, Math.floor(mos / 2));
-              const currentDamage = targetActorRef.system.damage.value;
-              const newDamage = Math.max(0, currentDamage - healAmount);
-              await targetActorRef.update({
-                'system.damage.value': newDamage,
-                'system.firstAidUsedThisCombat': true
-              });
-              actionResult = `<br><strong>Healed ${healAmount} damage on ${targetActorRef.name}!</strong> (${currentDamage} → ${newDamage})`;
-            } else {
-              await targetActorRef.update({'system.firstAidUsedThisCombat': true});
-              actionResult = '<br>First Aid failed. No healing.';
-            }
-
-            const selfText = selfMod ? 'Self -2' : '';
-            const inputModText = inputModifier ? `Mod ${inputModifier >= 0 ? '+' : ''}${inputModifier}` : '';
-            const modifierParts = [selfText, inputModText].filter(Boolean);
-            const modifiersText = modifierParts.length > 0 ? ` (${modifierParts.join(', ')})` : '';
-            const checkLabel = hasSkillRef ? 'MedTech' : 'INT Check';
-
-            ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-              content: `
-                <div class="mech-foundry roll-result">
-                  <h3>First Aid</h3>
-                  <div class="roll-details">
-                    <span class="roll-target-name">Patient: ${targetActorRef.name}</span>
-                    <span class="roll-formula">2d6 + ${totalMod} (${checkLabel}${bonus ? ` +${bonus} item` : ''}${modifiersText})</span>
-                    <span class="roll-result">${roll.total} + ${totalMod} = <strong>${result}</strong></span>
-                    <span class="roll-target">TN: ${targetNumber}</span>
-                    <span class="roll-mos ${success ? 'success' : 'failure'}">MoS: ${mos} - ${success ? 'SUCCESS' : 'FAILURE'}</span>
-                    ${actionResult}
-                  </div>
-                </div>
-              `,
-              rolls: [roll]
-            });
-          }
-        },
-        cancel: { label: "Cancel" }
-      },
-      default: "roll"
-    }).render(true);
+    await this._medicalCheck({
+      title: 'First Aid', patient, skill: 'MedTech', untrained: ['int'], bonusField: 'medTechBonus', targetNumber: 7,
+      fixed: [['Self', patient.uuid === this.actor.uuid ? -2 : 0]],
+      hint: 'Heal MoS/2 damage (min 1) on success',
+      resolve: async ({ success, mos }) => {
+        const healed = success ? Math.max(1, Math.floor(mos / 2)) : 0;
+        const before = patient.system.damage.value || 0;
+        const after = Math.max(0, before - healed);
+        const update = {};
+        if (healed) update['system.damage.value'] = after;
+        if (fighting()) update['system.firstAidUsedThisCombat'] = true;
+        if (Object.keys(update).length && !await writePatient(patient, update)) return null;
+        return healed ? `<strong>Healed ${before - after} damage on ${esc(patient.name)}!</strong> (${before} → ${after})` : 'First Aid failed. No healing.';
+      }
+    });
   }
 
-  /**
-   * Stabilize action - stop bleeding and set stabilized status
-   * Targets: Self (with -2 penalty) or targeted creature
-   * Can be used on Critically Injured/Dying targets
-   * @param {Event} event
-   * @private
-   */
+  /** Stabilize: stop the bleeding of the targeted patient, or of this character (at -2); also on the dying. */
   async _onStabilize(event) {
     event.preventDefault();
+    const patient = this._getPatient('Stabilize', true);
+    if (!patient) return;
+    const wounds = (patient.system.wounds || []).length;
 
-    // Get target - can be self or targeted token
-    const targets = Array.from(game.user.targets);
-    let targetActor = null;
-    let isSelfTarget = false;
-
-    if (targets.length === 0) {
-      targetActor = this.actor;
-      isSelfTarget = true;
-    } else if (targets.length === 1) {
-      targetActor = targets[0].actor;
-      isSelfTarget = targetActor.id === this.actor.id;
-    } else {
-      ui.notifications.warn("Please target exactly one creature for Stabilize.");
-      return;
-    }
-
-    if (!targetActor) {
-      ui.notifications.warn("No valid target for Stabilize.");
-      return;
-    }
-
-    // Check if MedTech skill is present
-    const medtechSkill = this.actor.items.find(i => i.type === 'skill' && i.name.toLowerCase().includes('medtech'));
-    // Skill level is derived from XP (system.level is display-only and never saved).
-    // XP below Level 0 means untrained, which takes the attribute check below.
-    const skillLevel = medtechSkill ? MechFoundryActor.getSkillLevelFromXP(medtechSkill.system?.xp) : -1;
-    const hasSkill = skillLevel >= 0;
-
-    // Calculate modifier based on skill or attribute check
-    let baseMod = 0;
-    let checkType = '';
-    if (hasSkill) {
-      const linkedAttr1 = medtechSkill.system?.linkedAttribute1;
-      const linkedAttr2 = medtechSkill.system?.linkedAttribute2;
-      let linkMod = 0;
-      if (linkedAttr1) linkMod += this.actor.system.attributes[linkedAttr1]?.linkMod || 0;
-      if (linkedAttr2) linkMod += this.actor.system.attributes[linkedAttr2]?.linkMod || 0;
-      baseMod = skillLevel + linkMod;
-      checkType = `MedTech ${skillLevel}${linkMod >= 0 ? '+' : ''}${linkMod}`;
-    } else {
-      baseMod = this.actor.system.attributes.int?.linkMod || 0;
-      checkType = `INT ${baseMod >= 0 ? '+' : ''}${baseMod}`;
-    }
-
-    const targetNumber = 7;
-    const selfModifier = isSelfTarget ? -2 : 0;
-
-    // Calculate wound penalty for stabilization (-1 per wound)
-    const targetWounds = targetActor.system.wounds || [];
-    const woundPenalty = -targetWounds.length;
-
-    // Get healthcare items for bonuses
-    const healthcareItems = this.actor.items.filter(i =>
-      i.type === 'healthcare' &&
-      i.system.carryStatus === 'carried' &&
-      (i.system.charges.max === 0 || i.system.charges.value > 0)
-    );
-
-    let healthcareOptions = '<option value="">None</option>';
-    for (const item of healthcareItems) {
-      const charges = item.system.charges.max > 0 ? ` (${item.system.charges.value}/${item.system.charges.max})` : '';
-      const bonus = item.system.medTechBonus ? ` [+${item.system.medTechBonus}]` : '';
-      healthcareOptions += `<option value="${item.id}">${item.name}${bonus}${charges}</option>`;
-    }
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Patient</label>
-          <span><strong>${targetActor.name}</strong>${isSelfTarget ? ' (Self)' : ''}${targetWounds.length > 0 ? ` - ${targetWounds.length} wound(s)` : ''}</span>
-        </div>
-        <div class="form-group">
-          <label>Healthcare Item</label>
-          <select name="healthcareItem">${healthcareOptions}</select>
-        </div>
-        <div class="form-group">
-          <label>Modifier (+/-)</label>
-          <input type="number" name="modifier" value="0" style="width: 60px;"/>
-        </div>
-        <p class="hint">
-          <strong>${hasSkill ? 'MedTech Skill Check' : 'INT Attribute Check'}:</strong> ${checkType}${isSelfTarget ? ' (Self: -2)' : ''} = ${baseMod + selfModifier}<br>
-          <strong>Target Number:</strong> ${targetNumber}<br>
-          <strong>Effect:</strong> Stops bleeding, sets Stabilized status${woundPenalty < 0 ? `<br><span style="color: #c44536;"><strong>Wound Penalty:</strong> ${woundPenalty} (${targetWounds.length} wounds)</span>` : ''}
-        </p>
-      </form>
-    `;
-
-    const targetActorRef = targetActor;
-    const selfMod = selfModifier;
-    const woundMod = woundPenalty;
-    const baseModRef = baseMod;
-    const hasSkillRef = hasSkill;
-
-    new Dialog({
-      title: `Stabilize - ${targetActor.name}`,
-      content: content,
-      buttons: {
-        roll: {
-          label: hasSkill ? "Roll MedTech" : "Roll INT Check",
-          callback: async (html) => {
-            const healthcareItemId = html.find('[name="healthcareItem"]').val();
-            const inputModifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-
-            let bonus = 0;
-            let healthcareItem = null;
-            if (healthcareItemId) {
-              healthcareItem = this.actor.items.get(healthcareItemId);
-              if (healthcareItem) bonus = healthcareItem.system.medTechBonus || 0;
-            }
-
-            const totalMod = baseModRef + bonus + selfMod + woundMod + inputModifier;
-            const roll = new Roll('2d6');
-            await roll.evaluate();
-            const result = roll.total + totalMod;
-            const mos = result - targetNumber;
-            const success = mos >= 0;
-
-            if (healthcareItem && healthcareItem.system.charges.max > 0) {
-              await healthcareItem.update({'system.charges.value': Math.max(0, healthcareItem.system.charges.value - 1)});
-            }
-
-            let actionResult = '';
-            if (success) {
-              await targetActorRef.update({
-                'system.bleeding': false,
-                'system.stabilized': true
-              });
-              actionResult = `<br><strong>${targetActorRef.name} stabilized!</strong> Bleeding stopped.`;
-            } else {
-              actionResult = '<br>Stabilization failed. Patient still bleeding.';
-            }
-
-            const selfText = selfMod ? 'Self -2' : '';
-            const woundText = woundMod ? `Wounds ${woundMod}` : '';
-            const inputModText = inputModifier ? `Mod ${inputModifier >= 0 ? '+' : ''}${inputModifier}` : '';
-            const modifierParts = [selfText, woundText, inputModText].filter(Boolean);
-            const modifiersText = modifierParts.length > 0 ? ` (${modifierParts.join(', ')})` : '';
-            const checkLabel = hasSkillRef ? 'MedTech' : 'INT Check';
-
-            ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-              content: `
-                <div class="mech-foundry roll-result">
-                  <h3>Stabilize</h3>
-                  <div class="roll-details">
-                    <span class="roll-target-name">Patient: ${targetActorRef.name}</span>
-                    <span class="roll-formula">2d6 + ${totalMod} (${checkLabel}${bonus ? ` +${bonus} item` : ''}${modifiersText})</span>
-                    <span class="roll-result">${roll.total} + ${totalMod} = <strong>${result}</strong></span>
-                    <span class="roll-target">TN: ${targetNumber}</span>
-                    <span class="roll-mos ${success ? 'success' : 'failure'}">MoS: ${mos} - ${success ? 'SUCCESS' : 'FAILURE'}</span>
-                    ${actionResult}
-                  </div>
-                </div>
-              `,
-              rolls: [roll]
-            });
-          }
-        },
-        cancel: { label: "Cancel" }
-      },
-      default: "roll"
-    }).render(true);
+    await this._medicalCheck({
+      title: 'Stabilize', patient, skill: 'MedTech', untrained: ['int'], bonusField: 'medTechBonus', targetNumber: 7,
+      fixed: [['Self', patient.uuid === this.actor.uuid ? -2 : 0], ['Wounds', -wounds]],
+      hint: 'Stops bleeding and dying, sets Stabilized status',
+      resolve: async ({ success }) => {
+        if (!success) return 'Stabilization failed.';
+        const update = { 'system.bleeding': false, 'system.stabilized': true, 'system.dying': false };
+        if (!await writePatient(patient, update)) return null;
+        return `<strong>${esc(patient.name)} stabilized!</strong> Bleeding stopped.`;
+      }
+    });
   }
 
-  /**
-   * Open Surgery dialog for healing wounds
-   * Targets: Targeted creature only (cannot perform surgery on self)
-   * @param {Event} event
-   * @private
-   */
+  /** Surgery on a wound of the targeted patient (never oneself): success lowers its severity by the MoS. */
   async _onSurgery(event) {
     event.preventDefault();
+    const patient = this._getPatient('Surgery', false);
+    if (!patient) return;
 
-    // Get target - must be a targeted token, cannot be self
-    const targets = Array.from(game.user.targets);
-
-    if (targets.length === 0) {
-      ui.notifications.warn("Please target a creature for Surgery. You cannot perform surgery on yourself.");
-      return;
-    }
-
-    if (targets.length > 1) {
-      ui.notifications.warn("Please target exactly one creature for Surgery.");
-      return;
-    }
-
-    const targetActor = targets[0].actor;
-
-    if (!targetActor) {
-      ui.notifications.warn("No valid target for Surgery.");
-      return;
-    }
-
-    if (targetActor.id === this.actor.id) {
+    if (patient.uuid === this.actor.uuid) {
       ui.notifications.warn("You cannot perform surgery on yourself.");
       return;
     }
-
-    const wounds = targetActor.system.wounds || [];
-
-    if (wounds.length === 0) {
-      ui.notifications.warn(`${targetActor.name} has no wounds to treat with surgery.`);
+    const wounds = foundry.utils.deepClone(patient.system.wounds || []);
+    if (!wounds.length) {
+      ui.notifications.warn(`${patient.name} has no wounds to treat with surgery.`);
+      return;
+    }
+    if (!patient.system.stabilized && patient.system.bleeding) {
+      ui.notifications.warn(`${patient.name} must be stabilized before surgery can be performed.`);
       return;
     }
 
-    if (!targetActor.system.stabilized && targetActor.system.bleeding) {
-      ui.notifications.warn(`${targetActor.name} must be stabilized before surgery can be performed.`);
-      return;
-    }
-
-    // Check if Surgery skill is present
-    const surgerySkill = this.actor.items.find(i => i.type === 'skill' && i.name.toLowerCase().includes('surgery'));
-    // Skill level is derived from XP (system.level is display-only and never saved).
-    // XP below Level 0 means untrained, which takes the attribute check below.
-    const skillLevel = surgerySkill ? MechFoundryActor.getSkillLevelFromXP(surgerySkill.system?.xp) : -1;
-    const hasSkill = skillLevel >= 0;
-
-    // Calculate modifier based on skill or attribute check
-    let baseMod = 0;
-    let checkType = '';
-    if (hasSkill) {
-      // Skill check: skill level + linked attribute linkMods
-      const linkedAttr1 = surgerySkill.system?.linkedAttribute1;
-      const linkedAttr2 = surgerySkill.system?.linkedAttribute2;
-      let linkMod = 0;
-      if (linkedAttr1) {
-        linkMod += this.actor.system.attributes[linkedAttr1]?.linkMod || 0;
+    const woundOptions = wounds.map((w, i) =>
+      `<option value="${i}">${esc(this.actor._getWoundName(w.type))}${w.location ? ` (${esc(w.location)})` : ''} [Severity: ${w.severity ?? 5}]</option>`).join('');
+    await this._medicalCheck({
+      title: 'Surgery', patient, skill: 'Surgery', untrained: ['int', 'dex'], bonusField: 'surgeryBonus', targetNumber: 9,
+      fields: `<div class="form-group"><label>Wound to Treat</label><select name="wound">${woundOptions}</select></div>`,
+      hint: "Reduces the wound's severity by MoS",
+      resolve: async ({ success, mos, wound }) => {
+        if (!success) return 'Surgery failed. Wound remains.';
+        if (!mos) return 'Surgery barely succeeded. No severity reduction (MoS 0).';
+        const picked = wounds[wound], name = esc(this.actor._getWoundName(picked.type));
+        // The patient's wounds may have changed while the dialog was open.
+        const now = patient.system.wounds || [];
+        const index = now.findIndex(w => w.type === picked.type && w.timestamp === picked.timestamp);
+        if (index < 0) return `The ${name} wound has already healed.`;
+        const severity = now[index].severity ?? 5, left = Math.max(0, severity - mos);
+        if (!await (left ? patient.reduceWoundSeverity(index, mos) : patient.healWound(index))) return null;
+        return left ? `<strong>Surgery progress!</strong> ${name} severity reduced: ${severity} → ${left}`
+          : `<strong>Surgery successful!</strong> ${name} wound removed from ${esc(patient.name)}. (Severity ${severity} → 0)`;
       }
-      if (linkedAttr2) {
-        linkMod += this.actor.system.attributes[linkedAttr2]?.linkMod || 0;
-      }
-      baseMod = skillLevel + linkMod;
-      checkType = `Surgery ${skillLevel}${linkMod >= 0 ? '+' : ''}${linkMod}`;
-    } else {
-      // Attribute check: INT + DEX linkMods
-      const intMod = this.actor.system.attributes.int?.linkMod || 0;
-      const dexMod = this.actor.system.attributes.dex?.linkMod || 0;
-      baseMod = intMod + dexMod;
-      checkType = `INT${intMod >= 0 ? '+' : ''}${intMod} + DEX${dexMod >= 0 ? '+' : ''}${dexMod}`;
-    }
-
-    // Fixed target number for Surgery
-    const targetNumber = 9;
-
-    // Get healthcare items for surgery bonuses
-    const healthcareItems = this.actor.items.filter(i =>
-      i.type === 'healthcare' &&
-      i.system.carryStatus === 'carried' &&
-      (i.system.charges.max === 0 || i.system.charges.value > 0)
-    );
-
-    let healthcareOptions = '<option value="">None</option>';
-    for (const item of healthcareItems) {
-      const charges = item.system.charges.max > 0 ? ` (${item.system.charges.value}/${item.system.charges.max})` : '';
-      const bonus = item.system.surgeryBonus ? ` [+${item.system.surgeryBonus}]` : '';
-      healthcareOptions += `<option value="${item.id}">${item.name}${bonus}${charges}</option>`;
-    }
-
-    // Wound type names
-    const woundNames = {
-      dazed: 'Dazed',
-      concussion: 'Concussion',
-      hemorrhage: 'Hemorrhage',
-      traumaticImpact: 'Traumatic Impact',
-      nerveDamage: 'Nerve Damage',
-      severeStrain: 'Severe Strain',
-      severelyWounded: 'Severely Wounded'
-    };
-
-    // Build wound selection
-    let woundOptions = '';
-    wounds.forEach((wound, index) => {
-      const woundTypeName = woundNames[wound.type] || wound.type;
-      const locationText = wound.location ? ` (${wound.location})` : '';
-      const severity = wound.severity ?? 5;
-      woundOptions += `<option value="${index}">${woundTypeName}${locationText} [Severity: ${severity}]</option>`;
     });
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Patient</label>
-          <span><strong>${targetActor.name}</strong></span>
-        </div>
-        <div class="form-group">
-          <label>Wound to Treat</label>
-          <select name="woundIndex">${woundOptions}</select>
-        </div>
-        <div class="form-group">
-          <label>Healthcare Item</label>
-          <select name="healthcareItem">${healthcareOptions}</select>
-        </div>
-        <div class="form-group">
-          <label>Modifier (+/-)</label>
-          <input type="number" name="modifier" value="0" style="width: 60px;"/>
-        </div>
-        <p class="hint">
-          <strong>${hasSkill ? 'Surgery Skill Check' : 'INT+DEX Attribute Check'}:</strong> ${checkType} = ${baseMod}<br>
-          <strong>Target Number:</strong> ${targetNumber}<br>
-          Success reduces the wound's severity by MoS.
-        </p>
-      </form>
-    `;
-
-    const targetActorRef = targetActor;
-    const woundsRef = wounds;
-    const baseModRef = baseMod;
-    const hasSkillRef = hasSkill;
-
-    new Dialog({
-      title: `Surgery - ${targetActor.name}`,
-      content: content,
-      buttons: {
-        roll: {
-          label: hasSkill ? "Roll Surgery" : "Roll INT+DEX Check",
-          callback: async (html) => {
-            const woundIndex = parseInt(html.find('[name="woundIndex"]').val());
-            const healthcareItemId = html.find('[name="healthcareItem"]').val();
-            const inputModifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-
-            // Get healthcare item bonus if selected
-            let bonus = 0;
-            let healthcareItem = null;
-            if (healthcareItemId) {
-              healthcareItem = this.actor.items.get(healthcareItemId);
-              if (healthcareItem) {
-                bonus = healthcareItem.system.surgeryBonus || 0;
-              }
-            }
-
-            // Roll check
-            const totalMod = baseModRef + bonus + inputModifier;
-            const roll = new Roll('2d6');
-            await roll.evaluate();
-            const result = roll.total + totalMod;
-            const mos = result - targetNumber;
-            const success = mos >= 0;
-
-            // Consume healthcare charge if applicable
-            if (healthcareItem && healthcareItem.system.charges.max > 0) {
-              await healthcareItem.update({'system.charges.value': Math.max(0, healthcareItem.system.charges.value - 1)});
-            }
-
-            let actionResult = '';
-            const wound = woundsRef[woundIndex];
-            const woundTypeName = woundNames[wound.type] || wound.type;
-            const currentSeverity = wound.severity ?? 5;
-
-            if (success && mos > 0) {
-              // Reduce wound severity by MoS
-              const newSeverity = currentSeverity - mos;
-              if (newSeverity <= 0) {
-                // Remove the wound using the actor method
-                await targetActorRef.healWound(woundIndex);
-                actionResult = `<br><strong>Surgery successful!</strong> ${woundTypeName} wound removed from ${targetActorRef.name}. (Severity ${currentSeverity} → 0)`;
-              } else {
-                // Reduce severity but wound remains
-                await targetActorRef.reduceWoundSeverity(woundIndex, mos);
-                actionResult = `<br><strong>Surgery progress!</strong> ${woundTypeName} severity reduced: ${currentSeverity} → ${newSeverity}`;
-              }
-            } else if (success) {
-              // MoS of 0 - minimal success
-              actionResult = '<br>Surgery barely succeeded. No severity reduction (MoS 0).';
-            } else {
-              actionResult = '<br>Surgery failed. Wound remains.';
-            }
-
-            // Create chat message
-            const checkLabel = hasSkillRef ? 'Surgery' : 'INT+DEX Check';
-            const inputModText = inputModifier ? ` Mod ${inputModifier >= 0 ? '+' : ''}${inputModifier}` : '';
-            const modifiersText = inputModText ? ` (${inputModText.trim()})` : '';
-            const messageContent = `
-              <div class="mech-foundry roll-result">
-                <h3>Surgery</h3>
-                <div class="roll-details">
-                  <span class="roll-target-name">Patient: ${targetActorRef.name}</span>
-                  <span class="roll-formula">2d6 + ${totalMod} (${checkLabel}${bonus ? ` +${bonus} item` : ''}${modifiersText})</span>
-                  <span class="roll-result">${roll.total} + ${totalMod} = <strong>${result}</strong></span>
-                  <span class="roll-target">TN: ${targetNumber}</span>
-                  <span class="roll-mos ${success ? 'success' : 'failure'}">MoS: ${mos} - ${success ? 'SUCCESS' : 'FAILURE'}</span>
-                  ${actionResult}
-                </div>
-              </div>
-            `;
-
-            ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-              content: messageContent,
-              rolls: [roll]
-            });
-          }
-        },
-        cancel: {
-          label: "Cancel"
-        }
-      },
-      default: "roll"
-    }).render(true);
   }
 
   /**
@@ -1768,25 +1251,14 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
     const wound = wounds[woundIndex];
 
-    // Wound type names
-    const woundNames = {
-      dazed: 'Dazed',
-      concussion: 'Concussion',
-      hemorrhage: 'Hemorrhage',
-      traumaticImpact: 'Traumatic Impact',
-      nerveDamage: 'Nerve Damage',
-      severeStrain: 'Severe Strain',
-      severelyWounded: 'Severely Wounded'
-    };
-
-    const woundTypeName = woundNames[wound.type] || wound.type;
+    const woundTypeName = this.actor._getWoundName(wound.type);
     const locationText = wound.location ? ` (${wound.location})` : '';
 
     // Confirm dialog
     const confirmed = await Dialog.confirm({
       title: "Heal Wound",
       content: `<p>Are you sure you want to heal this wound?</p>
-                <p><strong>${woundTypeName}${locationText}</strong></p>
+                <p><strong>${esc(woundTypeName + locationText)}</strong></p>
                 <p>This will remove the wound effect.</p>`,
       yes: () => true,
       no: () => false
@@ -1885,7 +1357,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
     const patchCost = item.system.patchCost || 0;
     const content = `
-      <p>Repair <strong>${item.name}</strong>?</p>
+      <p>Repair <strong>${esc(item.name)}</strong>?</p>
       <p>Current Damage: <strong>${armorDamage}</strong></p>
       ${patchCost > 0 ? `<p>Patch Cost: <strong>${patchCost} C-bills</strong></p>` : ''}
     `;
@@ -1910,27 +1382,23 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     }).render(true);
   }
 
-  /**
-   * Burn Edge points
-   * @param {Event} event
-   * @private
-   */
+  /** Burn Edge points. */
   async _onBurnEdge(event) {
     event.preventDefault();
 
     const edg = this.actor.system.attributes.edg;
     const available = edg.total - (edg.burned || 0);
-
     if (available <= 0) {
       ui.notifications.warn("No Edge points available to burn!");
       return;
     }
 
-    const content = `
-      <form>
+    const choice = await DialogV2.wait({
+      window: { title: "Burn Edge" },
+      content: `
         <div class="form-group">
           <label>Points to Burn (${available} available)</label>
-          <input type="number" name="points" value="1" min="1" max="${available}"/>
+          <input type="number" name="points" value="1" min="1" max="${available}" step="1"/>
         </div>
         <div class="form-group">
           <label>Timing</label>
@@ -1939,203 +1407,31 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
             <option value="after">After Roll (x1 modifier)</option>
             <option value="reroll">Force Reroll (1 point)</option>
           </select>
-        </div>
-      </form>
-    `;
-
-    new Dialog({
-      title: "Burn Edge",
-      content: content,
-      buttons: {
-        burn: {
-          label: "Burn Edge",
-          callback: async (html) => {
-            const points = parseInt(html.find('[name="points"]').val());
-            const timing = html.find('[name="timing"]').val();
-            const modifier = await this.actor.burnEdge(points, timing);
-
-            let message = `${this.actor.name} burns ${points} Edge point(s)`;
-            if (timing === 'before') {
-              message += ` for a +${modifier} modifier to the next roll.`;
-            } else if (timing === 'after') {
-              message += ` for a +${modifier} modifier to the roll result.`;
-            } else {
-              message += ` to force a reroll.`;
-            }
-
-            ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-              content: message
-            });
-          }
-        },
-        cancel: {
-          label: "Cancel"
-        }
-      },
-      default: "burn"
-    }).render(true);
-  }
-
-  /**
-   * Handle XP spending for attributes, skills, and traits
-   * @param {Event} event The originating click event
-   * @private
-   */
-  async _onAddXP(event) {
-    event.preventDefault();
-    const button = event.currentTarget;
-    const type = button.dataset.type;
-    const cost = parseInt(button.dataset.cost);
-
-    const availableXP = this.actor.system.xp.value || 0;
-    const isGM = game.user.isGM;
-
-    let targetName = "";
-    let itemId = null;
-    let attrKey = null;
-
-    if (type === "attribute") {
-      attrKey = button.dataset.key;
-      targetName = attrKey.toUpperCase();
-    } else if (type === "skill" || type === "trait") {
-      itemId = button.dataset.itemId;
-      const item = this.actor.items.get(itemId);
-      targetName = item?.name || "Unknown";
-    }
-
-    // Build dialog content
-    let content = `
-      <form>
-        <p>Add XP to <strong>${targetName}</strong>?</p>
-        <p>Cost: <strong>${cost} XP</strong></p>
-        <p>Available XP: <strong>${availableXP}</strong></p>
-    `;
-
-    // Add Free XP option for GMs
-    if (isGM) {
-      content += `
-        <div class="form-group">
-          <label>
-            <input type="checkbox" name="freeXP" value="1"/>
-            Free XP (GM only - does not deduct from available XP)
-          </label>
-        </div>
-      `;
-    }
-
-    content += `</form>`;
-
-    new Dialog({
-      title: `Add XP to ${targetName}`,
-      content: content,
-      buttons: {
-        confirm: {
-          label: "Confirm",
-          callback: async (html) => {
-            const freeXP = isGM && html.find('[name="freeXP"]').is(':checked');
-
-            // Check if enough XP available (unless free XP)
-            if (!freeXP && cost > availableXP) {
-              ui.notifications.warn(`Not enough XP! Need ${cost}, have ${availableXP}.`);
-              return;
-            }
-
-            // Apply the XP
-            if (type === "attribute") {
-              await this._applyAttributeXP(attrKey, cost, freeXP);
-            } else if (type === "skill") {
-              await this._applySkillXP(itemId, cost, freeXP);
-            } else if (type === "trait") {
-              await this._applyTraitXP(itemId, cost, freeXP);
-            }
-
-            // Notify
-            const method = freeXP ? "granted (Free)" : "spent";
-            ui.notifications.info(`${cost} XP ${method} on ${targetName}.`);
-          }
-        },
-        cancel: {
-          label: "Cancel"
-        }
-      },
-      default: "confirm"
-    }).render(true);
-  }
-
-  /**
-   * Apply XP to an attribute
-   * @param {string} attrKey The attribute key
-   * @param {number} cost The XP cost
-   * @param {boolean} freeXP Whether this is free XP (GM only)
-   * @private
-   */
-  async _applyAttributeXP(attrKey, cost, freeXP) {
-    const attr = this.actor.system.attributes[attrKey];
-    const newXP = (attr.xp || 0) + cost;
-    const newScore = MechFoundryActorSheet.getAttributeScoreFromXP(newXP);
-
-    const updates = {
-      [`system.attributes.${attrKey}.xp`]: newXP,
-      [`system.attributes.${attrKey}.value`]: newScore
-    };
-
-    // Deduct from available XP unless free
-    if (!freeXP) {
-      updates["system.xp.value"] = (this.actor.system.xp.value || 0) - cost;
-      updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) + cost;
-    }
-
-    await this.actor.update(updates);
-  }
-
-  /**
-   * Apply XP to a skill
-   * @param {string} itemId The skill item ID
-   * @param {number} cost The XP cost
-   * @param {boolean} freeXP Whether this is free XP (GM only)
-   * @private
-   */
-  async _applySkillXP(itemId, cost, freeXP) {
-    const item = this.actor.items.get(itemId);
-    if (!item) return;
-
-    const newXP = (item.system.xp || 0) + cost;
-    await item.update({ "system.xp": newXP });
-
-    // Deduct from available XP unless free
-    if (!freeXP) {
-      await this.actor.update({
-        "system.xp.value": (this.actor.system.xp.value || 0) - cost,
-        "system.xp.spent": (this.actor.system.xp.spent || 0) + cost
-      });
-    }
-  }
-
-  /**
-   * Apply XP to purchase a trait
-   * @param {string} itemId The trait item ID
-   * @param {number} cost The XP cost
-   * @param {boolean} freeXP Whether this is free XP (GM only)
-   * @private
-   */
-  async _applyTraitXP(itemId, cost, freeXP) {
-    const item = this.actor.items.get(itemId);
-    if (!item) return;
-
-    // Mark trait as purchased
-    await item.update({
-      "system.purchased": true,
-      "system.xp": cost
+        </div>`,
+      buttons: [
+        { action: 'burn', label: 'Burn Edge', icon: 'fa-solid fa-fire', default: true,
+          callback: (ev, button) => ({ points: Number(button.form.elements.points.value), timing: button.form.elements.timing.value }) },
+        { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }
+      ],
+      rejectClose: false
     });
+    if (!choice?.timing) return;
 
-    // Deduct from available XP unless free
-    if (!freeXP) {
-      await this.actor.update({
-        "system.xp.value": (this.actor.system.xp.value || 0) - cost,
-        "system.xp.spent": (this.actor.system.xp.spent || 0) + cost
-      });
+    const { timing } = choice;
+    const points = timing === 'reroll' ? 1 : choice.points;
+    if (!Number.isInteger(points) || points < 1 || points > available) {
+      ui.notifications.warn(`Enter a number of Edge points from 1 to ${available}.`);
+      return;
     }
+    // 0 when the points were spent elsewhere meanwhile (burnEdge has warned).
+    const modifier = await this.actor.burnEdge(points, timing);
+    if (!modifier) return;
+
+    let message = `${esc(this.actor.name)} burns ${points} Edge point(s)`;
+    if (timing === 'before') message += ` for a +${modifier} modifier to the next roll.`;
+    else if (timing === 'after') message += ` for a +${modifier} modifier to the roll result.`;
+    else message += ` to force a reroll.`;
+    ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor: this.actor }), content: message });
   }
 
   /**
@@ -2276,7 +1572,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     // Build dialog content
     let content = `
       <form>
-        <p>${isReduction ? 'Remove' : 'Add'} XP ${isReduction ? 'from' : 'to'} <strong>${targetName}</strong>?</p>
+        <p>${isReduction ? 'Remove' : 'Add'} XP ${isReduction ? 'from' : 'to'} <strong>${esc(targetName)}</strong>?</p>
         <p>XP Change: <strong>${isReduction ? '' : '+'}${xpDifference} XP</strong></p>
         <p>New Total XP: <strong>${newXP}</strong></p>
         <p>New ${type === 'trait' ? 'Status' : (type === 'skill' ? 'Level' : 'Score')}: <strong>${type === 'skill' ? (newValue >= 0 ? '+' + newValue : newValue) : newValue}</strong></p>
@@ -2291,8 +1587,8 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       content += `
         <div class="form-group">
           <label>
-            <input type="checkbox" name="freeXP" value="1" ${isReduction ? 'checked' : ''}/>
-            Free XP (GM only - ${isReduction ? 'refunds XP to available pool' : 'does not deduct from available XP'})
+            <input type="checkbox" name="freeXP" value="1"/>
+            ${isReduction ? 'Do not refund the XP to the available pool (GM only)' : 'Free XP (GM only - does not deduct from available XP)'}
           </label>
         </div>
       `;
@@ -2308,6 +1604,8 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           label: "Confirm",
           callback: async (html) => {
             const freeXP = isGM && html.find('[name="freeXP"]').is(':checked');
+            // What is available now: another purchase may have gone through since the dialog opened.
+            const availableXP = this.actor.system.xp.value || 0;
 
             // Check if enough XP available (unless free XP or reduction)
             if (!freeXP && !isReduction && xpDifference > availableXP) {
@@ -2376,7 +1674,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
             }
 
             // Notify
-            const method = freeXP ? (isReduction ? "removed (Free)" : "granted (Free)") : (isReduction ? "refunded" : "spent");
+            const method = freeXP ? (isReduction ? "removed (not refunded)" : "granted (Free)") : (isReduction ? "refunded" : "spent");
             ui.notifications.info(`${Math.abs(xpDifference)} XP ${method} on ${targetName}.`);
           }
         },
@@ -2396,32 +1694,17 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     }).render(true);
   }
 
-  /**
-   * Handle condition monitor input change - enforce max value
-   * @param {Event} event The change event
-   * @private
-   */
-  _onConditionChange(event) {
+  /** An NPC's skill level is typed in; the XP it derives from follows. -1 = untrained. */
+  async _onSkillLevelChange(event) {
     const input = event.currentTarget;
-    const max = parseInt(input.dataset.max) || 0;
-    const name = input.name.includes('damage') ? 'Standard Damage' : 'Fatigue';
-    let value = parseInt(input.value) || 0;
-
-    // Get old value from actor data
-    const oldValue = input.name.includes('damage')
-      ? this.actor.system.damage.value
-      : this.actor.system.fatigue.value;
-
-    if (value > max) {
-      ui.notifications.error(`${name} cannot exceed maximum of ${max}!`);
-      input.value = oldValue;
-      event.preventDefault();
-      event.stopPropagation();
-      return false;
-    }
-    if (value < 0) {
-      input.value = 0;
-    }
+    const item = this._itemOf(input);
+    if (!item) return;
+    const current = MechFoundryActorSheet.getSkillLevelFromXP(item.system.xp);
+    const typed = input.value.trim() === '' ? NaN : Math.trunc(Number(input.value));
+    const level = Number.isFinite(typed) ? Math.max(-1, Math.min(typed, 10)) : current;
+    input.value = level;
+    if (level === current) return;
+    await item.update({ 'system.xp': level < 0 ? 0 : MechFoundryActor.SKILL_XP_COSTS[level] });
   }
 
   /**
@@ -2468,7 +1751,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       { type: 'prosthetics', label: 'Prosthetics' },
       { type: 'drugpoison', label: 'Drugs & Poisons' },
       { type: 'vehicle', label: 'Vehicle' },
-      { type: 'fuel', label: 'Fuel' }
+      { type: 'fuel', label: 'Fuel' },
+      { type: 'supplies', label: 'Field Gear' },
+      { type: 'ammo', label: 'Ammunition' }
     ];
 
     const options = itemTypes.map(t =>
@@ -2519,7 +1804,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     if (!item) return;
 
     const currentStatus = item.system.carryStatus || 'carried';
-    const canEquip = ['weapon', 'armor'].includes(item.type);
+    const canEquip = MechFoundryItem.EQUIPPABLE_TYPES.includes(item.type);
 
     let newStatus;
     if (canEquip) {
@@ -2545,16 +1830,17 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const weapon = this.actor.items.get(li.data("itemId"));
     if (!weapon) return;
 
-    const isAOE = weapon.system.bdFactor === 'A';
+    // What the weapon does with the loaded ammunition; factors combine ("BCS").
+    const stats = this.actor.getWeaponEffectiveStats(weapon.id);
 
     // AOE weapons get their own dialog flow
-    if (isAOE) {
-      return this._onAOEWeaponAttack(weapon);
+    if (MechFoundryActor.hasFactor(stats.bdFactor, 'A')) {
+      return this._onAOEWeaponAttack(weapon, stats);
     }
 
-    const hasBurstFire = weapon.system.bdFactor === 'B';
+    const hasBurstFire = MechFoundryActor.hasFactor(stats.bdFactor, 'B');
     const burstRating = weapon.system.burstRating || 0;
-    const recoil = weapon.system.recoil || 0;
+    const recoil = Math.abs(weapon.system.recoil || 0);
     const currentAmmo = weapon.system.ammo?.value || 0;
     const maxAmmo = weapon.system.ammo?.max || 0;
     const isMelee = weapon.system.weaponType === 'melee';
@@ -2574,7 +1860,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     if (hasTarget) {
       targetHtml = `
         <div class="form-group target-info">
-          <label>Target: <strong>${targetName}</strong></label>
+          <label>Target: <strong>${esc(targetName)}</strong></label>
         </div>
         ${isMelee ? `
         <div class="form-group opposed-roll-option">
@@ -2608,9 +1894,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           <label>Firing Mode</label>
           <select name="firingMode" class="firing-mode-select">
             <option value="single">Single Shot</option>
-            <option value="burst">Burst Fire</option>
+            <option value="burst">Burst Fire${recoil ? ` (recoil -${recoil})` : ''}</option>
             <option value="controlled">Controlled Burst</option>
-            <option value="suppression">Suppression Fire</option>
+            <option value="suppression">Suppression Fire${recoil ? ` (recoil -${recoil})` : ''}</option>
           </select>
         </div>
         <div class="burst-options" style="display: none;">
@@ -2692,10 +1978,10 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const dialogContent = `
       <form class="weapon-attack-dialog">
         <div class="form-group">
-          <label>Weapon: <strong>${weapon.name}</strong></label>
+          <label>Weapon: <strong>${esc(weapon.name)}</strong></label>
         </div>
         <div class="form-group">
-          <label>Linked Skill: <strong>${weapon.system.skill || 'None'}</strong></label>
+          <label>Linked Skill: <strong>${esc(weapon.system.skill || 'None')}</strong></label>
         </div>
         <div class="form-group">
           <label>Current Ammo: <strong>${currentAmmo}/${maxAmmo}</strong></label>
@@ -2729,13 +2015,15 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
             const aimedShot = html.find('[name="aimedShot"]').is(':checked');
             const aimedLocation = aimedShot ? html.find('[name="aimedLocation"]').val() : null;
 
+            // Typed numbers can lie outside the inputs' own limits.
+            const count = (name, max = Infinity) => Math.min(Math.max(parseInt(html.find(`[name="${name}"]`).val()) || 1, 1), max);
             const options = {
               modifier,
               firingMode,
-              burstShots: parseInt(html.find('[name="burstShots"]').val()) || 1,
+              burstShots: count('burstShots', burstRating || Infinity),
               controlledShots: parseInt(html.find('[name="controlledShots"]').val()) || 2,
-              suppressionArea: parseInt(html.find('[name="suppressionArea"]').val()) || 1,
-              roundsPerSqm: parseInt(html.find('[name="roundsPerSqm"]').val()) || 1,
+              suppressionArea: count('suppressionArea'),
+              roundsPerSqm: count('roundsPerSqm', 5),
               // Suppression targets are auto-detected from the placed Region; the
               // numTargets fallback in rollWeaponAttack defaults to 1 when absent.
               target: hasTarget ? target : null,
@@ -2782,22 +2070,23 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
    * Handle AOE weapon attack dialog
    * Shows blast info and modifier, then triggers template placement flow
    * @param {Item} weapon The AOE weapon
+   * @param {object} stats Its effective stats with the loaded ammunition
    * @private
    */
-  async _onAOEWeaponAttack(weapon) {
+  async _onAOEWeaponAttack(weapon, stats) {
     const currentAmmo = weapon.system.ammo?.value || 0;
     const maxAmmo = weapon.system.ammo?.max || 0;
-    const bd = weapon.system.bd || 0;
-    const ap = weapon.system.ap || 0;
-    const apFactor = weapon.system.apFactor || '';
+    const bd = stats.bd || 0;
+    const ap = stats.ap || 0;
+    const apFactor = stats.apFactor || '';
 
     const dialogContent = `
       <form class="weapon-attack-dialog aoe-attack-dialog">
         <div class="form-group">
-          <label>Weapon: <strong>${weapon.name}</strong></label>
+          <label>Weapon: <strong>${esc(weapon.name)}</strong></label>
         </div>
         <div class="form-group">
-          <label>Linked Skill: <strong>${weapon.system.skill || 'None'}</strong></label>
+          <label>Linked Skill: <strong>${esc(weapon.system.skill || 'None')}</strong></label>
         </div>
         <div class="form-group">
           <label>Current Ammo: <strong>${currentAmmo}/${maxAmmo}</strong></label>
@@ -2879,91 +2168,56 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   }
 
   /**
-   * Handle weapon reload
-   * @param {Event} event The originating click event
-   * @private
+   * Load or reload a weapon: pick one of the spare stacks. Reloading with what is
+   * already loaded tops the magazine up; anything else is swapped in.
    */
   async _onWeaponReload(event) {
     event.preventDefault();
     event.stopPropagation();
-
-    // Get item ID from the element's data attribute or parent
-    let weaponId = event.currentTarget.dataset.itemId;
-    if (!weaponId) {
-      const li = $(event.currentTarget).parents(".item");
-      weaponId = li.data("itemId");
-    }
-
-    const weapon = this.actor.items.get(weaponId);
+    const weapon = this._itemOf(event.currentTarget);
     if (!weapon) return;
+    // Bows, tranq guns and the like carry their own ammunition.
+    if (!weapon.system.ammoType) return this.actor.reloadWeapon(weapon.id);
 
-    // Get compatible ammo items
-    const compatibleAmmo = this.actor.getCompatibleAmmo(weaponId);
-
-    // Check if weapon already has ammo loaded
-    const loadedAmmo = weapon.system.loadedAmmo ? this.actor.items.get(weapon.system.loadedAmmo) : null;
-
-    if (compatibleAmmo.length === 0 && !loadedAmmo) {
+    const loaded = this.actor.items.get(weapon.system.loadedAmmo);
+    const spares = this.actor.getCompatibleAmmo(weapon.id);
+    if (!spares.length) {
       ui.notifications.warn(`No compatible ammunition available for ${weapon.name}.`);
       return;
     }
+    // Offer more of what is loaded first.
+    spares.sort((a, b) => (b.name === loaded?.name) - (a.name === loaded?.name));
 
-    // Build selection dialog
-    const ammoOptions = compatibleAmmo.map(ammo => {
-      const qty = ammo.system.ammoCategory === 'energy'
-        ? `${ammo.system.quantity.value}/${ammo.system.quantity.max} PP`
-        : `${ammo.system.quantity.value}/${ammo.system.quantity.max}`;
-      const isLoaded = loadedAmmo && ammo.id === loadedAmmo.id;
-      return `<option value="${ammo.id}" ${isLoaded ? 'selected' : ''}>${ammo.name} (${qty})${isLoaded ? ' - LOADED' : ''}</option>`;
-    }).join('');
-
-    // Add option to reload from currently loaded ammo if it's not in compatible list (partial ammo case)
-    let currentLoadedOption = '';
-    if (loadedAmmo && !compatibleAmmo.find(a => a.id === loadedAmmo.id)) {
-      const qty = loadedAmmo.system.ammoCategory === 'energy'
-        ? `${loadedAmmo.system.quantity.value}/${loadedAmmo.system.quantity.max} PP`
-        : `${loadedAmmo.system.quantity.value}/${loadedAmmo.system.quantity.max}`;
-      currentLoadedOption = `<option value="${loadedAmmo.id}" selected>${loadedAmmo.name} (${qty}) - LOADED</option>`;
-    }
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Select Ammunition</label>
-          <select name="ammoId">
-            ${currentLoadedOption}
-            ${ammoOptions}
-          </select>
-        </div>
-      </form>
-    `;
-
-    new Dialog({
+    const ammoId = await this._pickItem({
       title: `Load/Swap Ammo: ${weapon.name}`,
-      content: content,
-      buttons: {
-        load: {
-          icon: '<i class="fas fa-redo"></i>',
-          label: "Load",
-          callback: async (html) => {
-            const selectedAmmoId = html.find('[name="ammoId"]').val();
+      label: 'Select Ammunition',
+      intro: loaded ? `<p>Loaded: <strong>${esc(loaded.name)}</strong> (${this._ammoCount(loaded)})</p>` : '',
+      options: spares.map(a => [a.id, `${a.name} (${this._ammoCount(a)})`])
+    });
+    if (ammoId) await this.actor.reloadWeapon(weapon.id, ammoId);
+  }
 
-            // If same ammo is selected and already loaded, just reload
-            if (loadedAmmo && selectedAmmoId === loadedAmmo.id) {
-              await this.actor.reloadWeapon(weaponId, selectedAmmoId);
-            } else {
-              // Different ammo selected - load new ammo (will auto-unload current)
-              await this.actor.loadAmmoIntoWeapon(weaponId, selectedAmmoId);
-            }
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "load"
-    }).render(true);
+  _ammoCount(ammo) {
+    const { value, max } = ammo.system.quantity;
+    return `${value}/${max}${ammo.system.ammoCategory === 'energy' ? ' PP' : ''}`;
+  }
+
+  /** Ask for one of `options` ([value, label] pairs). Resolves its value, or null when cancelled. */
+  async _pickItem({ title, label, intro = '', options }) {
+    const choice = await DialogV2.wait({
+      window: { title },
+      content: `${intro}
+        <div class="form-group">
+          <label>${label}</label>
+          <select name="choice">${options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>
+        </div>`,
+      buttons: [
+        { action: 'load', label: 'Load', icon: 'fa-solid fa-redo', default: true, callback: (ev, button) => button.form.elements.choice.value },
+        { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }
+      ],
+      rejectClose: false
+    });
+    return choice && choice !== 'cancel' ? choice : null;
   }
 
   /**
@@ -2984,268 +2238,24 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     await this.actor.unloadAmmoFromWeapon(itemId);
   }
 
-  /**
-   * Handle loading ammo into a weapon (opens selection dialog)
-   * @param {Event} event The originating click event
-   * @private
-   */
-  async _onWeaponLoadAmmo(event) {
-    event.preventDefault();
-    event.stopPropagation();
-
-    let weaponId = event.currentTarget.dataset.itemId;
-    if (!weaponId) {
-      const li = $(event.currentTarget).parents(".item");
-      weaponId = li.data("itemId");
-    }
-
-    const weapon = this.actor.items.get(weaponId);
-    if (!weapon) return;
-
-    // Get compatible ammo items
-    const compatibleAmmo = this.actor.getCompatibleAmmo(weaponId);
-
-    if (compatibleAmmo.length === 0) {
-      ui.notifications.warn(`No compatible ammunition available for ${weapon.name}.`);
-      return;
-    }
-
-    // Build selection dialog
-    const ammoOptions = compatibleAmmo.map(ammo => {
-      const qty = ammo.system.ammoCategory === 'energy'
-        ? `${ammo.system.quantity.value}/${ammo.system.quantity.max} PP`
-        : `${ammo.system.quantity.value}/${ammo.system.quantity.max}`;
-      return `<option value="${ammo.id}">${ammo.name} (${qty})</option>`;
-    }).join('');
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Select Ammunition</label>
-          <select name="ammoId">
-            ${ammoOptions}
-          </select>
-        </div>
-      </form>
-    `;
-
-    new Dialog({
-      title: `Load Ammo into ${weapon.name}`,
-      content: content,
-      buttons: {
-        load: {
-          icon: '<i class="fas fa-arrow-up"></i>',
-          label: "Load",
-          callback: async (html) => {
-            const ammoId = html.find('[name="ammoId"]').val();
-            await this.actor.loadAmmoIntoWeapon(weaponId, ammoId);
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "load"
-    }).render(true);
-  }
-
-  /**
-   * Handle loading ammo into a weapon from the ammo list
-   * @param {Event} event The originating click event
-   * @private
-   */
+  /** Load ammo into a weapon from the ammo list. */
   async _onAmmoLoadIntoWeapon(event) {
     event.preventDefault();
     event.stopPropagation();
-
-    let ammoId = event.currentTarget.dataset.itemId;
-    if (!ammoId) {
-      const li = $(event.currentTarget).parents(".item");
-      ammoId = li.data("itemId");
-    }
-
-    const ammo = this.actor.items.get(ammoId);
+    const ammo = this._itemOf(event.currentTarget);
     if (!ammo) return;
 
-    // Get weapons that can use this ammo
-    const compatibleWeapons = this.actor.items.filter(item =>
-      item.type === 'weapon' &&
-      this.actor._isAmmoCompatible(item, ammo)
-    );
-
-    if (compatibleWeapons.length === 0) {
+    const weapons = this.actor.items.filter(i => i.type === 'weapon' && this.actor._isAmmoCompatible(i, ammo));
+    if (!weapons.length) {
       ui.notifications.warn(`No weapons are compatible with ${ammo.name}.`);
       return;
     }
-
-    // Build selection dialog
-    const weaponOptions = compatibleWeapons.map(weapon => {
-      const loaded = weapon.system.loadedAmmo ? ' (has ammo)' : '';
-      return `<option value="${weapon.id}">${weapon.name}${loaded}</option>`;
-    }).join('');
-
-    const content = `
-      <form>
-        <div class="form-group">
-          <label>Select Weapon</label>
-          <select name="weaponId">
-            ${weaponOptions}
-          </select>
-        </div>
-      </form>
-    `;
-
-    new Dialog({
+    const weaponId = await this._pickItem({
       title: `Load ${ammo.name} into Weapon`,
-      content: content,
-      buttons: {
-        load: {
-          icon: '<i class="fas fa-arrow-up"></i>',
-          label: "Load",
-          callback: async (html) => {
-            const weaponId = html.find('[name="weaponId"]').val();
-            await this.actor.loadAmmoIntoWeapon(weaponId, ammoId);
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "load"
-    }).render(true);
-  }
-
-  /* -------------------------------------------- */
-  /*  Life Modules Handlers                        */
-  /* -------------------------------------------- */
-
-  /**
-   * Prepare life stages data, ensuring single-module stages have a default module
-   * @param {Object} systemData The actor's system data
-   * @returns {Object} Prepared life stages data
-   */
-  _prepareLifeStagesData(systemData) {
-    const lifeStages = foundry.utils.deepClone(systemData.lifeStages || {});
-    const languages = foundry.utils.deepClone(systemData.languages || {});
-
-    // Ensure all stages exist
-    const stageKeys = ['stage0', 'stage1', 'stage2', 'stage3', 'stage4'];
-    for (const stageKey of stageKeys) {
-      if (!lifeStages[stageKey]) {
-        lifeStages[stageKey] = { modules: {} };
-      }
-      if (!lifeStages[stageKey].modules) {
-        lifeStages[stageKey].modules = {};
-      }
-    }
-
-    // Single-module stages (0, 1, 2) should always have exactly one module
-    const singleModuleStages = ['stage0', 'stage1', 'stage2'];
-    for (const stageKey of singleModuleStages) {
-      const moduleKeys = Object.keys(lifeStages[stageKey].modules || {});
-      if (moduleKeys.length === 0) {
-        const id = foundry.utils.randomID();
-        lifeStages[stageKey].modules[id] = {
-          name: "",
-          xpCost: 0,
-          attributes: {},
-          skills: {},
-          traits: {}
-        };
-      }
-    }
-
-    return {
-      ...lifeStages,
-      languages
-    };
-  }
-
-  /**
-   * Handle adding a new language
-   * @param {Event} event
-   */
-  async _onAddLanguage(event) {
-    event.preventDefault();
-    const id = foundry.utils.randomID();
-    const languages = foundry.utils.deepClone(this.actor.system.languages || {});
-    languages[id] = { type: "secondary", name: "" };
-    await this.actor.update({ "system.languages": languages });
-  }
-
-  /**
-   * Handle removing a language
-   * @param {Event} event
-   */
-  async _onRemoveLanguage(event) {
-    event.preventDefault();
-    const langId = event.currentTarget.dataset.langId;
-    await this.actor.update({ [`system.languages.-=${langId}`]: null });
-  }
-
-  /**
-   * Handle adding a module to a stage
-   * @param {Event} event
-   */
-  async _onAddModule(event) {
-    event.preventDefault();
-    const stage = event.currentTarget.dataset.stage;
-    const id = foundry.utils.randomID();
-    const path = `system.lifeStages.${stage}.modules`;
-    const modules = foundry.utils.deepClone(foundry.utils.getProperty(this.actor, path) || {});
-
-    modules[id] = {
-      name: "",
-      xpCost: 0,
-      attributes: {},
-      skills: {},
-      traits: {}
-    };
-
-    await this.actor.update({ [path]: modules });
-  }
-
-  /**
-   * Handle removing a module from a stage
-   * @param {Event} event
-   */
-  async _onRemoveModule(event) {
-    event.preventDefault();
-    const stage = event.currentTarget.dataset.stage;
-    const moduleId = event.currentTarget.dataset.moduleId;
-    await this.actor.update({
-      [`system.lifeStages.${stage}.modules.-=${moduleId}`]: null
+      label: 'Select Weapon',
+      options: weapons.map(w => [w.id, `${w.name}${w.system.loadedAmmo ? ` (loaded: ${w.system.loadedAmmoName})` : ''}`])
     });
-  }
-
-  /**
-   * Handle adding an entry (attribute/skill/trait) to a module
-   * @param {Event} event
-   */
-  async _onAddEntry(event) {
-    event.preventDefault();
-    const { stage, module: moduleId, type } = event.currentTarget.dataset;
-    const id = foundry.utils.randomID();
-    const path = `system.lifeStages.${stage}.modules.${moduleId}.${type}`;
-    const entries = foundry.utils.deepClone(foundry.utils.getProperty(this.actor, path) || {});
-
-    entries[id] = { value: "" };
-
-    await this.actor.update({ [path]: entries });
-  }
-
-  /**
-   * Handle removing an entry from a module
-   * @param {Event} event
-   */
-  async _onRemoveEntry(event) {
-    event.preventDefault();
-    const { stage, module: moduleId, type, entry: entryId } = event.currentTarget.dataset;
-    await this.actor.update({
-      [`system.lifeStages.${stage}.modules.${moduleId}.${type}.-=${entryId}`]: null
-    });
+    if (weaponId) await this.actor.reloadWeapon(weaponId, ammo.id);
   }
 
   /**
@@ -3325,6 +2335,10 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       // Filter out items that cannot be added to this actor
       const toCreate = [];
       for (const item of items) {
+        if (!SHEET_ITEM_TYPES.has(item.type)) {
+          ui.notifications.warn(`${item.name} (${item.type}) can't be added to a ${this.actor.type}.`);
+          continue;
+        }
         const result = await this._onDropSingleItem(item);
         if (result) toCreate.push(result);
       }
@@ -3378,44 +2392,5 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     delete item.sort;
 
     return item;
-  }
-
-  /**
-   * Handle phenotype selection change
-   * Automatically applies attribute modifiers based on selected phenotype
-   * @param {Event} event The change event
-   */
-  async _onPhenotypeChange(event) {
-    event.preventDefault();
-    const phenotypeKey = event.currentTarget.value;
-    const phenotypes = game.mechfoundry?.config?.phenotypes || {};
-    const phenotype = phenotypes[phenotypeKey];
-
-    if (!phenotype) {
-      // If no valid phenotype selected, reset all modifiers to 0
-      const updates = {
-        "system.phenotype": phenotypeKey
-      };
-      for (const attr of ['str', 'bod', 'dex', 'rfl', 'int', 'wil', 'cha', 'edg']) {
-        updates[`system.attributes.${attr}.modifier`] = 0;
-      }
-      await this.actor.update(updates);
-      return;
-    }
-
-    // Apply phenotype modifiers to all attributes
-    const updates = {
-      "system.phenotype": phenotypeKey
-    };
-    for (const [attr, mod] of Object.entries(phenotype.modifiers)) {
-      updates[`system.attributes.${attr}.modifier`] = mod;
-    }
-
-    await this.actor.update(updates);
-
-    // Notify about bonus traits (informational only)
-    if (phenotype.bonusTraits && phenotype.bonusTraits.length > 0) {
-      ui.notifications.info(`${phenotype.label} phenotype includes these traits: ${phenotype.bonusTraits.join(', ')}`);
-    }
   }
 }

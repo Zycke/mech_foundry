@@ -429,9 +429,9 @@ export class MechFoundryActor extends Actor {
       // Skip vehicles - they carry you, not the other way around
       if (item.type === 'vehicle') continue;
 
-      // Add item mass
-      const mass = parseFloat(item.system.mass) || 0;
-      totalWeight += mass;
+      // Field gear is listed with the mass of one and a quantity.
+      const count = item.type === 'supplies' ? Number(item.system.quantity ?? 1) || 0 : 1;
+      totalWeight += (parseFloat(item.system.mass) || 0) * count;
     }
 
     return totalWeight;
@@ -2115,6 +2115,9 @@ export class MechFoundryActor extends Actor {
     if (!loadedAmmo) return base;
 
     const ammoData = loadedAmmo.system;
+    // Ammo saved by an old item sheet can hold a [ballistics, ordnance] pair here.
+    let bdFactorOverride = ammoData.bdFactorOverride;
+    if (Array.isArray(bdFactorOverride)) bdFactorOverride = bdFactorOverride[ammoData.ammoCategory === 'ordnance' ? 1 : 0];
 
     if (ammoData.ammoCategory === 'ballistics') {
       // Apply modifiers
@@ -2123,7 +2126,7 @@ export class MechFoundryActor extends Actor {
 
       // Override factors if specified
       if (ammoData.apFactorOverride) base.apFactor = ammoData.apFactorOverride;
-      if (ammoData.bdFactorOverride) base.bdFactor = ammoData.bdFactorOverride;
+      if (bdFactorOverride) base.bdFactor = bdFactorOverride;
 
       // Apply range modifier
       if (ammoData.rangeModifier && ammoData.rangeModifier !== 1.0) {
@@ -2142,7 +2145,7 @@ export class MechFoundryActor extends Actor {
       base.ap = ammoData.ap;
       base.apFactor = ammoData.damageType;
       base.bd = ammoData.bd;
-      base.bdFactor = ammoData.bdFactorOverride || '';
+      base.bdFactor = bdFactorOverride || '';
       base.specialEffects = ammoData.specialEffects || [];
     }
     // Energy weapons: no stat modification, just power consumption
