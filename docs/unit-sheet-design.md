@@ -132,12 +132,16 @@ criticals and cluster grouping:
   geometry from MegaMek's ComputeArc / sideTable). Six hexside facings read from the token
   rotation (world setting for which way the art faces). Moving a unit token turns it to its
   direction of travel along the path (auto-facing, world setting); a leg straight back is
-  backing up (facing kept); Alt while dropping keeps the facing. Q / E (rebindable) and token
+  backing up (facing kept); Alt while dropping keeps the facing. Auto-facing and MP apply only in
+  the Movement Phase during a combat. Q / E (rebindable; they win over Foundry's elevation keys
+  only while a unit token is selected) and token
   HUD buttons turn one hexside; Shift+Q / Shift+E twist a 'Mech's torso one hexside for the
   turn (not while prone). Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles
-  (free when jumping; infantry and battle armor turn freely): MP spent = hexes + turns drives
+  (free when jumping; infantry and battle armor turn freely): MP spent = hexes + turns + terrain
+  + 2 per attempt to stand (1 with only 1 Running MP) drives
   the walked / ran inference, the over-MP warnings, the checklist and the round summary;
-  running while backing up is flagged. Turning is held to the Movement Phase like moving.
+  running while backing up is flagged. Undoing a move (Ctrl+Z) takes back exactly what it charged,
+  pending rolls included. Turning is held to the Movement Phase like moving.
   Tokens show the legs' facing as a small amber arrowhead on the edge (the token's rotation —
   it also sets the hit table). A twisted torso adds the same arrowhead in cyan where the torso
   faces. The selected unit's arcs are
@@ -202,7 +206,8 @@ criticals and cluster grouping:
   physical weapons reach a 'Mech on the same level or one higher (one higher: legs, Kick Location
   Table) and a vehicle or infantry only one level higher (normal table); kicks a 'Mech on the same
   level or one lower (one lower: Punch Location Table), a vehicle or infantry the same level;
-  clubs one level either way; pushes the same level; charges within a unit's height. The physical
+  clubs one level either way; pushes the same level; charges within a unit's height. A prone 'Mech
+  can be kicked on the same level, punched or clubbed only one level higher, never pushed. The physical
   dialog also fills the target's woods and water cover from the map. A unit displaced (push,
   charge, death from above) into a hex more than one level lower falls: the mover and GM are told
   and the sheet's Fall… dialog has the levels filled in.
@@ -314,7 +319,9 @@ criticals and cluster grouping:
   listed last with what destroyed them. The data comes from a compact record each combat card
   stores on its chat message (`flags.mech-foundry.summary`: attacks, rolls, heat) plus the
   units' current state; the phase button reads "Start Round N".
-- **Phases:** the tracker bar steps forward and back (stepping back undoes nothing). After
+- **Phases:** the tracker bar steps forward and back (stepping back undoes nothing). With
+  units in the combat, Next Turn after the last combatant starts the next phase from the first one
+  (a player's client asks the GM's to). After
   the End Phase — or the tracker's own Next Round — the round advances to Initiative and
   every combatant's initiative is cleared for re-rolling.
 - **Weapon to-hit modifiers:** each weapon's own modifier (pulse lasers −2, Clan ER pulse −1,
@@ -404,8 +411,9 @@ criticals and cluster grouping:
   death from above. To-hit = Piloting + the Physical Attack Modifiers value + movement / target /
   terrain modifiers (no heat or sensors; no terrain for DFA) + actuator damage (arm +2 each and
   half punch damage, hand +1, leg +2 and half kick damage, foot +1, shoulder +2 to push) +
-  relative Piloting for charge / DFA. Blocks: shoulder / hand / hip hits, destroyed limbs, arms
-  whose weapons fired, weapons fired before a charge / DFA, a jump before a charge (DFA needs
+  relative Piloting for charge / DFA. A lower arm or hand the arm was built
+  without counts as destroyed. Blocks: shoulder / hand / hip hits, destroyed limbs, no hand for a
+  hatchet, sword or club, arms whose weapons fired, kicks when both legs' weapons fired, weapons fired before a charge / DFA, a jump before a charge (DFA needs
   one), one physical attack per turn (two punches may combine), no punching / clubbing vehicles
   or infantry, 'Mechs can't charge vehicles, only 'Mechs are pushed. Damage: punch ⌈t/10⌉, kick
   and club ⌈t/5⌉, charge ⌈t/10 × hexes⌉ (attacker takes ⌈target t/10⌉), DFA ⌈t/10 × 3⌉ on the

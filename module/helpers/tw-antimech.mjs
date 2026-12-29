@@ -19,7 +19,7 @@ import {
 import { phaseDamageSoFar, psrDamageMods } from "./tw-psr.mjs";
 import { postCard, resolveFall } from "./tw-falls.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "./tw-cards.mjs";
-import { MECH_LOC_LABEL, clusterHits, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
+import { MECH_LOC_LABEL, actorToken, clusterHits, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
 import { actuatorEffects, physicalDamage, physicalThisTurn, rollKickLocation, rollPunchLocation } from "./tw-physical.mjs";
 import { isAero } from "./tw-aero.mjs";
 import {
@@ -174,7 +174,8 @@ export async function antiMechAttack(actor) {
   if (!actor) return;
   const target = [...(game.user?.targets ?? [])][0] || null;
   const targetActor = target?.actor || null;
-  const token = actor.getActiveTokens?.()[0] || null;
+  const { token, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is attacking.`); return; }
   const dist = token && target ? measureHexes(token, target) : null;
   const legOk = !antiMechBlock(actor, 'leg', targetActor, dist);
   const swarmOk = !antiMechBlock(actor, 'swarm', targetActor, dist);
@@ -609,7 +610,8 @@ export function mountBlock(actor, carrier, distance = null) {
  */
 export async function mountCarrier(actor, target = [...(game.user?.targets ?? [])][0] || null) {
   const carrier = target?.actor || null;
-  const token = actor.getActiveTokens?.()[0] || null;
+  const { token, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is mounting.`); return null; }
   const dist = token && target ? measureHexes(token, target) : null;
   const why = mountBlock(actor, carrier, dist);
   if (why) { ui.notifications.warn(why); return null; }

@@ -19,7 +19,8 @@
  *   rubble, swamp or a building (MegaMek infantryInOpen).
  */
 
-import { GROUND_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
+import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
+import { bearing, snapFacing } from "./tw-facing.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -328,17 +329,6 @@ export function terrainRowBlock(map, actor, weapon) {
   return "";
 }
 
-/**
- * Level difference for a physical attack between adjacent units (target −
- * attacker, in levels), or null without terrain regions.
- */
-export function physicalLevelDiff(actor, targetActor, from, to, opts = {}) {
-  if (!from || !to) return null;
-  const regions = opts.regions ?? terrainRegions();
-  if (!regions.length) return null;
-  return unitBase(targetActor, hexAt(to, regions), num(opts.targetElevation)) - unitBase(actor, hexAt(from, regions), num(opts.attackerElevation));
-}
-
 /* -------------------------------------------- */
 /*  Movement: terrain costs along a path        */
 /* -------------------------------------------- */
@@ -410,46 +400,70 @@ function pointAlong(points, d) {
   return points[points.length - 1];
 }
 
+/** The Piloting Skill Roll for entering water of a depth (1: −1, 2: +0, 3+: +1). */
+export function waterPSR(depth, verb = "Entered") {
+  return { key: "water", label: `${verb} depth ${depth} water`, mod: depth === 1 ? -1 : depth === 2 ? 0 : 1 };
+}
+
 /**
  * Terrain along a move (canvas points, centre to centre), hex by hex (each 30 m
  * travelled enters the next hex; the last is where the unit stops):
- * { hexes, mp, parts: {label: mp}, levels, prohibited: [], psr: [{key, label, mod}], notes: [], skidTurns }.
+ * { hexes, mp, parts: {label: mp}, levels, prohibited: [], psr: [{key, label, mod}], landing: [], notes: [], skidTurns, walls, open }.
+ * The hexes run on from `priorMeters` moved earlier this turn, so a move costs
+ * the same in one drag or several. `open` is what the hex the unit is partway
+ * through has cost ({ parts, psr: [keys] }); pass it to the next move, which
+ * pays only for terrain that hex hasn't been charged for. The first 15 m of a
+ * turn are free until the unit moves on (it is still in the hex it started in).
  * - extra MP for terrain and for level changes ('Mechs 1 per level, at most 2
  *   per hex; vehicles and infantry 2 per level, at most 1);
  * - prohibited terrain for the unit's motive type (a warning, not a block);
  * - 'Mech Piloting Skill Rolls for entering rubble (+0) or water (depth 1 −1,
- *   2 +0, 3+ +1), each hex entered; a jump only checks where it lands (rubble);
+ *   2 +0, 3+ +1), each hex entered; a jump only checks where it lands (rubble:
+ *   `landing`, worked out for every move in case it is declared a jump later);
  * - skidTurns: facing changes made on pavement or ice (for a skid check when running).
  * Jumping and flying units pay no terrain costs.
  */
-export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", startFacing = null, priorHexes = 0 } = {}) {
-  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], notes: [], skidTurns: 0, walls: [] };
+export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", startFacing = null, priorMeters = 0, open = null } = {}) {
+  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], skidTurns: 0, walls: [],
+    open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
   if (!regions.length || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
   let L = 0;
   for (let i = 1; i < points.length; i++) L += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-  const N = L < pxPerHex / 2 ? 0 : Math.max(1, Math.ceil(L / pxPerHex - 0.05));
-  out.hexes = N;
+  const before = num(priorMeters) * pxPerHex / GROUND_HEX_M; // travelled earlier this turn, in pixels
+  const hexesAt = (px) => px < pxPerHex / 2 ? 0 : metersToHexes(px / pxPerHex * GROUND_HEX_M, GROUND_HEX_M, { sameHex: false });
+  const H0 = hexesAt(before), H1 = L > 0 ? hexesAt(before + L) : H0;
+  out.hexes = H1 - H0;
+  const end = hexAt(points[points.length - 1], regions);
   const jumped = mode === "jumped";
   const mech = motive === "mech";
   const ban = (why) => { if (why && !out.prohibited.includes(why)) out.prohibited.push(why); };
+  if (mech && end.rubble && !end.paved) out.landing.push({ key: "rubble", label: "Landed in rubble", mod: 0 });
   let prev = hexAt(points[0], regions);
-  for (let k = 1; k <= N; k++) {
-    const hex = hexAt(k === N ? points[points.length - 1] : pointAlong(points, k * pxPerHex), regions);
+  // Still partway through the last hex: look at it again before the new ones.
+  const partway = L > 0 && H0 > 0 && before < H0 * pxPerHex - 1e-6;
+  for (let k = partway ? H0 : H0 + 1; k <= H1; k++) {
+    const hex = k === H1 ? end : hexAt(pointAlong(points, k * pxPerHex - before), regions);
+    if (k > H0) out.open = { parts: {}, psr: [] };
     // Passing a building wall: entering one, leaving one ('Mechs and vehicles; MegaMek passBuildingWall).
     if (!jumped && !AIRBORNE.has(motive) && !["infantry", "umu"].includes(motive) && !NAVAL.has(motive)) {
       // (plain data: this rides in the token update's options)
-      const w = (rec, entering) => out.walls.push({ uuid: rec.behavior?.uuid ?? "", name: rec.region?.name ?? "building", entering, distance: priorHexes + k - 1 });
+      const w = (rec, entering) => out.walls.push({ uuid: rec.behavior?.uuid ?? "", name: rec.region?.name ?? "building", entering, distance: k - 1 });
       if (hex.buildingRec && hex.buildingRec.behavior !== prev.buildingRec?.behavior) w(hex.buildingRec, true);
       else if (prev.buildingRec && !hex.buildingRec) w(prev.buildingRec, false);
     }
     if (jumped || AIRBORNE.has(motive)) {
-      if (jumped && k === N && mech && hex.rubble && !hex.paved) out.psr.push({ key: "rubble", label: "Landed in rubble", mod: 0 });
+      if (jumped && k === H1) out.psr.push(...out.landing);
       prev = hex; continue;
     }
     const c = hexCost(motive, hex, { mechanized: actor?.type === "infantry" && actor.system?.platoonType === "mechanized" });
-    out.mp += c.mp;
-    for (const [label, mp] of c.parts) out.parts[label] = (out.parts[label] ?? 0) + mp;
+    for (const [label, mp] of c.parts) {
+      const more = mp - (out.open.parts[label] ?? 0);
+      if (more <= 0) continue;
+      out.mp += more;
+      out.parts[label] = (out.parts[label] ?? 0) + more;
+      out.open.parts[label] = mp;
+    }
     ban(c.prohibited);
     const delta = Math.abs(hex.level - prev.level);
     if (delta && !NAVAL.has(motive)) {
@@ -459,11 +473,9 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.parts["level changes"] = (out.parts["level changes"] ?? 0) + delta * per;
       if (delta > max) ban(`${mech ? "'Mechs" : "vehicles and infantry"} can't climb or drop more than ${max} level${max === 1 ? "" : "s"} in one hex (${delta} here)`);
     }
-    if (mech && hex.rubble && !hex.paved) out.psr.push({ key: "rubble", label: "Entered rubble", mod: 0 });
-    if (mech && hex.water && hex.depth > 0 && !hex.ice) {
-      const mod = hex.depth === 1 ? -1 : hex.depth === 2 ? 0 : 1;
-      out.psr.push({ key: "water", label: `Entered depth ${hex.depth} water`, mod });
-    }
+    const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); } };
+    if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: "Entered rubble", mod: 0 });
+    if (mech && hex.water && hex.depth > 0 && !hex.ice) roll(waterPSR(hex.depth));
     prev = hex;
   }
   // Facing changes on pavement or ice: where each turn happens along the path.
@@ -472,7 +484,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i];
       if (Math.hypot(b.x - a.x, b.y - a.y) < 4) continue;
-      const dir = ((Math.round((((Math.atan2(b.x - a.x, -(b.y - a.y)) * 180 / Math.PI) + 360) % 360) / 60) % 6) + 6) % 6;
+      const dir = snapFacing(bearing(a, b));
       if (dir === (facing + 3) % 6) continue; // backing up
       if (dir !== facing) {
         const h = hexAt(a, regions);

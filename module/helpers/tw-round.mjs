@@ -30,7 +30,7 @@ export function turnRecords(turn = currentTurnKey(), messages = game.messages) {
   return list.map(m => m.flags?.['mech-foundry']?.summary).filter(s => s?.turn === turn);
 }
 
-/** Warnings the GM has dismissed this turn (actor ids). */
+/** Warnings the GM has dismissed this turn (combatant ids; actor ids from cards drawn by older versions). */
 function acknowledged(combat) {
   const rec = combat?.getFlag?.('mech-foundry', 'acked');
   return rec && rec.key === currentTurnKey() ? (rec.ids || []) : [];
@@ -60,7 +60,8 @@ function heatChips(actor) {
 
 /**
  * The summary data: { round, totals, todo, done, units }.
- * todo: [{ id, tag, text, action, actorId }] — action 'roll' | 'ack' | 'heat'.
+ * todo: [{ id, tag, text, action, actorId, combatantId }] — action 'roll' | 'ack' | 'heat'.
+ * Unlinked tokens of one unit share the actor id; the combatant id tells them apart.
  */
 export function roundSummary(combat, records = turnRecords()) {
   const acked = acknowledged(combat);
@@ -70,13 +71,14 @@ export function roundSummary(combat, records = turnRecords()) {
     const a = c.actor;
     if (!a || !PHASED_TYPES.has(a.type) || seen.has(a.uuid)) continue;
     seen.add(a.uuid);
-    actors.push(a);
+    actors.push({ a, cid: c.id });
   }
+  const alone = (a) => actors.filter(x => x.a.id === a.id).length === 1;
   const attacks = records.filter(r => ['fire', 'physical', 'antimech', 'swarm'].includes(r.kind));
   const rolls = records.filter(r => r.kind === 'roll' || r.kind === 'heat');
 
   const todo = [], done = [];
-  const units = actors.map(a => {
+  const units = actors.map(({ a, cid }) => {
     const uuid = a.uuid;
     const unit = { id: a.id, name: a.name, warrior: warriorName(a), lines: [], chips: [], heat: null, heatHot: false, troopers: '', destroyed: false, destroyedBy: '' };
     // Destroyed this round (or earlier).
@@ -100,7 +102,7 @@ export function roundSummary(combat, records = turnRecords()) {
       const over = lim && mv.mp > lim.limit;
       const spent = mv.mp > mv.hexes ? `${mpBreakdown(mv)} of ${lim ? lim.limit : '?'} MP` : `${mv.hexes} of ${lim ? lim.limit : '?'} hexes`;
       unit.lines.push({ k: 'Moved', v: mv.mp || mv.modeSet ? `${label} · ${spent}` : 'Stationary', warn: over });
-      if (over && !acked.includes(a.id)) todo.push({ id: `move-${a.id}`, tag: 'MOVE', text: `${a.name} spent ${mv.mp} MP — ${lim.limitLabel} MP is ${lim.limit}`, action: 'ack', actorId: a.id });
+      if (over && !acked.includes(cid) && !(alone(a) && acked.includes(a.id))) todo.push({ id: `move-${cid}`, tag: 'MOVE', text: `${a.name} spent ${mv.mp} MP — ${lim.limitLabel} MP is ${lim.limit}`, action: 'ack', actorId: a.id, combatantId: cid });
     }
     // Weapon fire.
     const fire = attacks.filter(r => r.attacker === uuid && r.kind === 'fire');
@@ -128,7 +130,7 @@ export function roundSummary(combat, records = turnRecords()) {
       unit.heat = num(a.system?.heat?.value);
       unit.heatHot = unit.heat >= 14;
       unit.chips.push(...heatChips(a));
-      if (!heatResolvedThisTurn(a)) todo.push({ id: `heat-${a.id}`, tag: 'HEAT', text: `${a.name}'s heat hasn't been resolved`, action: 'heat', actorId: a.id });
+      if (!heatResolvedThisTurn(a)) todo.push({ id: `heat-${cid}`, tag: 'HEAT', text: `${a.name}'s heat hasn't been resolved`, action: 'heat', actorId: a.id, combatantId: cid });
     }
     if (isInfantry(a)) unit.troopers = a.type === 'battle_armor' ? `${liveTroopers(a)} of ${squadSize(a)} troopers` : `${liveTroopers(a)} troopers`;
     // Conditions.
@@ -152,7 +154,7 @@ export function roundSummary(combat, records = turnRecords()) {
     if (psr?.reasons?.length) {
       const what = isAero(a) ? 'Control Roll' : 'Piloting Skill Roll';
       unit.chips.push({ text: `${what} pending`, red: true });
-      todo.push({ id: `roll-${a.id}`, tag: 'ROLL', text: `${a.name} — ${what} (${psr.reasons.map(r => r.label).join(', ')})`, action: 'roll', actorId: a.id });
+      todo.push({ id: `roll-${cid}`, tag: 'ROLL', text: `${a.name} — ${what} (${psr.reasons.map(r => r.label).join(', ')})`, action: 'roll', actorId: a.id, combatantId: cid });
     }
     return unit;
   });
@@ -181,7 +183,7 @@ export function roundSummaryHTML(combat, data = roundSummary(combat)) {
   const todo = data.todo.map(t => `
     <li class="tw-rs-todo ${t.action === 'roll' ? 'red' : 'amber'}">
       <span class="tag">${esc(t.tag)}</span><span class="t">${esc(t.text)}</span>
-      <button type="button" class="tw-rs-act" data-action="${t.action}" data-actor-id="${esc(t.actorId)}" data-id="${esc(t.id)}">${t.action === 'roll' ? 'Roll' : t.action === 'heat' ? 'Resolve' : 'OK'}</button>
+      <button type="button" class="tw-rs-act" data-action="${t.action}" data-actor-id="${esc(t.actorId)}" data-combatant-id="${esc(t.combatantId)}" data-id="${esc(t.id)}">${t.action === 'roll' ? 'Roll' : t.action === 'heat' ? 'Resolve' : 'OK'}</button>
     </li>`).join('');
   const done = data.done.map(d => `<li class="tw-rs-todo muted"><span class="tag">DONE</span><span class="t">${esc(d.text)}</span></li>`).join('');
   const units = data.units.map(u => u.destroyed

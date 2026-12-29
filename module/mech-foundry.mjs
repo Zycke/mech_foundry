@@ -620,8 +620,9 @@ Hooks.on("renderCombatTracker", (app, html) => {
       panel.querySelector(".tw-check-heat")?.addEventListener("click", () => combat._resolveHeat?.());
       panel.querySelectorAll(".tw-rs-act").forEach(b => b.addEventListener("click", async (ev) => {
         ev.preventDefault();
-        const actor = combat.combatants.find(c => c.actor?.id === b.dataset.actorId)?.actor ?? game.actors.get(b.dataset.actorId);
-        if (b.dataset.action === 'ack') return acknowledge(combat, b.dataset.actorId);
+        // The combatant id tells unlinked tokens of one actor apart.
+        const actor = combat.combatants.get(b.dataset.combatantId)?.actor ?? game.actors.get(b.dataset.actorId);
+        if (b.dataset.action === 'ack') return acknowledge(combat, b.dataset.combatantId);
         if (!actor) return;
         if (b.dataset.action === 'roll') return isAero(actor) ? rollPendingControl(actor) : rollPendingPSR(actor);
         if (b.dataset.action === 'heat') return isAero(actor) ? resolveAeroHeat(actor, true) : resolveMechHeat(actor, true);

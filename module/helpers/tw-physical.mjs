@@ -12,13 +12,15 @@
  * the same level or one level higher (legs: Kick Location Table), a vehicle or
  * infantry only one level higher; kicks a 'Mech on the same level or one level
  * lower (Punch Location Table); clubs one level either way; pushes the same
- * level; charges within a unit's height. Without terrain regions both units are
+ * level; charges within a unit's height. A prone 'Mech can be punched or
+ * clubbed only when it is a level higher, kicked only on the same level and
+ * never pushed. Without terrain regions both units are
  * taken to stand at the same level.
  */
 import { currentTurnKey } from "./tw-turn.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import {
-  autoAttackMods, destroyedActuators, locationDestroyed, movedThisTurn,
+  actuatorsInSlots, autoAttackMods, destroyedActuators, locationDestroyed, movedThisTurn,
   pilotUnconscious, terrainMods, weaponArm
 } from "./tw-movement.mjs";
 import { queuePSR } from "./tw-psr.mjs";
@@ -26,7 +28,7 @@ import { isInfantry, untargetableReason } from "./tw-infantry.mjs";
 import { fiveGroups, pilotingFor, postCard, resolveFall } from "./tw-falls.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "./tw-cards.mjs";
 import {
-  ATTACK_DIRECTIONS, MECH_LOC_LABEL, REAR_ARMOR_KEY, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
+  ATTACK_DIRECTIONS, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
 } from "./tw-combat.mjs";
 import { physicalArcCheck } from "./tw-facing.mjs";
 import { tsmActive } from "./tw-gear.mjs";
@@ -126,6 +128,29 @@ function armFired(actor, arm) {
   return (actor.system.weapons || []).some(w => fired[w.id] !== undefined && weaponArm(w) === arm);
 }
 
+/** Did weapons in both legs fire this turn? (A leg that fired can't kick; the attack doesn't ask which leg, as they kick alike.) */
+function bothLegsFired(actor) {
+  const fired = firedThisTurn(actor);
+  const legFired = (loc) => (actor.system.weapons || []).some(w => fired[w.id] !== undefined && loc.test(String(w.location ?? '').trim()));
+  return legFired(/^(ll|left leg|l leg)\b/i) && legFired(/^(rl|right leg|r leg)\b/i);
+}
+
+/**
+ * Destroyed actuators in an arm, where a lower arm or hand the arm was built
+ * without counts as destroyed: it can't punch with it either (MegaMek). Arms
+ * with no actuators listed in their critical slots are taken as complete.
+ */
+function armActuators(actor, arm) {
+  const act = destroyedActuators(actor, arm);
+  const built = actuatorsInSlots((actor.system?.critSlots?.[arm] ?? []).map(s => ({ ...s, hit: true })));
+  if (!built.shoulder && !built.upperArm) return act;
+  const noHand = !built.hand;
+  return { ...act, lowerArm: built.lowerArm ? act.lowerArm : 1, hand: noHand ? 1 : act.hand, noHand };
+}
+
+/** Physical weapons held in the hand: useless on an arm built without one (MegaMek ClubAttackAction needsHand). */
+const HAND_HELD = new Set(['hatchet', 'sword']);
+
 /**
  * Why this physical attack can't be made (or null if it can).
  * @param {Actor} actor
@@ -150,37 +175,45 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   const lowTarget = tt === 'ground_vehicle' || isInfantry(target);
   // Level difference (target − attacker) from the map; null = same level assumed.
   const d = levelDiff == null ? 0 : levelDiff;
+  const prone = tt === 'mech' && !!target.system?.conditions?.prone;
   const lv = (n) => `${Math.abs(n)} level${Math.abs(n) === 1 ? '' : 's'} ${n > 0 ? 'higher' : 'lower'}`;
 
   if (type === 'punchL' || type === 'punchR' || type === 'weapon') {
     const a = type === 'punchL' ? 'la' : type === 'punchR' ? 'ra' : arm;
     if (!a) return 'Choose the arm.';
-    const act = destroyedActuators(actor, a);
+    const act = armActuators(actor, a);
     if (locationGone(actor, a)) return `The ${a.toUpperCase()} is destroyed.`;
     if (act.shoulder) return `Shoulder hit: no ${type === 'weapon' ? 'physical weapon attacks' : 'punching'} with the ${a.toUpperCase()}.`;
-    if (type === 'weapon' && act.hand && !PHYSICAL_WEAPONS[weaponKey]?.ignoresHand) return `Hand actuator hit: no physical weapon attacks with the ${a.toUpperCase()}.`;
+    if (type === 'weapon' && act.noHand && HAND_HELD.has(weaponKey)) return `The ${a.toUpperCase()} has no hand actuator to hold a ${PHYSICAL_WEAPONS[weaponKey].label.toLowerCase()}.`;
+    if (type === 'weapon' && act.hand && !act.noHand && !PHYSICAL_WEAPONS[weaponKey]?.ignoresHand) return `Hand actuator hit: no physical weapon attacks with the ${a.toUpperCase()}.`;
     if (armFired(actor, a)) return `A weapon in the ${a.toUpperCase()} fired this turn.`;
     if (lowTarget && d === 0) return "A 'Mech can't punch, club or swing at vehicles or infantry on the same level.";
     if (lowTarget && d !== 1) return `The target is ${lv(d)}: a 'Mech can only punch or swing at a vehicle or infantry one level higher.`;
+    if (prone && d !== 1) return "A prone 'Mech can be punched or struck only when it is one level higher (it can be kicked on the same level).";
     if (!lowTarget && d !== 0 && d !== 1) return `The target is ${lv(d)}: punches and swings reach only the same level or one level higher.`;
   }
   if (type === 'kick') {
     if (lowTarget && d !== 0) return `The target is ${lv(d)}: a 'Mech can only kick a vehicle or infantry on the same level.`;
+    if (prone && d !== 0) return `The target is prone and ${lv(d)}: a prone 'Mech can only be kicked on the same level.`;
     if (!lowTarget && d !== 0 && d !== -1) return `The target is ${lv(d)}: kicks reach only the same level or one level lower.`;
     if (locationDestroyed(actor, 'll') || locationDestroyed(actor, 'rl')) return 'A leg is destroyed: no kicking.';
     if (destroyedActuators(actor, 'll').hip || destroyedActuators(actor, 'rl').hip) return 'Hip actuator hit: no kicking attacks.';
+    if (bothLegsFired(actor)) return 'Weapons in both legs fired this turn: no kicking.';
   }
   if (type === 'club' || type === 'push') {
     for (const a of ['la', 'ra']) {
       if (locationGone(actor, a)) return `The ${a.toUpperCase()} is destroyed.`;
       if (armFired(actor, a)) return `A weapon in the ${a.toUpperCase()} fired this turn.`;
-      const act = destroyedActuators(actor, a);
+      const act = armActuators(actor, a);
+      if (type === 'club' && act.noHand) return `The ${a.toUpperCase()} has no hand actuator: no clubbing.`;
       if (type === 'club' && (act.shoulder || act.hand)) return `Shoulder or hand actuator hit in the ${a.toUpperCase()}: no clubbing.`;
     }
     if (type === 'club' && lowTarget && d === 0) return "A 'Mech can't club vehicles or infantry on the same level.";
     if (type === 'club' && lowTarget && d !== 1) return `The target is ${lv(d)}: a 'Mech can only club a vehicle or infantry one level higher.`;
+    if (type === 'club' && prone && d !== 1) return "A prone 'Mech can be clubbed only when it is one level higher (it can be kicked on the same level).";
     if (type === 'club' && !lowTarget && Math.abs(d) > 1) return `The target is ${lv(d)}: clubs reach only one level up or down.`;
     if (type === 'push' && tt && tt !== 'mech') return "Only 'Mechs can be pushed.";
+    if (type === 'push' && prone) return "A prone 'Mech can't be pushed.";
     if (type === 'push' && d !== 0) return `The target is ${lv(d)}: only a 'Mech on the same level can be pushed.`;
   }
   if (type === 'charge' || type === 'dfa') {
@@ -203,10 +236,10 @@ export function actuatorEffects(actor, type, arm, weaponKey) {
   if (actor.type !== 'mech') return { mods, halvings };
   if (type === 'punchL' || type === 'punchR' || type === 'weapon') {
     const a = type === 'punchL' ? 'la' : type === 'punchR' ? 'ra' : arm;
-    const act = destroyedActuators(actor, a);
+    const act = armActuators(actor, a);
     const n = act.upperArm + act.lowerArm;
-    if (n) mods.push({ label: `Arm actuators ×${n}`, value: 2 * n });
-    if (type !== 'weapon' && act.hand) mods.push({ label: 'Hand actuator', value: 1 });
+    if (n) mods.push({ label: `Arm actuators missing or destroyed ×${n}`, value: 2 * n });
+    if (type !== 'weapon' && act.hand) mods.push({ label: act.noHand ? 'No hand actuator' : 'Hand actuator', value: 1 });
     if (type !== 'weapon' || PHYSICAL_WEAPONS[weaponKey]?.halves) halvings = n;
   } else if (type === 'kick') {
     const l = destroyedActuators(actor, 'll'), r = destroyedActuators(actor, 'rl');
@@ -216,8 +249,8 @@ export function actuatorEffects(actor, type, arm, weaponKey) {
     if (f) mods.push({ label: `Foot actuator${f > 1 ? 's' : ''}`, value: f });
     halvings = n;
   } else if (type === 'club') {
-    const n = ['la', 'ra'].reduce((t, a) => { const x = destroyedActuators(actor, a); return t + x.upperArm + x.lowerArm; }, 0);
-    if (n) mods.push({ label: `Arm actuators ×${n}`, value: 2 * n });
+    const n = ['la', 'ra'].reduce((t, a) => { const x = armActuators(actor, a); return t + x.upperArm + x.lowerArm; }, 0);
+    if (n) mods.push({ label: `Arm actuators missing or destroyed ×${n}`, value: 2 * n });
   } else if (type === 'push') {
     const n = ['la', 'ra'].reduce((t, a) => t + destroyedActuators(actor, a).shoulder, 0);
     if (n) mods.push({ label: `Shoulder hit${n > 1 ? 's' : ''}`, value: 2 * n });
@@ -252,7 +285,8 @@ const TSM_WEAPONS = new Set(['hatchet', 'sword', 'retractableBlade']);
 export async function physicalAttack(actor) {
   if (!actor) return;
   let target = [...(game.user?.targets ?? [])][0] || null;
-  const attackerToken = actor.getActiveTokens?.()[0] || null;
+  const { token: attackerToken, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is attacking.`); return; }
   // No unit targeted: offer an adjacent building (tw-buildings.mjs).
   if (!target && attackerToken) {
     const b = await chooseBuildingTarget(actor, attackerToken, { adjacentOnly: true });
@@ -386,7 +420,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
 
   beginRecording();
   // A target inside a building is shielded by it; a building target takes the blow.
-  beginShield(targetActor, target, actor, actor.getActiveTokens?.()[0] ?? null);
+  beginShield(targetActor, target, actor, actorToken(actor).token);
   if (target?.building) beginBuildingTarget(target);
   const roll = await new Roll("2d6").evaluate();
   const rolls = [roll];

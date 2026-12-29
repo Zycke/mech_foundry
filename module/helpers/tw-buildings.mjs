@@ -32,9 +32,7 @@ import { pilotingMods } from "./tw-skills.mjs";
 import { psrDamageMods } from "./tw-psr.mjs";
 import { pilotUnconscious, vehicleDrivingMods } from "./tw-movement.mjs";
 import { rollPunchLocation } from "./tw-physical.mjs";
-import { activeBuildingTarget, activeShield, setBuildingTarget, setShield } from "./tw-shield.mjs";
-
-export { shieldGroups, shieldMiss, shieldPlatoon } from "./tw-shield.mjs";
+import { activeBuildingTarget, activeShield, beginUnsaved, endUnsaved, setBuildingTarget, setShield } from "./tw-shield.mjs";
 
 const num = (v) => Number(v) || 0;
 const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
@@ -227,32 +225,36 @@ export async function collapseBuilding(uuid, { cfBefore = 0, scene = globalThis.
   const behavior = (region?.behaviors ?? []).find(b => b.uuid === uuid);
   if (!region || !behavior) return null;
   const floors = Math.max(1, num(behavior.system?.height) || 2);
-  beginRecording();
+  beginUnsaved(beginRecording());
   const rolls = [], frags = [], notes = [`${region.name || "The building"} collapses into rubble.`];
   let first = null;
-  for (const doc of scene?.tokens ?? []) {
-    const actor = doc.actor;
-    if (!actor || !["mech", "ground_vehicle", "battle_armor", "infantry"].includes(actor.type)) continue;
-    if (!regionHas(region, doc.center ?? tokenCenter(doc))) continue;
-    const elev = unitElevation(actor, doc);
-    if (elev > floors) continue; // above the roof
-    const floor = Math.min(elev, floors - 1);
-    let dmg = Math.ceil((num(cfBefore) * (floors - floor)) / 10);
-    if (actor.type === "infantry") dmg *= 3;
-    else if (actor.type === "battle_armor") dmg *= 2;
-    if (dmg > 0) {
-      const groups = actor.type === "infantry" ? [dmg] : fiveGroups(dmg);
-      frags.push(await resolveDamageAgainst(actor, "front", groups, rolls, doc.name || actor.name, {
-        noIntercept: true, locationRoller: actor.type === "mech" && elev < floors ? rollPunchLocation : null
-      }));
-      notes.push(`${doc.name || actor.name}: ${dmg} damage from the collapse (CF ${cfBefore} × ${floors - floor} floor${floors - floor === 1 ? "" : "s"} above ÷ 10)`);
+  try {
+    for (const doc of scene?.tokens ?? []) {
+      const actor = doc.actor;
+      if (!actor || !["mech", "ground_vehicle", "battle_armor", "infantry"].includes(actor.type)) continue;
+      if (!regionHas(region, doc.center ?? tokenCenter(doc))) continue;
+      const elev = unitElevation(actor, doc);
+      if (elev > floors) continue; // above the roof
+      const floor = Math.min(elev, floors - 1);
+      let dmg = Math.ceil((num(cfBefore) * (floors - floor)) / 10);
+      if (actor.type === "infantry") dmg *= 3;
+      else if (actor.type === "battle_armor") dmg *= 2;
+      if (dmg > 0) {
+        const groups = actor.type === "infantry" ? [dmg] : fiveGroups(dmg);
+        frags.push(await resolveDamageAgainst(actor, "front", groups, rolls, doc.name || actor.name, {
+          noIntercept: true, locationRoller: actor.type === "mech" && elev < floors ? rollPunchLocation : null
+        }));
+        notes.push(`${doc.name || actor.name}: ${dmg} damage from the collapse (CF ${cfBefore} × ${floors - floor} floor${floors - floor === 1 ? "" : "s"} above ÷ 10)`);
+      }
+      if (actor.type === "mech" && elev > 0) {
+        const fall = await resolveFall(actor, { levels: elev, rolls });
+        notes.push(`${doc.name || actor.name} falls ${elev} level${elev === 1 ? "" : "s"} with it (${fall.damage} damage)`);
+        if (fall.frag) frags.push(fall.frag);
+      }
+      first ??= actor;
     }
-    if (actor.type === "mech" && elev > 0) {
-      const fall = await resolveFall(actor, { levels: elev, rolls });
-      notes.push(`${doc.name || actor.name} falls ${elev} level${elev === 1 ? "" : "s"} with it (${fall.damage} damage)`);
-      if (fall.frag) frags.push(fall.frag);
-    }
-    first ??= actor;
+  } finally {
+    endUnsaved();
   }
   await postCard(first, "Building Collapse", { results: [], frags, notes }, rolls);
   return { frags, notes };
@@ -280,11 +282,45 @@ export function regionCentre(region) {
   return { x: pts.reduce((t, p) => t + p.x, 0) / pts.length, y: pts.reduce((t, p) => t + p.y, 0) / pts.length };
 }
 
-/** The building's nearest wall from a point, walking toward its middle (1 m steps); the point itself if inside. */
+/** A region's outline as lists of corner points: Foundry's polygons (every shape), else its polygon and rectangle shapes. */
+function outlines(region) {
+  const corners = (flat) => { const out = []; for (let i = 0; i + 1 < flat.length; i += 2) out.push({ x: num(flat[i]), y: num(flat[i + 1]) }); return out; };
+  const polys = region.polygonTree?.polygons ?? region.polygons;
+  if (polys?.length) return polys.map(p => corners(p.points ?? p));
+  return (region.shapes ?? []).flatMap(sh => {
+    if (sh.hole) return [];
+    if (Array.isArray(sh.points)) return [corners(sh.points)];
+    if (sh.type !== "rectangle" || num(sh.rotation)) return [];
+    const x = num(sh.x), y = num(sh.y), w = num(sh.width), h = num(sh.height);
+    return [[{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]];
+  });
+}
+
+/** The closest point on a segment. */
+function onSegment(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return { x: a.x + dx * t, y: a.y + dy * t };
+}
+
+/** The nearest point of a building's walls (just inside them); the point itself if inside. */
 export function nearestWall(from, rec) {
   if (!rec?.region || !from) return null;
   if (regionHas(rec.region, from)) return { ...from };
   const c = regionCentre(rec.region);
+  let best = null, gap = Infinity;
+  for (const pts of outlines(rec.region)) {
+    pts.forEach((a, i) => {
+      const p = onSegment(from, a, pts[(i + 1) % pts.length]), g = Math.hypot(p.x - from.x, p.y - from.y);
+      if (g < gap) { best = p; gap = g; }
+    });
+  }
+  if (best) {
+    // A pixel past the wall, straight on or toward the middle, so the point is in the building.
+    const past = (to) => { const d = Math.hypot(to.x - best.x, to.y - best.y) || 1; return { x: best.x + (to.x - best.x) / d, y: best.y + (to.y - best.y) / d }; };
+    return [past({ x: 2 * best.x - from.x, y: 2 * best.y - from.y }), ...(c ? [past(c)] : [])].find(p => regionHas(rec.region, p)) ?? best;
+  }
+  // No outline to go by (an ellipse without its canvas object): walk toward the middle in 1 m steps.
   if (!c) return null;
   const d = Math.hypot(c.x - from.x, c.y - from.y);
   const step = Math.max(0.5, pixelsPerMeter());
@@ -364,21 +400,20 @@ export async function endBuildingTarget(rolls = []) {
   if (!bt?.attacks?.length) return null;
   const total = bt.attacks.reduce((t, a) => t + a, 0);
   const cfBefore = currentCF(bt.rec);
-  const d = await damageBuilding(bt.rec, total);
   const cls = BUILDING_CLASSES[bt.rec.buildingClass] ?? BUILDING_CLASSES.medium;
   const frags = [], notes = [];
   const scene = bt.rec.region?.parent ?? globalThis.canvas?.scene;
-  if (cls.occupants > 0) {
-    for (const doc of scene?.tokens ?? []) {
-      const a = doc.actor;
-      if (!a || !["infantry", "battle_armor"].includes(a.type)) continue;
-      if (buildingAround(a, doc)?.behavior !== bt.rec.behavior) continue;
-      for (const hit of bt.attacks) {
-        const share = Math.round(hit * cls.occupants);
-        if (share <= 0) continue;
-        frags.push(await resolveDamageAgainst(a, "front", a.type === "battle_armor" ? fiveGroups(share) : [share], rolls, doc.name || a.name, { noIntercept: true }));
-        notes.push(`${doc.name || a.name} inside takes ${share} of a ${hit}-point attack (${cls.label}: ${Math.round(cls.occupants * 100)}%)`);
-      }
+  // Who is inside: found before the damage, which can turn the building into rubble.
+  const inside = cls.occupants > 0 ? [...(scene?.tokens ?? [])].filter(doc => ["infantry", "battle_armor"].includes(doc.actor?.type)
+    && buildingAround(doc.actor, doc)?.behavior === bt.rec.behavior) : [];
+  const d = await damageBuilding(bt.rec, total);
+  for (const doc of inside) {
+    const a = doc.actor;
+    for (const hit of bt.attacks) {
+      const share = Math.round(hit * cls.occupants);
+      if (share <= 0) continue;
+      frags.push(await resolveDamageAgainst(a, "front", a.type === "battle_armor" ? fiveGroups(share) : [share], rolls, doc.name || a.name, { noIntercept: true }));
+      notes.push(`${doc.name || a.name} inside takes ${share} of a ${hit}-point attack (${cls.label}: ${Math.round(cls.occupants * 100)}%)`);
     }
   }
   return {

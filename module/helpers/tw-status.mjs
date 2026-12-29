@@ -73,9 +73,21 @@ export function desiredStatuses(actor) {
   };
 }
 
+// One sync at a time per unit: two overlapping ones would both find a status missing and add it twice.
+const syncs = new Map();
+function inTurn(actor, fn) {
+  const next = (syncs.get(actor.uuid) ?? Promise.resolve()).catch(() => {}).then(fn);
+  syncs.set(actor.uuid, next);
+  return next;
+}
+
 /** Toggle the unit's status effects to match its data. */
 export async function syncUnitStatuses(actor) {
-  if (!actor || !UNIT_TYPES.has(actor.type) || !(actor.isOwner || game.user.isGM)) return;
+  if (actor) await inTurn(actor, () => syncStatuses(actor));
+}
+
+async function syncStatuses(actor) {
+  if (!UNIT_TYPES.has(actor.type) || !(actor.isOwner || game.user.isGM)) return;
   if (typeof actor.toggleStatusEffect !== 'function') return;
   for (const [id, want] of Object.entries(desiredStatuses(actor))) {
     const has = !!actor.statuses?.has(id);
@@ -94,9 +106,11 @@ export async function syncBuildingStatus(doc) {
   const actor = doc?.actor;
   if (!actor || !BUILDING_UNITS.has(actor.type) || !(actor.isOwner || game.user.isGM)) return null;
   if (typeof actor.toggleStatusEffect !== 'function') return null;
-  const want = !!buildingAround(actor, doc);
-  if (!!actor.statuses?.has('mfInBuilding') !== want) await actor.toggleStatusEffect('mfInBuilding', { active: want });
-  return want;
+  return inTurn(actor, async () => {
+    const want = !!buildingAround(actor, doc);
+    if (!!actor.statuses?.has('mfInBuilding') !== want) await actor.toggleStatusEffect('mfInBuilding', { active: want });
+    return want;
+  });
 }
 
 /** Re-check every unit token on a scene (the active GM, after a terrain region changes). */
@@ -108,6 +122,13 @@ export async function syncSceneBuildingStatuses(scene) {
 function isActiveGM() {
   const gm = game.users?.activeGM;
   return !!game.user?.isGM && (!gm || gm.id === game.user.id);
+}
+
+/** A vehicle crew's stun starts and ends with the rounds and with its combat, not with a change to the unit: re-check (the active GM). */
+async function syncStuns(combat) {
+  if (!isActiveGM()) return;
+  const units = new Set([...(combat?.combatants ?? [])].map(c => c.actor).concat([...(game.actors ?? [])]));
+  for (const a of units) if (a?.type === 'ground_vehicle' && (a.system?.conditions?.stunned || a.statuses?.has('mfStunned'))) await syncUnitStatuses(a);
 }
 
 const regionScene = (region) => region?.parent ?? null;
@@ -133,6 +154,8 @@ export function registerUnitStatuses() {
   Hooks.on("updateRegion", (region, changes) => hasTerrain(region) && ('shapes' in changes || 'elevation' in changes) ? syncSceneBuildingStatuses(regionScene(region)) : undefined);
   Hooks.on("deleteRegion", (region) => hasTerrain(region) ? syncSceneBuildingStatuses(regionScene(region)) : undefined);
   Hooks.on("canvasReady", (canvas) => syncSceneBuildingStatuses(canvas?.scene));
+  Hooks.on("updateCombat", (combat, changes) => 'round' in changes || 'active' in changes ? syncStuns(combat) : undefined);
+  Hooks.on("deleteCombat", (combat) => syncStuns(combat));
   Hooks.on("updateActor", (actor, changes, options, userId) => {
     if (userId !== game.user.id) return;
     if (UNIT_TYPES.has(actor.type)) { syncUnitStatuses(actor); return; }

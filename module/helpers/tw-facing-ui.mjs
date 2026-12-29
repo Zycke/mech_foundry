@@ -2,7 +2,8 @@
  * Facing controls and display for unit tokens:
  * - Q / E turn the selected units one hexside (rebindable; counted as MP and
  *   held to the Movement Phase like any move), Shift+Q / Shift+E twist a
- *   'Mech's torso one hexside for this turn;
+ *   'Mech's torso one hexside for this turn. Foundry uses the same keys to
+ *   change elevation: ours win while a unit token is selected;
  * - the same four controls on the token HUD;
  * - a facing marker on 'Mech, vehicle and aerospace tokens, a torso-twist
  *   marker, and (client setting) the firing arcs of the selected unit — a short
@@ -83,12 +84,22 @@ export function arcRadius(tokenWidth, tokenHeight, length = 1) {
   return size / 2 + size * (Number.isFinite(n) && n > 0 ? n : 1);
 }
 
+/**
+ * Do the facing keys apply? With one of this user's unit tokens selected, and
+ * not while dragging it: Q / E then set the elevation of the next waypoint.
+ */
+function facingKeysApply() {
+  const selected = canvas?.tokens?.controlled ?? [];
+  return selected.some(t => TURNING.has(t.actor?.type) && t.document?.isOwner) && !selected.some(t => t.isDragged);
+}
+
 /** Keybindings (call during init). */
 export function registerFacingKeys() {
+  // Ahead of Foundry's own Q / E (elevation down / up): a press does one or the other, never both.
   const kb = (name, label, key, shift, fn) => game.keybindings.register("mech-foundry", name, {
     name: label, editable: [{ key, modifiers: shift ? ["Shift"] : [] }],
-    onDown: () => { fn(); return (canvas?.tokens?.controlled?.length ?? 0) > 0; },
-    precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL
+    onDown: () => { if (!facingKeysApply()) return false; fn(); return true; },
+    precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY
   });
   kb("turnLeft", "Turn unit left one hexside", "KeyQ", false, () => turnSelected(-1));
   kb("turnRight", "Turn unit right one hexside", "KeyE", false, () => turnSelected(1));
@@ -166,18 +177,24 @@ export function drawFacing(token) {
   try {
     const actor = token?.actor;
     const show = MARKED.has(actor?.type) && setting('showFacing', true) !== false;
-    if (!show) { const m = token?.mfFacing; if (m && !m.root?.destroyed) { m.g.clear(); for (const t of m.arcLabels) t.text = ''; } return; }
-    const { root, g, arcLabels } = markerParts(token);
-    g.clear();
-    for (const t of arcLabels) t.text = '';
+    if (!show) { const m = token?.mfFacing; if (m && !m.root?.destroyed) { m.g.clear(); m.drawn = ''; for (const t of m.arcLabels) t.text = ''; } return; }
+    const marker = markerParts(token);
+    const { root, g, arcLabels } = marker;
     const w = token.w, h = token.h, r = Math.max(w, h) / 2;
-    root.position.set(w / 2, h / 2);
     const legs = tokenFacing(token.document) * 60;
     const twist = actor.type === 'mech' ? torsoTwist(actor, currentTurnKey()) : 0;
     const torso = legs + twist * 60;
+    const arcs = token.controlled && setting('showFiringArcs', true) !== false ? arcRadius(w, h, setting('firingArcLength', 1)) : 0;
+    // Tokens refresh on every animation frame: only redraw when something here changed.
+    const drawn = [w, h, legs, twist, arcs, actor.type].join('|');
+    if (marker.drawn === drawn) return;
+    marker.drawn = '';
+    g.clear();
+    for (const t of arcLabels) t.text = '';
+    root.position.set(w / 2, h / 2);
     // Firing arcs of the selected unit, a short fan around the token (client setting: length in token widths), all from the torso.
-    if (token.controlled && setting('showFiringArcs', true) !== false) {
-      const R = arcRadius(w, h, setting('firingArcLength', 1));
+    if (arcs) {
+      const R = arcs;
       const sectors = [...arcSectors(actor)].sort((a, b) => SECTOR_ORDER[a.kind] - SECTOR_ORDER[b.kind]);
       sectors.forEach((sct, i) => {
         const [color, alpha] = SECTOR_STYLE[sct.kind];
@@ -206,6 +223,7 @@ export function drawFacing(token) {
     // Legs: amber; a twisted torso: the same arrow in cyan.
     wedge(legs, LEGS);
     if (twist) wedge(torso, TORSO);
+    marker.drawn = drawn;
   } catch (err) {
     console.warn("mech-foundry | facing marker", err);
   }

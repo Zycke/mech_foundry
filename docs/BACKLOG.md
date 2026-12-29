@@ -24,6 +24,9 @@ Priority things to test in a real v14 world:
       as applied on every client.
 - [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`; its skill level,
       ammo / reload, armor, gear and effects controls.
+- [ ] **Token movement**: a waypoint drag, several tokens at once, Alt, and Ctrl+Z each charge or
+      refund the right MP; Q / E turn a selected unit without changing its elevation.
+- [ ] **Next Turn** by a player on the last combatant starts the next phase (GM online).
 - [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's

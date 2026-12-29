@@ -1,0 +1,221 @@
+/**
+ * Phases, rounds and physical attacks: Next Turn on the last combatant, whose
+ * client does the writes, end-of-movement rolls, the round summary's buttons,
+ * physical attack limits, falls, buildings, status syncing.
+ * Run: node tests/turn-phases.test.mjs
+ */
+import { MockDocument, checks, dice, warnings } from './support/foundry-mock.mjs';
+
+const { ok, eq, done } = checks();
+
+const hooks = {};
+globalThis.Hooks = { on: (n, f) => (hooks[n] ??= []).push(f), once() {}, callAll: (n, ...a) => (hooks[n] ?? []).forEach(f => f(...a)) };
+game.settings.get = (scope, key) => key === 'tokenFacingOffset' ? 0 : true;
+CONFIG.statusEffects = [];
+const measurePath = (p) => ({ distance: Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) / 10 });
+globalThis.canvas = { scene: { grid: { units: 'm' }, regions: [], tokens: [] }, grid: { size: 10, distance: 1, measurePath }, tokens: { controlled: [], placeables: [] } };
+
+const gm = game.user, player = { id: 'player', isGM: false, active: true };
+game.users.push(player);
+game.users.get = (id) => game.users.find(u => u.id === id);
+
+/* Foundry's Combat: nextTurn / nextRound as in core; round events run on the GM's client after the update. */
+globalThis.Combatant = class {};
+globalThis.Combat = class {
+  constructor(combatants, { round = 1, phase = 1, turn = 0 } = {}) {
+    Object.assign(this, { id: 'C', round, turn, started: true, settings: { skipDefeated: false }, flags: { 'mech-foundry': { phase } }, resets: 0 });
+    this.combatants = Object.assign(combatants.map((c, i) => ({ id: `c${i}`, initiative: 5, isDefeated: false, ...c })), { get(id) { return this.find(c => c.id === id); } });
+    game.combat = this;
+    game.combats = { get: (id) => id === this.id ? this : undefined };
+  }
+  get turns() { return this.combatants; }
+  get combatant() { return this.turns[this.turn]; }
+  getFlag(s, k) { return this.flags[s]?.[k]; }
+  setFlag(s, k, v) { return this.update({ [`flags.${s}.${k}`]: v }); }
+  async update(data) {
+    if (!game.user.isGM && Object.keys(data).some(k => !['round', 'turn'].includes(k))) throw new Error('User lacks permission to update Combat');
+    for (const [k, v] of Object.entries(data)) foundry.utils.setProperty(this, k, v);
+    if ('round' in data) await asGM(() => this._onStartRound({ round: this.round, skipped: false }));
+  }
+  async _onStartRound() {}
+  async resetAll() { if (!game.user.isGM) throw new Error('User lacks permission to update Combatant'); this.resets++; }
+  async nextRound() { await this.update({ round: this.round + 1, turn: 0 }); return this; }
+  async previousRound() { this.round--; }
+  async nextTurn() { if (this.turn + 1 >= this.turns.length) return this.nextRound(); await this.update({ turn: this.turn + 1 }); return this; }
+};
+async function asGM(fn) { const was = game.user; game.user = gm; try { return await fn(); } finally { game.user = was; } }
+
+const { MechFoundryCombat } = await import('../module/documents/combat.mjs');
+const relay = await import('../module/helpers/gm-relay.mjs');
+const phys = await import('../module/helpers/tw-physical.mjs');
+const round = await import('../module/helpers/tw-round.mjs');
+const falls = await import('../module/helpers/tw-falls.mjs');
+const bld = await import('../module/helpers/tw-buildings.mjs');
+const shield = await import('../module/helpers/tw-shield.mjs');
+const terrain = await import('../module/helpers/tw-terrain.mjs');
+const status = await import('../module/helpers/tw-status.mjs');
+status.registerUnitStatuses();
+
+/* The socket: a player's request is handled on the GM's client, the answer comes back to the player's. */
+game.socket.emit = (channel, data) => {
+  if (data.eventType === 'gmRelayRequest') asGM(() => relay.onMessage(data));
+  else { const was = game.user; game.user = game.users.get(data.userId); relay.onMessage(data); game.user = was; }
+};
+
+const wait = async (n = 60) => { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); };
+const unit = (type, system = {}, over = {}) => new MockDocument({ name: type, type, testUserPermission: (u) => u.isGM || !!over.players, ...over,
+  system: { tonnage: 50, movement: { walk: 5, jump: 0 }, heat: { value: 0 }, systemHits: {}, structure: {}, armor: {}, critSlots: {}, conditions: {}, pilot: { piloting: 5 }, weapons: [], ...system } });
+const state = (c) => [c.round, c.phaseName, c.turn];
+
+console.log('Next Turn');
+{
+  let c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: unit('mech') }], { turn: 0 });
+  await c.nextTurn();
+  eq(state(c), [1, 'Movement', 1], 'the next combatant acts in the same phase');
+  await c.nextTurn();
+  eq(state(c), [1, 'Weapon Attack', 0], 'after the last one: the next phase, from the first combatant');
+  c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: unit('mech'), isDefeated: true }], { turn: 0 });
+  c.settings.skipDefeated = true;
+  await c.nextTurn();
+  eq(state(c), [1, 'Weapon Attack', 0], 'defeated combatants are skipped when the tracker skips them');
+  c = new MechFoundryCombat([{ actor: unit('mech'), isDefeated: true }, { actor: unit('mech') }, { actor: unit('mech') }], { turn: 2 });
+  c.settings.skipDefeated = true;
+  await c.nextTurn();
+  eq(state(c), [1, 'Weapon Attack', 1], 'and the phase starts with the first one still standing');
+  c = new MechFoundryCombat([{ actor: unit('mech') }], { phase: 5 });
+  await c.nextTurn();
+  eq([...state(c), c.resets], [2, 'Initiative', 0, 1], 'after the End Phase: the next round, initiative cleared once');
+  c = new MechFoundryCombat([{ actor: new MockDocument({ type: 'character', system: {} }) }], { phase: 0 });
+  await c.nextTurn();
+  eq(state(c), [2, 'Initiative', 0], 'a characters-only fight goes to the next round as before');
+  c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: unit('mech') }], { phase: 1 });
+  await Promise.all([c.nextPhase(), c.nextPhase()]);
+  eq(state(c)[1], 'Weapon Attack', 'a double click on Next Phase moves one phase');
+}
+console.log('A player ends the last turn');
+{
+  warnings.length = 0;
+  const mine = () => unit('mech', {}, { players: true });
+  const theirs = (phase, actor = mine()) => new MechFoundryCombat([{ actor: unit('mech') }, { actor }], { phase, turn: 1 });
+  let c = theirs(1);
+  const asPlayer = async (fn) => { game.user = player; let err = null; try { await fn(); } catch (e) { err = e.message; } await wait(); game.user = gm; return err; };
+  eq([await asPlayer(() => c.nextTurn()), state(c)], [null, [1, 'Weapon Attack', 0]], "the GM's client moves to the next phase");
+  c = theirs(5);
+  eq([await asPlayer(() => c.nextTurn()), state(c), c.resets], [null, [2, 'Initiative', 0], 1], 'and to the next round after the End Phase');
+  c = theirs(1, unit('mech'));
+  await asPlayer(() => c.nextTurn());
+  eq([state(c), warnings.length], [[1, 'Movement', 1], 1], "not on someone else's turn");
+  warnings.length = 0;
+  c = theirs(1);
+  game.users.activeGM = null; gm.active = false;
+  await asPlayer(() => c.nextTurn());
+  game.users.activeGM = gm; gm.active = true;
+  eq([state(c), warnings.length], [[1, 'Movement', 1], 1], 'with no GM online: nothing changes and the player is told');
+}
+
+console.log('End-of-movement rolls');
+{
+  const a = unit('mech', { critSlots: { ll: [{ type: 'actuator', name: 'Hip', hit: true }] } });
+  a.flags = { 'mech-foundry': { moved: { key: 'C:1', hexes: 4, meters: 120, mode: 'ran', modeSet: true } } };
+  const c = new MechFoundryCombat([{ actor: a }]);
+  await c.nextPhase(); await c.previousPhase(); await c.nextPhase();
+  eq(a.flags['mech-foundry'].psr.reasons.length, 1, 'stepping back and forward again queues the roll once');
+}
+
+console.log('Round summary');
+{
+  const [a, b] = [unit('mech', {}, { id: 'same', uuid: 'T.1', name: 'Locust 1' }), unit('mech', {}, { id: 'same', uuid: 'T.2', name: 'Locust 2' })];
+  for (const u of [a, b]) u.flags = { 'mech-foundry': { moved: { key: 'C:1', hexes: 20, meters: 600, mode: 'ran', modeSet: true }, psr: { reasons: [{ label: 'Was kicked' }] } } };
+  const c = new MechFoundryCombat([{ actor: a }, { actor: b }], { phase: 5 });
+  const roll = round.roundSummary(c, []).todo.filter(t => t.action === 'roll');
+  eq(roll.map(t => c.combatants.get(t.combatantId)?.actor.name), ['Locust 1', 'Locust 2'], 'each button names its own token of a shared actor');
+  await round.acknowledge(c, 'c0');
+  eq(round.roundSummary(c, []).todo.filter(t => t.action === 'ack').map(t => t.combatantId), ['c1'], 'dismissing one leaves the other');
+  const d = new MechFoundryCombat([{ actor: a }], { phase: 5 });
+  await round.acknowledge(d, 'same'); // the actor id, as before
+  eq(round.roundSummary(d, []).todo.filter(t => t.action === 'ack').length, 0, 'a dismissal by actor id still works');
+}
+
+console.log('Physical attacks');
+{
+  new MechFoundryCombat([{ actor: unit('mech') }], { phase: 3 });
+  const arm = (names) => names.map(name => ({ type: 'actuator', name }));
+  const full = ['Shoulder', 'Upper Arm Actuator', 'Lower Arm Actuator', 'Hand Actuator'];
+  const a = unit('mech', { weapons: [{ id: 'l', location: 'LL' }, { id: 'r', location: 'Right Leg' }], critSlots: { la: arm(full), ra: arm(full.slice(0, 2)) } });
+  const prone = unit('mech', { conditions: { prone: true } }), up = unit('mech');
+  const block = (type, target, levelDiff = 0, more = {}) => !!phys.physicalBlock(a, type, { target, levelDiff, ...more });
+  eq([block('punchL', prone), block('punchL', prone, 1), block('punchL', up)], [true, false, false], "a prone 'Mech is punched only from a level below");
+  eq([block('club', unit('mech', { conditions: { prone: true } })), block('kick', prone), block('kick', prone, -1), block('kick', up, -1)], [true, false, true, false], 'and kicked only on the same level');
+  ok(/prone/i.test(phys.physicalBlock(a, 'push', { target: prone }) ?? ''), 'and never pushed');
+  a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }] } } };
+  eq(block('kick', up), false, 'one leg fired: the other can kick');
+  a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }, { id: 'r', heat: 3 }] } } };
+  eq(block('kick', up), true, 'both legs fired: no kick');
+  a.flags = {};
+  const eff = phys.actuatorEffects(a, 'punchR');
+  eq([eff.mods.reduce((t, m) => t + m.value, 0), eff.halvings], [3, 1], 'an arm built without a lower arm and hand punches at +3 and half damage');
+  eq(phys.actuatorEffects(a, 'punchL'), { mods: [], halvings: 0 }, 'a complete arm is unaffected');
+  eq(phys.actuatorEffects(unit('mech'), 'punchR'), { mods: [], halvings: 0 }, 'an arm with no critical slots recorded counts as complete');
+  eq(['hatchet', 'chainsaw'].map(weaponKey => block('weapon', up, 0, { arm: 'ra', weaponKey })), [true, false], 'no hand: no hatchet, but a built-in chainsaw works');
+}
+
+console.log('Falls');
+{
+  const a = unit('mech', { armor: {}, structure: {} });
+  const doc = { isOwner: true, rotation: 0, async update(d) { Object.assign(this, d); } };
+  a.getActiveTokens = () => [{ document: doc }];
+  dice.push(2, 8); // facing 2: one hexside right; the warrior passes
+  a.system.tonnage = 0;
+  await falls.resolveFall(a, {});
+  eq(doc.rotation, 60, 'a fall turns the token on a gridless map');
+  dice.length = 0;
+}
+
+console.log('Buildings');
+{
+  const poly = (x0, y0, x1, y1) => ({ points: [x0, y0, x1, y0, x1, y1, x0, y1] });
+  const region = (x0, y0, x1, y1, system) => ({ name: 'Barracks', parent: canvas.scene, shapes: [{ type: 'rectangle', x: x0, y: y0, width: x1 - x0, height: y1 - y0 }],
+    polygonTree: { polygons: [poly(x0, y0, x1, y1)], testPoint: p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 },
+    behaviors: [new MockDocument({ documentName: 'RegionBehavior', uuid: `RB.${x0}`, type: 'mech-foundry.terrain', system: { terrain: 'building', height: 2, buildingClass: 'light', damage: 0, ...system } })] });
+  canvas.scene.regions = [region(-1500, -150, 1500, 150, { cf: 40 })];
+  const [t] = bld.buildingTargets(unit('mech'), { center: { x: 1200, y: 450 }, document: { elevation: 0 } }, canvas.scene);
+  eq([t.hexes, t.adjacent], [1, true], '30 m from the side of a long building is adjacent');
+  ok(Math.abs(t.point.x - 1200) < 2 && Math.abs(t.point.y - 150) < 2, 'and the point aimed at is the nearest wall', JSON.stringify(t.point));
+
+  canvas.scene.regions = [region(-300, -300, 300, 300, { cf: 10 })];
+  const inf = unit('infantry', { troopers: { value: 20, max: 20 } });
+  canvas.scene.tokens = [{ actor: inf, name: 'Platoon', x: 0, y: 0, width: 1, height: 1, elevation: 0, parent: canvas.scene }];
+  shield.setBuildingTarget({ rec: terrain.terrainRegions(canvas.scene)[0], name: 'Barracks' });
+  shield.buildingTargetHit([20]);
+  const out = await bld.endBuildingTarget([]);
+  eq([!!out.collapse, out.occupants?.notes?.length], [true, 1], 'infantry inside take their share of the hit that brings the building down');
+  canvas.scene.regions = []; canvas.scene.tokens = [];
+}
+
+console.log('Status icons');
+{
+  const icons = (a) => {
+    a.on = [];
+    a.statuses = { has: (id) => a.on.includes(id) };
+    a.toggleStatusEffect = async (id, { active }) => { await wait(3); if (active) a.on.push(id); else a.on.splice(a.on.indexOf(id), 1); };
+    return a;
+  };
+  const a = icons(unit('mech', { conditions: { prone: true, shutdown: true } }));
+  await Promise.all([status.syncUnitStatuses(a), status.syncUnitStatuses(a)]);
+  eq(a.on.filter(id => ['mfProne', 'mfShutdown'].includes(id)), ['mfProne', 'mfShutdown'], 'two changes at once add each icon once');
+
+  const v = icons(unit('ground_vehicle', { conditions: { stunned: true, stunFrom: 1, stunnedThrough: 2 }, structure: { value: 5, max: 5 } }));
+  const c = new MechFoundryCombat([{ actor: v }], { round: 2 });
+  for (const f of hooks.updateCombat ?? []) await f(c, { round: 2 });
+  eq(v.on, ['mfStunned'], 'a stunned crew shows from the round after');
+  c.round = 3;
+  for (const f of hooks.updateCombat ?? []) await f(c, { round: 3 });
+  eq(v.on, [], 'and clears when the stun runs out, with no change to the unit');
+  c.round = 2;
+  for (const f of hooks.updateCombat ?? []) await f(c, { round: 2 });
+  game.combat = null;
+  for (const f of hooks.deleteCombat ?? []) await f(c);
+  const { crewStunnedNow } = await import('../module/helpers/tw-combat.mjs');
+  eq(v.on.includes('mfStunned'), crewStunnedNow(v), 'and is checked again when the combat is deleted');
+}
+done('turn and phase');
