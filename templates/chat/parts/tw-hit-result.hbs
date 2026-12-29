@@ -17,7 +17,7 @@
     <span class="tw-cluster-hits">{{#if this.auto}}automatic{{else}}column {{this.size}}{{/if}}: <strong>{{this.hits}}</strong> hit</span>
   </div>
   {{/each}}
-  <div class="tw-hl-event">▸ {{hr.baFire.note}} · {{hr.baFire.total}} dmg</div>
+  <div class="tw-hl-event">▸ {{hr.baFire.note}}{{#unless hr.special}} · {{hr.baFire.total}} dmg{{/unless}}</div>
   {{/if}}
 
   {{#if hr.platoon}}
@@ -75,7 +75,6 @@
       {{#if this.crit}}<span class="tw-hl-crit">CRIT CHECK</span>{{/if}}
     </div>
     {{#each this.events}}<div class="tw-hl-event">▸ {{this}}</div>{{/each}}
-    {{#if this.destroyed}}<div class="tw-hl-destroyed">UNIT DESTROYED</div>{{/if}}
     {{#if this.overflow}}<div class="tw-hl-event">▸ {{this.overflow}} excess damage lost</div>{{/if}}
     {{/each}}
     {{#each hr.infantryLines}}<div class="tw-hl-event">▸ {{this}}</div>{{/each}}
@@ -90,6 +89,7 @@
     {{#if hr.destroyedByCrit}}<div class="tw-hl-destroyed">UNIT DESTROYED</div>{{/if}}
     {{#unless hr.applied}}<div class="tw-atk-dmg"><em>Couldn't apply automatically (no permission and no GM available) — apply the above to {{hr.targetName}} manually.</em></div>{{/unless}}
   {{else if hr.special}}
+    {{#unless hr.applied}}<div class="tw-atk-dmg"><em>Couldn't apply automatically (no permission and no GM available) — apply the above to {{hr.targetName}} manually.</em></div>{{/unless}}
   {{else}}
     <div class="tw-atk-dmg">
       <strong>{{hr.total}}</strong> damage{{#if hr.hasTarget}} to {{hr.targetName}}{{/if}} — resolve hit location manually{{#if hr.hasTarget}} (non-mech target){{/if}}.

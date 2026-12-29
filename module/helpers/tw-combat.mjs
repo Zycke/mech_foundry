@@ -16,8 +16,11 @@ import { AERO_HEX_M, GROUND_HEX_M, measureHexes, pixelsPerMeter } from "./tw-sca
 import { arcCheck, attackSide, tokenFacing, torsoTwist } from "./tw-facing.mjs";
 import { mapAttackTerrain, terrainRowBlock, unitElevation } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
-import { MECH_TRANSFER, locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
-import { activeBuildingTarget, activeShield, buildingTargetHit, shieldGroups, shieldMiss } from "./tw-shield.mjs";
+import { MECH_TRANSFER, locationGone, locationHasCase, mechWeaponLocation } from "./tw-mech-locations.mjs";
+import {
+  activeBuildingTarget, activeShield, beginUnsaved, buildingTargetHit, endUnsaved, setBuildingTarget, setShield, shieldGroups, shieldMiss, unitNow, writeUnit
+} from "./tw-shield.mjs";
+import { ammoMunition } from "./megamek-import.mjs";
 import { electronicWarfare } from "./tw-ecm.mjs";
 import { animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
@@ -31,14 +34,14 @@ import {
 } from "./tw-aero.mjs";
 import {
   apFiredThisTurn, attachment, baAttackHits, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, flushIntercepts,
-  infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, platoonAttackDamage,
+  infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage,
   platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
 import {
-  EXTERNAL_HEAT_CAP, MUNITIONS, amsUsedThisTurn, apCritMod, clusterRollTotal, externalHeat, fireModes, flamerHeat, guidanceLost, guidanceMods,
-  hasAnyAmmo, isMissileAttack, jams, lbxSize, modeToHit, munitionOf, munitionToHit, narcPods, readyAMS, shotsFor, taggedThisTurn,
-  tracksHeat, unjamTarget, weaponKind
+  EXTERNAL_HEAT_CAP, MUNITIONS, ammoField, ammoPools, amsUsedThisTurn, apCritMod, clusterRollTotal, externalHeat, fireModes, flamerHeat, guidanceLost, guidanceMods,
+  hasAnyAmmo, isMissileAttack, jams, lbxSize, modeToHit, munitionOf, munitionToHit, narcPods, readyAMS, shotsFor, shotsLeft, taggedThisTurn,
+  tracksHeat, weaponKind
 } from "./tw-weapons.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -156,9 +159,10 @@ export const REAR_ARMOR_KEY = { ct: 'ctRear', lt: 'ltRear', rt: 'rtRear' };
  * Apply a block of damage to in-memory mech state ({armor, structure}), starting
  * at a rolled location and transferring inward through destroyed locations.
  * Pure: mutates `state` only. Callers accumulate every damage group for an
- * attack and save once (see resolveDamageAgainst).
+ * attack and save once (see resolveDamageAgainst). `contain(loc)`: does CASE in
+ * that location vent what an explosion has left after destroying it?
  */
-export function applyMechDamageToState(state, startLoc, amount, { rear = false, internal = false, contain = false } = {}) {
+export function applyMechDamageToState(state, startLoc, amount, { rear = false, internal = false, contain = null } = {}) {
   const { armor, structure } = state;
   const events = [];
   const structureHits = [];
@@ -192,9 +196,9 @@ export function applyMechDamageToState(state, startLoc, amount, { rear = false, 
       events.push(`${MECH_LOC_LABEL[loc]} destroyed`);
     }
     // Structure is gone (destroyed now or already) and damage remains → transfer
-    // (unless CASE contains an explosion: the rest is vented).
+    // (unless CASE there contains an explosion: the rest is vented).
     if (loc === 'ct') { destroyed = true; loc = null; }
-    else if (contain) { vented = remaining; remaining = 0; loc = null; }
+    else if (contain?.(loc)) { vented = remaining; remaining = 0; loc = null; }
     else { loc = MECH_TRANSFER[loc]; useRear = false; }
   }
 
@@ -202,20 +206,6 @@ export function applyMechDamageToState(state, startLoc, amount, { rear = false, 
     destroyed, events, structureHits, vented,
     overflow: remaining > 0 && !destroyed ? remaining : 0
   };
-}
-
-/**
- * Apply a single block of damage to a mech actor and save it (directly, or via
- * the GM relay when this user doesn't own the target).
- */
-export async function applyMechDamage(target, startLoc, amount, opts = {}) {
-  const state = {
-    armor: foundry.utils.deepClone(target.system.armor || {}),
-    structure: foundry.utils.deepClone(target.system.structure || {})
-  };
-  const result = applyMechDamageToState(state, startLoc, amount, opts);
-  const applied = await writeDoc(target, { 'system.armor': state.armor, 'system.structure': state.structure });
-  return { ...result, applied };
 }
 
 /** Zero a location's armor + structure in memory (limb/head blown off). Returns true if the head. */
@@ -280,12 +270,13 @@ async function rollCritSlotIndex(count, rolls) {
 }
 
 /**
- * The warrior is killed (cockpit crit, head blown off, center torso destroyed by
- * an ammunition explosion). House rule: a *linked* character is knocked
+ * The warrior is killed (cockpit crit, head destroyed or blown off, center torso
+ * destroyed by an ammunition explosion). House rule: a *linked* character is knocked
  * unconscious instead; a sheet-only pilot is marked killed on the hit ladder.
  */
 function killWarrior(crew, state, cause) {
   state.destroyed = true;
+  state.warriorOut = true;
   if (crew.actorId) { state.pilotUnconscious = true; return `${cause} — pilot knocked unconscious`; }
   crew.hits = 6;
   crew.unconscious = true;
@@ -330,20 +321,35 @@ function applyMechCritSlotEffect(slot, systemHits, heatSinks, weapons, crew, sta
   }
 }
 
+/** The weapon an ammunition slot feeds: the slot's link, else the one whose Ammo Type appears in its name. */
+const slotWeapon = (slot, weapons) => (slot?.weaponId && weapons.find(x => x.id === slot.weaponId))
+  || weapons.find(x => usesAmmo(x) && slot?.name && slot.name.includes(String(x.ammoType).trim())) || null;
+
+/** What an ammunition slot's name says it holds: a special munition, 'cluster' (LB-X) or null (standard rounds). */
+const slotRounds = (slot) => ammoMunition(slot?.name) ?? (/cluster/i.test(slot?.name ?? '') ? 'cluster' : null);
+
 /**
- * An ammunition bin's explosion: the weapon it feeds (the slot's link, else the
- * weapon whose Ammo Type appears in the slot name), the shots in the bin (one
+ * An ammunition bin's explosion: the weapon it feeds, the shots in the bin (one
  * ton: Shots/Ton, or everything left if that's unset) and damage = shots ×
- * damage per shot (a full salvo for cluster weapons). Null if nothing matches.
+ * damage per shot (a full salvo for cluster weapons). `field` is the count the
+ * shots come from: the munition the slot names, else the standard rounds — or,
+ * when those are gone, rounds no other bin in `critSlots` is named for. Null if
+ * no weapon matches.
  */
-export function ammoExplosionDamage(slot, weapons) {
-  const w = (slot?.weaponId && weapons.find(x => x.id === slot.weaponId))
-    || weapons.find(x => usesAmmo(x) && slot?.name && slot.name.includes(String(x.ammoType).trim()));
+export function ammoExplosionDamage(slot, weapons, critSlots = null) {
+  const w = slotWeapon(slot, weapons);
   if (!w) return null;
-  const left = Math.max(0, num(w.ammo));
-  const shots = num(w.shotsPerTon) > 0 ? Math.min(left, num(w.shotsPerTon)) : left;
+  const pools = ammoPools(w), rounds = slotRounds(slot);
+  let pool = pools.find(p => p.key === rounds) ?? pools[0];
+  if (!pool.key && !pool.shots) {
+    const named = Object.values(critSlots ?? {}).flat().filter(x => x?.type === 'ammo' && x !== slot && slotWeapon(x, weapons) === w).map(slotRounds);
+    pool = pools.find(p => p.shots > 0 && !named.includes(p.key)) ?? pool;
+  }
+  // Precision and armor-piercing rounds come at half the shots a ton.
+  const perTon = ['precision', 'ap'].includes(pool.key) ? Math.floor(num(w.shotsPerTon) / 2) : num(w.shotsPerTon);
+  const shots = perTon > 0 ? Math.min(pool.shots, perTon) : pool.shots;
   const perShot = num(w.damage) * Math.max(1, num(w.clusterSize));
-  return { weapon: w, shots, perShot, damage: shots * perShot };
+  return { weapon: w, field: pool.field, shots, perShot, perTon, damage: shots * perShot };
 }
 
 /**
@@ -365,11 +371,15 @@ export function destroyLocationContents(loc, { critSlots, systemHits, heatSinks,
     // One sink, however many slots it fills (as for a critical hit).
     else if (slot.type === 'heatSink' && !(slot.name && slots.some(o => o !== slot && o?.hit && o.type === 'heatSink' && o.name === slot.name))) sinks++;
     else if (slot.type === 'ammo') {
-      const w = ammoExplosionDamage(slot, weapons)?.weapon;
+      const ex = ammoExplosionDamage(slot, weapons, critSlots), w = ex?.weapon;
       // Shots are pooled per weapon: this bin's share of what's left, at most a ton.
-      const bins = Object.values(critSlots).flat().filter(x => x?.type === 'ammo' && !x.hit && ammoExplosionDamage(x, weapons)?.weapon === w).length;
-      const shots = w ? Math.min(Math.ceil(Math.max(0, num(w.ammo)) / Math.max(1, bins)), num(w.shotsPerTon) || Infinity) : 0;
-      if (shots > 0) { w.ammo = num(w.ammo) - shots; lost.push(`${shots} shot${shots === 1 ? '' : 's'} of ${w.ammoType || w.name}`); }
+      const bins = Object.values(critSlots).flat().filter(x => {
+        if (x?.type !== 'ammo' || x.hit) return false;
+        const o = ammoExplosionDamage(x, weapons, critSlots);
+        return o?.weapon === w && o?.field === ex?.field;
+      }).length;
+      const shots = w ? Math.min(Math.ceil(Math.max(0, num(w[ex.field])) / Math.max(1, bins)), ex.perTon || Infinity) : 0;
+      if (shots > 0) { w[ex.field] = num(w[ex.field]) - shots; lost.push(`${shots} shot${shots === 1 ? '' : 's'} of ${w.ammoType || w.name}`); }
     } else if (slot.type === 'equipment' && slot.name && !lost.includes(slot.name)) lost.push(slot.name);
     slot.hit = true;
   }
@@ -519,6 +529,7 @@ function vehicleCritColumn(facing) {
  * the location table dictates. Mutates and saves the target once.
  */
 export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null } = {}) {
+  target = unitNow(target);
   const armor = foundry.utils.deepClone(target.system.armor || {});
   const structure = foundry.utils.deepClone(target.system.structure || { value: 0, max: 0 });
   const armorBefore = foundry.utils.deepClone(armor), structureBefore = num(structure.value);
@@ -578,7 +589,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     // hit costs 1 Cruising MP (tracked via motiveHits; Flank is re-derived).
     const rotorHit = flags.includes('R');
     const dealt = rotorHit ? Math.ceil(g / 10) : g;
-    if (rotorHit) crits.motiveHits = (Number(crits.motiveHits) || 0) + 1;
+    if (rotorHit && g0 > 0) crits.motiveHits = (Number(crits.motiveHits) || 0) + 1;
 
     // Damage: armor then single internal structure pool.
     let remaining = dealt, structureHit = false;
@@ -598,9 +609,9 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     // is an intentional house rule (confirmed by the user) beyond the vehicle
     // tables' footnotes -- do not remove it to "match the book".
     // Armor-piercing ammunition (a hit the armor stopped) and infernos (every
-    // missile) roll too, with their modifier (MegaMek).
+    // missile, wherever it lands) roll too, with their modifier (MegaMek).
     const tableCrit = flags.includes('C') || structureHit;
-    const special = specialCrit && !tableCrit && (specialCrit.always || dealt > 0);
+    const special = specialCrit && (specialCrit.always || (!tableCrit && dealt > 0));
     if (tableCrit || special) {
       const cRoll = await new Roll("2d6").evaluate();
       rolls.push(cRoll);
@@ -638,14 +649,14 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
   if (destroyed && (icache.riders.length || icache.swarmers.length)) await carrierDestroyed(target, icache, rolls, infantryLines);
   await flushIntercepts(icache);
-  const applied = await writeDoc(target, { 'system.armor': armor, 'system.structure': structure, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, 'system.weapons': weapons, 'system.elevation': ctx.elevation });
+  const applied = await writeUnit(target, { 'system.armor': armor, 'system.structure': structure, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, 'system.weapons': weapons, 'system.elevation': ctx.elevation });
 
   // Apply crew damage to a linked crew actor.
   const linked = target.system.crew?.actorId ? game.actors.get(target.system.crew.actorId) : null;
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
 
   return {
-    vehicle: true, applied, hasTarget: true, targetName: target.name,
+    vehicle: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name,
     groups, motives, critResults, destroyed, infantryLines,
     locChanges: [...facingChanges(armorBefore, armor, VEHICLE_FACING_LABEL), ...poolChange('Structure', structureBefore, structure.value)]
   };
@@ -653,7 +664,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
 /** Does the vehicle carry any (non-empty) ammunition? */
 function carriesAmmo(weapons) {
-  return weapons.some(w => usesAmmo(w) && num(w.ammo) > 0);
+  return weapons.some(w => usesAmmo(w) && ammoPools(w).some(p => p.shots > 0));
 }
 
 /**
@@ -719,14 +730,23 @@ function pickVehicleCrit(column, roll, c) {
   return { effect: 'No Critical Hit', note: 'every result in this column already taken' };
 }
 
-/** Stun the crew: no actions during the following turn(s); repeats extend it. */
+/** Is a recorded stun from this combat? (Records made before the combat was stored count as this one.) */
+const stunFromCombat = (conditions, combat) => !!conditions.stunned && num(conditions.stunnedThrough) > 0
+  && (!conditions.stunCombat || conditions.stunCombat === combat.id);
+
+/**
+ * Stun the crew: no actions during the following turn(s); repeats extend it.
+ * Outside a running combat there are no turns to lose, so nothing is recorded.
+ */
 function stunCrew(conditions) {
-  const round = game.combat?.started ? num(game.combat.round) : 0;
+  const combat = game.combat;
+  if (!combat?.started) return;
+  const round = num(combat.round);
+  const running = stunFromCombat(conditions, combat) && num(conditions.stunnedThrough) >= round;
+  conditions.stunFrom = running && conditions.stunFrom ? conditions.stunFrom : round;
+  conditions.stunnedThrough = Math.max(running ? num(conditions.stunnedThrough) : 0, round) + 1;
+  conditions.stunCombat = combat.id;
   conditions.stunned = true;
-  if (round) {
-    conditions.stunFrom = conditions.stunFrom && num(conditions.stunnedThrough) >= round ? conditions.stunFrom : round;
-    conditions.stunnedThrough = Math.max(num(conditions.stunnedThrough), round) + 1;
-  }
 }
 
 /**
@@ -756,12 +776,14 @@ export async function clearVehicleProblem(actor, { weaponId = null, jam = false 
   return true;
 }
 
-/** Is a vehicle's crew stunned right now (a turn after the one it was stunned in)? */
+/**
+ * Is a vehicle's crew stunned right now (a turn after the one it was stunned in)?
+ * The stun ends with those turns, and with the combat it happened in.
+ */
 export function crewStunnedNow(actor) {
-  const c = actor?.system?.conditions || {};
-  const round = game.combat?.started ? num(game.combat.round) : 0;
-  if (!c.stunned) return false;
-  if (!round || !c.stunnedThrough) return true;
+  const c = actor?.system?.conditions || {}, combat = game.combat;
+  if (!combat?.started || !stunFromCombat(c, combat)) return false;
+  const round = num(combat.round);
   return round > num(c.stunFrom) && round <= num(c.stunnedThrough);
 }
 
@@ -876,9 +898,11 @@ async function applyVehicleCrit(effect, c, rolls) {
       // structure, or with CASE into the rear armor (excess ignored) + Crew Stunned.
       let total = 0;
       for (const w of weapons) {
-        if (!usesAmmo(w) || num(w.ammo) <= 0) continue;
-        total += num(w.ammo) * num(w.damage) * Math.max(1, num(w.clusterSize));
-        w.ammo = 0;
+        if (!usesAmmo(w)) continue;
+        for (const p of ammoPools(w)) {
+          total += p.shots * num(w.damage) * Math.max(1, num(w.clusterSize));
+          if (p.shots > 0) w[p.field] = 0;
+        }
       }
       if (c.target.system.hasCASE) {
         if (armor.rear) armor.rear.value = Math.max(0, num(armor.rear.value) - total);
@@ -959,11 +983,12 @@ function applyAeroCrit(system, crits, conditions, crew, crewEvents) {
 
 /**
  * Resolve a full attack against an Aerospace Fighter or Small Craft: per damage
- * group roll hit location, apply damage to the struck facing's armor then to
- * Structural Integrity, and roll a system critical when the group's damage meets
- * the facing threshold or penetrates to SI. Mutates and saves the target once.
+ * group roll hit location, apply damage to the struck facing's armor, then half
+ * of what's left to Structural Integrity, and roll a system critical when the
+ * group's damage exceeds the facing threshold or penetrates to SI. Mutates and saves the target once.
  */
 export async function resolveAeroAttack(target, direction, groupSizes, rolls) {
+  target = unitNow(target);
   const armor = foundry.utils.deepClone(target.system.armor || {});
   const si = foundry.utils.deepClone(target.system.structuralIntegrity || { value: 0, max: 0 });
   const crits = foundry.utils.deepClone(target.system.crits || {});
@@ -992,11 +1017,13 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls) {
     let remaining = g, siHit = false;
     const threshold = Number(slot?.threshold) || 0;
     if (slot && slot.value > 0) { const a = Math.min(slot.value, remaining); slot.value -= a; remaining -= a; }
+    // Damage past the armor is halved, at least 1 (MegaMek TWDamageManager, per errata).
+    remaining = Math.round(remaining / 2);
     if (remaining > 0) { si.value = Math.max(0, (si.value || 0) - remaining); siHit = true; if (si.value <= 0) destroyed = true; }
     groups.push({ damage: g, facingLabel: AERO_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], siHit });
 
     // Threshold or SI-penetration critical on the indicated system.
-    if ((threshold > 0 && g >= threshold) || siHit) {
+    if ((threshold > 0 && g > threshold) || siHit) {
       applyAeroCrit(system, crits, conditions, crew, crewEvents);
       critResults.push({ facingLabel: AERO_FACING_LABEL[facing] || facing, system });
     }
@@ -1021,14 +1048,14 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls) {
   }
   if (!linked && crew.unconscious) conditions.outOfControl = true;
 
-  const applied = await writeDoc(target, {
+  const applied = await writeUnit(target, {
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew,
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
 
   return {
-    aero: true, applied, hasTarget: true, targetName: target.name, groups, critResults, destroyed, warriorLines,
+    aero: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name, groups, critResults, destroyed, warriorLines,
     psrReasons: destroyed ? [] : controlReasons.map(r => r.label), controlRoll: true,
     locChanges: [...facingChanges(armorBefore, armor, AERO_FACING_LABEL), ...poolChange('SI', siBefore, si.value)]
   };
@@ -1175,7 +1202,7 @@ export async function resolveMechHeat(actor, preset = null) {
       if (locationGone(actor, loc)) continue; // ammunition lost with its location
       (slots || []).forEach((slot, index) => {
         if (slot?.type !== 'ammo' || slot.hit) return;
-        const ex = ammoExplosionDamage(slot, sys.weapons || []);
+        const ex = ammoExplosionDamage(slot, sys.weapons || [], sys.critSlots);
         if (ex?.damage > 0) bins.push({ loc, index, damage: ex.damage, name: slot.name });
       });
     }
@@ -1240,6 +1267,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
   forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null
 } = {}) {
+  targetActor = unitNow(targetActor);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
   if (!targetActor && activeBuildingTarget()) return buildingTargetHit(groupSizes);
   const tt = targetActor?.type;
@@ -1275,7 +1303,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     const newCrits = [];   // actuator crits this attack (leg ones trigger PSRs)
     let headHits = 0;      // every hit on the head injures the warrior
     const explosions = []; // struck ammunition bins, exploded after the crits: { loc, slot }
-    const explosionLines = [];
+    const explosionLines = [], warriorLines = [];
     let explosionCount = 0;
     let totalDamage = groupSizes.reduce((a, b) => a + b, 0);
     const ensureSlots = (loc) => {
@@ -1349,6 +1377,9 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       for (const k of Object.keys(MECH_LOC_LABEL)) {
         if (!gone(k) || lostLocs.has(k)) continue;
         lostLocs.add(k);
+        // Head or center torso gone: the 'Mech is destroyed, and with the head its warrior.
+        if (k === 'head' || k === 'ct') state.destroyed = true;
+        if (k === 'head' && !state.warriorOut) warriorLines.push(killWarrior(crew, state, 'Head destroyed'));
         const { lost, engine } = destroyLocationContents(k, { critSlots, systemHits, heatSinks, weapons });
         if (lost.length) deathNotes.push(`Lost with the ${MECH_LOC_LABEL[k]}: ${lost.join(', ')}`);
         if (engine) {
@@ -1424,20 +1455,21 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     }
 
     // Ammunition explosions: the bin's shots × damage per shot, straight into the
-    // location's internal structure, transferring onward unless CASE contains it.
+    // location's internal structure, transferring onward until CASE in one of the
+    // locations it destroys contains it.
     // Their structure damage can cause further criticals (and further explosions).
     let guard = 0;
     while (explosions.length && guard++ < 20) {
       const { loc, slot } = explosions.shift();
-      const ex = ammoExplosionDamage(slot, weapons);
+      const ex = ammoExplosionDamage(slot, weapons, critSlots);
       const where = MECH_LOC_LABEL[loc] || loc;
       if (!ex) { explosionLines.push(`${slot.name || 'Ammunition'} (${where}): not linked to a weapon — resolve the explosion manually`); continue; }
       if (ex.damage <= 0) { explosionLines.push(`${slot.name || 'Ammunition'} (${where}): bin empty — no explosion`); continue; }
-      ex.weapon.ammo = Math.max(0, num(ex.weapon.ammo) - ex.shots);
+      ex.weapon[ex.field] = Math.max(0, num(ex.weapon[ex.field]) - ex.shots);
       explosionCount++;
       totalDamage += ex.damage;
-      const contained = (critSlots[loc] || []).some(x => x.type === 'case');
-      const res = applyMechDamageToState(dmgState, loc, ex.damage, { internal: true, contain: contained });
+      const contain = (l) => locationHasCase({ critSlots, caseLocations: targetActor.system.caseLocations }, l);
+      const res = applyMechDamageToState(dmgState, loc, ex.damage, { internal: true, contain });
       explosionLines.push(`AMMUNITION EXPLOSION — ${slot.name || ex.weapon.ammoType} (${where}): ${ex.shots} shot${ex.shots === 1 ? '' : 's'} × ${ex.perShot} = ${ex.damage} internal damage`);
       for (const ev of res.events) explosionLines.push(ev);
       if (res.vented) explosionLines.push(`CASE vents the remaining ${res.vented}`);
@@ -1454,7 +1486,6 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     // pilot takes the matching A Time of War damage after the save.
     const linkedPilot = crew.actorId ? game.actors.get(crew.actorId) : null;
     const crewEvents = [];
-    const warriorLines = [];
     for (let i = 0; i < headHits; i++) {
       warriorLines.push(...await warriorDamage(crew, 1, { linked: !!linkedPilot, rolls, source: 'head hit' }));
       if (linkedPilot) crewEvents.push(CREW_DAMAGE.pilotHit);
@@ -1466,7 +1497,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
 
     // Piloting Skill Rolls this damage forces (queued on the target, rolled from its sheet).
     let psr = { updates: {}, reasons: [] };
-    if (!noPSR && !state.destroyed) {
+    if (!noPSR && !state.destroyed && !gone('ct') && !gone('head')) {
       psr = damagePSRUpdate(targetActor, { structure: dmgState.structure, systemHits }, newCrits, totalDamage, extraPSR);
     }
 
@@ -1477,7 +1508,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       if (state.destroyed || gone('ct') || gone('head') || num(systemHits.engine) >= 3) await carrierDestroyed(targetActor, icache, rolls, infantryLines);
     }
     await flushIntercepts(icache);
-    const applied = await writeDoc(targetActor, {
+    const applied = await writeUnit(targetActor, {
       'system.armor': dmgState.armor, 'system.structure': dmgState.structure,
       'system.critSlots': critSlots, 'system.systemHits': systemHits,
       'system.heatSinks': heatSinks, 'system.weapons': weapons, 'system.pilot': crew,
@@ -1501,7 +1532,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       explosionLines: [...explosionLines, ...deathNotes], pilotNote,
       warriorLines, psrReasons: psr.reasons.map(r => r.label), infantryLines,
       locChanges: mechLocChanges(armorBefore, structureBefore, dmgState),
-      applied, hasTarget: true, targetName: targetActor.name
+      applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
     return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit });
@@ -1510,7 +1541,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   }
   return {
     isMech: false, groups: groupSizes.map(g => ({ damage: g })),
-    applied: false, hasTarget: !!targetActor, targetName: targetActor?.name || targetName
+    applied: false, hasTarget: !!targetActor, targetId: targetActor?.uuid, targetName: targetActor?.name || targetName
   };
 }
 
@@ -1603,6 +1634,7 @@ export function targetBlock(actor, targetActor) {
 /** Shots between a swarming unit and the battle armor riding its target ignore target movement and terrain. */
 const closeQuarters = (actor, targetActor) => !!attachment(actor) && !!attachment(targetActor);
 const CLOSE_QUARTERS_DROP = ['targetMove', 'targetSkid'];
+const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'none', partialCover: false };
 
 /** The weapons a unit attacks with (a conventional platoon has a single platoon attack). */
 export function unitWeapons(actor) {
@@ -1720,6 +1752,17 @@ function autoSumFor(r, mode) {
 }
 
 /**
+ * The token a unit acts from: its only one on the scene, or the selected one
+ * when several share the actor. `ambiguous`: several, and not exactly one selected.
+ */
+export function actorToken(actor) {
+  const tokens = actor?.getActiveTokens?.() ?? [];
+  const selected = tokens.filter(t => t.controlled);
+  const token = selected.length === 1 ? selected[0] : tokens[0] ?? null;
+  return { token, ambiguous: tokens.length > 1 && selected.length !== 1 };
+}
+
+/**
  * To-hit preview for every weapon against the user's current target, for the
  * weapon rows on the sheet: { weaponId: {text, title, oor} }. Terrain comes
  * from the map's terrain regions when the scene has them (else open ground).
@@ -1728,12 +1771,15 @@ export function weaponToHitPreview(actor) {
   const target = [...(game.user?.targets ?? [])][0] || null;
   const targetActor = target?.actor || null;
   if (!targetActor || targetActor === actor || targetBlock(actor, targetActor)) return {};
-  const attackerToken = actor.getActiveTokens?.()[0] || null;
+  const { token: attackerToken, ambiguous } = actorToken(actor);
+  if (ambiguous) return {}; // which token's range?
   const mode = attackMode(actor, targetActor);
+  const close = closeQuarters(actor, targetActor);
   const range = attackerToken ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
-    .filter(m => !(closeQuarters(actor, targetActor) && CLOSE_QUARTERS_DROP.includes(m.key)));
+    .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
   const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
+  if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   const ew = mode === 'ground' && attackerToken?.center && target?.center && !isInfantry(actor) ? electronicWarfare(attackerToken, target) : null;
   const mapMods = map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
@@ -1741,13 +1787,17 @@ export function weaponToHitPreview(actor) {
   const facing = facingContext(actor, attackerToken, target, targetActor);
   for (const w of unitWeapons(actor)) {
     const row = weaponPreviewRow(actor, w, targetActor, mode);
-    const p = previewTN(v, row);
+    // The ammunition the fire dialog starts with (armor-piercing rounds: +1 …).
+    const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
+    const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared }, targetActor)].filter(m => m.value);
+    const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
     const blocked = terrainRowBlock(map, actor, w);
     if (blocked) { out[w.id] = { text: map.line.blocked ? 'LOS' : 'N/A', oor: true, title: `Can't fire at ${target.name}: ${blocked}` }; continue; }
     const parts = [`Gunnery ${v.gunnery}`, ...shared.map(m => `${m.label} ${m.value >= 0 ? '+' : ''}${m.value}`)];
     if (row.fixed) parts.push(`Weapon mods +${row.fixed}`);
+    for (const m of roundMods) parts.push(`${m.label} ${m.value > 0 ? '+' : ''}${m.value}`);
     for (const m of mapMods) parts.push(`${m.label} +${m.value}`);
     if (mode === 'a2g') parts.push('air-to-ground: pick strafe / strike / bomb in the fire dialog');
     if (mode === 'aero') parts.push('angle of attack added in the fire dialog');
@@ -1841,7 +1891,8 @@ export async function fireWeapons(actor, preselect = []) {
 
   const gunnery = gunneryFor(actor);
   const heatMod = heatToHitMod(actor);
-  const attackerToken = actor.getActiveTokens?.()[0] || null;
+  const { token: attackerToken, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
   let target = [...(game.user?.targets ?? [])][0] || null;
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
   if (!target && attackerToken) {
@@ -1856,8 +1907,9 @@ export async function fireWeapons(actor, preselect = []) {
   if (tb) { ui.notifications.warn(tb); return; }
   const mode = attackMode(actor, targetActor);
   const autoDist = attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  const close = closeQuarters(actor, targetActor);
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
-    .filter(m => !(closeQuarters(actor, targetActor) && CLOSE_QUARTERS_DROP.includes(m.key)));
+    .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
   // A building is an immobile target (−4); adjacent or from inside, every shot hits.
   if (building && !building.autoHit) shared.push({ key: 'immobileBuilding', label: 'Building (immobile target)', value: -4 });
   const rows = ready.map(w => weaponPreviewRow(actor, w, targetActor, mode));
@@ -1873,6 +1925,7 @@ export async function fireWeapons(actor, preselect = []) {
   // Terrain from the map's terrain regions (ground attacks): woods / smoke
   // between, what the target stands in, water cover, line of sight.
   const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
+  if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   if (map && building) {
     // The target is the building's nearest wall: drop what it "stands in"; say what it is.
     map.summary = map.summary.filter(x => !/^target (in|inside) |^both inside/.test(x));
@@ -1905,13 +1958,14 @@ export async function fireWeapons(actor, preselect = []) {
     const t = terrainRowBlock(map, actor, w);
     return t ? `Can't fire: ${t}` : '';
   };
+  const tnCell = (p) => p.oor ? 'OOR' : building?.autoHit ? 'auto <span class="tw-hint">hits</span>' : `${p.tn}+ <span class="tw-hint">${p.chance}%</span>`;
   const weaponRows = ready.map((w, i) => {
     const p = previewTN(v0, rows[i]);
     const r = rows[i];
     const ranges = mode === 'aero' ? `${r.capital ? 'capital, ' : ''}to ${r.maxB}` : `${r.min ? `Min ${r.min} · ` : ''}${r.s}/${r.m}/${r.l}${r.e ? `/${r.e}` : ''}`;
     const modes = fireModes(w, targetActor);
     const modeCell = modes.length ? `<select name="m_${w.id}">${modes.map(m => `<option value="${m.value}">${esc(m.label)}</option>`).join('')}</select>` : '';
-    const special = Object.entries(MUNITIONS).filter(([k, m]) => m.applies(w) && w[m.field] !== undefined && String(w[m.field]).trim() !== '').map(([, m]) => ` + ${num(w[m.field])} ${m.short}`).join('');
+    const special = Object.entries(MUNITIONS).filter(([, m]) => m.applies(w) && w[m.field] !== undefined && String(w[m.field]).trim() !== '').map(([, m]) => ` + ${num(w[m.field])} ${m.short}`).join('');
     const ammoText = usesAmmo(w) ? ` · ${num(w.ammo)} rds${w.clusterAmmo !== undefined && w.clusterAmmo !== '' ? ` + ${num(w.clusterAmmo)} cluster` : ''}${special}` : '';
     const why = rowBlock(w);
     return `<tr${why ? ' class="tw-fw-oa"' : ''}>
@@ -1919,7 +1973,7 @@ export async function fireWeapons(actor, preselect = []) {
         <td class="tw-fw-name">${esc(w.name || 'Weapon')}<span class="tw-hint">${esc(w.location || w.arc || '')} · ${ranges}${ammoText}</span>${why ? `<span class="tw-hint tw-fw-arc">${esc(why)} — check to fire anyway</span>` : ''}</td>
         <td class="tw-fw-mode">${modeCell}</td>
         <td class="tw-fw-heat">${num(w.heat) ? `${num(w.heat)}H` : ''}</td>
-        <td class="tw-fw-tn" data-wid="${w.id}">${p.oor ? 'OOR' : `${p.tn}+ <span class="tw-hint">${p.chance}%</span>`}</td>
+        <td class="tw-fw-tn" data-wid="${w.id}">${tnCell(p)}</td>
       </tr>`;
   }).join('');
 
@@ -1998,7 +2052,7 @@ export async function fireWeapons(actor, preselect = []) {
         const cell = form.querySelector(`.tw-fw-tn[data-wid="${row.id}"]`);
         if (!cell) return;
         const p = previewTN({ ...v, other: v.other + modeToHit(ready[i], r.modes[row.id]) + munitionMods(ready[i], r.modes[row.id], r, targetActor).reduce((t, m) => t + m.value, 0) }, row);
-        cell.innerHTML = p.oor ? 'OOR' : `${p.tn}+ <span class="tw-hint">${p.chance}%</span>`;
+        cell.innerHTML = tnCell(p);
       });
       const heat = ready.filter(w => r.ids.includes(w.id)).reduce((t, w) => t + num(w.heat) * shotsFor(w, r.modes[w.id]), 0);
       const hs = form.querySelector('.tw-fire-heatsum');
@@ -2026,23 +2080,40 @@ export async function fireWeapons(actor, preselect = []) {
   const rolls = [];
   const shots = [];
   const fired = []; // { weapon, shot } for the animations (tw-animate.mjs)
-  beginRecording();
-  // A target inside a building is shielded by it (ground attacks).
-  if (mode === 'ground') beginShield(targetActor, target, actor, attackerToken);
-  if (building) beginBuildingTarget(target);
-  for (const id of ids) {
-    const weapon = all.find(w => w.id === id);
-    if (!weapon || weaponBlock(actor, weapon)) continue;
-    const shot = await resolveWeaponShot(actor, weapon, target, result, rolls);
-    const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
-    if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
-    else if (terrainRowBlock(map, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(map, actor, weapon)} — allowed by the firing player / GM.`);
-    shots.push(shot);
-    fired.push({ weapon, shot });
+  let shielded = null, hitBuilding = null, recorded = {};
+  beginUnsaved(beginRecording());
+  try {
+    // A target inside a building is shielded by it (ground attacks).
+    if (mode === 'ground') beginShield(targetActor, target, actor, attackerToken);
+    if (building) beginBuildingTarget(target);
+    for (const id of ids) {
+      const weapon = all.find(w => w.id === id);
+      if (!weapon || weaponBlock(actor, weapon)) continue;
+      const fmode = result.modes?.[id] ?? fireModes(weapon, targetActor)[0]?.value ?? '';
+      const now = unitWeapons(actor).find(w => w.id === id) ?? weapon; // its ammunition may have changed since the dialog opened
+      if (weaponTracksAmmo(actor, now) && !shotsLeft(now, fmode)) { ui.notifications.warn(`${weapon.name || 'Weapon'} has none of that ammunition left.`); continue; }
+      let shot;
+      try { shot = await resolveWeaponShot(actor, weapon, target, result, rolls); }
+      catch (e) {
+        // The other weapons' results (and their Undo) still get their card.
+        console.error(`mech-foundry | Resolving ${weapon.name} failed`, e);
+        ui.notifications.error(`${weapon.name || 'Weapon'} couldn't be resolved: ${e.message}`);
+        continue;
+      }
+      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
+      if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
+      else if (terrainRowBlock(map, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(map, actor, weapon)} — allowed by the firing player / GM.`);
+      shots.push(shot);
+      fired.push({ weapon, shot });
+    }
+    shielded = await endShield();
+    hitBuilding = building ? await endBuildingTarget(rolls) : null;
+  } finally {
+    setShield(null);
+    setBuildingTarget(null);
+    endUnsaved();
+    recorded = endRecording();
   }
-  const shielded = await endShield();
-  const hitBuilding = building ? await endBuildingTarget(rolls) : null;
-  const recorded = endRecording();
   if (!shots.length) return;
   // Weapon-fire animations (Sequencer path per weapon, else Automated Animations by name); visual only.
   await animateVolley(attackerToken, target, fired);
@@ -2081,7 +2152,7 @@ export async function fireWeapons(actor, preselect = []) {
  */
 async function resolveWeaponShot(actor, weapon, target, result, rolls) {
   const targetName = target?.name || '';
-  const targetActor = target?.actor || null;
+  const targetActor = unitNow(target?.actor) || null;
   const mode = result.mode || attackMode(actor, targetActor);
   const baAttacker = isBattleArmor(actor);
   // How this weapon fires (Ultra / Rotary rate, LB-X ammunition, flamer mode).
@@ -2142,8 +2213,7 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
     const w = weapons.find(x => x.id === weapon.id);
     if (w && shots > 0 && weaponTracksAmmo(actor, weapon)) {
       // LB-X cluster rounds and special munitions come from their own counts when the sheet tracks them.
-      const field = munition ? MUNITIONS[munition].field
-        : kind === 'lbx' && fmode === 'cluster' && w.clusterAmmo !== undefined && w.clusterAmmo !== '' ? 'clusterAmmo' : 'ammo';
+      const field = ammoField(w, fmode);
       const before = num(w[field]);
       shots = Math.max(1, Math.min(shots, before));
       w[field] = Math.max(0, before - shots);
@@ -2176,19 +2246,22 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
   // Narc / TAG: no damage — a pod attaches, or the target is designated this turn.
   if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
     const key = currentTurnKey();
-    if (kind === 'narc') await writeDoc(targetActor, { 'flags.mech-foundry.narc': [...narcPods(targetActor), { by: actor.name, weapon: weapon.name }] });
-    else if (key) await writeDoc(targetActor, { 'flags.mech-foundry.tagged': { key, by: actor.name } });
-    hitResult = { special: kind, hasTarget: true, targetName, applied: true, groups: [],
+    let applied = true;
+    if (kind === 'narc') applied = await writeUnit(targetActor, { 'flags.mech-foundry.narc': [...narcPods(targetActor), { by: actor.name, weapon: weapon.name }] });
+    else if (key) applied = await writeUnit(targetActor, { 'flags.mech-foundry.tagged': { key, by: actor.name } });
+    hitResult = { special: kind, hasTarget: true, targetName, applied, groups: [],
       note: kind === 'narc' ? `A Narc pod attaches to ${targetName}: Narc-capable missiles get +2 on the cluster roll against it.` : `${targetName} is TAG-designated this turn (semi-guided / homing munitions).` };
   } else if (hit && kind === 'flamer' && fmode === 'heat' && tracksHeat(targetActor)) {
-    // Flamer in heat mode: heat instead of damage (15 external heat a turn at most).
+    // Flamer in heat mode: heat instead of damage (15 external heat a turn at
+    // most), from each battle armor trooper that hits.
     const key = currentTurnKey();
-    const heat = flamerHeat(weapon);
+    const ba = baAttacker ? await baAttackHits(actor, weapon, rolls, clusterHits) : null;
+    const heat = flamerHeat(weapon) * (ba ? ba.hits : 1);
     const before = externalHeat(targetActor, key);
     const after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
     // In combat it waits for the target's heat phase; outside combat it's noted for the table.
-    if (key) await writeDoc(targetActor, { 'flags.mech-foundry.externalHeat': { key, value: after } });
-    hitResult = { special: 'heat', heat, hasTarget: true, targetName, applied: true, groups: [],
+    const applied = key ? await writeUnit(targetActor, { 'flags.mech-foundry.externalHeat': { key, value: after } }) : true;
+    hitResult = { special: 'heat', heat, ...(ba ? { baFire: ba } : {}), hasTarget: true, targetName, applied, groups: [],
       note: key ? `+${heat} heat to ${targetName} in its heat phase (${after} external heat this turn${after < before + heat ? ', capped at 15' : ''}).`
         : `+${heat} heat to ${targetName} — no combat running: add it to its heat by hand.` };
   } else if (hit && munition === 'inferno') {
@@ -2237,8 +2310,8 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
     const noun = autoShots ? 'shots' : pellets ? 'pellets' : 'missiles';
     if (size > 0 && (autoShots || pellets || clusterSize > 0)) {
       // Cluster-roll modifiers: Artemis / Narc guidance, then the target's AMS.
-      const cMods = guidanceMods(weapon, targetActor, result.ew);
-      const lost = guidanceLost(weapon, targetActor, result.ew);
+      const cMods = guidanceMods(weapon, targetActor, result.ew, munition);
+      const lost = guidanceLost(weapon, targetActor, result.ew, munition);
       if (lost) notes.push(lost);
       let ams = null;
       if (isMissileAttack(weapon) && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
@@ -2267,7 +2340,8 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
   }
 
   // A miss from next to a unit inside a building hits the building (TW p. 171).
-  if (!hit && rb.inRange && !jammed && result.missIntoBuilding && perHit > 0 && activeShield()) {
+  // (A Streak without a lock never fired.)
+  if (!hit && rb.inRange && !jammed && !weapon.streak && result.missIntoBuilding && perHit > 0 && activeShield()) {
     // Inferno missiles do 2 to a building each.
     const each = munition === 'inferno' ? 2 : perHit;
     let dmg = each * Math.max(1, shotsFor(weapon, fmode));
@@ -2283,7 +2357,7 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
     weaponName: weapon.name || 'Weapon',
     location: weapon.location || weapon.arc || '',
     targetName, mods, baseMods, weaponMods: ownMods, baseTN, tn, dice, rollTotal: roll.total,
-    hit, margin: Math.abs(margin), outOfRange: !rb.inRange, jammed, fireMode: fmodeLabel(weapon, fmode, targetActor),
+    hit, automatic: autoHit && hit, margin: Math.abs(margin), outOfRange: !rb.inRange, jammed, fireMode: fmodeLabel(weapon, fmode, targetActor),
     damage: perHit, heat: rb.inRange ? num(weapon.heat) * shots : 0, ammoLine, ammoLeft, hitResult, notes
   };
 }
@@ -2292,6 +2366,7 @@ async function resolveWeaponShot(actor, weapon, target, result, rolls) {
 function fmodeLabel(weapon, fmode, targetActor) {
   const m = munitionOf(weapon, fmode);
   if (m) return MUNITIONS[m].label;
+  if (weaponKind(weapon) === 'lbx') return fmode === 'cluster' ? 'Cluster (−1)' : '';
   const modes = fireModes(weapon, targetActor);
   return modes.length > 1 && fmode !== modes[0].value && fmode !== 'std' ? (modes.find(m => m.value === fmode)?.label ?? '').replace(/\s*\(\d+\)$/, '') : '';
 }
@@ -2304,31 +2379,36 @@ function munitionMods(weapon, fmode, result, targetActor) {
 
 /**
  * Inferno SRMs hit (MegaMek deliverInfernoMissiles): the cluster roll gives the
- * missiles (all of them against conventional infantry or an automatic hit); no
- * damage — heat to a 'Mech or fighter, critical rolls at −2 on a vehicle,
+ * missiles (all of them against conventional infantry or an automatic hit), a
+ * battle armor unit's troopers all firing theirs; no damage — heat to a 'Mech or fighter, critical rolls at −2 on a vehicle,
  * 1 damage per 3 missiles to battle armor, 3 troopers per missile, 2 damage per
  * missile to a building.
  */
 async function infernoHit(actor, weapon, target, result, rolls, notes) {
-  const targetActor = target?.actor || null;
+  const targetActor = unitNow(target?.actor) || null;
   const targetName = target?.name || '';
-  const size = num(weapon.clusterSize) || 1;
-  const cMods = guidanceMods(weapon, targetActor, result.ew);
-  const lost = guidanceLost(weapon, targetActor, result.ew);
-  if (lost) notes.push(lost);
+  const troopers = isBattleArmor(actor) ? liveTroopers(actor) : 1;
+  const size = (num(weapon.clusterSize) || 1) * troopers;
+  if (troopers > 1) notes.push(`${troopers} troopers × ${num(weapon.clusterSize) || 1} = ${size} missiles.`);
+  const cMods = [];
   let ams = null;
   if ((ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
-  let missiles, cRoll = null;
-  if (result.building?.autoHit || targetActor?.type === 'infantry') missiles = size;
-  else {
-    cRoll = await new Roll("2d6").evaluate();
-    rolls.push(cRoll);
-    missiles = clusterHits(size, clusterRollTotal(cRoll.total, cMods));
+  let missiles = size;
+  const cRolls = [];
+  if (!result.building?.autoHit && targetActor?.type !== 'infantry') {
+    // More than 30 missiles (a battle armor volley) roll on more than one column.
+    missiles = 0;
+    for (const column of missileColumns(size)) {
+      const cr = await new Roll("2d6").evaluate();
+      rolls.push(cr);
+      cRolls.push(cr);
+      missiles += clusterHits(column, clusterRollTotal(cr.total, cMods));
+    }
   }
   if (ams) await spendAMS(targetActor, ams, notes);
   const clusterInfo = { size, missiles, perHit: 0, total: 0, noun: 'inferno missiles', streak: false, mods: cMods,
-    rollTotal: cRoll?.total ?? null, modifiedTotal: cRoll ? clusterRollTotal(cRoll.total, cMods) : null,
-    dice: cRoll?.dice[0]?.results?.map(r => r.result) ?? [] };
+    rollTotal: cRolls.map(r => r.total).join(' / ') || null, modifiedTotal: cRolls.map(r => clusterRollTotal(r.total, cMods)).join(' / ') || null,
+    dice: cRolls.flatMap(r => r.dice[0]?.results?.map(x => x.result) ?? []) };
   const base = { cluster: true, clusterInfo, total: 0, hasTarget: !!targetActor, targetName, applied: true, groups: [] };
   // A building: 2 per missile.
   if (!targetActor) {
@@ -2352,8 +2432,8 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
     const key = currentTurnKey();
     const before = externalHeat(targetActor, key);
     const after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
-    if (key && heat > 0) await writeDoc(targetActor, { 'flags.mech-foundry.externalHeat': { key, value: after } });
-    return { ...base, special: 'heat', heat,
+    const applied = key && heat > 0 ? await writeUnit(targetActor, { 'flags.mech-foundry.externalHeat': { key, value: after } }) : true;
+    return { ...base, special: 'heat', heat, applied,
       note: !heat ? `No inferno missiles reach ${targetName}.` : key ? `Infernos: +${heat} heat to ${targetName} in its heat phase (${after} external heat this turn${after < before + heat ? ', capped at 15' : ''}).`
         : `Infernos: +${heat} heat to ${targetName} — no combat running: add it to its heat by hand.` };
   }
@@ -2397,7 +2477,7 @@ async function spendAMS(targetActor, ams, notes) {
       upd['flags.mech-foundry.fired'] = { key, list: [...list, { id: ams.id, heat: num(ams.heat) }] };
     }
   }
-  await writeDoc(targetActor, upd);
+  await writeUnit(targetActor, upd);
   notes.push(`${targetActor.name}'s ${ams.name} engages: −4 on the cluster roll${upd['system.weapons'] ? ', 1 shot spent' : ''}${num(ams.heat) && tracksHeat(targetActor) ? `, +${num(ams.heat)} heat` : ''}.`);
 }
 
@@ -2436,7 +2516,8 @@ async function platoonHitFrom(actor, weapon, target, clear, rolls) {
 /**
  * Fire an area attack centred on the targeted (or selected) token: prompt for
  * damage / radius, drop a circular Scene Region for the blast, and apply damage
- * to every unit whose token centre falls inside it. GM tool.
+ * to every unit whose token centre falls inside it. GM tool. The card can undo
+ * the damage and remove the region (tw-chat.mjs).
  */
 export async function areaAttack() {
   const anchor = [...(game.user?.targets ?? [])][0] || canvas.tokens?.controlled?.[0];
@@ -2468,6 +2549,7 @@ export async function areaAttack() {
     const created = await canvas.scene.createEmbeddedDocuments("Region", [{
       name: `Blast (${r.damage})`,
       color: "#f2a53a",
+      flags: { 'mech-foundry': { blast: true } },
       shapes: [{ type: "circle", x: cx, y: cy, radius: radiusPx, hole: false }]
     }]);
     region = created?.[0] ?? null;
@@ -2479,21 +2561,28 @@ export async function areaAttack() {
 
   const rolls = [];
   const lines = [];
-  for (const t of affected) {
-    const groupSizes = [];
-    if (r.cluster > 0) {
-      const cRoll = await new Roll("2d6").evaluate(); rolls.push(cRoll);
-      let tot = clusterHits(r.cluster, cRoll.total) * r.damage;
-      while (tot > 0) { groupSizes.push(Math.min(5, tot)); tot -= 5; }
-    } else groupSizes.push(r.damage);
-    const frag = await resolveDamageAgainst(t.actor, 'front', groupSizes, rolls, t.name, { areaEffect: true });
-    lines.push({ name: t.name, destroyed: !!(frag.destroyed || frag.destroyedByCrit), applied: frag.applied });
+  let recorded = {};
+  beginUnsaved(beginRecording());
+  try {
+    for (const t of affected) {
+      const groupSizes = [];
+      if (r.cluster > 0) {
+        const cRoll = await new Roll("2d6").evaluate(); rolls.push(cRoll);
+        groupSizes.push(...groupDamage(clusterHits(r.cluster, cRoll.total) * r.damage));
+      } else groupSizes.push(r.damage);
+      const frag = await resolveDamageAgainst(t.actor, 'front', groupSizes, rolls, t.name, { areaEffect: true });
+      lines.push({ name: t.name, destroyed: !!(frag.destroyed || frag.destroyedByCrit), applied: frag.applied });
+    }
+  } finally {
+    endUnsaved();
+    recorded = endRecording();
   }
 
   const body = lines.length
     ? lines.map(l => `<div class="tw-hl-event">▸ ${foundry.utils.escapeHTML?.(l.name) ?? l.name}: hit${l.destroyed ? ' — DESTROYED' : ''}${l.applied ? '' : ' (apply manually)'}</div>`).join('')
     : '<div class="tw-atk-dmg">No units in the blast.</div>';
   await ChatMessage.create({
+    flags: { 'mech-foundry': { ...recorded, ...(region ? { blast: region.uuid } : {}) } },
     speaker: ChatMessage.getSpeaker(),
     flavor: "Area Attack",
     content: `<div class="mech-foundry tw-attack-card"><header class="tw-atk-head"><i class="fas fa-burst"></i> Area Attack — ${r.damage} dmg, radius ${r.radius}</header>${body}</div>`,

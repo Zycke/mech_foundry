@@ -2,9 +2,10 @@ import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
 import {
   SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, GROUND_SUPPLY_FIELDS,
-  cargoCapacity, cargoUsed, blankCargoSupplies,
-  canFitBoxAtShip, freeCubicles
+  cargoCapacity, cargoUsed, cargoLimit, cargoTransferPlan, blankCargoSupplies,
+  canFitBoxAtShip, freeCubicles, unitDamageStatus
 } from '../helpers/cargo.mjs';
+import { changeCBills, deleteLedgerEntry, inTurn, transferCargo } from '../helpers/shared-writes.mjs';
 
 /* -------------------------------------------- */
 /*  Constants                                    */
@@ -72,34 +73,29 @@ const LOCATION_ACTOR_TYPES = {
   installation: 'Installation'
 };
 
-/** Each troop type's matching combat vehicle actor type (null = no vehicle). */
-const TROOP_VEHICLE = {
-  infantry: 'battle_armor',
-  aeroPilots: 'aerospace_fighter',
-  mechPilots: 'mech',
-  vehicleCrew: 'ground_vehicle',
-  installationCrew: null
-};
-
 const UNIT_ACTOR_TYPE_LABELS = {
   mech: 'Mech',
   ground_vehicle: 'Ground Vehicle',
   aerospace_fighter: 'Aerospace Fighter',
-  battle_armor: 'Battle Armor'
+  battle_armor: 'Battle Armor',
+  infantry: 'Infantry'
 };
 
 /**
  * MTOE block types. Each unit block is ONE type, which fixes its embarked crew
- * type and its matching combat-vehicle actor type. Infantry blocks also carry a
+ * type and its matching combat-vehicle actor types. Infantry blocks also carry a
  * loadout (one armor type + weapons). Installation blocks have no vehicle.
  */
 const BLOCK_TYPES = [
-  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicle: 'mech', vehicleLabel: 'Mechs' },
-  { key: 'aerospace', label: 'Aerospace', troop: 'aeroPilots', vehicle: 'aerospace_fighter', vehicleLabel: 'Fighters' },
-  { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicle: 'ground_vehicle', vehicleLabel: 'Vehicles' },
-  { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicle: 'battle_armor', vehicleLabel: 'Battle Armor', loadout: true },
-  { key: 'installation', label: 'Installation', troop: 'installationCrew', vehicle: null }
+  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech'], vehicleLabel: 'Mechs' },
+  { key: 'aerospace', label: 'Aerospace', troop: 'aeroPilots', vehicles: ['aerospace_fighter'], vehicleLabel: 'Fighters' },
+  { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicles: ['ground_vehicle'], vehicleLabel: 'Vehicles' },
+  { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicles: ['battle_armor', 'infantry'], vehicleLabel: 'Battle Armor / Infantry', loadout: true },
+  { key: 'installation', label: 'Installation', troop: 'installationCrew', vehicles: [] }
 ];
+
+/** Equipment item types a company can own, in the Assets tab's groups. */
+const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle'];
 
 const PERSON_STATUSES = ['Active', 'Injured', 'KIA'];
 const VEHICLE_STATUSES = ['Undamaged', 'Damaged', 'Destroyed'];
@@ -109,6 +105,8 @@ const MEDICAL_STATUSES = [
   { key: 'wounded', label: 'Wounded' },
   { key: 'kia', label: 'KIA' }
 ];
+
+const esc = (t) => foundry.utils.escapeHTML(String(t ?? ''));
 
 const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -150,7 +148,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     actions: {
       editImage: MechFoundryCompanySheet._onEditImage
     },
-    dragDrop: [{ dragSelector: ".item", dropSelector: null }]
+    dragDrop: [{ dragSelector: ".asset-row", dropSelector: null }]
   };
 
   /** @override */
@@ -199,22 +197,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     return Math.max(0, parseInt(value) || 0);
   }
 
-  /**
-   * Derive a unit's damage status from its combat actor's Total Armor / Total
-   * Structure pools: Destroyed when structure is gone, Damaged when any armor or
-   * structure is below max, else Undamaged. Returns null for actors without the
-   * derived combat totals (they keep their manually-set status).
-   */
-  static unitDamageStatus(actor) {
-    const d = actor?.system?.derived;
-    if (!d?.armorTotal || !d?.structureTotal) return null;
-    const ar = d.armorTotal, st = d.structureTotal;
-    if ((ar.max || 0) <= 0 && (st.max || 0) <= 0) return null;
-    if ((st.max || 0) > 0 && (st.value || 0) <= 0) return 'Destroyed';
-    if ((ar.value || 0) < (ar.max || 0) || (st.value || 0) < (st.max || 0)) return 'Damaged';
-    return 'Undamaged';
-  }
-
   /* -------------------------------------------- */
 
   /** @override */
@@ -222,15 +204,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const system = this.actor.system;
     const context = {
       editable: this.isEditable,
-      owner: this.document.isOwner,
       isGM: game.user.isGM,
       actor: this.actor,
       system,
-      flags: this.actor.flags,
-      config: game.mechfoundry?.config || {},
-      crewTypes: CREW_TYPES,
-      troopTypes: TROOP_TYPES,
-      departmentTypes: DEPARTMENT_TYPES,
       personStatuses: PERSON_STATUSES,
       vehicleStatuses: VEHICLE_STATUSES,
       unitStatuses: UNIT_STATUSES,
@@ -366,9 +342,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
           typeLabel: typeDef.label,
           crew, reqTotal, assignedTotal,
           understaffed: assignedTotal < reqTotal,
-          xp: vet.xp, veterancy: vet.label, vetMod: vet.mod, xpPct: vet.pct, xpInto: vet.into, atMax: vet.atMax,
-          staffPct: staff.pct, staffMod: staff.mod, canRoll: staff.canRoll,
-          rollMod: vet.mod + staff.mod,
+          xp: vet.xp, veterancy: vet.label, vetMod: vet.mod, xpPct: vet.pct, xpInto: vet.into,
+          staffPct: staff.pct, canRoll: staff.canRoll,
           penaltyLabel, staffSuffix, staffWarn
         };
       });
@@ -479,10 +454,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         img: actor.img,
         typeLabel: LOCATION_ACTOR_TYPES[actor.type] || 'Location',
         expanded: this.#logiExpanded.has(loc.id),
-        uncapped: cap === Infinity,
+        canEdit: this.isEditable && actor.isOwner,
         capacity: cap === Infinity ? '∞' : cap,
         used,
-        free: cap === Infinity ? '∞' : Math.max(0, cap - used),
         full: cap !== Infinity && used >= cap,
         ship, ground, shipAmmo, groundAmmo,
         ammoNeeds: this._ammoNeedsForLocation(loc.actorId)
@@ -510,7 +484,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const u = (box.units || [])[0];
     if (u) {
       const a = game.actors.get(u.actorId);
-      const bt = BLOCK_TYPES.find(t => t.vehicle === a?.type);
+      const bt = BLOCK_TYPES.find(t => t.vehicles.includes(a?.type));
       if (bt) return bt.key;
     }
     return 'infantry';
@@ -522,7 +496,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const crew = (box.personnel || []).map(p => ({ id: p.id, status: p.status || 'Active' }));
     const vehicles = (box.units || []).map(u => {
       const a = game.actors.get(u.actorId);
-      const derivedStatus = a ? MechFoundryCompanySheet.unitDamageStatus(a) : null;
+      const derivedStatus = a ? unitDamageStatus(a) : null;
       return {
         actorId: u.actorId, exists: !!a,
         name: a ? a.name : 'Missing', img: a ? a.img : 'icons/svg/hazard.svg',
@@ -544,11 +518,12 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
     const vet = MechFoundryCompanySheet.veterancy(box.xp);
     const locActor = box.locationId ? game.actors.get(box.locationId) : null;
+    const isLocation = (this.actor.system.locations || []).some(l => l.actorId === box.locationId);
     const troopLabel = (TROOP_TYPES.find(t => t.key === def.troop) || {}).label || '';
 
     return {
       id: box.id, name: box.name || 'Unit', type: def.key, typeLabel: def.label,
-      troopLabel, hasVehicle: !!def.vehicle, vehicleLabel: def.vehicleLabel || null,
+      troopLabel, hasVehicle: def.vehicles.length > 0, vehicleLabel: def.vehicleLabel || null,
       isInfantry: !!def.loadout,
       parentId: box.parentId || '',
       status: box.status || 'Combat Ready',
@@ -556,11 +531,13 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       roster,
       loadout: def.loadout ? { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) } : null,
       supplyChips: [...ammo],
-      chassisCategory: def.vehicle ? UNIT_ACTOR_TYPE_LABELS[def.vehicle] : null,
+      chassisCategory: def.vehicles.length ? UNIT_ACTOR_TYPE_LABELS[def.vehicles[0]] : null,
       xp: vet.xp, veterancy: vet.label, vetMod: vet.mod, xpPct: vet.pct, xpInto: vet.into,
       locationId: box.locationId || '', locationName: locActor ? locActor.name : '',
       locationMissing: !!box.locationId && !locActor,
-      mismatch: (def.vehicle && crew.length !== vehicles.length)
+      // Still based somewhere that is no longer a company location.
+      formerLocation: box.locationId && !(locActor && isLocation) ? (locActor?.name ?? 'Missing Location') : '',
+      mismatch: (def.vehicles.length && crew.length !== vehicles.length)
         ? (crew.length > vehicles.length ? 'More crew than vehicles' : 'More vehicles than crew') : null
     };
   }
@@ -618,27 +595,21 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    * (same type + name) into one row with a quantity.
    */
   _prepareAssets(context) {
-    const buckets = {
-      weapon: [], armor: [], ammo: [], electronics: [],
-      healthcare: [], prosthetics: [], drugpoison: [], fuel: []
-    };
+    const buckets = Object.fromEntries(ASSET_TYPES.map(t => [t, []]));
     for (const item of this.actor.items) {
       if (!buckets.hasOwnProperty(item.type)) continue;
       const arr = buckets[item.type];
       const stack = arr.find(s => s._stackKey === item.name);
       if (stack) {
         stack.qty += 1;
-        stack._ids.push(item.id);
       } else {
         const data = item.toObject(false);
         data.qty = 1;
         data._stackKey = item.name;
-        data._ids = [item.id];
         arr.push(data);
       }
     }
-    buckets.hasItems = Object.entries(buckets)
-      .some(([key, arr]) => key !== 'hasItems' && Array.isArray(arr) && arr.length > 0);
+    buckets.hasItems = Object.values(buckets).some(arr => arr.length > 0);
     context.companyAssets = buckets;
   }
 
@@ -732,9 +703,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const item = await Item.implementation.fromDropData(data);
     if (!item) return false;
     if (this.actor.uuid === item.parent?.uuid) return false;
-    const allowedTypes = ['weapon', 'armor', 'ammo', 'electronics',
-      'healthcare', 'prosthetics', 'drugpoison', 'fuel'];
-    if (!allowedTypes.includes(item.type)) {
+    if (!ASSET_TYPES.includes(item.type)) {
       ui.notifications.warn("Only equipment items can be added to the company (Assets tab).");
       return false;
     }
@@ -748,25 +717,30 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!this.isEditable) return false;
     const actor = await Actor.implementation.fromDropData(data);
     if (!actor) return false;
+    // The company refers to world actors by id, so a compendium entry can't be linked.
+    if (actor.pack) {
+      ui.notifications.warn(`Import ${actor.name} from its compendium into the world first, then drop it here.`);
+      return false;
+    }
 
     // Location actors → Locations list.
     if (LOCATION_ACTOR_TYPES.hasOwnProperty(actor.type)) {
-      const locations = foundry.utils.deepClone(this.actor.system.locations || []);
-      if (locations.some(l => l.actorId === actor.id)) {
-        ui.notifications.warn(`${actor.name} is already a company location.`);
-        return false;
-      }
-      locations.push({
-        id: foundry.utils.randomID(), actorId: actor.id, status: '',
-        deptAssignments: {}
+      await this._updateList('locations', locations => {
+        if (locations.some(l => l.actorId === actor.id)) {
+          ui.notifications.warn(`${actor.name} is already a company location.`);
+          return false;
+        }
+        locations.push({
+          id: foundry.utils.randomID(), actorId: actor.id, status: '',
+          deptAssignments: {}
+        });
+        ui.notifications.info(`${actor.name} added as a company location.`);
       });
-      await this.actor.update({ 'system.locations': locations });
-      ui.notifications.info(`${actor.name} added as a company location.`);
       return false;
     }
 
     // Combat vehicle actors → the MTOE box dropped onto (type must match).
-    if (Object.values(TROOP_VEHICLE).includes(actor.type)) {
+    if (BLOCK_TYPES.some(t => t.vehicles.includes(actor.type))) {
       const boxEl = event.target.closest('.mtoe-box[data-box-id]');
       if (!boxEl) {
         ui.notifications.warn("Drop combat vehicles onto a specific MTOE unit box.");
@@ -775,28 +749,30 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       const boxId = boxEl.dataset.boxId;
       const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
       if (!box) return false;
-      // A block is a single type; only its matching vehicle type may be added.
+      // A block is a single type; only its matching vehicle types may be added.
       const def = BLOCK_TYPES.find(t => t.key === this._blockType(box));
-      if (!def?.vehicle || actor.type !== def.vehicle) {
-        const want = def?.vehicle ? UNIT_ACTOR_TYPE_LABELS[def.vehicle] : 'no vehicles';
+      if (!def?.vehicles.includes(actor.type)) {
+        const want = def?.vehicles.length ? def.vehicles.map(t => UNIT_ACTOR_TYPE_LABELS[t]).join(' or ') : 'no vehicles';
         ui.notifications.warn(`A ${def?.label || 'unit'} block accepts ${want}.`);
         return false;
       }
+      const holder = (this.actor.system.mtoe || []).find(b => (b.units || []).some(u => u.actorId === actor.id));
+      if (holder) {
+        ui.notifications.warn(`${actor.name} is already in ${holder.id === boxId ? 'this unit' : (holder.name || 'another unit')}.`);
+        return false;
+      }
       // If the block is based at a location, the ship must have a free cubicle.
-      if (box.locationId) {
-        const ship = game.actors.get(box.locationId);
+      const ship = game.actors.get(box.locationId);
+      if (ship) {
         const already = (box.units || []).filter(u => game.actors.get(u.actorId)?.type === actor.type).length;
         if (already + 1 > freeCubicles(ship, actor.type, box.id)) {
-          ui.notifications.warn(`${ship?.name || 'The assigned location'} has no free ${UNIT_ACTOR_TYPE_LABELS[actor.type]} cubicle for ${actor.name}. Free a cubicle or reassign the unit.`);
+          ui.notifications.warn(`${ship.name} has no free ${UNIT_ACTOR_TYPE_LABELS[actor.type]} cubicle for ${actor.name}. Free a cubicle or reassign the unit.`);
           return false;
         }
       }
       await this._updateBox(boxId, b => {
         if (!Array.isArray(b.units)) b.units = [];
-        if (b.units.some(u => u.actorId === actor.id)) {
-          ui.notifications.warn(`${actor.name} is already in this unit.`);
-          return false;
-        }
+        if (b.units.some(u => u.actorId === actor.id)) return false;
         b.units.push({ actorId: actor.id, status: 'Undamaged' });
       });
       return false;
@@ -810,20 +786,40 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /*  Array update helpers                         */
   /* -------------------------------------------- */
 
-  async _updateLocation(locId, mutator) {
-    const locations = foundry.utils.deepClone(this.actor.system.locations || []);
-    const loc = locations.find(l => l.id === locId);
-    if (!loc) return;
-    if (mutator(loc) === false) return;
-    await this.actor.update({ 'system.locations': locations });
+  /**
+   * Change one of the company's stored lists (`locations` or `mtoe`) through a
+   * mutator (return false to cancel). Changes take turns, so a quick second edit
+   * starts from the result of the first instead of undoing it.
+   */
+  _updateList(field, mutator) {
+    return inTurn(this.actor, async () => {
+      const list = foundry.utils.deepClone(this.actor.system[field] || []);
+      if (mutator(list) === false) return;
+      await this.actor.update({ [`system.${field}`]: list });
+    });
   }
 
-  async _updateBox(boxId, mutator) {
-    const boxes = foundry.utils.deepClone(this.actor.system.mtoe || []);
-    const box = boxes.find(b => b.id === boxId);
-    if (!box) return;
-    if (mutator(box) === false) return;
-    await this.actor.update({ 'system.mtoe': boxes });
+  _updateLocation(locId, mutator) {
+    return this._updateList('locations', list => {
+      const loc = list.find(l => l.id === locId);
+      return loc ? mutator(loc) : false;
+    });
+  }
+
+  _updateBox(boxId, mutator) {
+    return this._updateList('mtoe', list => {
+      const box = list.find(b => b.id === boxId);
+      return box ? mutator(box) : false;
+    });
+  }
+
+  /** Ask before something that can't be undone. `text` is plain text. */
+  static _confirm(title, text) {
+    return DialogV2.confirm({
+      window: { title, icon: "fa-solid fa-triangle-exclamation" },
+      content: `<p>${esc(text)}</p>`,
+      rejectClose: false, modal: true
+    });
   }
 
   /* -------------------------------------------- */
@@ -831,16 +827,17 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /* -------------------------------------------- */
 
   _activateSheetListeners(html) {
-    // Expand/collapse works for viewers too (pure UI state).
+    // Expanding, and opening linked sheets, works for viewers too.
     html.on('click', '.location-toggle', this._onToggleLocation.bind(this));
     html.on('click', '.logi-toggle', this._onToggleLogi.bind(this));
     html.on('click', '.mtoe-toggle', this._onToggleBlock.bind(this));
     html.on('click', '.mtoe-stack-toggle', this._onToggleStack.bind(this));
+    html.on('click', '.item-edit', this._onItemEdit.bind(this));
+    html.on('click', '.mtoe-unit-open', this._onUnitOpen.bind(this));
 
     if (!this.isEditable) return;
 
     // Assets
-    html.on('click', '.item-edit', this._onItemEdit.bind(this));
     html.on('click', '.item-delete', this._onItemDelete.bind(this));
 
     // Finances
@@ -879,7 +876,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.remove-personnel', this._onRemovePersonnel.bind(this));
     html.on('change', '.person-status', this._onPersonStatusChange.bind(this));
     html.on('change', '.vehicle-status', this._onVehicleStatusChange.bind(this));
-    html.on('click', '.mtoe-unit-open', this._onUnitOpen.bind(this));
     html.on('click', '.mtoe-unit-remove', this._onBoxUnitRemove.bind(this));
     // Infantry loadout
     html.on('change', '.loadout-armor', this._onLoadoutArmorChange.bind(this));
@@ -903,9 +899,21 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   async _onLocationRemove(event) {
     event.preventDefault();
     const locId = event.currentTarget.dataset.locId;
-    const locations = (this.actor.system.locations || []).filter(l => l.id !== locId);
+    const loc = (this.actor.system.locations || []).find(l => l.id === locId);
+    if (!loc) return;
+    const name = game.actors.get(loc.actorId)?.name || loc.name || 'this location';
+    if (!await MechFoundryCompanySheet._confirm("Remove Location",
+      `Remove ${name} from the company? Its crew assignments and department XP are lost, and units based there become unassigned.`)) return;
     this.#locExpanded.delete(locId);
-    await this.actor.update({ 'system.locations': locations });
+    await inTurn(this.actor, async () => {
+      const { locations = [], mtoe = [] } = this.actor.system;
+      const update = { 'system.locations': locations.filter(l => l.id !== locId) };
+      // Units based there would otherwise keep occupying its cubicles.
+      if (mtoe.some(b => b.locationId === loc.actorId)) {
+        update['system.mtoe'] = foundry.utils.deepClone(mtoe).map(b => b.locationId === loc.actorId ? { ...b, locationId: '' } : b);
+      }
+      await this.actor.update(update);
+    });
   }
 
   async _onLocationStatusChange(event) {
@@ -965,6 +973,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       if (!l.deptAssignments[deptId]) l.deptAssignments[deptId] = { primary: 0, officers: 0, xp: 0 };
       l.deptAssignments[deptId][slot] = value;
     });
+    this.render(false); // show the stored number when the typed one was capped
   }
 
   async _onDeptXpChange(event) {
@@ -1016,42 +1025,39 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   _logiActor(actorId) {
     const actor = game.actors.get(actorId);
     if (!actor) { ui.notifications.warn("That location's actor no longer exists."); return null; }
+    if (!actor.isOwner) { ui.notifications.warn(`You do not have permission to change ${actor.name}.`); return null; }
     return actor;
   }
 
-  /** Update a location actor's cargoSupplies via a mutator, then re-render. */
-  async _updateCargo(actor, mutator) {
-    const cs = foundry.utils.deepClone(actor.system.cargoSupplies || blankCargoSupplies());
-    if (!cs.ship) cs.ship = {};
-    if (!cs.ground) cs.ground = {};
-    if (!Array.isArray(cs.shipAmmo)) cs.shipAmmo = [];
-    if (!Array.isArray(cs.groundAmmo)) cs.groundAmmo = [];
-    if (mutator(cs) === false) return;
-    await actor.update({ 'system.cargoSupplies': cs });
+  /** Change one of a location actor's cargo ammo lists via a mutator, then re-render. */
+  async _updateCargoAmmo(actor, group, mutator) {
+    await inTurn(actor, async () => {
+      const list = foundry.utils.deepClone(actor.system.cargoSupplies?.[group] || []);
+      if (mutator(list) === false) return;
+      await actor.update({ [`system.cargoSupplies.${group}`]: list });
+    });
     this.render(false);
   }
 
-  /**
-   * The maximum a supply value can rise to on an actor without exceeding cargo
-   * capacity, given the current value being edited.
-   */
-  _cargoCap(actor, currentValue) {
-    const cap = cargoCapacity(actor);
-    if (cap === Infinity) return Infinity;
-    return Math.max(0, cap - (cargoUsed(actor) - currentValue));
+  /** Clamp a typed supply value to what fits, given the value it replaces. */
+  _capCargo(actor, current, value) {
+    const max = cargoLimit(actor, current);
+    if (value > max) { ui.notifications.warn(`Cargo full — capped at ${max} t.`); return max; }
+    return value;
   }
 
   /** Change a ship- or ground-supply scalar (class carries which). */
   async _onCargoScalarChange(event) {
     const el = event.currentTarget;
     const { actorId, group, key } = el.dataset; // group: 'ship' | 'ground'
-    let value = MechFoundryCompanySheet._int(el.value);
+    const value = MechFoundryCompanySheet._int(el.value);
     const actor = this._logiActor(actorId);
     if (!actor) return;
-    const current = Number(actor.system.cargoSupplies?.[group]?.[key]) || 0;
-    const max = this._cargoCap(actor, current);
-    if (value > max) { value = max; ui.notifications.warn(`Cargo full — capped at ${max} t.`); }
-    await this._updateCargo(actor, cs => { cs[group][key] = value; });
+    await inTurn(actor, async () => {
+      const current = Number(actor.system.cargoSupplies?.[group]?.[key]) || 0;
+      await actor.update({ [`system.cargoSupplies.${group}.${key}`]: this._capCargo(actor, current, value) });
+    });
+    this.render(false);
   }
 
   async _onAddCargoAmmo(event) {
@@ -1059,10 +1065,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const { actorId, group } = event.currentTarget.dataset; // group: 'shipAmmo' | 'groundAmmo'
     const actor = this._logiActor(actorId);
     if (!actor) return;
-    await this._updateCargo(actor, cs => {
+    await this._updateCargoAmmo(actor, group, list => {
       const entry = { id: foundry.utils.randomID(), name: '', value: 0 };
       if (group === 'groundAmmo') entry.usedBy = '';
-      cs[group].push(entry);
+      list.push(entry);
     });
   }
 
@@ -1071,7 +1077,11 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const { actorId, group, ammoId } = event.currentTarget.dataset;
     const actor = this._logiActor(actorId);
     if (!actor) return;
-    await this._updateCargo(actor, cs => { cs[group] = cs[group].filter(a => a.id !== ammoId); });
+    await this._updateCargoAmmo(actor, group, list => {
+      const i = list.findIndex(a => a.id === ammoId);
+      if (i < 0) return false;
+      list.splice(i, 1);
+    });
   }
 
   async _onCargoAmmoFieldChange(event) {
@@ -1080,14 +1090,11 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const actor = this._logiActor(actorId);
     if (!actor) return;
     const raw = el.value;
-    await this._updateCargo(actor, cs => {
-      const ammo = cs[group].find(a => a.id === ammoId);
+    await this._updateCargoAmmo(actor, group, list => {
+      const ammo = list.find(a => a.id === ammoId);
       if (!ammo) return false;
       if (field === 'value') {
-        let value = MechFoundryCompanySheet._int(raw);
-        const max = this._cargoCap(actor, Number(ammo.value) || 0);
-        if (value > max) { value = max; ui.notifications.warn(`Cargo full — capped at ${max} t.`); }
-        ammo.value = value;
+        ammo.value = this._capCargo(actor, Number(ammo.value) || 0, MechFoundryCompanySheet._int(raw));
       } else {
         ammo[field] = raw;
       }
@@ -1098,22 +1105,26 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /*  Supply transfer between locations            */
   /* -------------------------------------------- */
 
-  /** Flat list of transferable scalar categories with labels. */
-  _transferCategories() {
+  /** Everything that can be moved from the given locations: supply categories, and the ammo types in stock. */
+  _transferCategories(locs) {
     const cats = SHIP_SUPPLY_FIELDS.map(f => ({ group: 'ship', key: f.key, label: `Ship: ${f.label}` }));
     for (const f of GROUND_SUPPLY_FIELDS) cats.push({ group: 'ground', key: f.key, label: `Ground: ${f.label}` });
+    for (const [group, title] of [['shipAmmo', 'Ship Ammo'], ['groundAmmo', 'Ground Ammo']]) {
+      const names = new Set(locs.flatMap(a => a.system.cargoSupplies?.[group] || []).map(a => a.name).filter(Boolean));
+      for (const name of names) cats.push({ group, name, label: `${title}: ${name}` });
+    }
     return cats;
   }
 
   async _onTransferSupplies(event) {
     event.preventDefault();
     const locs = (this.actor.system.locations || [])
-      .map(l => game.actors.get(l.actorId)).filter(Boolean);
-    if (locs.length < 2) { ui.notifications.warn("Need at least two locations to transfer between."); return; }
+      .map(l => game.actors.get(l.actorId)).filter(a => a?.isOwner);
+    if (locs.length < 2) { ui.notifications.warn("Need at least two locations you own to transfer between."); return; }
 
-    const cats = this._transferCategories();
-    const locOpts = locs.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
-    const catOpts = cats.map((c, i) => `<option value="${i}">${c.label}</option>`).join('');
+    const cats = this._transferCategories(locs);
+    const locOpts = locs.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+    const catOpts = cats.map((c, i) => `<option value="${i}">${esc(c.label)}</option>`).join('');
     const content = `
       <div class="form-group"><label>From</label><select name="from">${locOpts}</select></div>
       <div class="form-group"><label>To</label><select name="to">${locOpts}</select></div>
@@ -1142,33 +1153,16 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const fromActor = game.actors.get(result.from);
     const toActor = game.actors.get(result.to);
     const cat = cats[parseInt(result.cat)];
-    let amount = MechFoundryCompanySheet._int(result.amount);
+    const amount = MechFoundryCompanySheet._int(result.amount);
     if (!fromActor || !toActor || !cat || amount <= 0) return;
     if (fromActor.id === toActor.id) { ui.notifications.warn("Pick two different locations."); return; }
-
-    const fromBefore = Number(fromActor.system.cargoSupplies?.[cat.group]?.[cat.key]) || 0;
-    const toBefore = Number(toActor.system.cargoSupplies?.[cat.group]?.[cat.key]) || 0;
-
-    // Clamp by what the source has and what the destination can hold.
-    amount = Math.min(amount, fromBefore);
-    const destFree = this._cargoCap(toActor, toBefore) - toBefore;
-    if (destFree !== Infinity) amount = Math.min(amount, Math.max(0, destFree));
-    if (amount <= 0) { ui.notifications.warn("Nothing transferred (source empty or destination full)."); return; }
-
-    await this._updateCargo(fromActor, cs => { cs[cat.group][cat.key] = fromBefore - amount; });
-    await this._updateCargo(toActor, cs => { cs[cat.group][cat.key] = toBefore + amount; });
-
-    ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-      content: `<div class="mech-foundry chat-card">
-        <h3>Supply Transfer — ${cat.label.replace(/^(Ship|Ground): /, '')}</h3>
-        <div class="roll-details">
-          <div>Moved <strong>${amount} t</strong> from <strong>${fromActor.name}</strong> to <strong>${toActor.name}</strong></div>
-          <div>${fromActor.name}: ${fromBefore} → ${fromBefore - amount}</div>
-          <div>${toActor.name}: ${toBefore} → ${toBefore + amount}</div>
-        </div>
-      </div>`
-    });
+    if (!cargoTransferPlan(fromActor, toActor, cat, amount).moved) {
+      ui.notifications.warn("Nothing transferred (source empty or destination full).");
+      return;
+    }
+    const { group, key, name } = cat;
+    await transferCargo(this.actor, fromActor, toActor, { group, key, name }, amount);
+    this.render(false);
   }
 
   /* -------------------------------------------- */
@@ -1191,40 +1185,38 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     this.render(false);
   }
 
-  /** Add a unit block of the chosen type, optionally under a parent (sub-unit). */
+  /** Add a unit block, optionally under a parent (sub-unit). */
   async _onAddBlock(event) {
     event.preventDefault();
-    // Generic add: buttons carry no value, so default to a Mech block that the
-    // user then renames and retypes via the block's type dropdown. A legacy
-    // select that still carries a type value is honoured.
-    const chosen = event.currentTarget.value;
-    const type = (chosen && BLOCK_TYPES.some(t => t.key === chosen)) ? chosen : 'mech';
+    // A new unit is a Mech block that the user then renames and retypes.
     const parentId = event.currentTarget.dataset.parentId || '';
-    const def = BLOCK_TYPES.find(t => t.key === type);
-    const boxes = foundry.utils.deepClone(this.actor.system.mtoe || []);
-    boxes.push({
-      id: foundry.utils.randomID(),
-      name: 'New Unit',
-      type, parentId,
-      status: 'Combat Ready', xp: 0, locationId: '',
-      personnel: [], units: [],
-      loadout: def.loadout ? { armorType: '', weapons: [] } : undefined
-    });
     if (parentId) this.#mtoeCollapsed.delete(parentId); // reveal the new child
-    await this.actor.update({ 'system.mtoe': boxes });
+    await this._updateList('mtoe', boxes => {
+      // Units with the same name collapse into a stack, so give each a new one.
+      let name = 'New Unit';
+      for (let n = 2; boxes.some(b => b.name === name); n++) name = `New Unit ${n}`;
+      boxes.push({
+        id: foundry.utils.randomID(),
+        name, type: 'mech', parentId,
+        status: 'Combat Ready', xp: 0, locationId: '',
+        personnel: [], units: []
+      });
+    });
   }
 
   /** Remove a block; its children are promoted to the removed block's parent. */
   async _onRemoveBox(event) {
     event.preventDefault();
     const boxId = event.currentTarget.dataset.boxId;
-    const all = foundry.utils.deepClone(this.actor.system.mtoe || []);
-    const box = all.find(b => b.id === boxId);
-    if (!box) return;
-    const newParent = box.parentId || '';
-    for (const b of all) if ((b.parentId || '') === boxId) b.parentId = newParent;
-    const boxes = all.filter(b => b.id !== boxId);
-    await this.actor.update({ 'system.mtoe': boxes });
+    const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
+    if (!box || !await MechFoundryCompanySheet._confirm("Delete Unit",
+      `Delete ${box.name || 'this unit'} with its crew list, vehicle links and XP? Its sub-units move up a level.`)) return;
+    await this._updateList('mtoe', boxes => {
+      const i = boxes.findIndex(b => b.id === boxId);
+      if (i < 0) return false;
+      const [{ parentId = '' }] = boxes.splice(i, 1);
+      for (const b of boxes) if (b.parentId === boxId) b.parentId = parentId;
+    });
   }
 
   async _onBoxNameChange(event) {
@@ -1239,13 +1231,20 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const value = event.currentTarget.value;
     if (!BLOCK_TYPES.some(t => t.key === value)) return;
     const def = BLOCK_TYPES.find(t => t.key === value);
+    const old = (this.actor.system.mtoe || []).find(b => b.id === boxId);
+    if (!old) return;
+    const hasContent = old.personnel?.length || old.units?.length || old.loadout?.armorType || old.loadout?.weapons?.length;
+    if (hasContent && !await MechFoundryCompanySheet._confirm("Change Unit Type",
+      `Changing the type of ${old.name || 'this unit'} clears its crew, vehicles and loadout. Continue?`)) {
+      this.render(false); // revert the select
+      return;
+    }
     await this._updateBox(boxId, box => {
       box.type = value;
       box.personnel = [];
       box.units = [];
       box.loadout = def.loadout ? { armorType: '', weapons: [] } : undefined;
     });
-    ui.notifications.info("Unit type changed — its crew and vehicles were cleared.");
   }
 
   /** Reparent a block, guarding against cycles (can't parent to itself or a descendant). */
@@ -1413,7 +1412,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const baseMod = (vet?.mod || 0) + (staff?.mod || 0);
     const content = `
       <div class="form-group">
-        <label>${label}</label>
+        <label>${esc(label)}</label>
         <p style="margin:2px 0;opacity:0.8;">Veterancy: ${vet?.label} (${vet?.mod >= 0 ? '+' : ''}${vet?.mod || 0})${staff && staff.mod ? ` · Staffing: ${staff.mod}` : ''}</p>
       </div>
       <div class="form-group">
@@ -1465,7 +1464,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
     const chatContent = `
       <div class="mech-foundry chat-card skill-roll">
-        <h3>${label}</h3>
+        <h3>${esc(label)}</h3>
         <div class="roll-details">
           <div>Dice: ${dice.join(', ')}</div>
           ${modParts.length ? `<div>Modifiers: ${modParts.join(', ')}</div>` : ''}
@@ -1473,7 +1472,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         </div>
         <div class="roll-result ${cssClass}">
           <strong>${resultText}</strong>
-          ${!specialRoll.isFumble ? `<div>MoS: ${mos}</div>` : ''}
+          ${!specialRoll.isFumble ? `<div>${result.success ? 'MoS' : 'MoF'}: ${mos}</div>` : ''}
         </div>
       </div>`;
     await ChatMessage.create({
@@ -1486,18 +1485,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /* -------------------------------------------- */
   /*  C-Bills / Fund Management                    */
   /* -------------------------------------------- */
-
-  async _processTransaction(amount, type, reason) {
-    const currentCBills = this.actor.system.cbills || 0;
-    const newCBills = type === 'add' ? currentCBills + amount : currentCBills - amount;
-    if (newCBills < 0) { ui.notifications.warn("Insufficient funds for this transaction."); return; }
-    const ledger = foundry.utils.deepClone(this.actor.system.financialLedger || []);
-    ledger.unshift({
-      id: foundry.utils.randomID(), date: new Date().toISOString(),
-      submittedBy: game.user.name, amount, type, reason: reason || "", balance: newCBills
-    });
-    await this.actor.update({ 'system.cbills': newCBills, 'system.financialLedger': ledger });
-  }
 
   static _fieldValue(button, name) {
     return button?.form?.elements?.[name]?.value ?? '';
@@ -1530,7 +1517,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!result || result === "cancel") return;
     const amount = Math.abs(parseInt(result.amount) || 0);
     if (amount <= 0) return;
-    await this._processTransaction(amount, 'add', result.reason || "");
+    await changeCBills(this.actor, amount, result.reason);
   }
 
   async _onRemoveFunds(event) {
@@ -1555,7 +1542,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!result || result === "cancel") return;
     const amount = Math.abs(parseInt(result.amount) || 0);
     if (amount <= 0) return;
-    await this._processTransaction(amount, 'remove', result.reason || "");
+    await changeCBills(this.actor, -amount, result.reason);
   }
 
   async _onPayMonthlyExpenses(event) {
@@ -1567,16 +1554,13 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       content: `<p>Deduct <strong>${totalExpenses.toLocaleString()} C-Bills</strong> for monthly personnel salaries?</p>`,
       rejectClose: false, modal: true
     });
-    if (confirmed) await this._processTransaction(totalExpenses, 'remove', 'Monthly Salaries');
+    if (confirmed) await changeCBills(this.actor, -totalExpenses, 'Monthly Salaries');
   }
 
   async _onLedgerDelete(event) {
     event.preventDefault();
     if (!game.user.isGM) return;
-    const ledgerId = event.currentTarget.dataset.ledgerId;
-    const ledger = foundry.utils.deepClone(this.actor.system.financialLedger || []);
-    const index = ledger.findIndex(e => e.id === ledgerId);
-    if (index >= 0) { ledger.splice(index, 1); await this.actor.update({ 'system.financialLedger': ledger }); }
+    await deleteLedgerEntry(this.actor, event.currentTarget.dataset.ledgerId);
   }
 
   /* -------------------------------------------- */
@@ -1585,16 +1569,16 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   _onItemEdit(event) {
     event.preventDefault();
-    const li = event.currentTarget.closest(".item");
-    const item = this.actor.items.get(li.dataset.itemId);
+    const item = this.actor.items.get(event.currentTarget.closest("[data-item-id]")?.dataset.itemId);
     if (item) item.sheet.render(true);
   }
 
   async _onItemDelete(event) {
     event.preventDefault();
-    const li = event.currentTarget.closest(".item");
-    const item = this.actor.items.get(li.dataset.itemId);
+    const item = this.actor.items.get(event.currentTarget.closest("[data-item-id]")?.dataset.itemId);
     if (!item) return;
+    const qty = this.actor.items.filter(i => i.type === item.type && i.name === item.name).length;
+    if (!await MechFoundryCompanySheet._confirm("Delete Asset", `Delete ${qty > 1 ? `one of ${qty} × ` : ''}${item.name}?`)) return;
     await item.delete();
   }
 }

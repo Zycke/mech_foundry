@@ -8,14 +8,13 @@
 
 const VEH_IMG = 'icons/environment/settlement/wagon-black.webp';
 
-/** Map a printed vehicle class to the item's vehicleType keyword. */
+/** Map a printed vehicle class to the item's vehicleType keyword (the vehicle sheet's options). */
 function typeFor(cls) {
   const c = (cls || '').toLowerCase();
   if (c.includes('hover') || c.includes('wige')) return 'hover';
   if (c.includes('vtol') || c.includes('rotor')) return 'vtol';
-  if (c.includes('naval') || c.includes('water')) return 'naval';
-  if (c.includes('track')) return 'tracked';
-  return 'wheeled';
+  if (c.includes('naval') || c.includes('water')) return 'water';
+  return 'wheeled'; // Wheeled/Tracked
 }
 
 /** Expand a raw vehicle record into a seed entry { folder, subfolder, item }. */

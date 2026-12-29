@@ -1,22 +1,37 @@
 /**
  * pack-seeder.mjs
  * ---------------
- * Generic seeder for a foldered Item compendium. The equipment packs (ammo,
- * armor, electronics, field gear, medical, …) all share the same shape — an
- * array of `{ folder, subfolder, item }` seed entries — so they share this one
- * implementation instead of copying the boilerplate per pack.
+ * Seeder shared by every built-in Item compendium. A seed is an array of
+ * `{ folder, subfolder, item }` entries (the folders may be left out).
  *
- * Rule (same as the other reference compendia): seed when the pack is empty;
- * on a version reconcile (`force`) add any entries missing by name without
- * disturbing existing/GM-edited items or their folder arrangement; `refresh`
- * overwrites already-present items with the current seed data (data corrections,
- * discards GM edits — hence manual/explicit).
+ * On load (`seedCompendia`) an empty pack gets every entry; a populated one gets
+ * only entries this world has never been given, so items a GM deleted or renamed
+ * stay that way. The world setting `seededEntries` holds the names given so far.
+ *
+ * By hand, `force` adds every entry missing by name, and `refresh` overwrites
+ * already-present items with the current seed data (data corrections, discards
+ * GM edits). Neither touches the folder arrangement of existing items.
  */
+
+const SEEDED = 'seededEntries';
+const VERSION = 'referenceSeedVersion';
+
+/** Every pack with a seed: { packId, getSeed, label }, in registration order. */
+const PACKS = [];
+
+/** Register the world settings `seedCompendia` keeps its records in. Call from init. */
+export function registerSeedSettings() {
+  // The names each pack has been given: { packId: [name, …] }.
+  game.settings.register('mech-foundry', SEEDED, { scope: 'world', config: false, type: Object, default: {} });
+  // The system version the packs were last brought up to date with.
+  game.settings.register('mech-foundry', VERSION, { scope: 'world', config: false, type: String, default: '' });
+}
 
 /** Ensure the top → sub folder tree exists in `pack`; returns lookup maps. */
 async function ensureFolders(pack, packId, seed) {
   const wanted = new Map();
   for (const e of seed) {
+    if (!e.folder) continue;
     if (!wanted.has(e.folder)) wanted.set(e.folder, new Set());
     if (e.subfolder) wanted.get(e.folder).add(e.subfolder);
   }
@@ -49,14 +64,32 @@ function folderIdFor(entry, { tops, children }) {
   return tops.get(entry.folder)?.id ?? null;
 }
 
+/** Create and overwrite seed items in a pack, unlocking it meanwhile. Throws on failure. */
+async function writeEntries(pack, packId, toCreate, toUpdate = []) {
+  const wasLocked = pack.locked;
+  if (wasLocked) await pack.configure({ locked: false });
+  try {
+    if (toCreate.length) {
+      const folders = await ensureFolders(pack, packId, toCreate);
+      const docs = toCreate.map(e => ({ ...foundry.utils.deepClone(e.item), folder: folderIdFor(e, folders) }));
+      await Item.createDocuments(docs, { pack: packId });
+    }
+    if (toUpdate.length) await Item.updateDocuments(toUpdate, { pack: packId });
+  } finally {
+    if (wasLocked) await pack.configure({ locked: true });
+  }
+}
+
 /**
- * Build a seed function bound to a pack + seed accessor.
+ * Register a pack's seed with `seedCompendia`, and build the function that seeds
+ * it by hand.
  * @param {string} packId    e.g. 'mech-foundry.electronics'
  * @param {() => Array} getSeed  returns the `{folder, subfolder, item}[]` seed
  * @param {string} label     human label for notifications (e.g. 'Electronics')
- * @returns {(opts?: {force?:boolean, quiet?:boolean, refresh?:boolean}) => Promise<number>}
+ * @returns {(opts?: {force?:boolean, quiet?:boolean, refresh?:boolean}) => Promise<number>} how many items were added / refreshed
  */
 export function makeFolderedSeeder(packId, getSeed, label) {
+  PACKS.push({ packId, getSeed, label });
   return async function seed({ force = false, quiet = false, refresh = false } = {}) {
     if (!game.user?.isGM) return 0;
     const pack = game.packs?.get(packId);
@@ -66,7 +99,6 @@ export function makeFolderedSeeder(packId, getSeed, label) {
       return 0;
     }
     const SEED = getSeed();
-    if (!SEED.length) return 0;
 
     const index = await pack.getIndex();
     if (index.size > 0 && !force && !refresh) return 0;
@@ -87,15 +119,7 @@ export function makeFolderedSeeder(packId, getSeed, label) {
     }
 
     try {
-      const wasLocked = pack.locked;
-      if (wasLocked) await pack.configure({ locked: false });
-      if (toCreate.length) {
-        const folders = await ensureFolders(pack, packId, SEED);
-        const docs = toCreate.map(e => ({ ...foundry.utils.deepClone(e.item), folder: folderIdFor(e, folders) }));
-        await Item.createDocuments(docs, { pack: packId });
-      }
-      if (toUpdate.length) await Item.updateDocuments(toUpdate, { pack: packId });
-      if (wasLocked) await pack.configure({ locked: true });
+      await writeEntries(pack, packId, toCreate, toUpdate);
       const msg = [toCreate.length ? `added ${toCreate.length}` : '', toUpdate.length ? `refreshed ${toUpdate.length}` : ''].filter(Boolean).join(', ');
       console.log(`mech-foundry | ${label} seed: ${msg}.`);
       if (!quiet) ui.notifications?.info(`Mech Foundry: ${msg} item(s) in the ${label} compendium.`);
@@ -106,4 +130,66 @@ export function makeFolderedSeeder(packId, getSeed, label) {
       return 0;
     }
   };
+}
+
+/**
+ * Bring every built-in compendium up to date. Call from the ready hook; only the
+ * active GM's client does anything, and it never throws. A pack that fails keeps
+ * its old record (and the version stays unstamped), so the next load retries it.
+ * @returns {Promise<number>} how many items were added
+ */
+export async function seedCompendia() {
+  if (!game.user?.isGM || game.users.activeGM?.id !== game.user.id) return 0;
+  let added = 0;
+  try {
+    const seeded = foundry.utils.deepClone(game.settings.get('mech-foundry', SEEDED) ?? {});
+    const failed = [], skipped = [];
+    let changed = false;
+
+    for (const { packId, getSeed, label } of PACKS) {
+      try {
+        const pack = game.packs?.get(packId);
+        if (!pack) { console.warn(`mech-foundry | ${label} pack "${packId}" not found; skipping seed.`); continue; }
+        const seed = getSeed();
+        const names = [...new Set(seed.map(e => e.item.name))];
+        const index = await pack.getIndex();
+        const present = new Set(index.map(e => e.name));
+        const given = seeded[packId] ? new Set(seeded[packId]) : null;
+
+        let toCreate = [];
+        if (!index.size) toCreate = seed;
+        else if (given) toCreate = seed.filter(e => !given.has(e.item.name) && !present.has(e.item.name));
+        // A pack filled before this record existed: what's missing may have been
+        // deleted or renamed on purpose, so leave it out and tell the GM.
+        else if (names.some(n => !present.has(n))) skipped.push({ label, missing: names.filter(n => !present.has(n)) });
+
+        if (toCreate.length) {
+          await writeEntries(pack, packId, toCreate);
+          added += toCreate.length;
+          console.log(`mech-foundry | ${label} seed: added ${toCreate.length}.`);
+        }
+        if (!given || names.some(n => !given.has(n))) {
+          seeded[packId] = [...new Set([...(given ?? []), ...names])];
+          changed = true;
+        }
+      } catch (err) {
+        console.error(`mech-foundry | Failed to seed ${label}:`, err);
+        failed.push(label);
+      }
+    }
+
+    if (changed) await game.settings.set('mech-foundry', SEEDED, seeded);
+    const current = game.system.version;
+    if (!failed.length && game.settings.get('mech-foundry', VERSION) !== current) await game.settings.set('mech-foundry', VERSION, current);
+
+    if (added) ui.notifications?.info(`Mech Foundry: added ${added} item(s) to the compendia.`);
+    if (failed.length) ui.notifications?.error(`Mech Foundry: failed to seed ${failed.join(', ')} (see console). The pack may be read-only.`);
+    if (skipped.length) {
+      for (const s of skipped) console.log(`mech-foundry | ${s.label} compendium lacks these built-in items: ${s.missing.join(', ')}`);
+      ui.notifications?.info(`Mech Foundry: these compendia lack some built-in items (deleted, renamed or new): ${skipped.map(s => s.label).join(', ')}. The console (F12) lists them; game.mechfoundry.reseed…() adds them, e.g. game.mechfoundry.reseedWeapons().`);
+    }
+  } catch (err) {
+    console.error('mech-foundry | Failed to seed the compendia:', err);
+  }
+  return added;
 }

@@ -2,9 +2,10 @@ import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DEPARTMENT_TYPES } from "./company-sheet.mjs";
 import {
   BAY_COMPONENT_TYPES, bayComponentDef, bayList, cargoCapacity, cargoUsed,
-  VEHICLE_CUBICLE_TYPES, shipCubiclesByVehicle, mtoeVehiclesAtShip,
+  shipCubiclesByVehicle, mtoeVehiclesAtShip,
   SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies
 } from "../helpers/cargo.mjs";
+import { inTurn } from "../helpers/shared-writes.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -128,7 +129,6 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
       isGM: game.user.isGM,
       actor: this.actor,
       system,
-      flags: this.actor.flags,
       arcFields: ARC_FIELDS,
       movementColumns: MOVEMENT_COLUMNS,
       weaponColumns: WEAPON_COLUMNS,
@@ -203,13 +203,14 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
         if (def.unitType) {
           const assigned = c.unitId ? game.actors.get(c.unitId) : null;
           comp.unitId = c.unitId || '';
-          comp.assignedName = assigned?.name || '';
-          comp.assignedExists = !!assigned;
+          const visible = (a) => a.testUserPermission(game.user, "LIMITED");
+          comp.assignedExists = !!assigned && visible(assigned);
+          // Don't list units this user can't see (e.g. the GM's hidden enemies).
           comp.options = game.actors
-            .filter(a => a.type === def.unitType)
-            .map(a => ({ id: a.id, name: a.name, selected: a.id === c.unitId }));
+            .filter(a => a.type === def.unitType && (visible(a) || a.id === c.unitId))
+            .map(a => ({ id: a.id, name: visible(a) ? a.name : 'Unknown unit', selected: a.id === c.unitId }));
           // MTOE occupant only when no manual unit is set.
-          const occ = !c.unitId ? mtoeByComp[c.id] : null;
+          const occ = !assigned ? mtoeByComp[c.id] : null;
           if (occ) {
             comp.mtoe = { actorId: occ.actorId, name: occ.name, unitName: occ.unitName, status: occ.status };
           }
@@ -284,6 +285,7 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   /* -------------------------------------------- */
 
   _activateListeners(html) {
+    html.on('click', '.component-open', this._onComponentOpen.bind(this)); // viewers too
     if (!this.isEditable) return;
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
@@ -310,17 +312,32 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
     html.on('change', '.component-unit', this._onComponentUnitChange.bind(this));
     html.on('change', '.component-squad', this._onComponentNumChange.bind(this));
     html.on('change', '.component-tonnage', this._onComponentNumChange.bind(this));
-    html.on('click', '.component-open', this._onComponentOpen.bind(this));
   }
 
   /* -------------------------------------------- */
   /*  Bays                                        */
   /* -------------------------------------------- */
 
-  async _updateBays(mutator) {
-    const bays = foundry.utils.deepClone(bayList(this.actor));
-    if (mutator(bays) === false) return;
-    await this.actor.update({ 'system.bays': bays });
+  /**
+   * Change one of the ship's stored lists (`weapons` or `departments`)
+   * through a mutator (return false to cancel). Changes take turns, so a quick
+   * second edit starts from the result of the first instead of undoing it.
+   */
+  _updateList(field, mutator) {
+    return inTurn(this.actor, async () => {
+      const list = foundry.utils.deepClone(this.actor.system[field] || []);
+      if (mutator(list) === false) return;
+      await this.actor.update({ [`system.${field}`]: list });
+    });
+  }
+
+  /** The same for `bays`, which old ships stored as an object (see bayList). */
+  _updateBays(mutator) {
+    return inTurn(this.actor, async () => {
+      const bays = foundry.utils.deepClone(bayList(this.actor));
+      if (mutator(bays) === false) return;
+      await this.actor.update({ 'system.bays': bays });
+    });
   }
 
   async _onAddBay(event) {
@@ -352,7 +369,6 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onAddComponent(event) {
     const bayId = event.currentTarget.dataset.bayId;
     const type = event.currentTarget.value;
-    if (!type) return;
     if (!BAY_COMPONENT_TYPES.some(t => t.key === type)) return;
     await this._updateBays(bays => {
       const bay = bays.find(b => b.id === bayId);
@@ -416,50 +432,53 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onAddWeapon(event) {
     event.preventDefault();
     const arc = event.currentTarget.dataset.arc || '';
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    weapons.push({ id: foundry.utils.randomID(), name: '', heat: '', arc, short: '', medium: '', long: '', ext: '' });
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      weapons.push({ id: foundry.utils.randomID(), name: '', heat: '', arc, short: '', medium: '', long: '', ext: '' });
+    });
   }
 
   async _onRemoveWeapon(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.weaponId;
-    const weapons = (this.actor.system.weapons || []).filter(w => w.id !== id);
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      const i = weapons.findIndex(w => w.id === id);
+      if (i < 0) return false;
+      weapons.splice(i, 1);
+    });
   }
 
   /** Duplicate a weapon (new id) right after the original, in the same arc. */
   async _onDuplicateWeapon(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.weaponId;
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    const i = weapons.findIndex(w => w.id === id);
-    if (i < 0) return;
-    const copy = foundry.utils.deepClone(weapons[i]);
-    copy.id = foundry.utils.randomID();
-    weapons.splice(i + 1, 0, copy);
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      const i = weapons.findIndex(w => w.id === id);
+      if (i < 0) return false;
+      const copy = foundry.utils.deepClone(weapons[i]);
+      copy.id = foundry.utils.randomID();
+      weapons.splice(i + 1, 0, copy);
+    });
   }
 
   async _onWeaponFieldChange(event) {
     const { weaponId, field } = event.currentTarget.dataset;
     const value = event.currentTarget.value;
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    const w = weapons.find(x => x.id === weaponId);
-    if (!w) return;
-    w[field] = value;
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      const w = weapons.find(x => x.id === weaponId);
+      if (!w) return false;
+      w[field] = value;
+    });
   }
 
   /** Move a weapon to another arc via the per-weapon arc dropdown. */
   async _onWeaponArcChange(event) {
     const weaponId = event.currentTarget.dataset.weaponId;
     const arc = event.currentTarget.value;
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    const w = weapons.find(x => x.id === weaponId);
-    if (!w) return;
-    w.arc = arc;
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      const w = weapons.find(x => x.id === weaponId);
+      if (!w) return false;
+      w.arc = arc;
+    });
   }
 
   _onWeaponDragStart(event) {
@@ -478,11 +497,11 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
     let data;
     try { data = JSON.parse(dt?.getData('text/plain') || '{}'); } catch { return; }
     if (!data.mfWeaponId || arc === undefined) return;
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    const w = weapons.find(x => x.id === data.mfWeaponId);
-    if (!w || w.arc === arc) return;
-    w.arc = arc;
-    await this.actor.update({ 'system.weapons': weapons });
+    await this._updateList('weapons', weapons => {
+      const w = weapons.find(x => x.id === data.mfWeaponId);
+      if (!w || w.arc === arc) return false;
+      w.arc = arc;
+    });
   }
 
   /* -------------------------------------------- */
@@ -491,35 +510,38 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
 
   async _onAddDept(event) {
     event.preventDefault();
-    const departments = foundry.utils.deepClone(this.actor.system.departments || []);
-    departments.push({ id: foundry.utils.randomID(), type: 'gunnery', requiredPrimary: 0, requiredOfficers: 0 });
-    await this.actor.update({ 'system.departments': departments });
+    await this._updateList('departments', departments => {
+      departments.push({ id: foundry.utils.randomID(), type: 'gunnery', requiredPrimary: 0, requiredOfficers: 0 });
+    });
   }
 
   async _onRemoveDept(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.deptId;
-    const departments = (this.actor.system.departments || []).filter(d => d.id !== id);
-    await this.actor.update({ 'system.departments': departments });
+    await this._updateList('departments', departments => {
+      const i = departments.findIndex(d => d.id === id);
+      if (i < 0) return false;
+      departments.splice(i, 1);
+    });
   }
 
   async _onDeptTypeChange(event) {
     const id = event.currentTarget.dataset.deptId;
     const value = event.currentTarget.value;
-    const departments = foundry.utils.deepClone(this.actor.system.departments || []);
-    const d = departments.find(x => x.id === id);
-    if (!d) return;
-    d.type = value;
-    await this.actor.update({ 'system.departments': departments });
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === id);
+      if (!d) return false;
+      d.type = value;
+    });
   }
 
   async _onDeptReqChange(event) {
     const { deptId, field } = event.currentTarget.dataset;
     const value = Math.max(0, parseInt(event.currentTarget.value) || 0);
-    const departments = foundry.utils.deepClone(this.actor.system.departments || []);
-    const d = departments.find(x => x.id === deptId);
-    if (!d) return;
-    d[field] = value;
-    await this.actor.update({ 'system.departments': departments });
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === deptId);
+      if (!d) return false;
+      d[field] = value;
+    });
   }
 }

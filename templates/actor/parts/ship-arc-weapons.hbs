@@ -17,6 +17,7 @@
       {{#if ../editable}}
       <td>
         <select class="weapon-arc" data-weapon-id="{{this.id}}" title="Move to arc">
+          {{#if ../unassigned}}<option value="" selected>— Unassigned —</option>{{/if}}
           {{#each ../allArcs}}<option value="{{this.key}}" {{#if (eq this.key ../arc)}}selected{{/if}}>{{this.label}}</option>{{/each}}
         </select>
       </td>

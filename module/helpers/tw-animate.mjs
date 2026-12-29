@@ -25,6 +25,8 @@ const num = (v) => Number(v) || 0;
 const MAX_PROJECTILES = 20;
 /** Most projectiles a weapon's own "Shots" setting may ask for. */
 const MAX_SETTING_SHOTS = 50;
+/** Longest the volley's chat card waits for its animations (ms); they may play on after it. */
+const ANIMATION_LIMIT = 10000;
 /** Pause between one weapon's animation and the next in a volley (ms). */
 const WEAPON_STAGGER = 250;
 
@@ -173,9 +175,10 @@ async function playSequencer(source, target, weapon, shot, proj, startDelay, ppm
 
 /**
  * Animate a resolved volley. `fired`: [{ weapon, shot }] in firing order
- * (shot = the resolveWeaponShot context). Never throws.
+ * (shot = the resolveWeaponShot context). Never throws, and never holds up the
+ * caller for more than `limit` ms, even if a module's animation never ends.
  */
-export async function animateVolley(attackerToken, target, fired = []) {
+export async function animateVolley(attackerToken, target, fired = [], { limit = ANIMATION_LIMIT } = {}) {
   if (!attackerToken?.center || !(target?.center ?? (target?.x !== undefined ? target : null))) return;
   const seq = sequencerActive();
   const aa = automatedAnimationsActive();
@@ -202,5 +205,7 @@ export async function animateVolley(attackerToken, target, fired = []) {
       console.warn('mech-foundry | weapon animation failed', e);
     }
   }
-  await Promise.all(jobs);
+  let timer;
+  await Promise.race([Promise.all(jobs), new Promise(res => { timer = setTimeout(res, limit); })]);
+  clearTimeout(timer);
 }

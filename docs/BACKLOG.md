@@ -123,7 +123,9 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
     - [x] **Skills/Traits editability**: promoted to editable `mech-foundry.skills` /
           `mech-foundry.traits` compendia (seeded from the master lists); the runtime config
           lists are rebuilt FROM the compendia at ready, so GM edits flow to the wizard
-          without breaking dropdowns/tooltips/grant. `game.mechfoundry.reseedReferences()`.
+          without breaking dropdowns/tooltips/grant. `game.mechfoundry.reseedReferences()`. Compendia
+          get only built-in items this world has never been given (`seedCompendia`, world setting
+          `seededEntries`): items a GM deletes or renames stay that way; `reseed…()` restores them.
     - [x] **Starting C-Bills / gear**: Wealth Trait sets `system.cbills` (TP table, default
           1,000); Equipped Trait yields the max equipment rating (D/B/B…) shown in Review and
           the sheet summary. Gear itself is bought via the existing inventory (compatible with

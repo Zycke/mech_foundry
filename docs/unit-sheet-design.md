@@ -122,7 +122,8 @@ criticals and cluster grouping:
   Crits tab "Init standard") — engine/gyro/sensors/life-support/cockpit, weapons, heat sinks,
   ammo, actuators resolved to specific slots.
 - **Combat Vehicle / VTOL:** hit location + Motive System Damage + Ground/VTOL crit tables.
-- **Aerospace / Small Craft:** facing armor + threshold crits + Structural Integrity.
+- **Aerospace / Small Craft:** facing armor, then half of what's left (at least 1) off Structural
+  Integrity; a hit of more than the facing's threshold, or one that reaches SI, is a critical.
 - **Heat phase:** mech "Resolve" nets Heat Point Table gains vs. sink dissipation. Advancing
   the tracker into the Heat Phase resolves heat for every 'Mech and aerospace unit in the
   combat with the defaults (this turn's movement, weapons fired, engine hits, sinks); a unit
@@ -264,7 +265,7 @@ criticals and cluster grouping:
   A-A's own item settings. One projectile per missile / pellet / Ultra or Rotary shot, as many
   reaching the target as the Cluster Hits Table says; misses land at a random spot just outside the
   target token's edge (15–50 % of its radius beyond it), never on a line through the token. Out-of-range, jammed and Streak-no-lock shots don't animate; a building
-  target gets Sequencer animations only. The volley's animations play before its chat card.
+  target gets Sequencer animations only. The volley's animations play before its chat card, which waits 10 s for them at most.
 - **Electronic warfare** (`module/helpers/tw-ecm.mjs`; TW, checked against MegaMek ComputeECM /
   ComputeC3Spotter): sides come from token disposition (different dispositions are enemies; a
   secret token counts as hostile). An ECM suite projects a 6-hex bubble (not while shut down or
@@ -439,7 +440,10 @@ criticals and cluster grouping:
 - **Ammunition explosions:** weapon and ammo crit slots link to a weapon on the Crits tab. A struck
   bin explodes for shots in the bin (Shots/Ton, capped at what's left) × damage per shot (a full
   salvo for cluster weapons), straight into that location's internal structure and transferring
-  to the next location's internal structure; a CASE slot in the location vents the rest. Explosion damage can cause further crits;
+  to the next location's internal structure; CASE in a location the explosion
+  destroys vents the rest: a CASE slot there, or its key in `system.caseLocations` (Clan CASE, no
+  slot). LB-X cluster rounds and special munitions explode like standard ones, and are lost with
+  their location. Explosion damage can cause further crits;
   the warrior takes 2 per explosion. The heat phase rolls the 19+ avoid roll (4+/6+/8+) and blows
   the most damaging bin on a failure.
 - **Restart:** a shut-down 'Mech restarts automatically below 14 heat, otherwise on a roll against
@@ -447,7 +451,8 @@ criticals and cluster grouping:
 - **Partial cover:** besides +1 to hit, leg hits on a 'Mech in partial cover strike the cover.
 - **Weapon fire UI:** with a token targeted, each weapon row's attack button shows its target
   number (hover for the chance and the modifiers; OOR buttons are disabled; terrain isn't known
-  there). The Fire… button opens one declaration for several weapons: shared modifiers and
+  there). With several
+  tokens of one actor on the scene, select the one that fires. The Fire… button opens one declaration for several weapons: shared modifiers and
   terrain once, a checklist with each weapon's live target number and the heat of the checked
   weapons, then every checked weapon rolls and resolves in turn into one chat message.
 - **Token status icons** (`tw-status.mjs`): Prone, Shut Down, Warrior Unconscious, Immobile, Out
@@ -457,11 +462,12 @@ criticals and cluster grouping:
   the prior value of each field it writes. Cards then offer **Roll PSR** (to owners of units left
   with a pending roll), **Apply damage** (GM; writes that couldn't be made because no GM was
   online) and **Undo** (GM; restores every unit the card changed — AToW damage to linked
-  characters is not undone). The system's chat hook now uses v14's `renderChatMessageHTML`.
+  characters is not undone). Shots after a write that failed build on it, so Apply damage keeps
+  the whole volley. An Area Attack's card also removes its blast region (Undo does too). The system's chat hook now uses v14's `renderChatMessageHTML`.
 - **'Mech critical hit effects** (TW pp. 126–128): second sensor hit stops weapons fire; weapons in
   a destroyed location (or an arm whose side torso is gone) can't fire; a side torso's loss takes
-  its arm and counts its (XL) engine slots as engine hits; head blown off or center torso destroyed
-  by an ammo explosion kills the warrior (linked character: unconscious, as for the cockpit house
+  its arm and counts its (XL) engine slots as engine hits; a head destroyed or blown off, or a
+  center torso destroyed by an ammo explosion, kills the warrior (linked character: unconscious, as for the cockpit house
   rule); ICE / fuel cell engine hits add no heat but roll 2D6 (+3 / +6) for a 10+ explosion; jump
   jet slots; a multi-slot heat sink is lost once; punch / kick halving rounds down; life support
   1 point at 15+ heat, 2 at 25+ (AToW crew-damage bands, chosen over TW's 26+). Destroyed units get Foundry's defeated (skull) status.
@@ -483,7 +489,7 @@ criticals and cluster grouping:
 - **Ground Combat Vehicle critical hit effects** (TW pp. 194–195): results that can't apply (no
   such item in the location, already taken) move down the column, wrapping 12 → 6. Driver Hit +2
   Driving; Commander Hit stuns and gives +1 to-hit and Driving; repeats become Crew Stunned
-  (no firing the following turn, repeats extend; after both driver and commander hits it's Crew
+  (no firing the following turn, repeats extend, over when that combat is; after both driver and commander hits it's Crew
   Killed). Crew Killed: intact but immobile and out (VTOL / WiGE destroyed). Sensors +1 each, the
   4th stops fire. Stabilizer doubles the attacker movement modifier for weapons in that location.
   Turret Jam (clear with a Weapon Attack Phase; a 2nd jam locks), Turret Locks, Turret Blown Off

@@ -28,12 +28,12 @@ import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
 import { preloadHandlebarsTemplates } from "./helpers/templates.mjs";
-import { registerSeederSettings, seedLifeModules } from "./helpers/life-module-seeder.mjs";
+import { seedLifeModules } from "./helpers/life-module-seeder.mjs";
 import { seedReferenceCompendia, rebuildReferenceConfig, registerReferenceSeederSettings } from "./helpers/reference-seeder.mjs";
 import { seedWeapons } from "./helpers/weapon-seeder.mjs";
 import { seedAmmo } from "./helpers/ammo-seeder.mjs";
 import { seedArmor } from "./helpers/armor-seeder.mjs";
-import { makeFolderedSeeder } from "./helpers/pack-seeder.mjs";
+import { makeFolderedSeeder, seedCompendia } from "./helpers/pack-seeder.mjs";
 import { ELECTRONICS_SEED } from "./data/electronics.mjs";
 import { FIELD_GEAR_SEED } from "./data/field-gear.mjs";
 import { MEDICAL_SEED } from "./data/medical.mjs";
@@ -218,9 +218,7 @@ Hooks.once('init', function() {
   // Register system settings
   _registerSystemSettings();
 
-  // Register the one-time life-module seed tracking flag
-  registerSeederSettings();
-  // Register the reference-compendia version marker (version-change reseeding)
+  // What the compendia have been given so far
   registerReferenceSeederSettings();
 });
 
@@ -236,33 +234,12 @@ Hooks.once('ready', async function() {
   initGMRelay();
   ShopApplication.initSocket();
 
-  // Seed the character-creation compendia on first load (GM only, idempotent).
-  // When the system version changes, reconcile the code-generated packs: add any
-  // entries introduced since (by name) without disturbing existing/GM-edited
-  // items. Then rebuild the runtime skill/trait lists FROM the compendia so GM
-  // edits flow through to the wizard.
-  if (game.user?.isGM) {
-    const lastSeeded = game.settings.get('mech-foundry', 'referenceSeedVersion') || '';
-    const current = game.system.version;
-    const reconcile = lastSeeded !== current; // new deploy (or first run)
-    let added = 0;
-    added += await seedLifeModules({ force: reconcile, quiet: reconcile });
-    added += await seedReferenceCompendia({ force: reconcile, quiet: reconcile });
-    added += await seedWeapons({ force: reconcile, quiet: reconcile });
-    added += await seedAmmo({ force: reconcile, quiet: reconcile });
-    added += await seedArmor({ force: reconcile, quiet: reconcile });
-    added += await seedElectronics({ force: reconcile, quiet: reconcile });
-    added += await seedFieldGear({ force: reconcile, quiet: reconcile });
-    added += await seedMedical({ force: reconcile, quiet: reconcile });
-    added += await seedVehicles({ force: reconcile, quiet: reconcile });
-    if (reconcile) {
-      await game.settings.set('mech-foundry', 'referenceSeedVersion', current);
-      if (added > 0) {
-        ui.notifications?.info(`Mech Foundry: updated compendia for v${current} — added ${added} new entr${added === 1 ? 'y' : 'ies'}.`);
-      }
-    }
-  }
-  await rebuildReferenceConfig();
+  // Add the built-in items this world hasn't been given yet (active GM only; never
+  // throws), then rebuild the skill / trait lists FROM the compendia so GM edits
+  // reach the wizard.
+  await seedCompendia();
+  try { await rebuildReferenceConfig(); }
+  catch (err) { console.error("mech-foundry | Reading the skill and trait compendia failed", err); }
 
 
   // Make OpposedRollHelper available globally
@@ -790,19 +767,23 @@ Hooks.on('updateActor', async (actor, changes, options, userId) => {
   }
 });
 
+/** Data a unit's status is made of (see unitDestroyed): a change to it shows on open company and ship sheets. */
+const UNIT_STATUS_FIELDS = ['armor', 'structure', 'structuralIntegrity', 'systemHits', 'critSlots', 'pilot', 'conditions', 'crits', 'crew', 'troopers'];
+const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry'];
+
 /**
- * When a combat unit's armor/structure changes, refresh any open company sheet
- * that lists it in its MTOE so the derived unit-damage status stays current.
- * Runs on every client (rendering is local), so no user guard.
+ * Keep open company and ship sheets current with the units, ships and
+ * installations they list. Runs on every client (rendering is local).
  */
 Hooks.on('updateActor', (actor, changes) => {
-  if (!['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft'].includes(actor.type)) return;
-  const sys = changes?.system;
-  if (!sys || !('armor' in sys || 'structure' in sys || 'structuralIntegrity' in sys)) return;
-  for (const company of game.actors) {
-    if (company.type !== 'company' || !company.sheet?.rendered) continue;
-    const referenced = (company.system.mtoe || []).some(box =>
-      (box.units || []).some(u => u.actorId === actor.id));
-    if (referenced) company.sheet.render(false);
+  const sys = changes?.system ?? {};
+  const base = ['naval_ship', 'installation'].includes(actor.type);
+  if (!base && !(UNIT_TYPES.includes(actor.type) && ('name' in changes || UNIT_STATUS_FIELDS.some(k => k in sys)))) return;
+  for (const other of game.actors) {
+    if (other === actor || !['company', 'naval_ship'].includes(other.type) || !other.sheet?.rendered) continue;
+    const lists = other.type === 'naval_ship' ? !base : base
+      ? (other.system.locations || []).some(l => l.actorId === actor.id)
+      : (other.system.mtoe || []).some(box => (box.units || []).some(u => u.actorId === actor.id));
+    if (lists) other.sheet.render(false);
   }
 });

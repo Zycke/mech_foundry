@@ -10,6 +10,9 @@
  *  - `update`: only combat-unit damage fields, or `system.unconscious: true`
  *    on a character / NPC.
  *  - `medical`: healing a character / NPC (First Aid, Stabilize, Surgery).
+ *  - `cardState`: which buttons of a personal combat card were used.
+ *  - `cbills`, `ledgerDelete`, `cargoTransfer`: money and cargo, one at a time
+ *    (shared-writes.mjs, which checks the sender owns the actors).
  *  - other ops (e.g. `crewDamage`) are registered by the modules that own them
  *    and must validate their own payloads.
  * A world setting ("gmDamageRelay") lets the GM disable the relay entirely.

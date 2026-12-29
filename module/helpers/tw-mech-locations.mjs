@@ -21,6 +21,15 @@ export function mechWeaponLocation(weapon) {
   return null;
 }
 
+/**
+ * Does a mech location have CASE? A `case` critical slot there, or listed in
+ * `system.caseLocations` (CASE that fills no slot, as on Clan 'Mechs).
+ */
+export function locationHasCase(sys, loc) {
+  return (sys?.critSlots?.[loc] || []).some(x => x?.type === 'case')
+    || (Array.isArray(sys?.caseLocations) && sys.caseLocations.includes(loc));
+}
+
 /** Is a mech location gone: destroyed, or an arm whose side torso is destroyed? */
 export function locationGone(actor, loc) {
   const st = actor?.system?.structure || {};

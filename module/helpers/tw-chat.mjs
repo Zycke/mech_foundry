@@ -3,7 +3,8 @@
  * (see beginRecording in gm-relay.mjs):
  *  - Roll PSR — for owners of units the card left with a Piloting Skill Roll pending;
  *  - Apply (GM) — writes that couldn't be applied (no permission, no GM online);
- *  - Undo (GM) — restores every field the card changed to its prior value.
+ *  - Undo (GM) — restores every field the card changed to its prior value;
+ *  - Remove blast area (GM) — deletes the Scene Region an area attack drew.
  * A Time of War damage to linked characters isn't part of Undo.
  */
 import { cardWriteBlock } from "./gm-relay.mjs";
@@ -21,7 +22,7 @@ function button(action, label, icon, extra = '') {
 /** Build the action bar for a message (or '' if it needs none). Exposed for tests. */
 export function cardActionsHTML(message) {
   const f = message?.flags?.['mech-foundry'];
-  if (!f || !(f.undo || f.failed || f.psr)) return '';
+  if (!f || !(f.undo || f.failed || f.psr || f.blast)) return '';
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
   const parts = [];
   for (const uuid of f.psr || []) {
@@ -36,6 +37,7 @@ export function cardActionsHTML(message) {
     parts.push(f.undone ? '<span class="tw-card-done">Undone</span>'
       : button('undo', 'Undo', 'fa-rotate-left', 'title="Restore every unit this card changed to how it was before (A Time of War damage to linked characters is not undone)"'));
   }
+  if (game.user.isGM && f.blast && blastRegion(fromUuidSync(f.blast))) parts.push(button('blast', 'Remove blast area', 'fa-eraser'));
   return parts.length ? `<div class="mech-foundry tw-card-actions">${parts.join('')}</div>` : '';
 }
 
@@ -61,11 +63,24 @@ async function writeCardChanges(entries) {
   return true;
 }
 
+/** The document if it is a region an area attack drew (a card's flags could name any document), else null. */
+const blastRegion = (doc) => doc?.documentName === 'Region' && doc.flags?.['mech-foundry']?.blast ? doc : null;
+
+/** Delete the region an area attack drew. */
+export async function removeBlast(message) {
+  const uuid = message.flags?.['mech-foundry']?.blast;
+  if (!game.user.isGM || !uuid) return false;
+  await blastRegion(await fromUuid(uuid))?.delete();
+  await message.update({ 'flags.mech-foundry.blast': '' });
+  return true;
+}
+
 /** Undo a card: restore the recorded prior values, then mark the card undone. */
 export async function undoCard(message) {
   const f = message.flags?.['mech-foundry'];
   if (!game.user.isGM || !f?.undo?.length || f.undone) return false;
   if (!await writeCardChanges(f.undo)) return false;
+  await removeBlast(message);
   await message.update({ 'flags.mech-foundry.undone': true });
   return true;
 }
@@ -86,6 +101,8 @@ async function onAction(message, btn) {
     if (a) await (isAero(a) ? rollPendingControl(a) : rollPendingPSR(a));
   } else if (action === 'apply') {
     await applyCard(message);
+  } else if (action === 'blast') {
+    await removeBlast(message);
   } else if (action === 'undo') {
     const ok = await DialogV2.confirm({
       window: { title: 'Undo this card?' },

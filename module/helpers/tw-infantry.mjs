@@ -17,9 +17,9 @@
  *    Generic Conventional Infantry Damage Table. Each hit rolls its own location.
  */
 import { currentTurnKey } from "./tw-turn.mjs";
-import { writeDoc } from "./gm-relay.mjs";
+import { cleanEquipmentName, findWeapon } from "./megamek-import.mjs";
 import { skillSource } from "./tw-skills.mjs";
-import { shieldPlatoon } from "./tw-shield.mjs";
+import { shieldPlatoon, unitNow, writeUnit } from "./tw-shield.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -146,12 +146,13 @@ export function damageTrooper(trooper, amount) {
 }
 
 /**
- * Apply grouped damage to a battle armor unit and save it (via writeDoc, so a
+ * Apply grouped damage to a battle armor unit and save it (via writeUnit, so a
  * player's attack on the GM's unit is relayed). Area-effect damage hits every
  * live trooper for its full value.
  * @returns a chat fragment { ba: true, groups, killed, remaining, destroyed, applied }
  */
 export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false } = {}) {
+  target = unitNow(target);
   const troopers = baTroopers(target);
   const before = troopers.map(t => ({ ...t }));
   const groups = [];
@@ -169,14 +170,14 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
       groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...damageTrooper(t, g) });
     }
   }
-  const applied = await writeDoc(target, { 'system.troopers': troopersForWrite(troopers) });
+  const applied = await writeUnit(target, { 'system.troopers': troopersForWrite(troopers) });
   const remaining = troopers.filter(t => t.alive).length;
   const locChanges = troopers.filter((t, i) => t.damage !== before[i].damage).map(t => ({
     code: `#${t.n}`, label: `Trooper #${t.n}`, armor: [before[t.n - 1].armor, t.armor],
     soldier: before[t.n - 1].alive && !t.alive, destroyed: before[t.n - 1].alive && !t.alive
   }));
   return {
-    ba: true, groups, applied, hasTarget: true, targetName: target.name,
+    ba: true, groups, applied, hasTarget: true, targetId: target.uuid, targetName: target.name,
     killed: groups.filter(g => g.killed).length, remaining, squad: troopers.length,
     destroyed: remaining === 0, locChanges
   };
@@ -369,7 +370,7 @@ export function allUnitActors() {
   const out = new Map();
   for (const a of game.actors ?? []) if (a?.uuid) out.set(a.uuid, a);
   for (const t of canvas?.tokens?.placeables ?? []) if (t.actor?.uuid) out.set(t.actor.uuid, t.actor);
-  return [...out.values()];
+  return [...out.values()].map(unitNow);
 }
 
 /** Live infantry units attached to a carrier in a mode ('swarm' / 'ride'). */
@@ -416,6 +417,7 @@ export async function perTrooperDamage(actor, each, rolls) {
  * take two points each, round the kills down while one point is carried).
  */
 export async function applyPlatoonDamage(actor, points) {
+  actor = unitNow(actor);
   const sys = actor.system || {};
   const before = Math.max(0, num(sys.troopers?.value));
   const mech = sys.platoonType === 'mechanized';
@@ -424,13 +426,13 @@ export async function applyPlatoonDamage(actor, points) {
   const killed = Math.min(before, mech ? Math.floor(pts / 2) : pts);
   const after = before - killed;
   const upd = { 'system.troopers': { ...(sys.troopers || {}), value: after, wound: mech && after > 0 ? pts % 2 : 0 } };
-  const applied = await writeDoc(actor, upd);
-  return { platoon: true, damage: num(points), killed, before, remaining: after, destroyed: after <= 0, applied, hasTarget: true, targetName: actor.name };
+  const applied = await writeUnit(actor, upd);
+  return { platoon: true, damage: num(points), killed, before, remaining: after, destroyed: after <= 0, applied, hasTarget: true, targetId: actor.uuid, targetName: actor.name };
 }
 
 /** Detach an infantry unit from its carrier. */
 export async function detach(actor) {
-  return writeDoc(actor, { 'system.attached': { ...DETACHED } });
+  return writeUnit(actor, { 'system.attached': { ...DETACHED } });
 }
 
 /**
@@ -527,7 +529,7 @@ export function interceptCache(carrier) {
 export async function flushIntercepts(cache) {
   for (const { actor, troopers, platoonPoints, dirty } of cache.units.values()) {
     if (!dirty) continue;
-    if (troopers) await writeDoc(actor, { 'system.troopers': troopersForWrite(troopers) });
+    if (troopers) await writeUnit(actor, { 'system.troopers': troopersForWrite(troopers) });
     if (platoonPoints > 0) await applyPlatoonDamage(actor, platoonPoints);
   }
   for (const u of cache.detach) await detach(u);
@@ -730,9 +732,28 @@ const BURST_BA = [
   [/light mortar/i, '1d6'], [/heavy mortar/i, '1d6'], [/automatic grenade|\bagl\b/i, '1d6/2'], [/heavy grenade/i, '1d6']
 ];
 
-/** Burst-fire dice against conventional infantry for a weapon, or null. */
+/**
+ * The equipment catalog's row for a weapon against conventional infantry
+ * ('burst:2d6', 'pulse', 'clusterMissile' …), found by name for the attacker's
+ * kind of weapon (battle armor or not) and tech base; '' when it has none.
+ */
+function catalogInfantry(weapon, attacker) {
+  const raw = String(weapon?.name ?? '').trim();
+  if (!raw) return '';
+  const ba = attacker?.type === 'battle_armor';
+  const clan = /clan/i.test(attacker?.system?.techBase || '') || /\bclan\b|\(c\)|^cl/i.test(raw);
+  for (const name of [raw, cleanEquipmentName(raw).name, raw.replace(/^(IS|Clan|CL)\s+/i, '')]) {
+    const hit = findWeapon(name, { clan, ba });
+    if (hit) return hit.ba === ba ? hit.inf || '' : '';
+  }
+  return '';
+}
+
+/** Burst-fire dice against conventional infantry for a weapon, or null: its own, the catalog's, else guessed from its name. */
 export function burstDice(weapon, attacker) {
   if (weapon?.burst) return weapon.burst;
+  const inf = catalogInfantry(weapon, attacker);
+  if (inf) return inf.startsWith('burst:') ? inf.slice(6) : null;
   const name = weapon?.name || '';
   if (attacker?.type === 'battle_armor') {
     const ba = BURST_BA.find(([re]) => re.test(name));
@@ -743,14 +764,16 @@ export function burstDice(weapon, attacker) {
 
 /**
  * A weapon's row on the Non-Infantry Weapon Damage Against Infantry Table:
- * the weapon's own `infClass` when set, else guessed from its name and
- * cluster size (burst-fire weapons, pulse lasers, LB-X / Ultra / Rotary
+ * the weapon's own `infClass` when set, else the equipment catalog's, else
+ * guessed from its name and cluster size (burst-fire weapons, pulse lasers, LB-X / Ultra / Rotary
  * autocannon, missile launchers).
  */
 export function infantryDamageClass(weapon, attacker) {
   if (weapon?.infClass && weapon.infClass !== 'auto') return weapon.infClass;
   const name = weapon?.name || '';
   if (burstDice(weapon, attacker)) return 'burst';
+  const inf = catalogInfantry(weapon, attacker);
+  if (inf) return inf;
   if (/pulse/i.test(name)) return 'pulse';
   if (/\blb[\s-]?\d+[\s-]?x|\bultra|\buac|\brotary|\brac\b/i.test(name)) return 'clusterBallistic';
   if (num(weapon?.clusterSize) > 0) return /\blb|\bac\b|autocannon/i.test(name) ? 'clusterBallistic' : 'clusterMissile';
@@ -776,11 +799,12 @@ export function nonInfantryTroopersHit(cls, dv) {
 
 /** Kill troopers outright (non-infantry weapons). */
 async function killPlatoonTroopers(actor, n) {
+  actor = unitNow(actor);
   const sys = actor.system || {};
   const before = Math.max(0, num(sys.troopers?.value));
   const killed = Math.min(before, Math.max(0, n));
   const after = before - killed;
-  const applied = await writeDoc(actor, { 'system.troopers': { ...(sys.troopers || {}), value: after, wound: after > 0 ? num(sys.troopers?.wound) : 0 } });
+  const applied = await writeUnit(actor, { 'system.troopers': { ...(sys.troopers || {}), value: after, wound: after > 0 ? num(sys.troopers?.wound) : 0 } });
   return { killed, before, remaining: after, destroyed: after <= 0, applied };
 }
 
@@ -832,5 +856,5 @@ export async function resolvePlatoonHit(target, { infantryDamage = null, burst =
     lines.push(`${res.killed} trooper${res.killed === 1 ? '' : 's'} eliminated`);
   }
   const locChanges = res.killed > 0 ? [{ code: 'Troopers', label: 'Troopers', count: [res.before, res.remaining], destroyed: res.destroyed }] : [];
-  return { platoon: true, lines, ...res, locChanges, hasTarget: true, targetName: target.name };
+  return { platoon: true, lines, ...res, locChanges, hasTarget: true, targetId: target.uuid, targetName: target.name };
 }

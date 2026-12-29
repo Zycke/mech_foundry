@@ -258,7 +258,6 @@ const sumMods = (mods) => (mods || []).reduce((t, m) => t + num(m.value), 0);
  */
 export function volleyCard(o) {
   const shots = o.shots || [];
-  const fired = shots.filter(s => !s.outOfRange);
   const hitFrags = shots.map(s => s.hitResult).filter(h => h?.hasTarget);
   const target = hitFrags.length ? unitOutcome(hitFrags, o.targetName) : null;
   // Damage dealt by the hits (troopers eliminated against a conventional platoon).
@@ -305,15 +304,19 @@ export function rollLine(r, { pass = 'pass', fail = null } = {}) {
   };
 }
 
-/** Damage outcomes grouped by the unit that took them. */
+/** Damage outcomes grouped by the unit that took them; units sharing a name are numbered. */
 function outcomesByUnit(frags, fallback) {
-  const byName = new Map();
+  const units = new Map(), named = new Map();
   for (const f of frags) {
-    const n = f.targetName || fallback;
-    if (!byName.has(n)) byName.set(n, []);
-    byName.get(n).push(f);
+    const name = f.targetName || fallback, key = f.targetId || name;
+    if (!units.has(key)) {
+      const n = (named.get(name) || 0) + 1;
+      named.set(name, n);
+      units.set(key, { name: n > 1 ? `${name} (${n})` : name, list: [] });
+    }
+    units.get(key).list.push(f);
   }
-  return [...byName.entries()].map(([n, list]) => unitOutcome(list, n));
+  return [...units.values()].map(u => unitOutcome(u.list, u.name));
 }
 
 /**

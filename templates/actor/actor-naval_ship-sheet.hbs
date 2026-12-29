@@ -120,7 +120,7 @@
         {{#if weaponOrphans.length}}
         <div class="arc-panel arc-orphans" data-arc="">
           <div class="arc-panel-head"><span class="arc-title">Unassigned <span class="arc-note">(arc not in this ship class)</span></span></div>
-          {{> "systems/mech-foundry/templates/actor/parts/ship-arc-weapons.hbs" weapons=weaponOrphans editable=editable allArcs=allArcs weaponColumns=weaponColumns}}
+          {{> "systems/mech-foundry/templates/actor/parts/ship-arc-weapons.hbs" weapons=weaponOrphans unassigned=true editable=editable allArcs=allArcs weaponColumns=weaponColumns}}
         </div>
         {{/if}}
 
