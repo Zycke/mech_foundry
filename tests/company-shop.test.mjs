@@ -292,6 +292,82 @@ await check('and deleted, once confirmed', [undefined, true], async () => {
   return [before, item.deleted];
 });
 
+console.log('MTOE chart');
+const { blockSummary, findNode, mtoeChart } = await import('../module/helpers/mtoe.mjs');
+const u = (id, name, parentId = '', o = {}) => ({ id, name, type: 'infantry', parentId, personnel: [], units: [], status: 'Combat Ready', locationId: '', ...o });
+const people = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, status: 'Active' }));
+const squads = ['a', 'b', 'c'].flatMap(p => [u(p, 'Platoon', 'hq', { callsign: p.toUpperCase(), status: p === 'b' ? 'Combat Ineffective' : 'Combat Ready' }), u(`${p}1`, 'Squad', p, { personnel: people(8) }), u(`${p}2`, 'Squad', p, { personnel: people(8) })]);
+await check('one unit at the top is the HQ; like units under it are one stack, down the tree', ['HQ', [['Platoon', '×3', 'A · B · C', 'bad'], ['Lance', '', '', 'ok']], [['Squad', '×2', '8 people each', 6]]], async () => {
+  const [c] = company('ch1', { mtoe: [u('hq', 'HQ'), ...squads, u('l', 'Lance', 'hq', { type: 'mech' })] });
+  const { hq, columns } = mtoeChart(c);
+  return [hq.name, columns.map(n => [n.name, n.badge, n.call, n.level]), columns[0].children.map(n => [n.name, n.badge, n.meta, n.total])];
+});
+await check('an uneven stack shows its totals', ['×5 in all', '41 people'], () => {
+  const [c] = company('ch2', { mtoe: [u('hq', 'HQ'), ...squads.slice(0, -1).map(b => b.id === 'a1' ? { ...b, personnel: people(9) } : b)] });
+  const n = mtoeChart(c).columns[0].children[0];
+  return [n.badge, n.meta];
+});
+await check('several units at the top, one whose parent is gone, and hidden sub-units', [null, ['One', 'Two', 'Lost'], [0, 1, true]], () => {
+  const [c] = company('ch3', { mtoe: [u('1', 'One'), u('2', 'Two'), u('3', 'Lost', 'gone'), u('4', 'Sub', '1')] });
+  const { hq, columns } = mtoeChart(c, { collapsed: new Set(['1']) });
+  return [hq, columns.map(n => n.name), [columns[0].children.length, columns[0].inside, columns[0].collapsed]];
+});
+await check('a unit is found in its stack', ['a', 'b', 'c'], () => findNode(mtoeChart(world.ch1), 'b').ids);
+const onChart = (s, id, box) => s._onDropActor({ target: { closest: (sel) => /tab/.test(sel) ? {} : box ? { dataset: box } : null } }, { id });
+await check('an installation joins an installation unit, and becomes a location', [['fort'], ['fort'], 3], async () => {
+  const fort = add('fort', 'installation');
+  const [c, s] = company('ch4', { mtoe: [u('i', 'Fort', '', { type: 'installation', personnel: people(3) })] });
+  await onChart(s, 'fort', { boxId: 'i', boxIds: 'i' });
+  return [c.system.mtoe[0].units.map(x => x.actorId), c.system.locations.map(l => l.actorId), L.personnelAssigned(fort).installationCrew];
+});
+await check('a ship dropped beside the units gets a unit of its own, with the crew of its departments', ['naval', 'Crew 4 / 6', ['Short of crew']], async () => {
+  const ship = add('frigate', 'naval_ship', { departments: [{ ...dept }] });
+  const [c, s] = company('ch5', {});
+  await onChart(s, 'frigate', null);
+  c.system.locations[0].deptAssignments = { d: { primary: 4, officers: 0 } };
+  const [box] = c.system.mtoe, sum = blockSummary(c, box);
+  return [box.type, sum.text, sum.warnings];
+});
+await check('a ship is refused by a Mech unit, and by a second unit', [0, 1], async () => {
+  const c = world.ch5, s = new Sheet({ document: c });
+  c.system.mtoe.push(u('m', 'Lance', '', { type: 'mech' }));
+  add('other-ship', 'naval_ship');
+  await onChart(s, 'other-ship', { boxId: 'm', boxIds: 'm' });
+  await onChart(s, 'frigate', null);
+  return [c.system.mtoe[1].units.length, c.system.mtoe.filter(b => b.units.length).length];
+});
+await check('a box that stands for several units asks which one', [0, true], async () => {
+  const c = world.ch1, s = new Sheet({ document: c });
+  add('grunts', 'infantry');
+  await onChart(s, 'grunts', { boxId: 'a', boxIds: 'a b c' });
+  return [c.system.mtoe.reduce((n, b) => n + b.units.length, 0), /stands for 3 units/.test(warnings.at(-1))];
+});
+await check('outside the MTOE tab a small craft becomes a location', ['shuttle'], async () => {
+  const [c, s] = company('ch6', {});
+  await s._onDropActor({ target: { closest: () => null } }, { id: 'shuttle' });
+  return c.system.locations.map(l => l.actorId);
+});
+await check('a copy has the sub-units but no actors', [4, ['Platoon', 'Squad'], 0, 8], async () => {
+  const [c, s] = company('ch7', { mtoe: [u('a', 'Platoon', '', { units: [{ actorId: 'grunts' }] }), u('b', 'Squad', 'a', { personnel: people(8) })] });
+  await s._onDuplicateBox(ev({ boxId: 'a' }));
+  const copy = c.system.mtoe.slice(2);
+  return [c.system.mtoe.length, copy.map(b => b.name), copy[0].units.length, copy[1].parentId === copy[0].id ? copy[1].personnel.length : 'wrong parent'];
+});
+await check('people are entered as numbers', [5, 2], async () => {
+  const [c, s] = company('ch8', { mtoe: [u('a', 'Platoon', '', { personnel: people(8) })] });
+  await Promise.all([s._onHeadcountChange(ev({ boxId: 'a', status: 'Active' }, '5')), s._onHeadcountChange(ev({ boxId: 'a', status: 'Injured' }, '2'))]);
+  return ['Active', 'Injured'].map(st => c.system.mtoe[0].personnel.filter(p => p.status === st).length);
+});
+await check('new units go under the HQ once it has sub-units', ['', '1', '1'], async () => {
+  const [c, s] = company('ch9', { mtoe: [u('1', 'HQ')] });
+  await s._onAddBlock(ev({ parentId: '1' })); await s._onAddBlock(ev({}));
+  return c.system.mtoe.map(b => b.parentId);
+});
+await check('a unit that stands for a ship isn\'t moved by a transfer', 'Nothing', async () => {
+  await transfer(world.ch5, world.frigate, world.ch5, { units: [world.ch5.system.mtoe[0].id] });
+  return warnings.at(-1).slice(0, 7);
+});
+
 console.log('Every remove button asks first');
 const { MechFoundryUnitSheet: UnitSheet } = await import('../module/sheets/unit-sheet.mjs');
 await check('ship, company and unit sheets', [], async () => {

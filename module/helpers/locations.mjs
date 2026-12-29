@@ -22,10 +22,10 @@ export const CREW_TYPES = [
 /** Embarked personnel (in MTOE units; do NOT affect ship rolls). */
 export const TROOP_TYPES = [
   { key: 'infantry', label: 'Infantry', salary: 750 },            // Regular Infantry
-  { key: 'aeroPilots', label: 'Aerospace Pilots', salary: 1500 }, // Aerospace Pilot
+  { key: 'aeroPilots', label: 'Aerospace Pilots', short: 'Aero Pilots', salary: 1500 }, // Aerospace Pilot
   { key: 'mechPilots', label: 'Mech Pilots', salary: 1500 },      // MechWarrior
   { key: 'vehicleCrew', label: 'Vehicle Crew', salary: 900 },     // Vehicle/Artillery Crewman
-  { key: 'installationCrew', label: 'Installation Crew', salary: 750 } // generic garrison crew
+  { key: 'installationCrew', label: 'Installation Crew', short: 'Install. Crew', salary: 750 } // generic garrison crew
 ];
 
 /**
@@ -45,15 +45,19 @@ export const DEPARTMENT_TYPES = [
 ];
 
 /**
- * MTOE block types. Each block is ONE type, which fixes its crew type and the
- * unit actors it takes. Infantry blocks also carry a loadout.
+ * MTOE unit types. A unit has ONE type, which fixes its crew type (`troop`)
+ * and the actors it takes. `noun`: what those are called in a count; `paired`:
+ * one crew member per vehicle; `loadout`: it carries weapons of its own;
+ * `anchored`: it stands for a ship or installation, and is wherever that is (a
+ * ship's crew are in its departments).
  */
 export const BLOCK_TYPES = [
-  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech', 'protomech'], vehicleLabel: 'Mechs / ProtoMechs' },
-  { key: 'aerospace', label: 'Aerospace', troop: 'aeroPilots', vehicles: ['aerospace_fighter'], vehicleLabel: 'Fighters' },
-  { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicles: ['ground_vehicle'], vehicleLabel: 'Vehicles' },
-  { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicles: ['battle_armor', 'infantry'], vehicleLabel: 'Battle Armor / Infantry', loadout: true },
-  { key: 'installation', label: 'Installation', troop: 'installationCrew', vehicles: [] }
+  { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech', 'protomech'], vehicleLabel: 'Mechs / ProtoMechs', noun: 'Mech', paired: true },
+  { key: 'aerospace', label: 'Aerospace', troop: 'aeroPilots', vehicles: ['aerospace_fighter'], vehicleLabel: 'Fighters', noun: 'fighter', paired: true },
+  { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicles: ['ground_vehicle'], vehicleLabel: 'Vehicles', noun: 'vehicle', paired: true },
+  { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicles: ['battle_armor', 'infantry'], vehicleLabel: 'Battle Armor / Infantry', noun: 'token', loadout: true },
+  { key: 'naval', label: 'Naval Ship', vehicles: ['naval_ship', 'small_craft'], vehicleLabel: 'Ships / Small Craft', anchored: true },
+  { key: 'installation', label: 'Installation', troop: 'installationCrew', vehicles: ['installation'], vehicleLabel: 'Installation', anchored: true }
 ];
 
 const count = (v) => Math.max(0, Math.trunc(Number(v) || 0));
@@ -66,7 +70,7 @@ export function blockType(box) {
   if (byKey) return byKey;
   const troop = box.personnel?.[0]?.type;
   const vehicle = game.actors.get(box.units?.[0]?.actorId)?.type;
-  return BLOCK_TYPES.find(t => t.troop === troop) || BLOCK_TYPES.find(t => t.vehicles.includes(vehicle)) || BLOCK_TYPES.find(t => t.key === 'infantry');
+  return (troop && BLOCK_TYPES.find(t => t.troop === troop)) || BLOCK_TYPES.find(t => t.vehicles.includes(vehicle)) || BLOCK_TYPES.find(t => t.key === 'infantry');
 }
 
 /** A company's locations whose actor still exists. */
@@ -84,8 +88,11 @@ export function personnelAt(actor) {
   return Object.fromEntries(PERSONNEL_TYPES.map(t => [t.key, count(actor?.system?.personnel?.[t.key])]));
 }
 
+/** The ship or installation an MTOE block stands for, if it is linked to one. */
+export const boxAnchor = (box) => (blockType(box).anchored && (box.units || []).map(u => game.actors.get(u.actorId)).find(Boolean)) || null;
+
 /** Where an MTOE block is based: a location's actor id, or '' (none, or an actor that no longer exists). */
-export const boxBase = (box) => game.actors.get(box.locationId)?.id ?? '';
+export const boxBase = (box) => (boxAnchor(box) ?? game.actors.get(box.locationId))?.id ?? '';
 
 /** { type: people } of a company in departments and MTOE units at a location ('' = units based nowhere). */
 function assignedOf(company, locationId) {
@@ -97,7 +104,8 @@ function assignedOf(company, locationId) {
     n.officers += count(a.officers);
   }
   for (const box of company.system.mtoe || []) {
-    if (boxBase(box) === locationId) n[blockType(box).troop] += (box.personnel || []).length;
+    const { troop } = blockType(box);
+    if (troop && boxBase(box) === locationId) n[troop] += (box.personnel || []).length;
   }
   return n;
 }
@@ -159,7 +167,7 @@ export function transferPlan(company, from, to, { cargo = [], personnel = {}, un
 
   const mtoe = foundry.utils.deepClone(company.system.mtoe || []);
   const fromId = from === company ? '' : from.id;
-  const going = mtoe.filter(b => units.includes(b.id) && boxBase(b) === fromId);
+  const going = mtoe.filter(b => units.includes(b.id) && !boxAnchor(b) && boxBase(b) === fromId);
   if (going.length && to !== company) {
     const need = {};
     for (const b of going) for (const [type, n] of Object.entries(boxVehicleNeeds(b))) need[type] = (need[type] || 0) + n;
@@ -170,7 +178,7 @@ export function transferPlan(company, from, to, { cargo = [], personnel = {}, un
   }
   for (const b of going) {
     b.locationId = to === company ? '' : to.id;
-    const crew = take(blockType(b).troop, (b.personnel || []).length);
+    const { troop } = blockType(b), crew = troop ? take(troop, (b.personnel || []).length) : 0;
     moved.push(`${b.name || 'Unit'}${crew ? ` (with ${crew} crew)` : ''}`);
   }
   if (going.length) write(company, { 'system.mtoe': mtoe });

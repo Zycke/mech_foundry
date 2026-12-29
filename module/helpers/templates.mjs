@@ -30,6 +30,8 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/actor/parts/location-supplies.hbs",
     "systems/mech-foundry/templates/actor/parts/location-personnel.hbs",
     "systems/mech-foundry/templates/actor/parts/location-people.hbs",
+    "systems/mech-foundry/templates/actor/parts/mtoe-node.hbs",
+    "systems/mech-foundry/templates/actor/parts/mtoe-panel.hbs",
     "systems/mech-foundry/templates/apps/transfer.hbs",
 
     // Item sheets

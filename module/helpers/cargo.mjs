@@ -189,7 +189,12 @@ export function cargoTransferPlan(from, to, lines) {
  */
 export function unitDamageStatus(actor) {
   if (unitDestroyed(actor)) return 'Destroyed';
-  const ar = actor?.system?.derived?.armorTotal, st = actor?.system?.derived?.structureTotal;
+  let ar = actor?.system?.derived?.armorTotal, st = actor?.system?.derived?.structureTotal;
+  if (actor?.type === 'naval_ship') {
+    const arcs = Object.values(actor.system.armor || {}), sum = (k) => arcs.reduce((t, a) => t + (Number(a?.[k]) || 0), 0);
+    ar = { value: sum('value'), max: sum('max') };
+    st = actor.system.structuralIntegrity;
+  }
   if (!ar || !st) return null;
   if ((ar.max || 0) <= 0 && (st.max || 0) <= 0) return null;
   if ((st.max || 0) > 0 && (st.value || 0) <= 0) return 'Destroyed';

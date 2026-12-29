@@ -305,8 +305,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
-- [?] MTOE redesign as a flow chart: mock-ups shown, waiting for a choice. With it: Naval Ship units,
-      and Installation actors dropped into Installation units.
+- [x] MTOE as a command chart (0.10.28, `helpers/mtoe.mjs`, `sheets/mtoe-chart.mjs`): like units
+      stack, details open below; Naval Ship units; ships and installations dropped into units.
+      Personnel tab: a line per location. Try the drag and drop and the lines in the app.
 - [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
 - [ ] ProtoMechs: frenzy attack, points of five, magnetic clamps, glider altitude; an armor-piercing
       critical check from AP ammunition.

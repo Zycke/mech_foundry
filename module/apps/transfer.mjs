@@ -1,6 +1,6 @@
 import { cargoCapacity, cargoStock, cargoUsed } from "../helpers/cargo.mjs";
 import {
-  PERSONNEL_TYPES, blockTree, blockType, boxBase, companiesOf, companyLocations, isLocation, personnelAssigned, personnelAt
+  PERSONNEL_TYPES, blockTree, blockType, boxAnchor, boxBase, companiesOf, companyLocations, isLocation, personnelAssigned, personnelAt
 } from "../helpers/locations.mjs";
 import { transfer } from "../helpers/shared-writes.mjs";
 
@@ -18,14 +18,15 @@ const TABS = [
  * @param {Actor} [o.company]  default: the company `from` belongs to
  * @param {Actor} [o.from]     the place to move from: a location, or the company (its reserve)
  * @param {string} [o.tab]     'supplies' | 'personnel' | 'units'
+ * @param {string[]} [o.units] MTOE units picked to begin with
  */
-export function openTransfer({ company, from, tab = 'supplies' } = {}) {
+export function openTransfer({ company, from, tab = 'supplies', units = [] } = {}) {
   const companies = company ? [company] : companiesOf(from).filter(c => c.isOwner);
   if (!companies.length) {
     ui.notifications.warn(`${from.name} isn't a location of a company you own. Drop it on the company's Locations tab first.`);
     return null;
   }
-  const app = new TransferApplication({ companies, from, tab });
+  const app = new TransferApplication({ companies, from, tab, units });
   app.render({ force: true });
   return app;
 }
@@ -46,13 +47,15 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
   #units = new Set();
   #busy = false;
 
-  constructor({ companies = [], from, tab, ...options } = {}) {
+  constructor({ companies = [], from, tab, units = [], ...options } = {}) {
     super(options);
     this.#companies = companies;
     this.#company = companies[0];
     this.#from = from ?? this.#places()[0];
     this.#tab = tab ?? 'supplies';
     this.#pickDestination();
+    const here = new Set(this.#unitsHere().map(u => u.id));
+    for (const id of units) if (here.has(id)) this.#units.add(id);
   }
 
   static DEFAULT_OPTIONS = {
@@ -94,7 +97,7 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
   /** MTOE units based at the source, sub-units under their parent. */
   #unitsHere() {
     const all = this.#company.system.mtoe || [], base = this.#from === this.#company ? '' : this.#from.id;
-    const here = all.filter(b => boxBase(b) === base), ids = new Set(here.map(b => b.id)), rows = [], done = new Set();
+    const here = all.filter(b => !boxAnchor(b) && boxBase(b) === base), ids = new Set(here.map(b => b.id)), rows = [], done = new Set();
     const add = (box, depth) => {
       if (done.has(box.id)) return;
       done.add(box.id);

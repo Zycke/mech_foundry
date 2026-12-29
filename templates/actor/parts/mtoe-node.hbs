@@ -1,0 +1,14 @@
+{{!-- One box of the MTOE chart and the boxes under it (helpers/mtoe.mjs). Context: node. --}}
+<div class="mtoe-box t-{{node.type}} {{#if node.stack}}stack{{/if}} {{#if node.selected}}selected{{/if}}" role="button" tabindex="0"
+     data-box-id="{{node.id}}" data-box-ids="{{node.idList}}" title="{{node.title}}">
+  <span class="mt-dot {{node.level}}"></span>
+  <span class="mt-name">{{node.name}}{{#if node.badge}} <em>{{node.badge}}</em>{{/if}}</span>
+  {{#if node.call}}<span class="mt-call">{{node.call}}</span>{{/if}}
+  <span class="mt-meta">{{#if node.warn}}<i class="fas fa-triangle-exclamation"></i> {{/if}}{{node.meta}}</span>
+  {{#if node.hasChildren}}<a class="mtoe-toggle" data-box-id="{{node.id}}" title="{{#if node.collapsed}}Show{{else}}Hide{{/if}} sub-units">{{#if node.collapsed}}+{{node.inside}}{{else}}−{{/if}}</a>{{/if}}
+</div>
+{{#if node.children.length}}
+<ul class="mtoe-under">
+  {{#each node.children}}<li>{{> "systems/mech-foundry/templates/actor/parts/mtoe-node.hbs" node=this}}</li>{{/each}}
+</ul>
+{{/if}}
