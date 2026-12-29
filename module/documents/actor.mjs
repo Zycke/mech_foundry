@@ -6,6 +6,7 @@ import { AOEHelper } from '../helpers/aoe-helper.mjs';
 import { AnimationHelper } from '../helpers/animation-helper.mjs';
 import * as XP from '../helpers/xp-math.mjs';
 import { baTroopers } from '../helpers/tw-infantry.mjs';
+import { ATTRIBUTE_KEYS } from '../helpers/character-builder.mjs';
 
 /**
  * Extend the base Actor document for Mech Foundry system
@@ -21,7 +22,15 @@ export class MechFoundryActor extends Actor {
 
   /** @override */
   prepareBaseData() {
-    // Data modifications in this step occur before processing embedded documents or derived data
+    // Every character / NPC has all eight attributes, whatever its stored data
+    // holds: actors made before template.json nested them under `attributes`
+    // have none, and derived data and rolls read them unconditionally.
+    if (["character", "npc"].includes(this.type)) {
+      const attributes = this.system.attributes ??= {};
+      for (const key of ATTRIBUTE_KEYS) {
+        attributes[key] = { value: 5, xp: 0, modifier: 0, ...(attributes[key] ?? {}) };
+      }
+    }
   }
 
   /** @override */

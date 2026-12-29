@@ -183,8 +183,43 @@ async function handleUpdate(payload) {
   return true;
 }
 
+/** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
+const CARD_FIELDS = new Set(['armor', 'structure', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+  'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation']);
+
+/**
+ * May a GM's click on a chat card write this? The changes come from the
+ * message's flags, and any player can create a message with any flags, so they
+ * get checked like a relayed request: combat fields of a unit, `unconscious` on
+ * a character / NPC, or a terrain building's damage. Returns why not, or ''.
+ */
+export function cardWriteBlock(doc, data) {
+  const keys = data && typeof data === "object" ? Object.keys(data) : [];
+  if (!keys.length) return "empty update";
+  if (doc?.documentName === "RegionBehavior") {
+    try { checkBuildingUpdate(doc, data); return ''; } catch (e) { return e.message; }
+  }
+  if (doc?.documentName !== "Actor") return "not a combat unit";
+  if (["character", "npc"].includes(doc.type)) {
+    return keys.length === 1 && typeof data["system.unconscious"] === "boolean" ? '' : `field(s) not allowed on a character: ${keys.join(", ")}`;
+  }
+  if (!UPDATE_WHITELIST[doc.type]) return `actor type "${doc.type}" is not a combat unit`;
+  const bad = keys.filter(k => {
+    const m = /^(?:system\.(\w+)|flags\.mech-foundry\.\w+)(?:\.\w+)*$/.exec(k);
+    return !m || (m[1] !== undefined && !CARD_FIELDS.has(m[1]));
+  });
+  return bad.length ? `field(s) not allowed: ${bad.join(", ")}` : '';
+}
+
 /** A relayed write to a building: only its damage (0 … CF) and collapsing it to rubble / restoring it. */
 async function handleBuildingUpdate(doc, data) {
+  checkBuildingUpdate(doc, data);
+  await doc.update(data);
+  return true;
+}
+
+/** Throws unless `data` is a legal building write (see handleBuildingUpdate). */
+function checkBuildingUpdate(doc, data) {
   if (doc.type !== "mech-foundry.terrain") throw new Error("Only Mech Foundry terrain behaviours are relay-writable");
   const keys = data && typeof data === "object" ? Object.keys(data) : [];
   if (!keys.length) throw new Error("Empty update");
@@ -197,6 +232,4 @@ async function handleBuildingUpdate(doc, data) {
     if (!Number.isInteger(d) || d < 0 || d > Number(doc.system?.cf ?? 0)) throw new Error("Building damage out of range");
   }
   if ("system.terrain" in data && !["rubble", "building"].includes(data["system.terrain"])) throw new Error("A building can only collapse to rubble");
-  await doc.update(data);
-  return true;
 }

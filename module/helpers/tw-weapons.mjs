@@ -37,6 +37,8 @@
  * The cluster roll is clamped to 2–12 after modifiers.
  */
 
+import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
+
 const num = (v) => Number(v) || 0;
 
 /** Rules family of a weapon, by name. */
@@ -258,6 +260,7 @@ export function readyAMS(targetActor, turnKey) {
   if (!targetActor || targetActor.system?.conditions?.shutdown) return null;
   const used = amsUsedThisTurn(targetActor, turnKey);
   return (targetActor.system?.weapons || []).find(w => weaponKind(w) === 'ams' && !w.destroyed && !used.includes(w.id)
+    && !(targetActor.type === 'mech' && locationGone(targetActor, mechWeaponLocation(w)))
     && (/laser/i.test(w.name || '') || !String(w.ammoType || '').trim() || num(w.ammo) > 0)) || null;
 }
 

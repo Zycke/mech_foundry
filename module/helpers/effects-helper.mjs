@@ -421,36 +421,33 @@ export class ItemEffectsHelper {
   }
 
   /**
-   * Apply vision and light effects to a token
-   * This should be called when token vision needs to be updated
-   * @param {Token} token The token to update
-   * @param {Object} visionEffects Vision/light effects from getVisionEffects
+   * The token update that brings its sight and light in line with the actor's
+   * equipped-item effects, or null when nothing changes. An item effect replaces
+   * the token's own settings while it lasts; those are kept in the token flag
+   * `itemVision` ({ sight, light }) and put back when it ends. Settings no item
+   * effect put there — the GM's torch, searchlight or darkvision — are left alone.
+   * @param {object} doc            The TokenDocument
+   * @param {object} visionEffects  From getVisionEffects
    */
-  static applyVisionToToken(token, visionEffects) {
-    if (!token || !token.document) return;
-
-    const { vision, light } = visionEffects || {};
+  static tokenVisionUpdate(doc, { vision, light } = {}) {
+    const saved = doc?.flags?.['mech-foundry']?.itemVision ?? {};
     const updates = {};
-
-    // Apply vision mode
-    if (vision?.visionMode && vision.visionRange > 0) {
-      updates['sight.range'] = vision.visionRange;
-      updates['sight.visionMode'] = vision.visionMode;
-      updates['sight.enabled'] = true;
-    }
-
-    // Apply light emission
-    if (light?.brightRadius > 0 || light?.dimRadius > 0) {
-      updates['light.bright'] = light.brightRadius || 0;
-      updates['light.dim'] = light.dimRadius || 0;
-      if (light.lightColor) {
-        updates['light.color'] = light.lightColor;
-      }
-    }
-
-    // Apply changes if any
-    if (Object.keys(updates).length > 0) {
-      token.document.update(updates);
-    }
+    const sync = (key, wanted, defaults) => {
+      const now = Object.fromEntries(Object.keys(defaults).map(k => [k, doc?._source?.[key]?.[k] ?? doc?.[key]?.[k] ?? defaults[k]]));
+      const target = wanted ? { ...now, ...wanted } : saved[key] ?? now;
+      const differs = Object.keys(defaults).filter(k => String(target[k] ?? '').toLowerCase() !== String(now[k] ?? '').toLowerCase());
+      for (const k of differs) updates[`${key}.${k}`] = target[k];
+      if (wanted && !saved[key]) {
+        // Already showing the effect (set before this flag existed): what lies underneath is unknown, so use the defaults.
+        updates[`flags.mech-foundry.itemVision.${key}`] = differs.length ? now : defaults;
+      } else if (!wanted && saved[key]) updates[`flags.mech-foundry.itemVision.${key}`] = null;
+    };
+    const sees = vision?.visionMode && vision.visionRange > 0;
+    sync('sight', sees ? { enabled: true, range: vision.visionRange, visionMode: vision.visionMode } : null,
+      { enabled: true, range: 0, visionMode: 'basic' });
+    const shines = light?.brightRadius > 0 || light?.dimRadius > 0;
+    sync('light', shines ? { bright: light.brightRadius || 0, dim: light.dimRadius || 0, angle: 360, ...(light.lightColor ? { color: light.lightColor } : {}) } : null,
+      { bright: 0, dim: 0, angle: 360, color: null });
+    return Object.keys(updates).length ? updates : null;
   }
 }

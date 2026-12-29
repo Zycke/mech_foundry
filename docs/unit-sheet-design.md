@@ -425,6 +425,17 @@ criticals and cluster grouping:
   character's traits and break ties on that character's RFL (`MechFoundryCombatant`).
 - **Cluster grouping:** a cluster weapon's damage lands in 5-point groups (LRM, MRM, ATM) or one
   location per missile / pellet (SRM, Streak SRM, LB-X); set per weapon (auto guesses from the name).
+- **Destroyed 'Mech locations:** a location reduced to 0 structure loses everything in it at once
+  (`destroyLocationContents`, as MegaMek's `destroyLocation`): its critical slots and weapons are
+  marked destroyed, ammunition is lost without exploding (a bin's share of the weapon's pooled
+  shots), heat sinks and jump jets stop counting, and a side torso takes its arm and any XL / light
+  engine slots (engine hits). Hits rolled on a location already gone move to the next one in,
+  critical chance included. ECM, probes, C3, MASC, TSM and AMS in a lost location don't work, also
+  when its structure was set to 0 on the sheet. Repairing one means restoring its structure and
+  clearing its slots (Crits tab) and weapons.
+- **Undo / Apply on chat cards** write only combat fields of units, `unconscious` on characters and
+  terrain building damage (`cardWriteBlock` in gm-relay.mjs); a card holding anything else is
+  refused whole, because any player can create a message with any flags.
 - **Ammunition explosions:** weapon and ammo crit slots link to a weapon on the Crits tab. A struck
   bin explodes for shots in the bin (Shots/Ton, capped at what's left) × damage per shot (a full
   salvo for cluster weapons), straight into that location's internal structure and transferring

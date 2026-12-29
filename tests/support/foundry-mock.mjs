@@ -1,0 +1,109 @@
+/**
+ * Just enough of Foundry's globals to run the system's modules under node.
+ * Import this before any module under module/. Dice come from the `dice` queue:
+ * each evaluated Roll takes the next total, and an empty queue is an error, so a
+ * test states every roll it expects.
+ */
+import { readFileSync } from 'node:fs';
+
+const ROOT = new URL('../../', import.meta.url);
+const clone = (o) => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
+const isObject = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+const get = (o, path) => path.split('.').reduce((a, k) => a?.[k], o);
+const set = (o, path, v) => {
+  const keys = path.split('.'), last = keys.pop();
+  for (const k of keys) o = isObject(o[k]) || Array.isArray(o[k]) ? o[k] : (o[k] = {});
+  o[last] = v;
+};
+const merge = (a, b) => {
+  for (const [k, v] of Object.entries(b ?? {})) a[k] = isObject(v) && isObject(a[k]) ? merge(a[k], v) : clone(v);
+  return a;
+};
+
+export const dice = [];
+export const warnings = [];
+export const messages = [];
+export const docs = new Map(); // uuid → document
+let ids = 0;
+
+/** A document with Foundry's update semantics (dotted keys, objects merged). */
+export class MockDocument {
+  constructor(data = {}) {
+    const id = data.id ?? `id${++ids}`;
+    Object.assign(this, { id, documentName: 'Actor', uuid: `Actor.${id}`, flags: {}, isOwner: true, items: [], effects: [] }, data);
+    docs.set(this.uuid, this);
+  }
+  prepareData() {}
+  prepareBaseData() {}
+  prepareDerivedData() {}
+  getActiveTokens() { return []; }
+  async update(data) {
+    for (const [k, v] of Object.entries(data)) {
+      const old = get(this, k);
+      set(this, k, isObject(v) && isObject(old) ? merge(old, v) : clone(v));
+    }
+    (this.updates ??= []).push(clone(data));
+    return this;
+  }
+}
+
+globalThis.foundry = {
+  utils: {
+    deepClone: clone, randomID: () => `r${++ids}`, escapeHTML: (s) => String(s), debounce: (f) => f, mergeObject: merge,
+    getProperty: get, setProperty: set, hasProperty: (o, p) => get(o, p) !== undefined
+  },
+  applications: {
+    api: { DialogV2: { confirm: async () => true, wait: async () => null } },
+    handlebars: { renderTemplate: async () => '' }
+  }
+};
+globalThis.Actor = class extends MockDocument {};
+globalThis.Item = class extends MockDocument {};
+globalThis.Roll = class {
+  constructor(formula) { this.formula = formula; }
+  async evaluate() {
+    if (!dice.length) throw new Error(`No die queued for ${this.formula}`);
+    this.total = dice.shift();
+    this.dice = [{ results: [{ result: this.total }] }];
+    return this;
+  }
+};
+globalThis.ChatMessage = { create: async (m) => { messages.push(m); return m; }, getSpeaker: () => ({}) };
+globalThis.Hooks = { on() {}, once() {}, callAll() {} };
+globalThis.CONFIG = {};
+globalThis.CONST = {};
+globalThis.canvas = { ready: false, tokens: { placeables: [] }, scene: null };
+globalThis.fromUuid = async (uuid) => docs.get(uuid) ?? null;
+globalThis.fromUuidSync = (uuid) => docs.get(uuid) ?? null;
+globalThis.ui = { notifications: { info() {}, warn: (m) => warnings.push(m), error: (m) => warnings.push(m) } };
+const gm = { id: 'gm', isGM: true, active: true, role: 4 };
+globalThis.game = {
+  user: gm, users: Object.assign([gm], { activeGM: gm }), combat: null, modules: new Map(),
+  actors: { get: (id) => docs.get(`Actor.${id}`) ?? null, [Symbol.iterator]: () => [...docs.values()].filter(d => d.documentName === 'Actor')[Symbol.iterator]() },
+  settings: { get: () => true }, socket: { on() {}, emit() {} }, i18n: { localize: (k) => k }
+};
+
+/** A new document's system data from template.json, merged the way Foundry does (each listed template flat into the root). */
+export function templateData(kind, type) {
+  const defs = JSON.parse(readFileSync(new URL('template.json', ROOT), 'utf8'))[kind];
+  const { templates = [], ...own } = defs[type];
+  return merge(templates.reduce((sys, t) => merge(sys, defs.templates[t]), {}), own);
+}
+
+/** Checks for one test file: `ok(condition, name)`, `eq(actual, expected, name)`, then `done(title)`. */
+export function checks() {
+  let failed = 0;
+  const ok = (cond, name, detail = '') => {
+    if (!cond) failed++;
+    console.log(`  ${cond ? '✓' : '✗'} ${name}${cond || !detail ? '' : ` — ${detail}`}`);
+  };
+  const eq = (a, b, name) => {
+    const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
+    ok(x === y, name, `got ${x}, expected ${y}`);
+  };
+  const done = (title) => {
+    console.log(failed ? `\n${failed} ${title} check(s) FAILED.` : `\nAll ${title} checks passed.`);
+    process.exit(failed ? 1 : 0);
+  };
+  return { ok, eq, done };
+}

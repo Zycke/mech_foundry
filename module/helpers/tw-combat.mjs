@@ -16,6 +16,7 @@ import { AERO_HEX_M, GROUND_HEX_M, measureHexes, pixelsPerMeter } from "./tw-sca
 import { arcCheck, attackSide, tokenFacing, torsoTwist } from "./tw-facing.mjs";
 import { mapAttackTerrain, terrainRowBlock, unitElevation } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
+import { MECH_TRANSFER, locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { activeBuildingTarget, activeShield, buildingTargetHit, shieldGroups, shieldMiss } from "./tw-shield.mjs";
 import { electronicWarfare } from "./tw-ecm.mjs";
 import { animateVolley } from "./tw-animate.mjs";
@@ -142,8 +143,7 @@ const MECH_HIT_LOCATION = {
   right: { 2: 'rt', 3: 'rl', 4: 'ra', 5: 'ra', 6: 'rl', 7: 'rt', 8: 'ct', 9: 'lt', 10: 'la', 11: 'll', 12: 'head' }
 };
 
-/** Damage transfer: destroyed location → where excess flows (null = terminal). */
-const MECH_TRANSFER = { la: 'lt', ra: 'rt', ll: 'lt', rl: 'rt', lt: 'ct', rt: 'ct', ct: null, head: null };
+export { locationGone, mechWeaponLocation };
 
 export const MECH_LOC_LABEL = {
   head: 'Head', ct: 'Center Torso', lt: 'Left Torso', rt: 'Right Torso',
@@ -347,6 +347,42 @@ export function ammoExplosionDamage(slot, weapons) {
 }
 
 /**
+ * A destroyed location loses everything in it (MegaMek destroyLocation): its
+ * critical slots and the weapons mounted there stop working, its ammunition is
+ * gone without exploding, its heat sinks no longer count, and a side torso's
+ * engine slots (XL / light engines) are engine hits. Mutates the records passed;
+ * returns { lost: [text], engine: engine slots lost }.
+ */
+export function destroyLocationContents(loc, { critSlots, systemHits, heatSinks, weapons }) {
+  const slots = critSlots[loc] || [];
+  const lost = [], hitWeapons = [];
+  let engine = 0, sinks = 0;
+  const loseWeapon = (w) => { if (w && !w.destroyed) { w.destroyed = true; hitWeapons.push(w.name || 'Weapon'); } };
+  for (const slot of slots) {
+    if (!slot || slot.type === 'empty' || slot.hit) continue;
+    if (slot.type === 'weapon') loseWeapon(weapons.find(w => w.id === slot.weaponId));
+    else if (slot.type === 'engine' && (loc === 'lt' || loc === 'rt')) engine++;
+    // One sink, however many slots it fills (as for a critical hit).
+    else if (slot.type === 'heatSink' && !(slot.name && slots.some(o => o !== slot && o?.hit && o.type === 'heatSink' && o.name === slot.name))) sinks++;
+    else if (slot.type === 'ammo') {
+      const w = ammoExplosionDamage(slot, weapons)?.weapon;
+      // Shots are pooled per weapon: this bin's share of what's left, at most a ton.
+      const bins = Object.values(critSlots).flat().filter(x => x?.type === 'ammo' && !x.hit && ammoExplosionDamage(x, weapons)?.weapon === w).length;
+      const shots = w ? Math.min(Math.ceil(Math.max(0, num(w.ammo)) / Math.max(1, bins)), num(w.shotsPerTon) || Infinity) : 0;
+      if (shots > 0) { w.ammo = num(w.ammo) - shots; lost.push(`${shots} shot${shots === 1 ? '' : 's'} of ${w.ammoType || w.name}`); }
+    } else if (slot.type === 'equipment' && slot.name && !lost.includes(slot.name)) lost.push(slot.name);
+    slot.hit = true;
+  }
+  for (const w of weapons) if (mechWeaponLocation(w) === loc) loseWeapon(w);
+  if (sinks) {
+    heatSinks.count = Math.max(0, num(heatSinks.count) - sinks);
+    lost.push(`${sinks} heat sink${sinks === 1 ? '' : 's'}`);
+  }
+  if (engine) systemHits.engine = Math.min(3, num(systemHits.engine) + engine);
+  return { lost: [...hitWeapons, ...lost], engine };
+}
+
+/**
  * Roll the Determining Critical Hits Table for a struck location.
  * @param {string} loc  Location key (drives torso vs limb/head handling on a 12).
  */
@@ -385,6 +421,8 @@ const CLUSTER_TABLE = {
 
 /** Number of sub-munitions that hit for a given launcher size and 2d6 roll. */
 export function clusterHits(size, roll2d6) {
+  // A single missile has no column on the table: it simply hits.
+  if (size <= 1) return Math.max(0, size);
   const r = Math.max(2, Math.min(12, roll2d6));
   // Snap to the nearest defined column.
   let col = CLUSTER_SIZES.indexOf(size);
@@ -1134,6 +1172,7 @@ export async function resolveMechHeat(actor, preset = null) {
     const need = newHeat >= 28 ? 8 : newHeat >= 23 ? 6 : 4;
     const bins = [];
     for (const [loc, slots] of Object.entries(sys.critSlots || {})) {
+      if (locationGone(actor, loc)) continue; // ammunition lost with its location
       (slots || []).forEach((slot, index) => {
         if (slot?.type !== 'ammo' || slot.hit) return;
         const ex = ammoExplosionDamage(slot, sys.weapons || []);
@@ -1294,6 +1333,34 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       }
     };
 
+    // Locations destroyed by this attack: a side torso takes its arm with it, and
+    // everything in a destroyed location is lost at once, so later hits and
+    // explosions can't find it working. Locations gone before the attack only
+    // get their slots marked (their losses were counted at the time).
+    const gone = (k) => num(dmgState.structure[k]?.max) > 0 && num(dmgState.structure[k]?.value) <= 0;
+    const lostLocs = new Set(Object.keys(MECH_LOC_LABEL).filter(gone));
+    for (const k of lostLocs) for (const slot of critSlots[k] || []) if (slot && slot.type !== 'empty') slot.hit = true;
+    const loseLocations = () => {
+      for (const [torso, arm] of [['lt', 'la'], ['rt', 'ra']]) {
+        if (!gone(torso) || lostLocs.has(torso) || num(dmgState.structure[arm]?.value) <= 0) continue;
+        blowOffLocationState(dmgState, arm);
+        deathNotes.push(`${MECH_LOC_LABEL[arm]} lost with the ${MECH_LOC_LABEL[torso]}`);
+      }
+      for (const k of Object.keys(MECH_LOC_LABEL)) {
+        if (!gone(k) || lostLocs.has(k)) continue;
+        lostLocs.add(k);
+        const { lost, engine } = destroyLocationContents(k, { critSlots, systemHits, heatSinks, weapons });
+        if (lost.length) deathNotes.push(`Lost with the ${MECH_LOC_LABEL[k]}: ${lost.join(', ')}`);
+        if (engine) {
+          const dead = systemHits.engine >= 3;
+          if (dead) state.destroyed = true;
+          deathNotes.push(`${MECH_LOC_LABEL[k]} engine slots lost (${engine}) — engine hits ${systemHits.engine}${dead ? ': DESTROYED' : ''}`);
+        }
+      }
+    };
+    // A hit on a location already destroyed goes to the next one in, critical chance included.
+    const liveLoc = (k) => { while (gone(k) && MECH_TRANSFER[k]) k = MECH_TRANSFER[k]; return k; };
+
     // Swarming infantry and riding mechanized battle armor may take hits first.
     const icache = interceptCache(targetActor);
     const infantryLines = [];
@@ -1301,7 +1368,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     for (const g of groupSizes) {
       const locRoll = locationRoller ? await locationRoller(direction) : await rollMechLocation(direction);
       rolls.push(locRoll.roll);
-      firstLoc ??= locRoll.loc;
+      const hitLoc = liveLoc(locRoll.loc);
+      firstLoc ??= hitLoc;
       // Partial cover: leg hits strike the cover instead.
       if (partialCover && (locRoll.loc === 'll' || locRoll.loc === 'rl')) {
         groups.push({ damage: g, locLabel: `${locRoll.label} — hits the cover`, locDice: locRoll.dice, crit: false, events: [], covered: true });
@@ -1327,14 +1395,15 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         events: dmg.events, destroyed: dmg.destroyed, overflow: dmg.overflow
       });
       const checkLocs = new Set(dmg.structureHits);
-      if (locRoll.crit) checkLocs.add(locRoll.loc);
+      if (locRoll.crit) checkLocs.add(hitLoc);
       await critCheck(checkLocs);
       // Armor-piercing: a hit the armor stopped still rolls for a critical hit, at a penalty.
-      if (specialCrit && !checkLocs.size && !dmg.destroyed) await critCheck(new Set([locRoll.loc]), true, null, num(specialCrit.mod));
+      if (specialCrit && !checkLocs.size && !dmg.destroyed) await critCheck(new Set([hitLoc]), true, null, num(specialCrit.mod));
+      loseLocations();
     }
     // Leg / swarm attacks: one automatic Determining Critical Hits roll on the
     // struck location, on top of any the damage itself caused.
-    if (autoCrit && firstLoc) await critCheck(new Set([firstLoc]), true);
+    if (autoCrit && firstLoc && !gone(firstLoc)) await critCheck(new Set([firstLoc]), true);
     // Forced critical hits (a MASC failure: one on each leg) and engine hits (a supercharger failure).
     for (const fc of forceCrits) if (!locationGone(targetActor, fc.loc)) await critCheck(new Set([fc.loc]), true, { count: fc.count ?? 1, text: fc.text ?? 'Critical hit' });
     if (num(engineHits) > 0) {
@@ -1377,27 +1446,9 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         explosionLines.push(killWarrior(crew, state, 'Center torso destroyed by the explosion'));
       }
       await critCheck(new Set(res.structureHits));
+      loseLocations();
     }
-
-    // A side torso destroyed this attack takes its arm with it, and any engine
-    // slots it holds (XL / light engines) count as engine hits.
-    for (const [torso, arm] of [['lt', 'la'], ['rt', 'ra']]) {
-      const st = dmgState.structure[torso];
-      if (!st || num(st.max) <= 0 || num(st.value) > 0 || num(structureBefore[torso]?.value) <= 0) continue;
-      const a = dmgState.structure[arm];
-      if (a && num(a.value) > 0) {
-        blowOffLocationState(dmgState, arm);
-        deathNotes.push(`${MECH_LOC_LABEL[arm]} lost with the ${MECH_LOC_LABEL[torso]}`);
-      }
-      const engineSlots = (critSlots[torso] || []).filter(x => x.type === 'engine' && !x.hit);
-      if (engineSlots.length) {
-        engineSlots.forEach(x => { x.hit = true; });
-        systemHits.engine = Math.min(3, num(systemHits.engine) + engineSlots.length);
-        const dead = systemHits.engine >= 3;
-        if (dead) state.destroyed = true;
-        deathNotes.push(`${MECH_LOC_LABEL[torso]} engine slots lost (${engineSlots.length}) — engine hits ${systemHits.engine}${dead ? ': DESTROYED' : ''}`);
-      }
-    }
+    loseLocations();
 
     // Warrior damage: 1 per head hit, 2 for an ammunition explosion. A linked
     // pilot takes the matching A Time of War damage after the save.
@@ -1422,7 +1473,6 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     // Mechanized troopers riding on a torso location destroyed now die with it; if
     // the 'Mech is destroyed, riders roll to survive and swarmers drop off.
     if (icache.riders.length || icache.swarmers.length) {
-      const gone = (k) => num(dmgState.structure[k]?.max) > 0 && num(dmgState.structure[k]?.value) <= 0;
       killRidersOn(['ct', 'lt', 'rt'].filter(k => gone(k) && num(structureBefore[k]?.value) > 0), icache, infantryLines);
       if (state.destroyed || gone('ct') || gone('head') || num(systemHits.engine) >= 3) await carrierDestroyed(targetActor, icache, rolls, infantryLines);
     }
@@ -1469,30 +1519,6 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
 /* ------------------------------------------------------------------ */
 
 const TWO_D6_WAYS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
-
-const LOCATION_WORDS = {
-  la: ['la', 'left arm', 'l arm'], ra: ['ra', 'right arm', 'r arm'],
-  lt: ['lt', 'left torso', 'l torso'], rt: ['rt', 'right torso', 'r torso'],
-  ct: ['ct', 'center torso', 'centre torso', 'c torso'], head: ['hd', 'head', 'h'],
-  ll: ['ll', 'left leg', 'l leg'], rl: ['rl', 'right leg', 'r leg']
-};
-
-/** A mech weapon's location key from its free-text Loc (e.g. "RA", "Left Torso", "CT (R)"). */
-export function mechWeaponLocation(weapon) {
-  const raw = String(weapon?.location ?? '').trim().toLowerCase().replace(/\s*\((r|rear)\)\s*$/, '');
-  for (const [key, words] of Object.entries(LOCATION_WORDS)) if (words.includes(raw)) return key;
-  return null;
-}
-
-/** Is a mech location gone: destroyed, or an arm whose side torso is destroyed? */
-export function locationGone(actor, loc) {
-  const st = actor?.system?.structure || {};
-  const dead = (k) => !!st[k] && num(st[k].max) > 0 && num(st[k].value) <= 0;
-  if (dead(loc)) return true;
-  if (loc === 'la') return dead('lt');
-  if (loc === 'ra') return dead('rt');
-  return false;
-}
 
 /** Chance (whole percent) of rolling tn or better on 2D6. */
 export function hitChance(tn) {

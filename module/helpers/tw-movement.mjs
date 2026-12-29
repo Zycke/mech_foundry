@@ -17,6 +17,7 @@ import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-s
 import { facingRotation, hexsideTurns, pathFacing, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
 import { pathTerrain, terrainPartsText, terrainRegions } from "./tw-terrain.mjs";
 import { queuePSR } from "./tw-psr.mjs";
+import { locationGone } from "./tw-mech-locations.mjs";
 import { boostArmed, boostedRun, tsmActive, unitGear } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -66,7 +67,7 @@ export function mechEffectiveMP(actor) {
   let run = boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5);
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   if (legsGone) { walk = Math.min(walk, legsGone >= 2 ? 0 : 1); run = walk; notes.push(legsGone >= 2 ? 'no legs' : 'leg destroyed: 1 MP, no running'); }
-  const jets = Object.values(sys.critSlots || {}).flat().filter(x => x?.type === 'jumpJet' && x.hit).length;
+  const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
   const jump = Math.max(0, jumpBase - jets);
   if (jets) notes.push(`jump jets −${jets}`);
   return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase };

@@ -20,6 +20,7 @@
  * punch, kick and club / hatchet / sword damage.
  */
 import { currentTurnKey } from "./tw-turn.mjs";
+import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -70,7 +71,12 @@ export function unitGear(actor) {
   const g = sys.gear ?? {};
   const destroyed = g.destroyed ?? {};
   const out = {};
-  const slots = actor?.type === 'mech' ? Object.values(sys.critSlots ?? {}).flat().filter(x => x && x.type !== 'empty') : [];
+  // A slot in a destroyed location is lost, hit or not.
+  const slots = actor?.type === 'mech' ? Object.entries(sys.critSlots ?? {}).flatMap(([loc, list]) => {
+    const gone = locationGone(actor, loc);
+    return (list ?? []).filter(x => x && x.type !== 'empty').map(x => ({ name: x.name, hit: x.hit || gone }));
+  }) : [];
+  const weaponLost = (w) => w.destroyed || (actor?.type === 'mech' && locationGone(actor, mechWeaponLocation(w)));
   for (const key of Object.keys(SLOT_MATCH)) {
     const found = slots.filter(x => SLOT_MATCH[key](String(x.name ?? '')));
     // C3 masters are weapons (a zero-damage "C3 Master" entry).
@@ -78,7 +84,7 @@ export function unitGear(actor) {
     const manual = key === 'ecm' || key === 'probe' || key === 'c3' ? String(g[key] ?? '') : !!g[key];
     const has = found.length > 0 || cw.length > 0 || !!manual;
     const name = found[0]?.name || cw[0]?.name || (typeof manual === 'string' ? manual : '') || '';
-    const working = has && !destroyed[key] && !found.some(x => x.hit) && !cw.some(w => w.destroyed);
+    const working = has && !destroyed[key] && !found.some(x => x.hit) && !cw.some(weaponLost);
     const rec = { has, working, name };
     if (key === 'ecm' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : ecmKind(name); rec.range = ECM_RANGE[rec.kind] ?? 6; }
     if (key === 'probe' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : probeKind(name); rec.range = PROBE_RANGE[rec.kind] ?? 4; }
