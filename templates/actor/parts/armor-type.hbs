@@ -1,0 +1,18 @@
+{{!-- Armor type and weight. Context: a (_armorInfo), system, editable. --}}
+{{#if a}}
+<label class="mf-stat"><span class="k">Armor Type</span>
+  <select name="system.armorType" {{#unless editable}}disabled{{/unless}}>{{#each a.types}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+{{#if a.showTech}}
+<label class="mf-stat"><span class="k">Armor Tech</span>
+  <select name="system.armorTech" {{#unless editable}}disabled{{/unless}}>
+    <option value="" {{#unless a.tech}}selected{{/unless}}>As the unit</option>
+    <option value="is" {{#if (eq a.tech "is")}}selected{{/if}}>Inner Sphere</option>
+    <option value="clan" {{#if (eq a.tech "clan")}}selected{{/if}}>Clan</option>
+  </select></label>
+{{/if}}
+{{#if a.ratings}}
+<label class="mf-stat"><span class="k">Armor Rating</span>
+  <select name="system.armorRating" title="Tech rating of support vehicle armor" {{#unless editable}}disabled{{/unless}}><option value="">—</option>{{#each a.ratings}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{key}}</option>{{/each}}</select></label>
+{{/if}}
+<div class="mf-stat" title="{{a.points}} points of armor{{#if a.suit}} on each suit{{/if}}{{#if a.entered}}; weight taken from the unit's file, because this sheet doesn't show all of its armor or types{{/if}}{{#if a.unknown}}; this type's weight can't be worked out from the sheet{{/if}}"><span class="k">Armor Weight</span><span class="v derived">{{a.weight}}</span></div>
+{{/if}}

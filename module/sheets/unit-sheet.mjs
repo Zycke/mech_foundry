@@ -17,6 +17,7 @@ import {
 } from "../helpers/tw-antimech.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE } from "../helpers/atow-conversion.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
+import { TECH_RATINGS, armorPoints, armorTons, armorTypeOf, armorTypes, techMatters } from "../helpers/armor-types.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -29,7 +30,7 @@ const WEIGHT_CLASSES = ['Light', 'Medium', 'Heavy', 'Assault'];
 const PILOT_HIT_MAX = 6;
 
 /** Partials every unit sheet's template uses (Foundry loads a part's `templates` before rendering it). */
-const PARTIALS = ['unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
+const PARTIALS = ['armor-type', 'unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
   .map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /**
@@ -65,11 +66,26 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   /** A new weapon's fields. */
   static NEW_WEAPON = { name: '', location: '', heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 };
 
+  /** The armor type and what the armor weighs, for the Details tab (null for units without a choice of armor). */
+  _armorInfo() {
+    const { type, system } = this.actor, types = Object.entries(armorTypes(type));
+    if (!types.length) return null;
+    const key = armorTypeOf(type, system), tons = armorTons(type, system), entered = Number(system.armorTons) > 0;
+    const suit = type === 'battle_armor';
+    return {
+      types: types.map(([k, a]) => ({ key: k, label: a.label, selected: k === key })), points: armorPoints(type, system),
+      tech: techMatters(type, key) ? system.armorTech : null, showTech: techMatters(type, key),
+      ratings: key === 'bar' ? TECH_RATINGS.map(r => ({ key: r, selected: r === system.armorRating })) : null,
+      weight: tons === null ? '—' : suit ? `${Math.round(tons * 1000)} kg` : `${tons} t`, entered, suit, unknown: tons === null
+    };
+  }
+
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     context.isGM = game.user.isGM;
     context.weightClasses = WEIGHT_CLASSES;
+    context.armorInfo = this._armorInfo();
     // Per-weapon state: fired this turn (only meaningful during combat), out of
     // ammunition, destroyed (set by crits or the row's toggle).
     const fired = currentTurnKey() ? firedThisTurn(this.actor) : {};

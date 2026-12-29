@@ -305,6 +305,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Armor types and weights for 'Mechs, vehicles, fighters, small craft, ProtoMechs and battle armor (0.10.32,
+      `helpers/armor-types.mjs`), all checked against MegaMek. Their combat effects (hardened, reactive,
+      reflective, ferro-lamellor …) and support vehicles' BAR are not automated.
 - [x] Importer checked against MegaMek itself (0.10.31): all 10,000 or so unit files we import were read by
       MegaMek's own loader and compared. Differences left on purpose: partial wings add jump MP, platoons
       with support weapons use Total Warfare's generic MP, beast-mounted and similar infantry import as foot,

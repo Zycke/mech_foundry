@@ -8,7 +8,7 @@
  * MissileBayWeaponHandler).
  */
 import { cargoUse, componentTons, openLargestHold, shipMasses } from './ship-tonnage.mjs';
-import { blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid, shipAmmoName } from './megamek-import.mjs';
+import { blkArmorClan, blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid, shipAmmoName } from './megamek-import.mjs';
 
 const num = (v) => Number(v) || 0;
 const RANGES = ['short', 'medium', 'long', 'ext'];
@@ -227,7 +227,7 @@ export function parseShip(b, warnings) {
 
   const { drive, sail } = jumpDrive(b, type, tons);
   const si = num(first(b, 'structural_integrity')), safe = num(first(b, 'SafeThrust')), fuel = num(first(b, 'fuel'));
-  const civilian = first(b, 'designtype') === '0', armorCode = num(first(b, 'armor_type')), armorClan = [2, 4, 6, 8, 10].includes(num(first(b, 'armor_tech_level')));
+  const civilian = first(b, 'designtype') === '0', armorCode = num(first(b, 'armor_type')), armorClan = blkArmorClan(b);
   const early = armorCode === 40 ? num(first(b, 'originalBuildYear')) || num(first(b, 'year')) : 0;
   const role = [first(b, 'role'), first(b, 'use')].find(r => r && !/^none$/i.test(r)) ?? '';
   const decks = (b.grav_decks ?? []).flatMap(l => l.split(/\s+/)).map(num).filter(Boolean);

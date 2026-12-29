@@ -131,7 +131,7 @@
         <h4>Armor &amp; Manipulators <span class="hint">from the record sheet</span></h4>
         <div class="mf-stats wide">
           <label class="mf-stat"><span class="k">Armor Value (per trooper)</span><input type="number" min="0" name="system.armorValue" value="{{system.armorValue}}" {{#unless editable}}disabled{{/unless}} /></label>
-          <label class="mf-stat"><span class="k">Armor Type</span><input type="text" name="system.armorType" value="{{system.armorType}}" placeholder="e.g. Standard" {{#unless editable}}disabled{{/unless}} /></label>
+          {{> "systems/mech-foundry/templates/actor/parts/armor-type.hbs" a=armorInfo system=system editable=editable}}
           <label class="mf-stat"><span class="k">Stealth</span><select name="system.equipment.stealth" {{#unless editable}}disabled{{/unless}}>{{#each stealthOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Left Manipulator</span><select name="system.manipulators.left" {{#unless editable}}disabled{{/unless}}>{{#each manipLeft}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Right Manipulator</span><select name="system.manipulators.right" {{#unless editable}}disabled{{/unless}}>{{#each manipRight}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
