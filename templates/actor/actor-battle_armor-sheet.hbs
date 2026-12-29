@@ -15,7 +15,7 @@
         <select class="sub-field" name="system.chassis" title="Chassis" {{#unless editable}}disabled{{/unless}}>
           {{#each chassisOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
-        <input class="sub-field" name="system.squadSize" type="number" min="1" max="6" value="{{squad.size}}" title="Troopers in the unit (1–6)" {{#unless editable}}disabled{{/unless}} /><span class="unit">troopers</span>
+        <input class="sub-field" name="system.squadSize" type="number" min="1" max="6" value="{{squad.entered}}" placeholder="{{squad.byTech}}" title="Troopers in the unit (1–6); blank = the tech base's usual size" {{#unless editable}}disabled{{/unless}} /><span class="unit">troopers</span>
       </div>
     </div>
     <div class="header-totals">
@@ -119,38 +119,9 @@
       <div class="mf-panel">
         <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> {{#unless attached}}<button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button> {{/unless}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
         {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
-        <table class="wt">
-          <thead><tr><th class="w-name">Weapon</th><th title="Arm-mounted weapons count for swarm attacks">Loc</th><th title="Damage per trooper (per missile for launchers)">Dmg</th><th title="Missiles per trooper's launcher (0 = not a missile weapon)">Msl</th><th title="Anti-personnel weapon (Rifle, Ballistic column)">AP</th><th title="Minimum range">Min</th><th>S</th><th>M</th><th>L</th><th title="Against conventional infantry: the weapon's row on the Non-Infantry Weapon Damage table (auto guesses from the name)">vs Inf</th><th>Ammo Type</th><th title="Missile shots left (other weapons don't track ammunition)">Rds</th><th title="Fire control (Artemis / Narc), LB-X cluster rounds, the weapon\'s to-hit modifier (blank = catalog), jams">Special</th><th></th></tr></thead>
-          <tbody>
-            {{#each weapons}}
-            <tr class="w-row{{#if destroyed}} w-destroyed{{/if}}{{#if fired}} w-fired{{/if}}">
-              <td class="w-name"><input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="name" value="{{name}}" placeholder="Weapon" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><select class="weapon-field loc" data-weapon-id="{{id}}" data-field="location" {{#unless ../editable}}disabled{{/unless}}>{{#each locOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="damage" value="{{damage}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td class="w-clus"><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="clusterSize" value="{{clusterSize}}" {{#unless ../editable}}disabled{{/unless}} />{{#if clusterSize}}<select class="weapon-field w-grp" data-weapon-id="{{id}}" data-field="clusterGroup" title="Damage grouping: each missile hit rolls its own location (default), or 5-point groups" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless clusterGroup}}selected{{/unless}}>each</option><option value="five" {{#if (eq clusterGroup "five")}}selected{{/if}}>5-pt</option></select>{{/if}}</td>
-              <td><input type="checkbox" class="weapon-flag" data-weapon-id="{{id}}" data-field="ap" {{checked ap}} {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeMin" value="{{rangeMin}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeS" value="{{rangeS}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeM" value="{{rangeM}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeL" value="{{rangeL}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><select class="weapon-field w-inf" data-weapon-id="{{id}}" data-field="infClass" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless infClass}}selected{{/unless}}>auto</option><option value="direct" {{#if (eq infClass "direct")}}selected{{/if}}>direct</option><option value="clusterBallistic" {{#if (eq infClass "clusterBallistic")}}selected{{/if}}>clus. ball.</option><option value="pulse" {{#if (eq infClass "pulse")}}selected{{/if}}>pulse</option><option value="clusterMissile" {{#if (eq infClass "clusterMissile")}}selected{{/if}}>clus. missile</option><option value="burst" {{#if (eq infClass "burst")}}selected{{/if}}>burst</option><option value="ae" {{#if (eq infClass "ae")}}selected{{/if}}>area</option></select></td>
-              <td><input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="ammoType" value="{{ammoType}}" placeholder="— none —" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="ammo" value="{{ammo}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              {{> "systems/mech-foundry/templates/actor/parts/weapon-special.hbs" w=this editable=../editable}}
-              <td class="w-actions">
-                {{#if destroyed}}<span class="w-badge dmg">DESTROYED</span>{{else if outOfAmmo}}<span class="w-badge warn">NO AMMO</span>{{else if fired}}<span class="w-badge">FIRED</span>{{/if}}
-                {{#if ../editable}}{{#unless destroyed}}<button type="button" class="weapon-attack{{#if toHit}} has-tohit{{/if}}" data-weapon-id="{{id}}" title="{{#if fired}}Already fired this turn{{else if outOfAmmo}}Out of ammunition{{else if toHit}}{{toHit.title}}{{else}}Attack (target a token to see the to-hit number){{/if}}" {{#if fired}}disabled{{else if outOfAmmo}}disabled{{else if toHit.oor}}disabled{{/if}}>{{#if toHit}}<span class="w-tohit">{{toHit.text}}</span>{{else}}<i class="fas fa-bolt"></i>{{/if}}</button>{{/unless}}{{/if}}
-                {{#if ../editable}}<a class="toggle-weapon-destroyed" data-weapon-id="{{id}}" title="{{#if destroyed}}Mark repaired{{else}}Mark destroyed{{/if}}"><i class="fas {{#if destroyed}}fa-screwdriver-wrench{{else}}fa-ban{{/if}}"></i></a>{{/if}}
-                {{#if ../editable}}<a class="duplicate-weapon" data-weapon-id="{{id}}" title="Duplicate"><i class="fas fa-clone"></i></a>{{/if}}
-                {{#if ../editable}}<a class="remove-weapon" data-weapon-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
-              </td>
-            </tr>
-            {{/each}}
-          </tbody>
-        </table>
+        {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="ba"}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}
-        {{#unless weapons.length}}<p class="empty-notice">No weapons. Click "Add".</p>{{/unless}}
-        <p class="logi-note">Enter per-trooper values from the record sheet: all troopers fire each weapon together. Missile launchers: Dmg per missile, Msl = launcher size; only missiles track ammunition. One anti-personnel attack per turn.</p>
+        <p class="logi-note">Enter per-trooper values from the record sheet: all troopers fire each weapon together. Missile launchers: Dmg per missile, Missiles = launcher size; only missiles track ammunition. One anti-personnel attack per turn.</p>
       </div>
     </div>
 

@@ -16,7 +16,7 @@ import { pendingPSR, queuePSR, warriorDamage } from "./tw-psr.mjs";
 import { aeroTurnState, isAero } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
-import { EXTERNAL_HEAT_CAP, externalHeat } from "./tw-weapons.mjs";
+import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -52,11 +52,6 @@ export function controlRollMods(actor) {
   return mods;
 }
 
-/** Queue a Control Roll reason on an aerospace unit. Returns the flag update. */
-export function controlRollUpdate(actor, reasons) {
-  return { 'flags.mech-foundry.psr': queuePSR(actor, reasons) };
-}
-
 /** Random Movement Table (1D6). */
 export const RANDOM_MOVEMENT = {
   1: 'Forward 1 hex, turn left 2 hexsides', 2: 'Forward 1 hex, turn left 1 hexside',
@@ -72,12 +67,12 @@ async function postCard(actor, flavor, ctx, rolls) {
 
 /**
  * Roll one Control Roll: Piloting + standing modifiers + the situation's own.
- * An unconscious pilot fails automatically.
+ * An unconscious pilot fails automatically, by 10 as for an out-of-control unit.
  */
 async function controlRoll(actor, label, extra = [], rolls = []) {
   const mods = [...pilotingMods(actor), ...controlRollMods(actor), ...extra.filter(m => m.value)];
   const res = { label, mods, tn: sum(mods) };
-  if (pilotUnconscious(actor)) { res.auto = 'pilot unconscious — automatic failure'; res.success = false; return res; }
+  if (pilotUnconscious(actor)) { res.auto = 'pilot unconscious — automatic failure (margin 10)'; res.success = false; res.mof = 10; return res; }
   const roll = await new Roll("2d6").evaluate();
   rolls.push(roll);
   return Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn, mof: res.tn - roll.total });
@@ -151,10 +146,15 @@ export const AERO_HEAT = {
   shutdown: [[26, 10], [22, 8], [18, 6], [14, 4]],
   ammo: [[28, 8], [23, 6], [19, 4]]
 };
-const avoidFor = (table, heat) => table.find(([at]) => heat >= at)?.[1] ?? null;
+/** The avoid number at a heat level (null: no roll yet). */
+export const avoidFor = (table, heat) => table.find(([at]) => heat >= at)?.[1] ?? null;
 
 /** Per-shot damage of a weapon's ammunition (a full salvo for cluster weapons). */
 const perShot = (w) => num(w.damage) * Math.max(1, num(w.clusterSize));
+
+/** The ammunition a weapon has left, by type: [{ weapon, field, label, shots }]. */
+const ammoCarried = (w) => ammoPools(w).filter(p => p.shots > 0).map(({ field, key, shots }) =>
+  ({ weapon: w, field, shots, label: key ? `${w.ammoType} (${key === 'cluster' ? 'cluster' : MUNITIONS[key].label})` : w.ammoType }));
 
 /**
  * End-of-turn heat for an aerospace fighter or small craft: weapons fired,
@@ -239,16 +239,16 @@ export async function resolveAeroHeat(actor, preset = null) {
   const crewEvents = [];
   const warriorLines = [];
   if (newHeat >= 19) {
-    const loaded = weapons.filter(w => String(w.ammoType || '').trim() && num(w.ammo) > 0 && !/gauss/i.test(w.name || '') && !/gauss/i.test(w.ammoType || ''));
+    const loaded = weapons.filter(w => String(w.ammoType || '').trim() && !/gauss/i.test(w.name || '') && !/gauss/i.test(w.ammoType || '')).flatMap(ammoCarried);
     if (loaded.length) {
       const need = avoidFor(AERO_HEAT.ammo, newHeat);
       const t = await roll2();
       if (t < need) {
-        const w = loaded.sort((a, b) => perShot(b) - perShot(a))[0];
-        const damage = Math.max(1, Math.floor((perShot(w) * num(w.ammo)) / (sys.hasCASE ? 20 : 10)));
+        const { weapon: w, field, label, shots } = loaded.sort((a, b) => perShot(b.weapon) - perShot(a.weapon) || b.shots - a.shots)[0];
+        const damage = Math.max(1, Math.floor((perShot(w) * shots) / (sys.hasCASE ? 20 : 10)));
         si.value = Math.max(0, num(si.value) - damage);
-        notes.push(`Ammunition explosion avoid roll ${t} vs ${need}+: ${w.ammoType} EXPLODES — ${perShot(w)} × ${num(w.ammo)} rounds / ${sys.hasCASE ? '20 (CASE)' : '10'} = ${damage} to SI${si.value <= 0 ? ' — DESTROYED' : ''}.`);
-        w.ammo = 0;
+        notes.push(`Ammunition explosion avoid roll ${t} vs ${need}+: ${label} EXPLODES — ${perShot(w)} × ${shots} rounds / ${sys.hasCASE ? '20 (CASE)' : '10'} = ${damage} to SI${si.value <= 0 ? ' — DESTROYED' : ''}.`);
+        w[field] = 0;
         warriorLines.push(...await warriorDamage(crew, 1, { linked: !!linked, rolls, source: 'ammo explosion' }));
         if (linked) crewEvents.push(CREW_DAMAGE.pilotHit);
       } else notes.push(`Ammunition explosion avoid roll ${t} vs ${need}+: avoided.`);
@@ -344,7 +344,7 @@ export async function aeroManeuver(actor, preset = null) {
   if (!isAero(actor)) return null;
   const sys = actor.system;
   const vel = num(sys.flight?.velocity);
-  const safe = num(sys.thrust?.safe), max = num(sys.thrust?.max) || Math.ceil(safe * 1.5);
+  const safe = num(sys.thrust?.safe), max = Math.ceil(safe * 1.5);
   let r = preset;
   if (!r) {
     const opts = Object.entries(SPECIAL_MANEUVERS).map(([k, m]) => `<option value="${k}">${m.label} (${m.minVel ? `vel ${m.minVel}+, ` : ''}control ${m.control >= 0 ? '+' : ''}${m.control})</option>`).join('');

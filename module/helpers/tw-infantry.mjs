@@ -18,7 +18,6 @@
  */
 import { currentTurnKey } from "./tw-turn.mjs";
 import { cleanEquipmentName, findWeapon } from "./megamek-import.mjs";
-import { skillSource } from "./tw-skills.mjs";
 import { shieldPlatoon, unitNow, writeUnit } from "./tw-shield.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -100,11 +99,6 @@ export function liveTroopers(actor) {
 
 /** Troopers in their stored shape ({ damage }) for a write. */
 export const troopersForWrite = (troopers) => troopers.map(t => ({ damage: num(t.damage) }));
-
-/** The unit's Anti-'Mech Skill Rating (from a linked character's Piloting/Battlesuit when present). */
-export function antiMechFor(actor) {
-  return skillSource(actor, 'antiMech').rating;
-}
 
 /** Count the manipulators of a kind on the suit (0–2). */
 export function manipulatorCount(actor, ...kinds) {

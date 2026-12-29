@@ -326,8 +326,11 @@ criticals and cluster grouping:
   every combatant's initiative is cleared for re-rolling.
 - **Weapon to-hit modifiers:** each weapon's own modifier (pulse lasers −2, Clan ER pulse −1,
   heavy lasers +1, X-pulse −2, …) comes from the MegaMek-derived catalog — imported weapons
-  store it as `toHit`; hand-entered weapons are looked up by name. The weapon table's Special
-  column overrides it (blank = catalog).
+  store it as `toHit`; hand-entered weapons are looked up by name. A weapon's details
+  line overrides it (blank = catalog).
+- **Weapon rows** (`parts/weapon-table.hbs`, one table for every unit type): attack button, name,
+  location, heat, damage, range and rounds; the arrow opens the fields set once from the record
+  sheet plus Destroy, Duplicate and Remove.
 - **Weapon special rules** (`module/helpers/tw-weapons.mjs`, checked against MegaMek's
   handlers). The fire dialog has a Mode column where a weapon has choices:
   - *Ultra AC* single / double rate (2 shots: 2× ammo and heat, Cluster Hits 2 column, each
@@ -345,8 +348,8 @@ criticals and cluster grouping:
   11 − 4; 1 ammo and its heat). Narc / iNarc hits attach a pod (shown on the target's sheet,
   removable there); TAG designates the target for the turn; Streaks that miss don't fire
   (no ammo or heat); one-shot weapons are spent after firing. Jams and spent one-shots are
-  reset from the Special column between battles. The importer reads Artemis IV / V units
-  (linked to the location's launchers), Narc-capable ammo and LB-X cluster bins.
+  reset from the weapon's row between battles. The importer reads Artemis IV / V units
+  (linked to the launcher they follow), Narc-capable ammo and LB-X cluster bins.
 - **Condensed chat cards** (`module/helpers/tw-cards.mjs`): every combat result is one
   outcome-first card. A weapons volley (`tw-volley.hbs`) posts a single message: header with
   round and phase, attacker → target, range / arc and the shared base to-hit (click for its
@@ -440,8 +443,9 @@ criticals and cluster grouping:
   shots), heat sinks and jump jets stop counting, and a side torso takes its arm and any XL / light
   engine slots (engine hits). Hits rolled on a location already gone move to the next one in,
   critical chance included. ECM, probes, C3, MASC, TSM and AMS in a lost location don't work, also
-  when its structure was set to 0 on the sheet. Repairing one means restoring its structure and
-  clearing its slots (Crits tab) and weapons.
+  when its structure was set to 0 on the sheet. The sheet's **Repair…**
+  button (`tw-repair.mjs`; vehicles and fighters too) puts chosen parts right: armor, structure,
+  slots, weapons, sinks, motive damage and vehicle crew, not ammunition or pilots.
 - **Undo / Apply on chat cards** write only combat fields of units, `unconscious` on characters and
   terrain building damage (`cardWriteBlock` in gm-relay.mjs); a card holding anything else is
   refused whole, because any player can create a message with any flags.
@@ -525,7 +529,8 @@ criticals and cluster grouping:
   column (a "Wing" result rolls 1D6 for the side). Against ground targets the dialog offers
   strafing (+4, +2 more at NOE), striking (+2) or bombing (+2 + altitude; no terrain or target
   movement modifiers); air-to-ground has no range modifier and flags the attacker −3 to hit that
-  turn. Per-turn aero state (evading, air-to-ground, thrust) is the `aeroTurn` actor flag.
+  turn. Per-turn aero state (evading, air-to-ground, thrust) is the `aeroTurn` actor flag;
+  thrust from an earlier turn doesn't count.
 - **Control Rolls & aero heat** (`tw-aero-flight.mjs`; TW pp. 93, 161, 249): Avionics / Control
   criticals and any damage in atmosphere (+1 per 20 damage) queue Control Rolls (Piloting + pilot
   damage, avionics, life support, atmosphere +2 / fighter −1, above Safe Thrust +1, +1 per point
@@ -641,7 +646,8 @@ criticals and cluster grouping:
   Internal Structure Table, crit slots mapped onto the slot model (engine, gyro, sensors, life
   support, cockpit, actuators, heat sinks — each multi-slot double sink named separately — jump
   jets, CASE, ammunition, weapons; Endo Steel / Ferro-Fibrous slots as named empties), weapons
-  built from their slot runs (rear mounts, weapons split across two locations), ammunition bins
+  built from their slot runs (rear mounts, weapons split across two locations), Clan
+  CASE where ammunition or a Gauss weapon calls for it (`caseLocations`), ammunition bins
   pooled per weapon type and linked to the weapon they feed (for explosions). Vehicles: facing
   armor (front / right / left / rear / turret or rotor), structure ⌈t/10⌉ for the single pool.
   Fighters / small craft: thrust (max = ⌈safe × 1.5⌉), SI (file value, else the higher of ⌊t/10⌋
@@ -652,7 +658,7 @@ criticals and cluster grouping:
   × squad size), platoon type, the generic weapon type from the secondary (else primary) weapon,
   MP from the generic table. Weapons also carry their burst-fire dice against infantry and a
   Streak flag (Streak launchers now hit with every missile). Equipment without automated effects
-  (Artemis, ECM, MASC, C3, targeting computers, physical weapons, …) is listed in the notes.
+  (targeting computers, physical weapons, …) is listed in the notes.
 **Intentional house rules** (deliberate divergences — don't "correct" toward the book):
 - Combat vehicles roll a critical on any hit that penetrates to internal structure, in
   addition to the tables' marked results (2/12, or 8 on side attacks).

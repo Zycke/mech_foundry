@@ -41,7 +41,7 @@
       {{/if}}
       <div class="mf-grid2">
         <div class="mf-panel">
-          <h4>Armor by Facing <span class="hint">current / max · threshold</span></h4>
+          <h4>Armor by Facing <span class="hint">current / max · threshold</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
           {{#each facings}}
           <div class="facingrow {{#if armor.damaged}}dmg{{/if}}">
             <span class="fl">{{label}} <span class="thr">thr {{armor.threshold}}</span></span>
@@ -63,9 +63,10 @@
               <div class="heat-big"><input type="number" min="0" name="system.heat.value" value="{{heat.value}}" {{#unless editable}}disabled{{/unless}} /><small> / {{heat.scale}}</small></div>
               <div class="eff-list">
                 <div class="effrow {{#if heatEffects.toHit}}active{{/if}}"><span class="e">Firing (to-hit)</span><span class="val">+{{heatEffects.toHit}}</span></div>
+                <div class="effrow {{#if heatEffects.randomMovement.active}}active{{/if}}"><span class="e">Random movement</span><span class="val">{{heatEffects.randomMovement.text}}</span></div>
                 <div class="effrow {{#if heatEffects.shutdown.active}}active{{/if}}"><span class="e">Shutdown check</span><span class="val">{{heatEffects.shutdown.text}}</span></div>
                 <div class="effrow {{#if heatEffects.ammo.active}}active{{/if}}"><span class="e">Ammo explosion</span><span class="val">{{heatEffects.ammo.text}}</span></div>
-                <div class="effrow {{#if heatEffects.lifeSupport.active}}active{{/if}}"><span class="e">Life support (pilot)</span><span class="val">{{heatEffects.lifeSupport.text}}</span></div>
+                <div class="effrow {{#if heatEffects.pilotDamage.active}}active{{/if}}"><span class="e">Pilot damage</span><span class="val">{{heatEffects.pilotDamage.text}}</span></div>
               </div>
             </div>
           </div>
@@ -80,7 +81,7 @@
             <div class="mf-stat"><span class="k">Max Thrust</span><span class="v derived">{{flight.max}}</span></div>
             <label class="mf-stat"><span class="k">Velocity</span><input type="number" min="0" name="system.flight.velocity" value="{{flight.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Altitude</span><input type="number" min="0" name="system.flight.altitude" value="{{flight.altitude}}" {{#unless editable}}disabled{{/unless}} /></label>
-            <label class="mf-stat"><span class="k">Thrust Spent</span><input type="number" min="0" name="system.flight.thrustSpent" value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
+            <label class="mf-stat"><span class="k">Thrust Spent</span><input type="number" min="0" {{#if aeroTurn.inCombat}}class="flight-thrust"{{else}}name="system.flight.thrustSpent"{{/if}} title="Thrust spent this turn (attack modifiers, heat, Control Rolls); the Maneuver dialog sets it" value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Fuel</span><input type="number" min="0" name="system.fuel" value="{{flight.fuel}}" {{#unless editable}}disabled{{/unless}} /></label>
           </div>
           <div class="flags">
@@ -151,42 +152,8 @@
       <div class="mf-panel">
         <h4>Weapons by Arc {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
         {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
-        <table class="wt">
-          <thead><tr><th class="w-name">Weapon</th><th>Arc</th><th>Ht</th><th>Dmg</th><th title="Cluster/launcher size">Clus</th><th title="Longest aerospace range bracket (Short 0–6, Medium 7–12, Long 13–20, Extreme 21–25 hexes; capital ×2)">Range</th><th title="Capital-scale weapon">Cap</th><th title="Against conventional infantry: the weapon's row on the Non-Infantry Weapon Damage table (auto guesses from the name)">vs Inf</th><th>Ammo Type</th><th>Rds</th><th title="Fire control (Artemis / Narc), LB-X cluster rounds, the weapon\'s to-hit modifier (blank = catalog), jams">Special</th><th></th></tr></thead>
-          <tbody>
-            {{#each weapons}}
-            <tr class="w-row{{#if destroyed}} w-destroyed{{/if}}{{#if fired}} w-fired{{/if}}">
-              <td class="w-name"><input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="name" value="{{name}}" placeholder="Weapon" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="text" class="weapon-field loc" data-weapon-id="{{id}}" data-field="location" value="{{location}}" placeholder="Nose" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="heat" value="{{heat}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="damage" value="{{damage}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td class="w-clus"><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="clusterSize" value="{{clusterSize}}" title="Cluster / launcher size (0 = single)" {{#unless ../editable}}disabled{{/unless}} />{{#if clusterSize}}<select class="weapon-field w-grp" data-weapon-id="{{id}}" data-field="clusterGroup" title="Damage grouping: 5-point groups (LRM, MRM, ATM) or each missile / pellet separately (SRM, LB-X)" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless clusterGroup}}selected{{/unless}}>auto</option><option value="five" {{#if (eq clusterGroup "five")}}selected{{/if}}>5-pt</option><option value="each" {{#if (eq clusterGroup "each")}}selected{{/if}}>each</option></select>{{/if}}</td>
-              <td><select class="weapon-field w-arange" data-weapon-id="{{id}}" data-field="aeroRange" {{#unless ../editable}}disabled{{/unless}}>
-                <option value="short" {{#if (eq aeroMax "short")}}selected{{/if}}>Short</option><option value="medium" {{#if (eq aeroMax "medium")}}selected{{/if}}>Medium</option>
-                <option value="long" {{#if (eq aeroMax "long")}}selected{{/if}}>Long</option><option value="extreme" {{#if (eq aeroMax "extreme")}}selected{{/if}}>Extreme</option></select></td>
-              <td><input type="checkbox" class="weapon-flag" data-weapon-id="{{id}}" data-field="capital" {{checked capital}} title="Capital-scale weapon" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><select class="weapon-field w-inf" data-weapon-id="{{id}}" data-field="infClass" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless infClass}}selected{{/unless}}>auto</option><option value="direct" {{#if (eq infClass "direct")}}selected{{/if}}>direct</option><option value="clusterBallistic" {{#if (eq infClass "clusterBallistic")}}selected{{/if}}>clus. ball.</option><option value="pulse" {{#if (eq infClass "pulse")}}selected{{/if}}>pulse</option><option value="clusterMissile" {{#if (eq infClass "clusterMissile")}}selected{{/if}}>clus. missile</option><option value="burst" {{#if (eq infClass "burst")}}selected{{/if}}>burst</option><option value="ae" {{#if (eq infClass "ae")}}selected{{/if}}>area</option></select></td>
-              <td><input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="ammoType" value="{{ammoType}}" placeholder="— none —" {{#unless ../editable}}disabled{{/unless}} /></td>
-              <td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="ammo" value="{{ammo}}" {{#unless ../editable}}disabled{{/unless}} /></td>
-              {{> "systems/mech-foundry/templates/actor/parts/weapon-special.hbs" w=this editable=../editable}}
-              <td class="w-actions">
-                {{#if destroyed}}<span class="w-badge dmg">DESTROYED</span>{{else if outOfAmmo}}<span class="w-badge warn">NO AMMO</span>{{else if fired}}<span class="w-badge">FIRED</span>{{/if}}
-                {{#if ../editable}}{{#unless destroyed}}<button type="button" class="weapon-attack{{#if toHit}} has-tohit{{/if}}" data-weapon-id="{{id}}" title="{{#if fired}}Already fired this turn{{else if outOfAmmo}}Out of ammunition{{else if toHit}}{{toHit.title}}{{else}}Attack (target a token to see the to-hit number){{/if}}" {{#if fired}}disabled{{else if outOfAmmo}}disabled{{else if toHit.oor}}disabled{{/if}}>{{#if toHit}}<span class="w-tohit">{{toHit.text}}</span>{{else}}<i class="fas fa-bolt"></i>{{/if}}</button>{{/unless}}{{/if}}
-                {{#if ../editable}}<a class="toggle-weapon-destroyed" data-weapon-id="{{id}}" title="{{#if destroyed}}Mark repaired{{else}}Mark destroyed{{/if}}"><i class="fas {{#if destroyed}}fa-screwdriver-wrench{{else}}fa-ban{{/if}}"></i></a>{{/if}}
-                {{#if ../editable}}<a class="duplicate-weapon" data-weapon-id="{{id}}" title="Duplicate"><i class="fas fa-clone"></i></a>{{/if}}
-                {{#if ../editable}}<a class="remove-weapon" data-weapon-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
-              </td>
-            </tr>
-            {{/each}}
-          </tbody>
-        </table>
+        {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="aero"}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}
-        {{#unless weapons.length}}<p class="empty-notice">No weapons. Click "Add".</p>{{/unless}}
-        <p class="logi-note">Ammo types feed the company Logistics roll-up. Attack buttons activate in the combat-automation phase.</p>
-      </div>
-      <div class="mf-panel">
-        <h4>Bombs / External Stores <span class="hint">hardpoint capacity</span></h4>
-        <p class="logi-note">External-stores tracking arrives with the combat-automation phase.</p>
       </div>
     </div>
 
@@ -214,6 +181,11 @@
           <label class="mf-stat"><span class="k">Era</span><input type="text" name="system.era" value="{{system.era}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Engine Type</span><input type="text" name="system.engineType" value="{{system.engineType}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Engine Rating</span><input type="number" min="0" name="system.engineRating" value="{{system.engineRating}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat"><span class="k">Heat Sink Type</span>
+            <select name="system.heatSinks.type" {{#unless editable}}disabled{{/unless}}>
+              <option value="single" {{#unless (eq heatSinks.type "double")}}selected{{/unless}}>Single</option>
+              <option value="double" {{#if (eq heatSinks.type "double")}}selected{{/if}}>Double</option>
+            </select></label>
           <label class="mf-stat"><span class="k">Heat Sinks</span><input type="number" min="0" name="system.heatSinks.count" value="{{heatSinks.count}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">OmniFighter</span><input type="checkbox" name="system.omni" {{checked system.omni}} {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">CASE</span><input type="checkbox" name="system.hasCASE" {{checked system.hasCASE}} {{#unless editable}}disabled{{/unless}} /></label>

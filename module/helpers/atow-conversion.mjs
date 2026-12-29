@@ -14,9 +14,6 @@ import { getSkillLevelFromXP } from "./xp-math.mjs";
 import { registerRelayHandler, relayRequest } from "./gm-relay.mjs";
 
 
-/** Base Target Numbers by skill complexity code (Basic Action Check Table). */
-export const BASE_TN_BY_COMPLEXITY = { SB: 7, SA: 8, CB: 8, CA: 9 };
-
 /** Gunnery/'Mech and Piloting/'Mech are both 8/SA → Base TN 8. */
 export const MECH_SKILL_BASE_TN = 8;
 

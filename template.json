@@ -436,6 +436,7 @@
         "ll": [],
         "rl": []
       },
+      "caseLocations": [],
       "conditions": {
         "shutdown": false,
         "prone": false

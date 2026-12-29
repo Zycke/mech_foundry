@@ -90,7 +90,7 @@ export function usesAmmo(weapon) {
  */
 export function clusterGroupSize(weapon) {
   const each = Math.max(1, num(weapon?.damage));
-  if (weapon?.clusterGroup === 'each') return each;
+  if (weapon?.clusterGroup === 'each' || num(weapon?.clusterSize) === 1) return each; // one missile (Thunderbolt) is one hit
   if (weapon?.clusterGroup === 'five') return 5;
   return /\bsrm\b|\blb[\s-]?\d+[\s-]?x\b/i.test(weapon?.name || '') ? each : 5;
 }
@@ -580,7 +580,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       infantryLines.push(...ic.lines);
       g = ic.remaining;
       if (g <= 0) {
-        groups.push({ damage: g0, facingLabel: `${VEHICLE_FACING_LABEL[facing] || facing} — absorbed by the infantry on it`, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], structureHit: false });
+        groups.push({ damage: g0, facingLabel: `${VEHICLE_FACING_LABEL[facing] || facing}${g0 > 0 ? ' — absorbed by the infantry on it' : ''}`, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], structureHit: false });
         continue;
       }
     }
@@ -1415,7 +1415,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         amount = ic.remaining;
       }
       if (amount <= 0) {
-        groups.push({ damage: g, locLabel: locRoll.label + (locRoll.rear ? ' (rear)' : ''), locDice: locRoll.dice, crit: false, events: ['absorbed by the infantry on it'] });
+        groups.push({ damage: g, locLabel: locRoll.label + (locRoll.rear ? ' (rear)' : ''), locDice: locRoll.dice, crit: false, events: g > 0 ? ['absorbed by the infantry on it'] : [] });
         continue;
       }
       if (locRoll.loc === 'head') headHits++;

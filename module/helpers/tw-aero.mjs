@@ -61,9 +61,10 @@ export function aeroRangeBracket(distance, weapon) {
 export function aeroTurnState(actor) {
   const rec = actor?.flags?.['mech-foundry']?.aeroTurn;
   const key = currentTurnKey();
-  const fresh = { evading: false, airToGround: false, thrust: num(actor?.system?.flight?.thrustSpent) };
+  // In combat, thrust not declared this turn is 0: the sheet's "Thrust Spent" may be from an earlier turn.
+  const fresh = { evading: false, airToGround: false, thrust: key ? 0 : num(actor?.system?.flight?.thrustSpent) };
   if (!key || !rec || rec.key !== key) return fresh;
-  return { ...fresh, ...rec, thrust: rec.thrust ?? fresh.thrust };
+  return { ...fresh, ...rec, thrust: num(rec.thrust) };
 }
 
 /** Merge into this turn's aerospace state (no-op outside combat). */
@@ -91,6 +92,7 @@ export function aeroFireBlock(actor) {
   // Evasive Action: fighters and small craft have no attacker modifier ("N/A") —
   // an evading fighter or small craft makes no attacks.
   if (aeroTurnState(actor).evading) return `${actor.name} is taking evasive action this turn and can't attack.`;
+  if (num(actor.system?.crits?.fcs) >= 3) return `${actor.name}'s fire control system is destroyed: it can't fire weapons.`;
   return null;
 }
 

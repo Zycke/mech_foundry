@@ -124,7 +124,9 @@ for cls, d in classes.items():
     cluster = 0
     if dmg == 'cluster':
         cluster = rack
-        dmg = PER_MISSILE.get(ammo, 1)
+        # A Thunderbolt is one large missile doing its whole rating (its damage is on the ammunition).
+        tbolt = re.fullmatch(r'TBOLT_(\d+)', ammo or '')
+        dmg = int(tbolt.group(1)) if tbolt else PER_MISSILE.get(ammo, 1)
     if not isinstance(dmg, int):
         dmg = None
     rng = lambda k: r.get(k) if isinstance(r.get(k), int) and r.get(k) >= 0 else 0

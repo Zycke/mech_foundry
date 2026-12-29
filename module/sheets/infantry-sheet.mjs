@@ -6,7 +6,6 @@ import {
 } from "../helpers/tw-infantry.mjs";
 import { antiMechCapability, swarmDamageBlock } from "../helpers/tw-antimech.mjs";
 
-const { DialogV2 } = foundry.applications.api;
 const opts = (map, current) => Object.entries(map).map(([key, label]) => ({ key, label, selected: key === current }));
 
 /**
@@ -28,12 +27,10 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
   };
 
   /** @override */
-  static PARTS = {
-    form: {
-      template: "systems/mech-foundry/templates/actor/actor-infantry-sheet.hbs",
-      scrollable: [".sheet-body"]
-    }
-  };
+  static PARTS = MechFoundryUnitSheet.unitParts('infantry');
+
+  /** @override */
+  static CREW = { path: 'crew', title: 'Link Platoon Leader' };
 
   /** @override */
   async _prepareContext(options) {
@@ -86,13 +83,6 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
     if (!this.isEditable) return;
     html.on('click', '.platoon-attack', (ev) => { ev.preventDefault(); fireWeapons(this.actor, ['platoon']); });
     html.on('click', '.generic-platoon', this._onGenericPlatoon.bind(this));
-    html.on('click', '.crew-link', this._onCrewLink.bind(this));
-    html.on('click', '.crew-unlink', async (ev) => { ev.preventDefault(); await this.actor.update({ 'system.crew.actorId': '' }); });
-    html.on('click', '.crew-open', (ev) => {
-      ev.preventDefault();
-      const a = game.actors.get(this.actor.system.crew?.actorId);
-      if (a) a.sheet.render(true); else ui.notifications.warn("Linked crew actor was not found.");
-    });
   }
 
   /** Fill troopers and MP from the Generic Conventional Infantry Units Table. */
@@ -104,27 +94,5 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
       'system.troopers': { value: g.troopers, max: g.troopers, wound: 0 },
       'system.movement': { ground: g.ground, jump: g.jump }
     });
-  }
-
-  async _onCrewLink(event) {
-    event.preventDefault();
-    const candidates = game.actors.filter(a => ['character', 'npc'].includes(a.type));
-    if (!candidates.length) { ui.notifications.warn("No character or NPC actors exist to link."); return; }
-    const options = candidates.map(a => `<option value="${a.id}">${foundry.utils.escapeHTML?.(a.name) ?? a.name}</option>`).join('');
-    const result = await DialogV2.wait({
-      window: { title: "Link Platoon Leader", icon: "fa-solid fa-user-plus" },
-      content: `<div class="form-group"><label>Actor</label><select name="actorId">${options}</select></div>`,
-      buttons: [
-        { action: "link", label: "Link", icon: "fa-solid fa-link", default: true, callback: (ev, b) => b.form.elements.actorId.value },
-        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
-      ],
-      rejectClose: false
-    });
-    if (!result || result === "cancel") return;
-    const actor = game.actors.get(result);
-    if (!actor) return;
-    const update = { 'system.crew.actorId': actor.id };
-    if (!this.actor.system.crew?.name) update['system.crew.name'] = actor.name;
-    await this.actor.update(update);
   }
 }

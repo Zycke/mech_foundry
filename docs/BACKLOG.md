@@ -266,9 +266,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
       self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
       jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (Artemis IV/V cluster
-      bonus, targeting computers, A-Pods, PPC
-      capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
+- [ ] Importer follow-ups: equipment effects the importer only lists (targeting computers,
+      A-Pods, PPC capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
       tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, DropShips and
       larger craft, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
       VSP, Snub-nose PPC import with 0 damage), one-shot launchers, per-bin ammunition (bins are
