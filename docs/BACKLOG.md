@@ -121,6 +121,11 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
 - [?] Modules whose XP doesn't match their cost (granted − cost): Word of Blake −10, Covert
       Operations / Free Worlds League +100, Clan Warrior Washout +60, Scientist Caste Service +75,
       To Serve and Protect +50, Solaris VII Games +50, Merchant −380. Check against the book.
+- [?] Wizard readings (current behaviour in parentheses): affiliation-specific bans given in notes
+      (*not enforced*); a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
+      cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
+      Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
+      Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
 - [ ] **M8 (data track)** — transcribe the full A Time of War module/affiliation catalogue
       against the schema. **Done so far:** Capellan Confederation (accurate main + all 5
       Commonality sub-affiliations); **all 11 Stage 1 (Early Childhood) and all 12 Stage 2
@@ -137,6 +142,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
+- [?] **House choices** (current behaviour in parentheses): a center torso destroyed by ordinary
+      damage and its warrior (*unharmed*); a prone 'Mech kicking, clubbing or pushing (*allowed at
+      +2; MegaMek forbids it*); repairing personal armor charges its patch cost (*free*); an ammo BD
+      factor and the weapon's own (*replaces them*).
 - [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
       standard Aerospace Fighter record-sheet heat scale. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):
