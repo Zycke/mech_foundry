@@ -118,6 +118,8 @@ function weaponEntry(w, location, extra = {}) {
   if (w.oneShot) entry.oneShot = true;
   if (w.aeroRange) entry.aeroRange = w.aeroRange;
   if (w.toHit) entry.toHit = w.toHit;
+  // One large missile (Thunderbolt) puts all its damage in one location, not in 5-point groups.
+  if (w.cluster === 1 && num(w.damage) > 5) entry.clusterGroup = 'each';
   if (w.inf?.startsWith('burst:')) { entry.infClass = 'burst'; entry.burst = w.inf.slice(6); }
   else if (w.inf && w.inf !== 'direct') entry.infClass = w.inf;
   return entry;
@@ -182,23 +184,26 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
   return feeds;
 }
 
-/** Artemis IV / V fire-control units named in a location, in order. */
-function artemisOf(names) {
-  const out = [];
-  let v5 = 0;
-  for (const n of names) {
-    if (/artemis\s*-?\s*iv/i.test(n)) out.push('artemis4');
-    else if (/artemis\s*-?\s*v\b|artemisv/i.test(n)) { if (v5++ % 2 === 0) out.push('artemis5'); } // 2 slots each
-  }
-  return out;
+/** The fire control an equipment name stands for ('artemis4' / 'artemis5'), or null. Artemis-capable ammunition isn't one. */
+function artemisKind(name) {
+  if (/ammo/i.test(name)) return null;
+  if (/artemis\s*-?\s*iv/i.test(name)) return 'artemis4';
+  return /artemis\s*-?\s*v\b/i.test(name) ? 'artemis5' : null;
 }
 
-/** Link each location's Artemis units to its LRM / SRM / MML launchers, in order. */
-function linkArtemis(weapons, byLocation) {
-  for (const [loc, list] of Object.entries(byLocation)) {
-    const launchers = weapons.filter(w => w.location === loc && guidable(w));
-    list.forEach((g, i) => { if (launchers[i]) launchers[i].guidance = g; });
-  }
+/**
+ * Link a location's Artemis units to its LRM / SRM / MML launchers. `list` is
+ * the location in file order: weapon entries and 'artemis4' / 'artemis5'. A unit
+ * belongs to the nearest launcher before it without one, else to the first
+ * launcher without one (MegaMek's findEnhancementTarget).
+ */
+function linkArtemis(list) {
+  const free = (w) => typeof w === 'object' && guidable(w) && (!w.guidance || w.guidance === 'narc');
+  list.forEach((g, i) => {
+    if (typeof g !== 'string') return;
+    const w = list.slice(0, i).reverse().find(free) ?? list.find(free);
+    if (w) w.guidance = g;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -249,12 +254,14 @@ function classifyMechSlot(raw, clan) {
   const n = c.name.toLowerCase();
   if (!n || n === '-empty-' || n === 'empty') return { ...c, type: 'empty', name: '' };
   if (ACTUATORS.has(n)) return { ...c, type: 'actuator', name: titleCase(c.name) };
-  if (/engine/i.test(n)) return { ...c, type: 'engine', name: 'Engine' };
+  if (/\bengine\b/i.test(n)) return { ...c, type: 'engine', name: 'Engine' };
   if (/gyro/i.test(n)) return { ...c, type: 'gyro', name: 'Gyro' };
   if (n === 'life support') return { ...c, type: 'lifeSupport', name: 'Life Support' };
   if (n === 'sensors') return { ...c, type: 'sensors', name: 'Sensors' };
   if (/cockpit/i.test(n)) return { ...c, type: 'cockpit', name: 'Cockpit' };
-  if (/heat\s*sink|heatsink/i.test(n)) return { ...c, type: 'heatSink', name: /double|laser/i.test(n) ? 'Double Heat Sink' : 'Heat Sink' };
+  // sinkSlots: the slots one sink fills (double: 2 for a Clan or laser one, else 3).
+  if (/heat\s*sink/i.test(n) && !/radical/i.test(n)) return /double|laser/i.test(n)
+    ? { ...c, type: 'heatSink', name: 'Double Heat Sink', sinkSlots: /^cl|laser/i.test(n) ? 2 : 3 } : { ...c, type: 'heatSink', name: 'Heat Sink', sinkSlots: 1 };
   if (/jump\s*jet|jumpjet|jump booster/i.test(n)) return { ...c, type: 'jumpJet', name: 'Jump Jet' };
   if (/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(c.name)) return { ...c, type: 'case', name: /ii$/i.test(c.name) ? 'CASE II' : 'CASE' };
   if (STRUCTURAL.test(n)) return { ...c, type: 'empty', name: c.name, structural: true };
@@ -267,7 +274,7 @@ function classifyMechSlot(raw, clan) {
 
 /** Split an .mtf into key:value lines and location blocks. */
 function readMtf(text) {
-  const kv = {}, blocks = {}, weaponList = [];
+  const kv = {}, blocks = {}, weaponList = [], nocrit = [];
   const lines = String(text).replace(/\r/g, '').split('\n');
   let block = null, weaponsLeft = 0;
   for (const rawLine of lines) {
@@ -281,9 +288,10 @@ function readMtf(text) {
     if (i < 0) continue;
     const key = line.slice(0, i).trim().toLowerCase(), value = line.slice(i + 1).trim();
     if (key === 'weapons') { weaponsLeft = num(value); continue; }
+    if (key === 'nocrit') { nocrit.push(value); continue; } // equipment without slots, "name:location"
     if (!(key in kv)) kv[key] = value;
   }
-  return { kv, blocks, weaponList };
+  return { kv, blocks, weaponList, nocrit };
 }
 
 /** Biography HTML from the fluff fields. */
@@ -292,10 +300,30 @@ function fluffHtml(sections) {
     .map(([h, t]) => `<h3>${h}</h3>${/^\s*</.test(t) ? t : `<p>${t}</p>`}`).join('');
 }
 
+/** Location code ("LT", or a quad's "FLL") → our location key. */
+const LOC_KEY = { ...Object.fromEntries(Object.entries(LOC_CODE).map(([k, code]) => [code, k])), FLL: 'la', FRL: 'ra', RLL: 'll', RRL: 'rl' };
+
+/**
+ * Locations with Clan CASE, which fills no slot. The file lists it only when
+ * MegaMek wouldn't add it on loading: a Clan 'Mech (or one with any Clan CASE
+ * listed) has it wherever something explosive is mounted, unless opted out
+ * (MegaMek's Mek.addClanCase).
+ */
+function clanCaseLocations({ clan, nocrit, kv, critSlots }) {
+  const listed = nocrit.filter(l => /^CLCASE:/i.test(l)).map(l => LOC_KEY[l.split(':')[1].trim().toUpperCase()]).filter(Boolean);
+  const out = new Set(listed);
+  if (clan || listed.length) {
+    const optedOut = String(kv.clancaseoptedoutlocs ?? '').split(',').map(c => LOC_KEY[c.trim().toUpperCase()]);
+    const explosive = (x) => x.type === 'ammo' || /gauss|improved heavy .*laser|capacitor/i.test(x.name);
+    for (const [loc, slots] of Object.entries(critSlots)) if (!optedOut.includes(loc) && slots.some(explosive)) out.add(loc);
+  }
+  return [...out].filter(loc => !critSlots[loc]?.some(x => x.type === 'case'));
+}
+
 /** Parse a MegaMek .mtf 'Mech file. */
 export function parseMtf(text) {
   const warnings = [];
-  const { kv, blocks, weaponList } = readMtf(text);
+  const { kv, blocks, weaponList, nocrit } = readMtf(text);
   const tons = num(kv.mass);
   const config = kv.config || 'Biped';
   const clan = /clan/i.test(kv.techbase || '') && !/mixed \(is/i.test(kv.techbase || '');
@@ -307,7 +335,8 @@ export function parseMtf(text) {
   const armor = {}, structure = {};
   for (const k of ['head', 'ct', 'ctRear', 'lt', 'ltRear', 'rt', 'rtRear', 'la', 'ra', 'll', 'rl']) armor[k] = { value: 0, max: 0 };
   for (const [key, loc] of Object.entries(ARMOR_KEYS)) {
-    if (kv[key] !== undefined) { const v = num(kv[key]); armor[loc] = { value: v, max: v }; }
+    // Patchwork armor names the type first: "IS Reactive(Inner Sphere):26".
+    if (kv[key] !== undefined) { const v = num(kv[key].split(':').pop()); armor[loc] = { value: v, max: v }; }
   }
   const is = mechInternalStructure(tons);
   for (const [loc, v] of Object.entries(is)) structure[loc] = { value: v, max: v };
@@ -315,14 +344,14 @@ export function parseMtf(text) {
   // Critical slots → our slot model; weapons are built from runs of their slots
   // (which also tells rear-mounted weapons apart).
   const critSlots = {}, weapons = [], catalogOf = new Map(), bins = [];
-  const hsCounter = { n: 0 };
+  let sinks = 0;
   for (const loc of ['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl']) {
     const lines = [...(blocks[loc] || [])];
     const size = ['head', 'll', 'rl'].includes(loc) ? 6 : 12;
     // Heads and legs carry 6 slots; .mtf pads them to 12 with empties.
     while (lines.length > size && /^-?empty-?$/i.test(lines[lines.length - 1])) lines.pop();
     if (lines.length > size) warnings.push(`${LOC_CODE[loc]} lists ${lines.length} slots (expected ${size}).`);
-    let run = null;
+    let run = null, sink = null;
     critSlots[loc] = lines.map((raw) => {
       const c = classifyMechSlot(raw, clan);
       const slot = { name: c.name, type: c.type, hit: false };
@@ -337,7 +366,12 @@ export function parseMtf(text) {
         run.count++;
         slot.weaponId = run.id;
       } else run = null;
-      if (c.type === 'heatSink') slot._hs = true;
+      // Number the heat sinks: combat takes hit slots with the same name for one sink.
+      if (c.sinkSlots) {
+        if (sink?.slots !== c.sinkSlots || sink.count >= sink.slots) sink = { slots: c.sinkSlots, count: 0, name: `${c.name} #${++sinks}` };
+        sink.count++;
+        slot.name = sink.name;
+      } else sink = null;
       if (c.type === 'ammo') {
         if (c.ammo) bins.push({ raw, ammo: c.ammo, slot });
         else warnings.push(`Unknown ammunition "${raw}" (${LOC_CODE[loc]}).`);
@@ -345,16 +379,6 @@ export function parseMtf(text) {
       if (c.type === 'equipment') slot.name = c.name;
       return slot;
     });
-    // Name each multi-slot double heat sink individually so it's lost once, not per slot.
-    let prev = null;
-    for (const s of critSlots[loc]) {
-      if (s._hs && s.name === 'Double Heat Sink') {
-        if (!(prev && prev.base === 'Double Heat Sink' && prev.count < (clan ? 2 : 3))) { hsCounter.n++; prev = { base: 'Double Heat Sink', count: 0, label: `Double Heat Sink #${hsCounter.n}` }; }
-        prev.count++;
-        s.name = prev.label;
-      } else if (!s._hs) prev = null;
-      delete s._hs;
-    }
   }
   // Split weapons: a run shorter than the weapon's slot count continues in the
   // adjacent location (arm ↔ side torso, side torso ↔ center torso, leg ↔ side
@@ -376,7 +400,16 @@ export function parseMtf(text) {
   }
 
   // Artemis fire control: each location's units link to its launchers.
-  linkArtemis(weapons, Object.fromEntries(Object.entries(critSlots).map(([loc, sl]) => [LOC_CODE[loc], artemisOf(sl.filter(x => x.type === 'equipment').map(x => x.name))])));
+  for (const slots of Object.values(critSlots)) {
+    const list = [];
+    let v5 = 0;
+    for (const x of slots) {
+      if (x.type === 'weapon') { const w = weapons.find(y => y.id === x.weaponId); if (w && !list.includes(w)) list.push(w); }
+      const kind = x.type === 'equipment' ? artemisKind(x.name) : null;
+      if (kind === 'artemis4' || (kind === 'artemis5' && v5++ % 2 === 0)) list.push(kind); // Artemis V fills 2 slots
+    }
+    linkArtemis(list);
+  }
 
   // Record-sheet order: arms, torsos, head, legs.
   const ORDER = ['LA', 'RA', 'LT', 'RT', 'CT', 'HD', 'LL', 'RL'];
@@ -403,7 +436,7 @@ export function parseMtf(text) {
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
       engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0,
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
-      armor, structure, critSlots, weapons,
+      armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])
     }
   };
@@ -426,23 +459,27 @@ export function readBlk(text) {
 const first = (b, k) => b[k]?.[0] ?? '';
 
 /** Load a location's equipment lines into weapons / ammo bins. */
-function loadEquipment(lines, location, { clan, ba = false }, weapons, catalogOf, bins, other, fcs = null) {
+function loadEquipment(lines, location, { clan }, weapons, catalogOf, bins, other) {
+  const inOrder = [];
   for (const raw of lines || []) {
     const c = cleanEquipmentName(raw.split(':')[0]);
-    if (fcs && /artemis/i.test(c.name)) { (fcs[location] ??= []).push(c.name); continue; }
+    const fcs = artemisKind(c.name);
+    if (fcs) { inOrder.push(fcs); continue; }
     if (/ammo|pods/i.test(c.name)) {
       const a = findAmmo(c.name, { clan });
       if (a) bins.push({ raw, ammo: a });
       else other.push(c.name);
       continue;
     }
-    const w = findWeapon(c.name, { clan, ba });
+    const w = findWeapon(c.name, { clan });
     if (w) {
-      const entry = weaponEntry(w, c.turret && location !== 'Turret' ? 'Turret' : location);
+      const entry = weaponEntry(w, c.turret && location !== 'Turret' ? 'Turret' : `${location}${c.rear ? ' (rear)' : ''}`);
       weapons.push(entry);
+      inOrder.push(entry);
       catalogOf.set(entry.id, w);
     } else other.push(c.name);
   }
+  linkArtemis(inOrder);
 }
 
 const blkClan = (b) => /clan/i.test(first(b, 'type'));
@@ -463,12 +500,11 @@ function parseVehicle(b, warnings) {
   const av = (i) => ({ value: armorVals[i] ?? 0, max: armorVals[i] ?? 0 });
   const armor = { front: av(0), right: av(1), left: av(2), rear: av(3), turret: { value: 0, max: 0 }, rotor: { value: 0, max: 0 } };
   if (vtol) { armor.rotor = av(4); if (hasTurret) armor.turret = av(5); } else if (hasTurret) armor.turret = av(4);
-  const weapons = [], catalogOf = new Map(), bins = [], other = [], fcs = {};
+  const weapons = [], catalogOf = new Map(), bins = [], other = [];
   for (const [tag, loc] of [['Front Equipment', 'Front'], ['Right Equipment', 'Right'], ['Left Equipment', 'Left'], ['Rear Equipment', 'Rear'], ['Turret Equipment', 'Turret'], ['Rotor Equipment', 'Rotor'], ['Body Equipment', 'Body']]) {
-    loadEquipment(b[tag], loc, { clan }, weapons, catalogOf, bins, other, fcs);
+    loadEquipment(b[tag], loc, { clan }, weapons, catalogOf, bins, other);
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
-  linkArtemis(weapons, Object.fromEntries(Object.entries(fcs).map(([k, v]) => [k, artemisOf(v)])));
   // Special equipment (MASC, supercharger, ECM, probes, C3) goes to the unit's gear record.
   const { gear, used } = gearFromNames(other);
   const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n));
@@ -495,13 +531,12 @@ function parseAero(b, warnings, type) {
   const armorVals = (b.armor || []).map(num);
   const loc = (i) => ({ value: armorVals[i] ?? 0, max: armorVals[i] ?? 0, threshold: Math.ceil((armorVals[i] ?? 0) / 10) });
   const si = num(first(b, 'structural_integrity')) || Math.max(Math.floor(tons / 10), safe);
-  const weapons = [], catalogOf = new Map(), bins = [], other = [], fcs = {};
+  const weapons = [], catalogOf = new Map(), bins = [], other = [];
   for (const [tag, where] of [['Nose Equipment', 'Nose'], ['Left Wing Equipment', 'Left Wing'], ['Right Wing Equipment', 'Right Wing'], ['Aft Equipment', 'Aft'], ['Fuselage Equipment', 'Fuselage'],
     ['Left Side Equipment', 'Left Wing'], ['Right Side Equipment', 'Right Wing']]) {
-    loadEquipment(b[tag], where, { clan }, weapons, catalogOf, bins, other, fcs);
+    loadEquipment(b[tag], where, { clan }, weapons, catalogOf, bins, other);
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
-  linkArtemis(weapons, Object.fromEntries(Object.entries(fcs).map(([k, v]) => [k, artemisOf(v)])));
   const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
@@ -515,7 +550,8 @@ function parseAero(b, warnings, type) {
       heatSinks: { count: num(first(b, 'heatsinks')), type: num(first(b, 'sink_type')) === 1 ? 'double' : 'single' },
       fuel: num(first(b, 'fuel')),
       armor: { nose: loc(0), leftWing: loc(1), rightWing: loc(2), aft: loc(3) },
-      hasCASE: other.some(n => /case/i.test(n)), weapons, biography: blkBio(b)
+      // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
+      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b)
     }
   };
 }
@@ -533,15 +569,16 @@ function parseBattleArmor(b, warnings) {
   const motion = first(b, 'motion_type').toLowerCase();
   const jumpish = num(first(b, 'jumpingMP'));
   const lines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || [])];
-  const weapons = [], manipulators = { left: 'none', right: 'none' };
+  const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' };
   const equipment = { stealth: BA_ARMOR[num(first(b, 'armor_type'))] || 'none', mimetic: num(first(b, 'armor_type')) === 36, camo: false,
     fireResistant: num(first(b, 'armor_type')) === 35, magneticClamps: false, bodyMissiles: false, missilesJettisoned: false };
-  const other = [];
+  const other = [], bins = [];
   let apDone = false;
   for (const raw of lines) {
-    const [nameRaw, locRaw = '', ...mods] = raw.split(':');
+    // "name[:DWP][:SSWM][:APM][:OMNI][:Body|LA|RA|TU][:Shots4#]"
+    const [nameRaw, ...tags] = raw.split(':').map(x => x.trim());
     const name = cleanEquipmentName(nameRaw).name;
-    const loc = locRaw.toUpperCase();
+    const loc = tags.map(x => x.toUpperCase()).find(x => ['BODY', 'LA', 'RA', 'TU'].includes(x)) ?? '';
     const manip = MANIPULATOR_NAMES.find(([re]) => re.test(name));
     if (manip && /manipulator|claw|glove|lifter/i.test(name)) {
       if (loc === 'LA') manipulators.left = manip[1];
@@ -552,30 +589,30 @@ function parseBattleArmor(b, warnings) {
     if (/magnetic\s*clamp/i.test(name)) { equipment.magneticClamps = true; continue; }
     if (/camo/i.test(name)) { equipment.camo = true; continue; }
     if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|jump\s*jet|mechanical jump|partial wing|vtol|umu/i.test(name)) continue;
-    if (/ammo/i.test(name)) {
-      // "BA-SRM2 Ammo:Body:Shots2#" → the launcher's shots.
-      const shots = num((raw.match(/Shots(\d+)/i) || [])[1]);
-      const a = findAmmo(name, { clan, ba: true });
-      const w = weapons.find(x => x._family === a?.family && !x._ammoSet && x.clusterSize);
-      if (w) { w.ammo = shots || a?.shots || 0; w.ammoType = ammoLabel(a); w._ammoSet = true; }
-      else other.push(name);
-      continue;
-    }
+    if (/ammo/i.test(name)) { bins.push({ raw, name }); continue; }
     // Anti-personnel weapons ride an AP mount ("…:APM:LA"): one AP attack per turn.
-    if (loc === 'APM' || /^Infantry/i.test(name)) {
+    if (tags.some(x => /^APM$/i.test(x)) || /^Infantry/i.test(name)) {
       if (!apDone) weapons.push({ id: rid(), name: name.replace(/^Infantry/, '').replace(/([a-z])([A-Z])/g, '$1 $2').trim() || 'Anti-personnel weapon', location: 'arm', ap: true, heat: 0, damage: 0, clusterSize: 0, rangeMin: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 });
       apDone = true;
       continue;
     }
     const w = findWeapon(name, { clan, ba: true });
     if (!w) { other.push(name); continue; }
-    const where = loc === 'LA' || loc === 'RA' ? 'arm' : loc === 'TURRET' || /turret/i.test(mods.join(':')) ? 'turret' : 'body';
-    const entry = weaponEntry(w, where);
-    entry._family = w.family;
+    const entry = weaponEntry(w, loc === 'LA' || loc === 'RA' ? 'arm' : loc === 'TU' ? 'turret' : 'body');
     weapons.push(entry);
-    if (w.cluster && where === 'body' && !clan) equipment.bodyMissiles = true;
+    catalogOf.set(entry.id, w);
+    if (w.cluster && loc === 'BODY' && !clan) equipment.bodyMissiles = true;
   }
-  for (const w of weapons) { delete w._family; delete w._ammoSet; }
+  // "BA-SRM2 Ammo:Body:Shots2#": a bin feeds a launcher of its size, the one with
+  // the fewest shots so far (several bins can feed one launcher).
+  for (const bin of bins) {
+    const a = findAmmo(bin.name, { clan });
+    const users = weapons.filter(x => a && catalogOf.get(x.id)?.family === a.family);
+    const w = (users.some(x => x.clusterSize === a.rack) ? users.filter(x => x.clusterSize === a.rack) : users).sort((x, y) => x.ammo - y.ammo)[0];
+    if (!w) { other.push(bin.name); continue; }
+    w.ammo += num((bin.raw.match(/Shots(\d+)/i) || [])[1]) || a.shots || 0;
+    w.ammoType = ammoLabel(a);
+  }
   if (other.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(other)].join(', ')}.`);
   if (equipment.bodyMissiles) warnings.push('Inner Sphere body-mounted missile launchers: marked as not yet jettisoned (no jumping or anti-\'Mech attacks until they are).');
   return {
@@ -595,7 +632,7 @@ function platoonWeaponType(name) {
   if (/lrm/.test(n)) return 'lrm';
   if (/srm/.test(n)) return 'srm';
   if (/flamer/.test(n)) return 'flamer';
-  if (/machine\s*gun|\bmg\b/.test(n)) return 'mg';
+  if (/(?<!sub)machine\s*gun|\bmg\b/.test(n)) return 'mg';
   if (/laser|pulse|energy|ppc|plasma|blazer|particle/.test(n)) return 'rifleEnergy';
   return 'rifleBallistic';
 }

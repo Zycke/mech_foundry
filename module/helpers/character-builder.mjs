@@ -1,4 +1,5 @@
 import * as XP from './xp-math.mjs';
+import { SKILL_ALIASES, TRAIT_ALIASES, computeStartingWealth } from '../data/atow-lists.mjs';
 
 /**
  * character-builder.mjs
@@ -14,9 +15,9 @@ import * as XP from './xp-math.mjs';
  *
  * All XP math delegates to the single source of truth in helpers/xp-math.mjs
  * (ATTRIBUTE_XP_PER_POINT, SKILL_XP_COSTS, get*FromXP). Anything a GM might want
- * to tune (starting pool, baseline age, universal-allotment cost, per-point
- * cost) is exposed via BUILDER_DEFAULTS and overridable per state so it can be
- * driven from world settings rather than hard-coded.
+ * to tune (starting pool, universal-allotment cost, per-point cost) is exposed
+ * via BUILDER_DEFAULTS and overridable per state so it can be driven from world
+ * settings rather than hard-coded.
  */
 
 /**
@@ -25,14 +26,8 @@ import * as XP from './xp-math.mjs';
  */
 export const BUILDER_DEFAULTS = Object.freeze({
   startingXP: 5000,           // baseline human XP pool (ATOW p.49)
-  baselineAge: 21,            // human baseline starting age
-  clanBaselineAge: 18,        // Clan warrior baseline starting age
-  xpPerYearOverBaseline: 100, // aging adjustment (applied post-creation)
   universalCost: 850,         // mandatory Stage 0 universal allotment cost
-  attributeXpPerPoint: 100,   // mirrors XP.ATTRIBUTE_XP_PER_POINT
-  minModules: 1,
-  typicalModules: 5,
-  maxModules: 10
+  attributeXpPerPoint: 100    // mirrors XP.ATTRIBUTE_XP_PER_POINT
 });
 
 /** The eight ATOW attribute keys, in canonical order. */
@@ -51,6 +46,16 @@ export const FIELD_SKILL_COST = 24;
 
 const ATTR_XP = XP.ATTRIBUTE_XP_PER_POINT;   // 100 XP per attribute point
 const TRAIT_XP = XP.TRAIT_XP_PER_TP;         // 100 XP per Trait Point
+
+/** Exceptional Attribute is a +2 TP Trait: it only lifts a cap once fully paid. */
+const EXCEPTIONAL_ATTRIBUTE_XP = 2 * TRAIT_XP;
+
+/** Subskills the player must name: "Any", "Choose either X or Y", "Land or Sea"… */
+const WILDCARD_RE = /\b(any|choose|either|various|secondary|nearest|or)\b/i;
+export const isWildcard = (sub) => WILDCARD_RE.test(String(sub || ''));
+
+/** Traits that mean nothing without a named attribute / skill. */
+const TRAITS_NEEDING_TARGET = ['Exceptional Attribute', 'Natural Aptitude'];
 
 /** Opposed Trait pairs (ATOW p.96): [positive, negative]. Their XP is merged at
  * finalization — the net keeps whichever side wins. Illiterate is handled
@@ -83,6 +88,24 @@ export function affiliationCategory(key) {
   return '';
 }
 
+/** What a "/Affiliation" Protocol or Streetwise grant is called for each realm —
+ * the same names the affiliations' own grants use, so the XP lands on one Skill. */
+const AFFILIATION_SUBSKILL = {
+  capellan: 'Capellan', kurita: 'Combine', davion: 'FedSuns', marik: 'Free Worlds', steiner: 'Lyran',
+  rasalhague: 'Rasalhague', comstar: 'ComStar', clan: 'Clan',
+  'periphery-minor': 'Periphery', 'periphery-major': 'Periphery', 'periphery-deep': 'Periphery'
+};
+/** Sub-affiliations whose own grants use a more specific name. */
+const SUB_AFFILIATION_SUBSKILL = {
+  'franklin-fiefs': { Protocol: 'Novo Franklin' }, 'rim-collection': { Streetwise: 'Rim Collection' },
+  'magistracy-of-canopus': { Streetwise: 'Magistracy' }, 'marian-hegemony': { Protocol: 'Marian' },
+  'outworlds-alliance': { Streetwise: 'Outworlds' }, 'taurian-concordat': { Streetwise: 'Taurian' },
+  'hanseatic-league': { Protocol: 'Hanseatic' }, 'castilian-principalities': { Protocol: 'Castilian' },
+  'umayyad-caliphate': { Protocol: 'Umayyad' }, jarnfolk: { Protocol: 'JàrnFòlk Families' },
+  antallos: { Streetwise: 'Periphery' }, astrokaszy: { Protocol: 'Astrokaszy', Streetwise: 'Periphery' },
+  mercenary: { Protocol: 'Mercenary' }, tortuga: { Streetwise: 'Periphery' }
+};
+
 export class CharacterBuilder {
   /* ---------------------------------------------------------------------- */
   /*  State construction                                                     */
@@ -92,7 +115,7 @@ export class CharacterBuilder {
    * Create a fresh builder state.
    * @param {object} [options]
    * @param {number} [options.startingXP]  Override the XP pool (GM setting).
-   * @param {boolean} [options.isClan]     Use the Clan baseline age.
+   * @param {boolean} [options.isClan]     Clan origin.
    * @param {object} [options.config]      Partial override of BUILDER_DEFAULTS.
    * @returns {object} builder state
    */
@@ -104,7 +127,10 @@ export class CharacterBuilder {
       isClan,
       // Identity / choices
       affiliation: '',
-      affiliationKey: '',       // machine key used for module legality checks
+      affiliationKey: '',       // machine key of the cultural origin
+      affiliationKeys: [],      // every key held (ComStar + birth), for module legality
+      originSubKey: '',         // sub-affiliation key of the cultural origin
+      affiliationLanguages: null, // { primary, secondary[] }
       subAffiliation: '',
       phenotype: '',
       // Economy
@@ -113,21 +139,19 @@ export class CharacterBuilder {
       poolBonus: 0,             // XP returned to the pool: optimization reclaim,
                                 // stripped positive-XP negatives, bought negatives
       // Age accumulates from each module's `time` (years lived), starting at
-      // birth. The config baseline age (21 human / 18 Clan) is only the XP-pool
-      // reference and the threshold for post-creation aging XP — NOT a starting
-      // offset. A standard 5-module build lands around the baseline.
+      // birth. A standard 5-module build lands around the ATOW baseline (21).
       age: 0,
       universalApplied: false,
       // Accumulated stat XP (the character being built)
       attributes: Object.fromEntries(ATTRIBUTE_KEYS.map(k => [k, 0])),
       skills: {},               // keyed by "Skill" or "Skill/Subskill" -> xp
       traits: {},               // keyed by trait name -> xp (may be negative)
-      languages: {},            // id -> { name, type }
       // Bookkeeping
       modules: [],              // [{ id, stage, name, xpCost, source }]
       flexiblePending: [],      // unresolved flexible-XP pools
-      subskillPending: [],      // fixed "Skill/Any" grants awaiting a subskill
-      cbills: 0
+      subskillPending: [],      // "Skill/Any" grants awaiting a subskill
+      fields: [],               // Skill Fields held (see registerField)
+      clampedTraits: []         // XP lost to Trait maximums (see clampTraits)
     };
   }
 
@@ -151,11 +175,13 @@ export class CharacterBuilder {
   }
 
   static addSkillXP(state, name, xp, subskill) {
-    const key = CharacterBuilder.skillKey(name, subskill);
+    const raw = CharacterBuilder.skillKey(name, subskill);
+    const key = SKILL_ALIASES[raw] || raw;
     state.skills[key] = (state.skills[key] || 0) + (Number(xp) || 0);
   }
 
-  static addTraitXP(state, name, xp) {
+  static addTraitXP(state, rawName, xp) {
+    const name = TRAIT_ALIASES[rawName] || rawName;
     state.traits[name] = (state.traits[name] || 0) + (Number(xp) || 0);
   }
 
@@ -175,7 +201,9 @@ export class CharacterBuilder {
     if (state.universalApplied) return state;
     const perAttr = state.config.attributeXpPerPoint; // +100 to each attribute
     for (const k of ATTRIBUTE_KEYS) CharacterBuilder.addAttributeXP(state, k, perAttr);
-    CharacterBuilder.addSkillXP(state, `Language/${primaryLanguageName}`, 20);
+    // A culture whose primary language is open ("Any") leaves it to the player.
+    if (isWildcard(primaryLanguageName)) queueSubskill(state, { sourceKey: PRIMARY_LANGUAGE_KEY, name: 'Language', xp: 20, hint: 'primary language' });
+    else CharacterBuilder.addSkillXP(state, `Language/${primaryLanguageName}`, 20);
     CharacterBuilder.addSkillXP(state, 'Language/English', 20);
     CharacterBuilder.addSkillXP(state, 'Perception', 10);
     state.spent += state.config.universalCost;
@@ -190,7 +218,9 @@ export class CharacterBuilder {
    * @param {object} state
    * @param {object} module   A lifeModule item's system data (see the
    *                          template.json lifeModule schema / plan §3a).
-   * @param {object} [meta]   { id, name } identifying the source document.
+   * @param {object} [meta]   { id, name, uuid } identifying the source document;
+   *                          `part` marks a bundle that belongs to another module
+   *                          (variant, sub-affiliation, Field), not one of its own.
    * @returns {object} state
    */
   static applyModule(state, module, meta = {}, opts = {}) {
@@ -201,7 +231,8 @@ export class CharacterBuilder {
       name: meta.name || m.name || '(unnamed module)',
       xpCost: Number(m.xpCost) || 0,
       source: meta.uuid || null,
-      repeat: !!opts.repeat
+      repeat: !!opts.repeat,
+      part: !!meta.part
     };
 
     // Pay the cost (unchanged on a repeat).
@@ -218,40 +249,35 @@ export class CharacterBuilder {
         if (ATTRIBUTE_KEYS.includes(k)) CharacterBuilder.addAttributeXP(state, k, xp);
       }
     }
-    // Fixed skill XP (array of {name, subskill, xp}). Subskills ending in
-    // "Any" need a player choice (queued); "Affiliation" auto-resolves.
+    // Fixed skill XP (array of {name, subskill, xp}). A wildcard subskill needs a
+    // player choice (queued); "Affiliation" auto-resolves.
     asArray(m.fixedXP?.skills).forEach((s, i) => {
       const sub = String(s.subskill || '');
-      if (/\b(any|choose|either|various)\b/i.test(sub)) {
-        state.subskillPending.push({
-          sourceKey: `${entry.id}#sk${i}`,
-          moduleId: entry.id,
-          name: s.name,
-          xp: Number(s.xp) || 0,
-          hint: sub,
-          resolved: null
-        });
+      if (isWildcard(sub)) {
+        const { base, hint } = splitWildcard(`${s.name}/${sub}`);
+        queueSubskill(state, { sourceKey: `${entry.id}#sk${i}`, moduleId: entry.id, name: base, xp: s.xp, hint });
       } else if (/affiliation/i.test(sub)) {
-        const key = state.affiliationKey;
-        const aff = key
-          ? key.charAt(0).toUpperCase() + key.slice(1)
-          : (state.affiliation || '').replace(/\s*\(.*\)\s*$/, '').trim() || 'Affiliation';
-        CharacterBuilder.addSkillXP(state, s.name, s.xp, aff);
+        CharacterBuilder.addAffiliationSkillXP(state, s.name, s.xp);
       } else {
         CharacterBuilder.addSkillXP(state, s.name, s.xp, s.subskill);
       }
     });
-    // Fixed trait XP (array of {name, xp}).
+    // Fixed trait XP (array of {name, xp}); "Compulsion/Any" is the player's pick.
     if (!skipAttrTrait) {
-      for (const t of asArray(m.fixedXP?.traits)) {
-        CharacterBuilder.addTraitXP(state, t.name, t.xp);
-      }
+      asArray(m.fixedXP?.traits).forEach((t, i) => {
+        if (isWildcard(String(t.name).split('/').slice(1).join('/'))) {
+          const { base, hint } = splitWildcard(t.name);
+          queueSubskill(state, { sourceKey: `${entry.id}#tr${i}`, moduleId: entry.id, name: base, xp: t.xp, hint, kind: 'trait' });
+        } else CharacterBuilder.addTraitXP(state, t.name, t.xp);
+      });
     }
 
     // Queue flexible-XP pools. Some Stage-4 modules award no Flexible XP on a
     // repeat (e.g. Ne'er-do-well); skip them then.
     const skipFlex = opts.repeat && opts.noFlexOnRepeat;
     if (!skipFlex) asArray(m.flexibleXP).forEach((pool, i) => {
+      const choices = asArray(pool.choices);
+      const count = Number(pool.count) || 1;
       state.flexiblePending.push({
         id: foundryRandomId(),
         // Deterministic across rebuilds (moduleId is the source doc id, i is the
@@ -260,9 +286,11 @@ export class CharacterBuilder {
         moduleId: entry.id,
         lump: !!pool.lump,
         amount: Number(pool.amount) || 0,   // per-assignment XP (count) or total (lump)
-        count: Number(pool.count) || 1,     // number of assignments (count pools)
+        // Number of assignments, each to a different target (count pools). "Up to
+        // ten of your Field Skills" can't ask for more Skills than there are.
+        count: pool.fromFields && choices.length ? Math.min(count, choices.length) : count,
         targets: pool.targets || 'any',     // 'attributes' | 'skills' | 'traits' | 'any'
-        choices: asArray(pool.choices),     // constrained option list (empty = open)
+        choices,                            // constrained option list (empty = open)
         note: pool.note || '',
         assigned: [],                       // [{ target, amount }]  (count pools)
         allocated: 0                        // total XP placed so far (lump pools)
@@ -276,17 +304,23 @@ export class CharacterBuilder {
     return state;
   }
 
-  /** Remove a previously-applied module and reverse its effects. */
-  static removeModule(state, moduleId) {
-    const idx = state.modules.findIndex(e => e.id === moduleId);
-    if (idx === -1) return state;
-    // Simplest correct approach: rebuild is the caller's job for full fidelity.
-    // Here we only drop the record and its pending flexible pools; callers that
-    // need exact XP reversal should re-derive from the surviving module list.
-    state.flexiblePending = state.flexiblePending.filter(p => p.moduleId !== moduleId);
-    state.subskillPending = (state.subskillPending || []).filter(p => p.moduleId !== moduleId);
-    state.modules.splice(idx, 1);
-    return state;
+  /**
+   * Add XP to "<name>/<the character's own affiliation>": the primary language
+   * for Language, the realm's name for Protocol and Streetwise.
+   */
+  static addAffiliationSkillXP(state, name, xp) {
+    const own = state.affiliationLanguages?.primary;
+    if (name === 'Language' && own) {
+      if (!isWildcard(own)) return CharacterBuilder.addSkillXP(state, name, xp, own);
+      // Primary language not chosen yet: it joins the grant waiting for that choice.
+      const waiting = state.subskillPending.find(p => p.sourceKey === PRIMARY_LANGUAGE_KEY);
+      if (waiting) { waiting.xp += Number(xp) || 0; return; }
+    }
+    const key = state.affiliationKey;
+    const label = SUB_AFFILIATION_SUBSKILL[state.originSubKey]?.[name] || AFFILIATION_SUBSKILL[key]
+      || (key ? key.charAt(0).toUpperCase() + key.slice(1)
+        : (state.affiliation || '').replace(/\s*\(.*\)\s*$/, '').trim() || 'Affiliation');
+    CharacterBuilder.addSkillXP(state, name, xp, label);
   }
 
   /* ---------------------------------------------------------------------- */
@@ -300,7 +334,8 @@ export class CharacterBuilder {
    * @param {object} state
    * @param {string[]} skills  Field Skill specs ("Name" or "Name/Subskill").
    * @param {number} time      Years this Field adds (from the school's tier).
-   * @param {object} [meta]    { id, name } for the module record.
+   * @param {object} [meta]    { id, name } for the module record, plus the Field's
+   *                           { field, def, waived } to have it registered.
    */
   static applyField(state, skills, time, meta = {}) {
     const parsed = asArray(skills).map(parseFieldSkill);
@@ -309,8 +344,52 @@ export class CharacterBuilder {
       xpCost: FIELD_SKILL_COST * parsed.length,
       time: Number(time) || 0,
       fixedXP: { skills: parsed.map(p => ({ name: p.name, subskill: p.subskill, xp: FIELD_SKILL_XP })) }
-    }, meta);
+    }, { ...meta, part: true });
+    if (meta.field) CharacterBuilder.registerField(state, meta.field, meta.def, { moduleId: meta.id, label: meta.name, waived: meta.waived, validate: true });
     return state;
+  }
+
+  /**
+   * Record a Skill Field the character holds, after the module granting it was
+   * applied. Its Skills are kept as concrete keys, or as a link to the pending
+   * choice for a "/Any" one, so pools limited to Field Skills offer the real ones.
+   */
+  static registerField(state, name, def, { moduleId = '', label = '', waived = false, validate = false } = {}) {
+    if (!def) return;
+    const open = state.subskillPending.filter(p => p.moduleId === moduleId);
+    const skills = asArray(def.skills).map(spec => {
+      const { name: root, subskill } = parseFieldSkill(spec);
+      if (isWildcard(subskill)) {
+        const i = open.findIndex(p => p.name === root);
+        return i === -1 ? {} : { pending: open.splice(i, 1)[0].sourceKey };
+      }
+      if (/affiliation/i.test(subskill || '')) return { affiliation: root };
+      const key = CharacterBuilder.skillKey(root, subskill);
+      return { key: SKILL_ALIASES[key] || key };
+    });
+    state.fields.push({ name, as: def.as || '', type: def.type, req: def.req || {}, label: label || name, waived, validate, skills });
+  }
+
+  /** The concrete Skills of the held Fields, optionally only of given type(s). */
+  static fieldSkillKeys(state, types = []) {
+    const wanted = asArray(types), out = new Set();
+    for (const f of state.fields) {
+      if (wanted.length && !wanted.includes(f.type)) continue;
+      for (const s of f.skills) {
+        const p = s.pending && state.subskillPending.find(x => x.sourceKey === s.pending);
+        const probe = { ...state, skills: {}, subskillPending: [] };
+        if (s.key) out.add(s.key);
+        else if (p?.resolved) CharacterBuilder.addSkillXP(probe, p.name, 1, p.resolved);
+        else if (s.affiliation) CharacterBuilder.addAffiliationSkillXP(probe, s.affiliation, 1);
+        for (const k of Object.keys(probe.skills)) out.add(k);
+      }
+    }
+    return [...out];
+  }
+
+  /** Whether one of the named Fields is held (a Clan Field counts as its equivalent). */
+  static hasField(state, names) {
+    return state.fields.some(f => names.includes(f.name) || names.includes(f.as));
   }
 
   /**
@@ -376,7 +455,18 @@ export class CharacterBuilder {
    * optimization. Positive-XP stripped from negative Traits returns to the pool.
    */
   static resolveOpposedTraits(state) {
-    // Merge each opposed pair present into a single surviving Trait.
+    CharacterBuilder.mergeOpposedTraits(state);
+    // Illiterate is erased (no XP change) if any Language Skill is level 4+.
+    if (isLiterate(state)) for (const k of Object.keys(state.traits)) if (/^illiterate/i.test(k)) delete state.traits[k];
+    // A negative Trait left with positive XP is stricken; its XP returns to the pool.
+    for (const [k, xp] of Object.entries(state.traits)) {
+      if (xp > 0 && isNegativeTrait(k)) { state.poolBonus += xp; delete state.traits[k]; }
+    }
+    return state;
+  }
+
+  /** Merge each opposed pair present into a single surviving Trait. */
+  static mergeOpposedTraits(state) {
     for (const [pos, neg] of OPPOSED_TRAITS) {
       const pKeys = matchingTraitKeys(state, pos);
       const nKeys = matchingTraitKeys(state, neg);
@@ -389,29 +479,22 @@ export class CharacterBuilder {
       else if (net < 0) state.traits[nKeys[0]] = net;
       // net === 0 → both cancel entirely.
     }
-    // Illiterate is erased (no XP change) if any Language Skill is level 4+.
-    const literate = Object.entries(state.skills)
-      .some(([k, xp]) => /^language\//i.test(k) && XP.getSkillLevelFromXP(xp) >= 4);
-    if (literate) for (const k of Object.keys(state.traits)) if (/^illiterate/i.test(k)) delete state.traits[k];
-    // A negative Trait left with positive XP is stricken; its XP returns to the pool.
-    for (const [k, xp] of Object.entries(state.traits)) {
-      if (xp > 0 && isNegativeTrait(k)) { state.poolBonus += xp; delete state.traits[k]; }
-    }
-    return state;
   }
 
   /**
    * Optimize leftover points (ATOW p.97): shave XP a stat holds ABOVE its
    * highest fully-attained level back into the pool. Positive stats only —
    * negative Traits keep their "free" XP. `categories` selects which groups to
-   * optimize. Returns { attributes, traits, skills } reclaimed totals.
+   * optimize. A stat's highest attainable level is its maximum, so XP above a
+   * Trait's limit or an attribute's cap (`attributeCaps`) is reclaimed too.
+   * Returns { attributes, traits, skills } reclaimed totals.
    */
-  static optimize(state, categories = {}) {
+  static optimize(state, categories = {}, { limitOf = null, attributeCaps = {} } = {}) {
     const reclaimed = { attributes: 0, traits: 0, skills: 0 };
     if (categories.attributes) {
       for (const k of ATTRIBUTE_KEYS) {
         const xp = state.attributes[k] || 0;
-        const kept = Math.max(0, Math.floor(xp / ATTR_XP)) * ATTR_XP;
+        const kept = Math.min(attributeCaps[k] ?? Infinity, Math.max(0, Math.floor(xp / ATTR_XP))) * ATTR_XP;
         if (xp > kept) { reclaimed.attributes += xp - kept; state.attributes[k] = kept; }
       }
     }
@@ -428,7 +511,7 @@ export class CharacterBuilder {
     if (categories.traits) {
       for (const [k, xp] of Object.entries(state.traits)) {
         if (xp <= 0) continue; // negatives keep their XP; handled by canceling
-        const kept = Math.floor(xp / TRAIT_XP) * TRAIT_XP;
+        const kept = Math.min(limitOf?.(k)?.max ?? Infinity, Math.floor(xp / TRAIT_XP)) * TRAIT_XP;
         if (xp > kept) {
           reclaimed.traits += xp - kept;
           if (kept === 0) delete state.traits[k]; else state.traits[k] = kept;
@@ -452,41 +535,42 @@ export class CharacterBuilder {
    * `{ min, max }` (in TP) caps how negative a Trait may go — the deepening is
    * clamped so the Trait never passes its maximum negative level. Returns the XP
    * actually gained. If `detail` is an array it is filled with one
-   * `{ name, tp, requestedXP, appliedXP }` row per buy (in input order), so a
-   * caller can show what each purchase actually granted after cap/limit clamping.
+   * `{ name, tp, requestedXP, appliedXP, reason }` row per input row, so a caller
+   * can show what each purchase granted and what held it back: 'cap' (the 10%
+   * limit), 'limit' (the Trait's own) or 'literate' (Illiterate with a Language
+   * Skill at level 4+, which would erase it).
    */
   static applyBoughtTraits(state, bought = [], limitOf = null, detail = null) {
     const cap = CharacterBuilder.additionalXPCap(state);
     let gained = 0;
     for (const b of asArray(bought)) {
-      if (!b || !b.name) continue;                 // ignore blank rows
-      const origTp = Number(b?.tp) || 0;
-      let tp = origTp;
-      if (tp >= 0) continue;
+      const requested = Math.min(0, Number(b?.tp) || 0);
+      const row = { name: b?.name || '', tp: requested, requestedXP: Math.abs(requested * TRAIT_XP), appliedXP: 0, reason: '' };
+      if (Array.isArray(detail)) detail.push(row);
+      if (!row.name || !requested) continue;       // ignore blank rows
+      if (/^illiterate/i.test(row.name) && isLiterate(state)) { row.reason = 'literate'; continue; }
+      let tp = requested;
       // Clamp against the Trait's minimum (most-negative) level.
-      const lim = limitOf ? limitOf(b.name) : null;
+      const lim = limitOf ? limitOf(row.name) : null;
       if (lim && Number.isFinite(lim.min)) {
-        const currentTP = XP.getTraitTP(state.traits[b.name] || 0);
+        const currentTP = XP.getTraitTP(state.traits[row.name] || 0);
         const allowed = Math.min(0, lim.min - currentTP); // ≤ 0 additional TP
-        if (tp < allowed) tp = allowed;                    // don't pass the limit
+        if (tp < allowed) { tp = allowed; row.reason = 'limit'; } // don't pass the limit
       }
-      const xp = tp * TRAIT_XP;            // negative (0 if fully clamped)
-      let applied = 0;
-      if (xp !== 0 && gained + Math.abs(xp) <= cap) { // within the 10% cap
-        CharacterBuilder.addTraitXP(state, b.name, xp);
-        state.poolBonus += Math.abs(xp);
-        gained += Math.abs(xp);
-        applied = Math.abs(xp);
-      }
-      if (Array.isArray(detail)) {
-        detail.push({ name: b.name, tp: origTp, requestedXP: Math.abs(origTp * TRAIT_XP), appliedXP: applied });
-      }
+      const xp = Math.abs(tp * TRAIT_XP);  // 0 if fully clamped
+      if (!xp) continue;
+      if (gained + xp > cap) { row.reason = 'cap'; continue; }
+      CharacterBuilder.addTraitXP(state, row.name, -xp);
+      state.poolBonus += xp;
+      gained += xp;
+      row.appliedXP = xp;
     }
     return gained;
   }
 
-  /** Cap every Trait to its allowed [min, max] TP range (silent safety net for
-   * over-max grants). `limitOf(name)` → { min, max } in TP; missing = unlimited. */
+  /** Cap every Trait to its allowed [min, max] TP range. XP cut off above a
+   * maximum is noted in `state.clampedTraits` so validate() can report it.
+   * `limitOf(name)` → { min, max } in TP; missing = unlimited. */
   static clampTraits(state, limitOf) {
     if (typeof limitOf !== 'function') return state;
     for (const [k, xp] of Object.entries(state.traits)) {
@@ -494,7 +578,7 @@ export class CharacterBuilder {
       if (!lim) continue;
       const hi = Number.isFinite(lim.max) ? lim.max * TRAIT_XP : Infinity;
       const lo = Number.isFinite(lim.min) ? lim.min * TRAIT_XP : -Infinity;
-      if (xp > hi) state.traits[k] = hi;
+      if (xp > hi) { state.clampedTraits.push({ name: k, max: lim.max, wastedXP: xp - hi }); state.traits[k] = hi; }
       else if (xp < lo) state.traits[k] = lo;
     }
     return state;
@@ -508,7 +592,9 @@ export class CharacterBuilder {
    * Assign one increment of a flexible pool to a concrete target.
    * @param {object} state
    * @param {string} poolId
-   * @param {object} target  { kind: 'attribute'|'skill'|'trait', key, subskill? }
+   * @param {object} target  { kind: 'attribute'|'skill'|'trait', key, subskill?, slot? }
+   *                         A wildcard key ("Survival/Any") queues a subskill choice;
+   *                         `slot` keeps that choice's sourceKey stable across rebuilds.
    * @returns {object} state
    */
   static assignFlexible(state, poolId, target) {
@@ -520,15 +606,37 @@ export class CharacterBuilder {
     if (pool.choices.length && target.key && !pool.choices.includes(target.key)) {
       throw new Error(`"${target.key}" is not an allowed choice for this pool`);
     }
-    const amount = pool.amount;
-    switch (target.kind) {
-      case 'attribute': CharacterBuilder.addAttributeXP(state, target.key, amount); break;
-      case 'skill':     CharacterBuilder.addSkillXP(state, target.key, amount, target.subskill); break;
-      case 'trait':     CharacterBuilder.addTraitXP(state, target.key, amount); break;
-      default: throw new Error(`Unknown flexible target kind: ${target.kind}`);
+    // Each pick goes to a different target. ("Interest/Any" may repeat: validate()
+    // compares what those picks end up as.)
+    if (!needsSubskill(target)
+      && pool.assigned.some(a => a.kind === target.kind && a.key === target.key && a.subskill === target.subskill)) {
+      throw new Error(`"${target.key}" was already chosen for this pool`);
     }
-    pool.assigned.push({ ...target, amount });
+    const slot = target.slot ?? pool.assigned.length;
+    CharacterBuilder.addPick(state, { ...target, xp: pool.amount, sourceKey: `${pool.sourceKey}~${slot}`, moduleId: pool.moduleId });
+    pool.assigned.push({ ...target, slot, amount: pool.amount });
     return state;
+  }
+
+  /**
+   * Add XP to something the player picked. A pick that still needs naming
+   * ("Survival/Any", bare "Natural Aptitude") waits as a subskill choice instead.
+   * @param {object} state
+   * @param {object} pick  { kind, key, subskill?, xp, sourceKey, moduleId? }
+   */
+  static addPick(state, { kind, key, subskill, xp, sourceKey, moduleId = null }) {
+    switch (kind) {
+      case 'attribute': return CharacterBuilder.addAttributeXP(state, key, xp);
+      case 'skill':
+      case 'trait': {
+        if (needsSubskill({ kind, key, subskill })) {
+          const { base, hint } = splitWildcard(key);
+          return queueSubskill(state, { sourceKey, moduleId, name: base, xp, hint, kind });
+        }
+        return kind === 'skill' ? CharacterBuilder.addSkillXP(state, key, xp, subskill) : CharacterBuilder.addTraitXP(state, key, xp);
+      }
+      default: throw new Error(`Unknown flexible target kind: ${kind}`);
+    }
   }
 
   /** True once every queued flexible pool is fully assigned/allocated. */
@@ -548,34 +656,59 @@ export class CharacterBuilder {
     if (p.resolved === subskill) return true;                              // idempotent
     // Re-selection: reverse the XP granted under the previously-chosen subskill
     // before applying the new one, so a changed choice never double-counts.
-    if (p.resolved) CharacterBuilder.addSkillXP(state, p.name, -p.xp, p.resolved);
+    const add = (xp, sub) => p.kind === 'trait'
+      ? CharacterBuilder.addTraitXP(state, `${p.name}/${sub}`, xp)
+      : CharacterBuilder.addSkillXP(state, p.name, xp, sub);
+    if (p.resolved) add(-p.xp, p.resolved);
     p.resolved = subskill;
-    CharacterBuilder.addSkillXP(state, p.name, p.xp, subskill);
+    add(p.xp, subskill);
     return true;
   }
 
-  /** True once every pending subskill grant has a chosen subskill. */
-  static subskillsResolved(state) {
-    return (state.subskillPending || []).every(p => p.resolved);
-  }
-
   /**
-   * Is a module legal for the given affiliation key?
+   * Is a module legal for the given affiliation key(s)?
    * A module with an empty `restrictedToAffiliations` list is available to all;
-   * otherwise the affiliation key must be in the list.
+   * otherwise an affiliation key must be in the list (a ComStar character holds
+   * both ComStar's and the birth affiliation's).
    * @param {object} moduleSystem  a lifeModule's system data
-   * @param {string} affiliationKey
+   * @param {string|string[]} affiliationKeys
    * @returns {boolean}
    */
-  static isModuleLegal(moduleSystem, affiliationKey) {
+  static isModuleLegal(moduleSystem, affiliationKeys) {
     const restricted = asArray(moduleSystem?.restrictedToAffiliations);
     if (!restricted.length) return true;
-    return restricted.map(String).includes(String(affiliationKey || ''));
+    return asArray(affiliationKeys).some(k => restricted.map(String).includes(String(k || '')));
+  }
+
+  /** The affiliation category a module excludes this character for, or ''. */
+  static forbiddenCategory(moduleSystem, affiliationKey) {
+    const cat = affiliationCategory(affiliationKey);
+    return cat && asArray(moduleSystem?.prerequisites?.forbidCategories).includes(cat) ? cat : '';
+  }
+
+  /** Every affiliation key the character holds. */
+  static affiliationKeys(state) {
+    return state.affiliationKeys?.length ? state.affiliationKeys : [state.affiliationKey];
+  }
+
+  /** Starting C-bills and gear rating for the build. */
+  static startingWealth(state) {
+    return computeStartingWealth(state.traits, {
+      isClan: !!state.isClan, isPeriphery: affiliationCategory(state.affiliationKey) === 'periphery'
+    });
+  }
+
+  /** Whether a Trait is held: at least its lowest level is fully paid for. */
+  static hasTrait(state, name, limitOf = null) {
+    const xp = Object.entries(state.traits)
+      .filter(([k]) => k.split('/')[0].toLowerCase() === name.toLowerCase())
+      .reduce((sum, [, v]) => sum + v, 0);
+    return Math.abs(xp) >= (limitOf?.(name)?.level || 1) * TRAIT_XP;
   }
 
   /**
    * Map attribute key -> extra cap from "Exceptional Attribute/<ATTR>" traits
-   * (each such trait with positive XP raises that attribute's phenotype cap by 1).
+   * (each such trait, once its 2 TP are paid, raises that attribute's cap by 1).
    * @param {object} state
    * @returns {Object<string, number>}
    */
@@ -583,7 +716,7 @@ export class CharacterBuilder {
     const bonuses = {};
     for (const [name, xp] of Object.entries(state.traits || {})) {
       const m = /^exceptional attribute\/([a-z]{3})/i.exec(name);
-      if (m && (Number(xp) || 0) > 0) {
+      if (m && (Number(xp) || 0) >= EXCEPTIONAL_ATTRIBUTE_XP) {
         const k = m[1].toLowerCase();
         if (ATTRIBUTE_KEYS.includes(k)) bonuses[k] = (bonuses[k] || 0) + 1;
       }
@@ -598,18 +731,15 @@ export class CharacterBuilder {
   /**
    * Spend leftover pool XP directly (point-buy). Deducts from the pool AND
    * accumulates the stat XP. Returns false if the pool can't cover it.
+   * `sourceKey` identifies the subskill choice of a "/Any" key.
    */
-  static spendPool(state, { kind, key, subskill, xp }) {
+  static spendPool(state, { kind, key, subskill, xp, sourceKey }) {
     const cost = Number(xp) || 0;
     if (!key) return false;
     if (kind === 'attribute' && !ATTRIBUTE_KEYS.includes(key)) return false;
     if (cost > CharacterBuilder.remaining(state)) return false;
-    switch (kind) {
-      case 'attribute': CharacterBuilder.addAttributeXP(state, key, cost); break;
-      case 'skill':     CharacterBuilder.addSkillXP(state, key, cost, subskill); break;
-      case 'trait':     CharacterBuilder.addTraitXP(state, key, cost); break;
-      default: return false;
-    }
+    if (!['attribute', 'skill', 'trait'].includes(kind)) return false;
+    CharacterBuilder.addPick(state, { kind, key, subskill, xp: cost, sourceKey });
     state.spent += cost;
     return true;
   }
@@ -650,7 +780,7 @@ export class CharacterBuilder {
     }
 
     const skills = Object.entries(state.skills).map(([key, xp]) => {
-      const [name, subskill] = key.split('/');
+      const { name, subskill } = parseFieldSkill(key);
       return { key, name, subskill: subskill || '', xp, level: XP.getSkillLevelFromXP(xp) };
     }).sort((a, b) => a.key.localeCompare(b.key));
 
@@ -666,12 +796,10 @@ export class CharacterBuilder {
       startingXP: state.startingXP,
       spent: state.spent,
       remaining: CharacterBuilder.remaining(state),
-      moduleCount: state.modules.length,
+      moduleCount: state.modules.filter(m => !m.part).length,
       attributes,
       skills,
-      traits,
-      languages: { ...state.languages },
-      cbills: state.cbills
+      traits
     };
   }
 
@@ -688,10 +816,17 @@ export class CharacterBuilder {
    * @param {object} [opts.phenotype]  phenotype entry for cap checks
    * @param {Array}  [opts.modules]    the applied modules' full system data,
    *                                   keyed to state.modules by id, for prereqs
+   * @param {boolean} [opts.strict]    report Field, phenotype and excluded-affiliation
+   *                                   breaches as errors rather than warnings
+   * @param {string} [opts.phenotypeKey]  chosen phenotype; undefined = don't check
+   * @param {Array} [opts.schools]     Stage-3 schools: { name, type, selection }
+   * @param {Function} [opts.limitOf]  Trait-limit lookup, for forbidden Traits
    * @returns {Array<{severity, code, message, moduleId?}>}
    */
-  static validate(state, { phenotype = null, modules = {} } = {}) {
+  static validate(state, { phenotype = null, modules = {}, strict = false, phenotypeKey, schools = [], limitOf = null } = {}) {
     const issues = [];
+    const ruleSeverity = strict ? SEVERITY.ERROR : SEVERITY.WARNING;
+    const breach = (code, message, moduleId) => issues.push({ severity: ruleSeverity, code, message, moduleId });
     const derived = CharacterBuilder.derive(state, phenotype);
 
     // Pool math.
@@ -720,7 +855,7 @@ export class CharacterBuilder {
     }
 
     // Stage-3 count guidance (book recommends no more than two).
-    const stage3count = state.modules.filter(m => m.stage === 3).length;
+    const stage3count = state.modules.filter(m => m.stage === 3 && !m.part).length;
     if (stage3count > 2) {
       issues.push({
         severity: SEVERITY.WARNING, code: 'too-many-stage3',
@@ -730,8 +865,10 @@ export class CharacterBuilder {
 
     // Affiliation legality of each selected module.
     for (const rec of state.modules) {
-      const sys = modules[rec.id];
-      if (sys && !CharacterBuilder.isModuleLegal(sys, state.affiliationKey)) {
+      const sys = rec.part ? null : modules[rec.id];
+      const cat = sys && CharacterBuilder.forbiddenCategory(sys, state.affiliationKey);
+      if (cat) breach('category-forbidden', `${rec.name}: not available to ${CATEGORY_LABELS[cat]} characters.`, rec.id);
+      if (sys && !CharacterBuilder.isModuleLegal(sys, CharacterBuilder.affiliationKeys(state))) {
         issues.push({
           severity: SEVERITY.ERROR, code: 'affiliation-illegal',
           message: `${rec.name}: not available to ${state.affiliation || 'this affiliation'}.`,
@@ -763,6 +900,23 @@ export class CharacterBuilder {
       }
     }
 
+    // "/Any" picks of one pool that were named the same thing.
+    for (const pool of state.flexiblePending) {
+      const seen = new Set();
+      for (const a of pool.assigned) {
+        const p = state.subskillPending.find(x => x.resolved && x.sourceKey === `${pool.sourceKey}~${a.slot}`);
+        const key = p ? `${p.name}/${p.resolved}` : a.key;
+        if (seen.has(key)) {
+          issues.push({
+            severity: SEVERITY.ERROR, code: 'duplicate-pick',
+            message: `${key} was chosen more than once for the same flexible XP${pool.note ? ` (${pool.note})` : ''}.`,
+            moduleId: pool.moduleId
+          });
+        }
+        seen.add(key);
+      }
+    }
+
     // Unresolved subskill choices.
     for (const p of (state.subskillPending || [])) {
       if (!p.resolved) {
@@ -784,12 +938,42 @@ export class CharacterBuilder {
       }
     }
 
+    // XP above a Trait's maximum.
+    for (const t of state.clampedTraits) {
+      issues.push({
+        severity: SEVERITY.WARNING, code: 'trait-over-max',
+        message: `${t.name} exceeds its maximum of ${t.max} TP; ${t.wastedXP} XP is wasted unless you optimize Traits.`
+      });
+    }
+
+    // Phenotype: one is mandatory, and the engineered ones are Clan-only.
+    if (phenotypeKey !== undefined) {
+      if (!phenotype) breach('phenotype-missing', 'No phenotype chosen (non-Clan and freeborn characters are Normal Human).');
+      else if (phenotype.clanOnly && !state.isClan) breach('phenotype-clan-only', `${phenotype.label || phenotypeKey}: this phenotype is for Clan trueborn characters only.`);
+    }
+
+    // Stage-3 schools: Field selection and one school per type.
+    for (const s of asArray(schools)) {
+      for (const msg of CharacterBuilder.validateFieldSelection(s.selection)) breach('field-selection', `${s.name}: ${msg}`);
+    }
+    for (const t of CharacterBuilder.duplicateSchoolTypes(asArray(schools).map(s => s.type))) {
+      breach('school-repeat', `More than one ${t} school was taken.`);
+    }
+    for (const f of state.fields) if (f.validate) {
+      for (const need of CharacterBuilder.unmetFieldPrereqs(state, f, derived, limitOf)) breach('prereq-field', `${f.label}: ${need}.`);
+    }
+
     // Module prerequisites (checked at the end, most-restrictive-wins is handled
     // implicitly by checking every module's own minimums against final values).
     for (const rec of state.modules) {
-      const full = modules[rec.id];
-      const pre = full?.prerequisites;
+      const pre = rec.part ? null : modules[rec.id]?.prerequisites;
       if (!pre) continue;
+      for (const t of asArray(pre.forbidTraits)) {
+        if (CharacterBuilder.hasTrait(state, t, limitOf)) breach('forbidden-trait', `${rec.name}: not open to a character with the ${t} Trait.`, rec.id);
+      }
+      if (phenotypeKey !== undefined && asArray(pre.phenotypes).length && !pre.phenotypes.includes(phenotypeKey)) {
+        breach('prereq-phenotype', `${rec.name}: requires the ${pre.phenotypes.join(', ')} phenotype.`, rec.id);
+      }
       for (const [k, min] of Object.entries(pre.attributes || {})) {
         const have = derived.attributes[k]?.total ?? 0;
         if (have < min) {
@@ -826,6 +1010,28 @@ export class CharacterBuilder {
 
     return issues;
   }
+
+  /**
+   * What a Skill Field asks for that the character lacks, as readable phrases.
+   * @param {object} state
+   * @param {object} field    { req, waived } — `waived` skips the Field prerequisite
+   * @param {object} derived  CharacterBuilder.derive() result
+   * @param {Function} [limitOf]
+   */
+  static unmetFieldPrereqs(state, { req = {}, waived = false }, derived, limitOf = null) {
+    const out = [];
+    const short = (attrs) => Object.entries(attrs || {}).filter(([k, min]) => (derived.attributes[k]?.total ?? 0) < min);
+    // Some Fields accept lower attributes with another Field ("Or INT 3, WIL 4 with…").
+    const alt = req.alt && CharacterBuilder.hasField(state, asArray(req.alt.fields)) && !short(req.alt.attrs).length;
+    if (!alt) for (const [k, min] of short(req.attrs)) out.push(`requires ${k.toUpperCase()} ≥ ${min} (have ${derived.attributes[k]?.total ?? 0})`);
+    const fields = asArray(req.fields);
+    if (fields.length && !waived && !CharacterBuilder.hasField(state, fields)) out.push(`requires the ${fields.join(' or ')} Field`);
+    for (const t of asArray(req.traits)) if (!CharacterBuilder.hasTrait(state, t, limitOf)) out.push(`requires the ${t} Trait`);
+    for (const t of asArray(req.forbidTraits)) if (CharacterBuilder.hasTrait(state, t, limitOf)) out.push(`not open to a character with the ${t} Trait`);
+    const affs = asArray(req.affiliations);
+    if (affs.length && !CharacterBuilder.affiliationKeys(state).some(k => affs.includes(k))) out.push(`requires a ${affs.join(' or ')} affiliation`);
+    return out;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -844,6 +1050,37 @@ function asArray(v) {
 function matchingTraitKeys(state, base) {
   const b = base.toLowerCase();
   return Object.keys(state.traits).filter(k => k.toLowerCase() === b);
+}
+
+/** sourceKey of the choice of an open primary language. */
+export const PRIMARY_LANGUAGE_KEY = 'universal#lang';
+
+/** Readable names of the affiliation categories. */
+const CATEGORY_LABELS = { innerSphere: 'Inner Sphere', periphery: 'Periphery', clan: 'Clan' };
+
+/** Queue XP that waits for the player to name a subskill (or Trait target). */
+function queueSubskill(state, { sourceKey, moduleId = null, name, xp, hint, kind = 'skill' }) {
+  state.subskillPending.push({ sourceKey, moduleId, name, xp: Number(xp) || 0, hint, kind, resolved: null });
+}
+
+/** "Natural Aptitude/Gunnery/Any" -> base "Natural Aptitude/Gunnery", hint "Any". */
+function splitWildcard(key) {
+  const str = String(key);
+  if (!str.includes('/')) return { base: str, hint: 'Any' };
+  // "Art" + "Any or Interest/Any": the slash is inside the hint, not a level.
+  const i = /\bor\b/i.test(str) ? str.indexOf('/') : str.lastIndexOf('/');
+  return { base: str.slice(0, i), hint: str.slice(i + 1) };
+}
+
+/** Whether a flexible pick still needs a subskill or target named. */
+function needsSubskill({ kind, key, subskill }) {
+  if (subskill || kind === 'attribute') return false;
+  return isWildcard(String(key).split('/').slice(1).join('/')) || TRAITS_NEEDING_TARGET.includes(key);
+}
+
+/** Whether any Language Skill is level 4+ (which erases Illiterate). */
+function isLiterate(state) {
+  return Object.entries(state.skills).some(([k, xp]) => /^language\//i.test(k) && XP.getSkillLevelFromXP(xp) >= 4);
 }
 
 /** Whether a Trait name is clearly negative (for the positive-XP strip). */

@@ -12,7 +12,7 @@
 // Import document classes
 import { MechFoundryActor } from "./documents/actor.mjs";
 import { MechFoundryItem } from "./documents/item.mjs";
-import { MechFoundryCombat, MechFoundryCombatant, hasCombatSense } from "./documents/combat.mjs";
+import { MechFoundryCombat, MechFoundryCombatant } from "./documents/combat.mjs";
 
 // Import sheet classes
 import { MechFoundryActorSheet } from "./sheets/actor-sheet.mjs";
@@ -28,12 +28,12 @@ import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
 import { preloadHandlebarsTemplates } from "./helpers/templates.mjs";
-import { registerSeederSettings, seedLifeModules } from "./helpers/life-module-seeder.mjs";
+import { seedLifeModules } from "./helpers/life-module-seeder.mjs";
 import { seedReferenceCompendia, rebuildReferenceConfig, registerReferenceSeederSettings } from "./helpers/reference-seeder.mjs";
 import { seedWeapons } from "./helpers/weapon-seeder.mjs";
 import { seedAmmo } from "./helpers/ammo-seeder.mjs";
 import { seedArmor } from "./helpers/armor-seeder.mjs";
-import { makeFolderedSeeder } from "./helpers/pack-seeder.mjs";
+import { makeFolderedSeeder, seedCompendia } from "./helpers/pack-seeder.mjs";
 import { ELECTRONICS_SEED } from "./data/electronics.mjs";
 import { FIELD_GEAR_SEED } from "./data/field-gear.mjs";
 import { MEDICAL_SEED } from "./data/medical.mjs";
@@ -47,8 +47,9 @@ import { CharacterWizard } from "./apps/character-wizard.mjs";
 import { ShopApplication } from "./apps/shop.mjs";
 import { ATOW_SKILLS, ATOW_TRAITS, ATOW_TRAIT_DESCRIPTIONS } from "./data/atow-lists.mjs";
 import { woundDescription, conditionDescription } from "./data/status-descriptions.mjs";
-import { SocketHandler, SOCKET_EVENTS } from "./helpers/socket-handler.mjs";
+import { SocketHandler } from "./helpers/socket-handler.mjs";
 import { initGMRelay } from "./helpers/gm-relay.mjs";
+import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
@@ -217,9 +218,7 @@ Hooks.once('init', function() {
   // Register system settings
   _registerSystemSettings();
 
-  // Register the one-time life-module seed tracking flag
-  registerSeederSettings();
-  // Register the reference-compendia version marker (version-change reseeding)
+  // What the compendia have been given so far
   registerReferenceSeederSettings();
 });
 
@@ -230,38 +229,18 @@ Hooks.once('init', function() {
 Hooks.once('ready', async function() {
   console.log("Mech Foundry | System Ready");
 
-  // Seed the character-creation compendia on first load (GM only, idempotent).
-  // When the system version changes, reconcile the code-generated packs: add any
-  // entries introduced since (by name) without disturbing existing/GM-edited
-  // items. Then rebuild the runtime skill/trait lists FROM the compendia so GM
-  // edits flow through to the wizard.
-  if (game.user?.isGM) {
-    const lastSeeded = game.settings.get('mech-foundry', 'referenceSeedVersion') || '';
-    const current = game.system.version;
-    const reconcile = lastSeeded !== current; // new deploy (or first run)
-    let added = 0;
-    added += await seedLifeModules({ force: reconcile, quiet: reconcile });
-    added += await seedReferenceCompendia({ force: reconcile, quiet: reconcile });
-    added += await seedWeapons({ force: reconcile, quiet: reconcile });
-    added += await seedAmmo({ force: reconcile, quiet: reconcile });
-    added += await seedArmor({ force: reconcile, quiet: reconcile });
-    added += await seedElectronics({ force: reconcile, quiet: reconcile });
-    added += await seedFieldGear({ force: reconcile, quiet: reconcile });
-    added += await seedMedical({ force: reconcile, quiet: reconcile });
-    added += await seedVehicles({ force: reconcile, quiet: reconcile });
-    if (reconcile) {
-      await game.settings.set('mech-foundry', 'referenceSeedVersion', current);
-      if (added > 0) {
-        ui.notifications?.info(`Mech Foundry: updated compendia for v${current} — added ${added} new entr${added === 1 ? 'y' : 'ies'}.`);
-      }
-    }
-  }
-  await rebuildReferenceConfig();
-
-  // Initialize socket handler for cross-player communication
+  // Sockets first: other clients may already need this one (damage relay, defence prompts, shop approval).
   SocketHandler.initialize();
   initGMRelay();
   ShopApplication.initSocket();
+
+  // Add the built-in items this world hasn't been given yet (active GM only; never
+  // throws), then rebuild the skill / trait lists FROM the compendia so GM edits
+  // reach the wizard.
+  await seedCompendia();
+  try { await rebuildReferenceConfig(); }
+  catch (err) { console.error("mech-foundry | Reading the skill and trait compendia failed", err); }
+
 
   // Make OpposedRollHelper available globally
   game.mechfoundry.OpposedRollHelper = OpposedRollHelper;
@@ -401,19 +380,9 @@ function _registerHandlebarsHelpers() {
     return a < b;
   });
 
-  // Less than or equal
-  Handlebars.registerHelper('lte', function(a, b) {
-    return a <= b;
-  });
-
   // Greater than
   Handlebars.registerHelper('gt', function(a, b) {
     return a > b;
-  });
-
-  // Calculate Link Attribute Modifier from value (single source of truth)
-  Handlebars.registerHelper('linkMod', function(value) {
-    return MechFoundryActor.getLinkModifier(value);
   });
 
   // Format modifier with sign
@@ -450,26 +419,6 @@ function _registerHandlebarsHelpers() {
     return str;
   });
 
-  // Calculate damage capacity from BOD
-  Handlebars.registerHelper('damageCapacity', function(bod) {
-    return bod * 2;
-  });
-
-  // Calculate fatigue capacity from WIL
-  Handlebars.registerHelper('fatigueCapacity', function(wil) {
-    return wil * 2;
-  });
-
-  // Calculate walk movement
-  Handlebars.registerHelper('walkMovement', function(str, rfl) {
-    return str + rfl;
-  });
-
-  // Calculate run movement
-  Handlebars.registerHelper('runMovement', function(str, rfl) {
-    return 10 + str + rfl;
-  });
-
   // Math operations
   Handlebars.registerHelper('add', function(a, b) {
     return a + b;
@@ -479,12 +428,10 @@ function _registerHandlebarsHelpers() {
     return a - b;
   });
 
-  Handlebars.registerHelper('multiply', function(a, b) {
-    return a * b;
-  });
-
-  Handlebars.registerHelper('divide', function(a, b) {
-    return Math.floor(a / b);
+  // "+ 2" / "- 3", for showing what a roll is made of; negate=true flips the sign.
+  Handlebars.registerHelper('signed', function(value, options) {
+    const n = (Number(value) || 0) * (options?.hash?.negate ? -1 : 1);
+    return n < 0 ? `- ${-n}` : `+ ${n}`;
   });
 
   // Absolute value
@@ -500,12 +447,6 @@ function _registerHandlebarsHelpers() {
   // Not equal
   Handlebars.registerHelper('ne', function(a, b) {
     return a !== b;
-  });
-
-  // Percentage calculation
-  Handlebars.registerHelper('percentage', function(current, max) {
-    if (max === 0) return 0;
-    return Math.round((current / max) * 100);
   });
 
   // Repeat helper for damage/fatigue bubbles
@@ -534,7 +475,6 @@ function _registerSystemSettings() {
     default: true
   });
 
-  // Whether to show roll details in chat
   game.settings.register("mech-foundry", "autoFaceUnits", {
     name: "MECHFOUNDRY.SettingAutoFaceUnits",
     hint: "MECHFOUNDRY.SettingAutoFaceUnitsHint",
@@ -574,33 +514,6 @@ function _registerSystemSettings() {
     config: true,
     type: Boolean,
     default: true
-  });
-
-  game.settings.register("mech-foundry", "showRollDetails", {
-    name: "MECHFOUNDRY.SettingShowRollDetails",
-    hint: "MECHFOUNDRY.SettingShowRollDetailsHint",
-    scope: "client",
-    config: true,
-    type: Boolean,
-    default: true
-  });
-
-  // Default difficulty modifier
-  game.settings.register("mech-foundry", "defaultDifficulty", {
-    name: "MECHFOUNDRY.SettingDefaultDifficulty",
-    hint: "MECHFOUNDRY.SettingDefaultDifficultyHint",
-    scope: "world",
-    config: true,
-    type: Number,
-    default: 0,
-    choices: {
-      3: "Very Easy (+3)",
-      1: "Easy (+1)",
-      0: "Average (+0)",
-      "-1": "Difficult (-1)",
-      "-3": "Very Difficult (-3)",
-      "-5": "Extremely Difficult (-5)"
-    }
   });
 
   /* ---- Character creation (GM-tunable) --------------------------------- */
@@ -644,10 +557,24 @@ registerTerrainDisplay();
 registerUnitStatuses();
 // Roll PSR / Apply / Undo buttons on combat chat cards.
 registerCombatChat();
+// Apply Damage and Block / Both Deal Damage on personal combat cards.
+registerPersonalCards();
 // Weapon rows show to-hit vs the current target; keep them fresh.
 Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
+
+// Actors tab: build a new character with the creation wizard.
+Hooks.on("renderActorDirectory", (app, element) => {
+  const root = element instanceof HTMLElement ? element : element?.[0];
+  if (!root || !game.user.can?.("ACTOR_CREATE") || root.querySelector(".mf-create-character")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mf-create-character";
+  button.innerHTML = '<i class="fas fa-hat-wizard"></i> Create Character';
+  button.addEventListener("click", (ev) => { ev.preventDefault(); new CharacterWizard().render(true); });
+  (root.querySelector(".header-actions") ?? root.querySelector(".directory-header") ?? root).append(button);
+});
 
 // Override initiative formula
 Hooks.once("init", function() {
@@ -657,21 +584,7 @@ Hooks.once("init", function() {
   };
 });
 
-// Custom initiative handling for Combat Sense trait
-Hooks.on("preCreateCombatant", (combatant, data, options, userId) => {
-  const actor = combatant.actor;
-  if (!actor) return;
-
-  // Check for Combat Sense trait (a combat unit uses its linked warrior's)
-  if (hasCombatSense(actor)) {
-    // preCreate hooks are NOT awaited by Foundry, so the roll must be evaluated
-    // synchronously for updateSource to affect the persisted document.
-    // Roll 3d6 and keep the highest 2.
-    const roll = new Roll("3d6kh2").evaluateSync();
-    combatant.updateSource({ initiative: roll.total });
-  }
-});
-
+// Combat Sense (3d6, keep the highest 2) is rolled by MechFoundryCombatant (documents/combat.mjs).
 // Initiative ties are broken by RFL in MechFoundryCombat#_sortCombatants
 // (see documents/combat.mjs) — sorting the derived combat.turns array here
 // would have no persistent effect.
@@ -719,8 +632,9 @@ Hooks.on("renderCombatTracker", (app, html) => {
       panel.querySelector(".tw-check-heat")?.addEventListener("click", () => combat._resolveHeat?.());
       panel.querySelectorAll(".tw-rs-act").forEach(b => b.addEventListener("click", async (ev) => {
         ev.preventDefault();
-        const actor = combat.combatants.find(c => c.actor?.id === b.dataset.actorId)?.actor ?? game.actors.get(b.dataset.actorId);
-        if (b.dataset.action === 'ack') return acknowledge(combat, b.dataset.actorId);
+        // The combatant id tells unlinked tokens of one actor apart.
+        const actor = combat.combatants.get(b.dataset.combatantId)?.actor ?? game.actors.get(b.dataset.actorId);
+        if (b.dataset.action === 'ack') return acknowledge(combat, b.dataset.combatantId);
         if (!actor) return;
         if (b.dataset.action === 'roll') return isAero(actor) ? rollPendingControl(actor) : rollPendingPSR(actor);
         if (b.dataset.action === 'heat') return isAero(actor) ? resolveAeroHeat(actor, true) : resolveMechHeat(actor, true);
@@ -740,18 +654,16 @@ Hooks.on("updateCombat", (combat, changes) => {
 // Total Warfare area-attack tool in the token scene controls (GM only).
 Hooks.on("getSceneControlButtons", (controls) => {
   if (!game.user.isGM) return;
-  const tokenCtl = Array.isArray(controls) ? controls.find(c => c.name === "token") : controls?.token;
-  const tool = {
+  const tools = controls?.tokens?.tools; // v14: records keyed by name
+  if (!tools) return;
+  tools.twAreaAttack = {
     name: "twAreaAttack",
     title: "Area Attack (Total Warfare)",
     icon: "fa-solid fa-burst",
+    order: Object.keys(tools).length,
     button: true,
-    onClick: () => game.mechfoundry?.areaAttack?.(),
     onChange: () => game.mechfoundry?.areaAttack?.()
   };
-  if (!tokenCtl) return;
-  if (Array.isArray(tokenCtl.tools)) tokenCtl.tools.push(tool);
-  else if (tokenCtl.tools && typeof tokenCtl.tools === "object") tokenCtl.tools[tool.name] = tool;
 });
 
 // Reset firstAidUsedThisCombat when combat ends
@@ -770,239 +682,35 @@ Hooks.on("deleteCombat", async (combat) => {
   }
 });
 
-// Apply bleeding and continuous damage effects at end of round (when "Next Round" is pressed)
-Hooks.on("combatRound", async (combat, updateData, updateOptions) => {
-  // Only run for the GM to prevent duplicate processing
-  if (!game.user.isGM) return;
-
-  // Process each combatant
+// Bleeding and continuous damage at the end of each round. Whoever advances the
+// round, the active GM's client does the work, once per round: stepping back
+// and forward again doesn't repeat it.
+Hooks.on("updateCombat", async (combat, changes) => {
+  if (!game.users.activeGM?.isSelf || !(changes.round > 1)) return;
+  if (changes.round <= (combat.getFlag("mech-foundry", "upkeepRound") ?? 1)) return;
+  await combat.setFlag("mech-foundry", "upkeepRound", changes.round);
   for (const combatant of combat.combatants) {
-    // Get the actor - for tokens, this gets the correct token actor
-    let actor = combatant.actor;
-    if (!actor) continue;
-
-    // Apply bleeding damage (1 standard damage per round)
-    if (actor.system.bleeding) {
-      const currentDmg = actor.system.damage?.value || 0;
-      const maxDamage = actor.system.damageCapacity || 10;
-      const newDamage = Math.min(currentDmg + 1, maxDamage);
-
-      await actor.update({ "system.damage.value": newDamage });
-
-      await ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor: actor }),
-        content: `<div class="mech-foundry bleeding-damage">
-          <i class="fas fa-tint"></i> <strong>${actor.name}</strong> takes 1 standard damage from <strong>Bleeding</strong> (${currentDmg} → ${newDamage})
-        </div>`
-      });
-
-      // Check for death after bleeding damage
-      if (newDamage >= maxDamage) {
-        ui.notifications.error(`${actor.name} has died!`);
-      }
-    }
-
-    // Find all active continuous damage effects
-    const continuousDamageEffects = actor.items.filter(i =>
-      i.type === 'activeEffect' &&
-      i.system.active &&
-      i.system.effectType === 'continuous_damage'
-    );
-
-    if (continuousDamageEffects.length === 0) continue;
-
-    // Calculate total continuous damage
-    let totalStandardDamage = 0;
-    let totalFatigueDamage = 0;
-    const effectNames = [];
-
-    for (const effect of continuousDamageEffects) {
-      const stdDmg = Number(effect.system.continuousDamage?.standardDamage) || 0;
-      const fatDmg = Number(effect.system.continuousDamage?.fatigueDamage) || 0;
-
-      if (stdDmg > 0 || fatDmg > 0) {
-        totalStandardDamage += stdDmg;
-        totalFatigueDamage += fatDmg;
-        effectNames.push(effect.name);
-      }
-    }
-
-    // Apply damage if any
-    if (totalStandardDamage > 0 || totalFatigueDamage > 0) {
-      // Capture current damage values for the chat message
-      const currentStdDmg = actor.system.damage?.value || 0;
-      const currentFatDmg = actor.system.fatigue?.value || 0;
-
-      // Apply damage directly via update to ensure it takes effect
-      const updateData = {};
-
-      if (totalStandardDamage > 0) {
-        const maxDamage = actor.system.damageCapacity || 10;
-        const newDamage = Math.min(currentStdDmg + totalStandardDamage, maxDamage);
-        updateData["system.damage.value"] = newDamage;
-      }
-
-      if (totalFatigueDamage > 0) {
-        const maxFatigue = actor.system.fatigueCapacity || 10;
-        const newFatigue = Math.min(currentFatDmg + totalFatigueDamage, maxFatigue);
-        updateData["system.fatigue.value"] = newFatigue;
-      }
-
-      // Perform the update
-      await actor.update(updateData);
-
-      // Calculate new values for chat message
-      const newStdDmg = actor.system.damage?.value || 0;
-      const newFatDmg = actor.system.fatigue?.value || 0;
-
-      // Send chat message with before/after values
-      const damageMsg = [];
-      if (totalStandardDamage > 0) {
-        damageMsg.push(`${totalStandardDamage} standard damage (${currentStdDmg} → ${newStdDmg})`);
-      }
-      if (totalFatigueDamage > 0) {
-        damageMsg.push(`${totalFatigueDamage} fatigue damage (${currentFatDmg} → ${newFatDmg})`);
-      }
-
-      await ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor: actor }),
-        content: `<div class="mech-foundry continuous-damage">
-          <strong>${actor.name}</strong> takes ${damageMsg.join(' and ')} from continuous effects:
-          <em>${effectNames.join(', ')}</em>
-        </div>`
-      });
-
-      // Check for death/unconsciousness after applying damage
-      if (updateData["system.damage.value"] !== undefined) {
-        const maxDamage = actor.system.damageCapacity || 10;
-        if (updateData["system.damage.value"] >= maxDamage) {
-          ui.notifications.error(`${actor.name} has died!`);
-        }
-      }
-
-      if (updateData["system.fatigue.value"] !== undefined) {
-        const maxFatigue = actor.system.fatigueCapacity || 10;
-        if (updateData["system.fatigue.value"] >= maxFatigue) {
-          ui.notifications.warn(`${actor.name} has fallen unconscious!`);
-          await actor.update({ "system.unconscious": true });
-        }
-      }
-    }
+    const actor = combatant.actor; // a token's own actor, if unlinked
+    if (["character", "npc"].includes(actor?.type)) await roundUpkeep(actor);
   }
 });
 
-/* -------------------------------------------- */
-/*  Chat Message Hooks                          */
-/* -------------------------------------------- */
-
-// Handle Apply Damage buttons and Defender Choice buttons in chat messages.
-// v13+ passes an HTMLElement to renderChatMessageHTML (renderChatMessage, which
-// passed jQuery, is deprecated); wrap it so the handlers below stay unchanged.
-Hooks.on('renderChatMessageHTML', (message, element, data) => {
-  const html = $(element);
-  // Apply Damage button handler
-  html.find('.apply-damage').click(async (event) => {
-    event.preventDefault();
-    const button = event.currentTarget;
-
-    // Get data from button attributes
-    const targetId = button.dataset.targetId;
-    const tokenId = button.dataset.tokenId || null;
-    const sceneId = button.dataset.sceneId || null;
-    const standardDamage = parseInt(button.dataset.standard) || 0;
-    const fatigueDamage = parseInt(button.dataset.fatigue) || 0;
-    const isSubduing = button.dataset.subduing === 'true';
-    const isExplosive = button.dataset.explosive === 'true';
-    const rawDamage = parseInt(button.dataset.rawDamage) || standardDamage;
-    const location = button.dataset.location || null;
-    const woundType = button.dataset.woundType || null;
-
-    // Get the target actor - prefer token actor for unlinked token support
-    let target = null;
-    if (tokenId && sceneId) {
-      const scene = game.scenes.get(sceneId);
-      const tokenDoc = scene?.tokens.get(tokenId);
-      if (tokenDoc) target = tokenDoc.actor;
-    }
-    // Fall back to base actor if no token reference
-    if (!target) target = game.actors.get(targetId);
-    if (!target) {
-      ui.notifications.error("Target actor not found!");
-      return;
-    }
-
-    // Check if user has permission to modify this actor
-    if (!target.isOwner && !game.user.isGM) {
-      ui.notifications.warn("You do not have permission to apply damage to this actor.");
-      return;
-    }
-
-    // Apply the damage (pass raw damage for knockdown check, isExplosive flag)
-    if (isSubduing) {
-      // Subduing damage - apply fatigue damage (no knockdown check for subduing)
-      await target.applyDamage(fatigueDamage, 0, 'm', location, true, false, null);
-    } else {
-      // Standard damage - damage is already armor-reduced from chat template calculation
-      // Pass rawDamage separately for knockdown check
-      await target.applyDamage(standardDamage, 0, 'm', location, false, isExplosive, rawDamage);
-    }
-
-    // Apply wound effect if present (from critical hit - doubles on attack)
-    // Valid wound types: dazed, deafened, blinded, internalDamage, shatteredLimb
-    // Knockdown is not a wound, just a status effect
-    if (woundType && woundType !== 'knockdown') {
-      await target.inflictWound(woundType, location, 'Critical Hit');
-    }
-
-    // Disable the button and update text
-    button.disabled = true;
-    button.textContent = "Damage Applied";
-    button.classList.add('disabled');
-
-    // Show notification of damage applied
-    ui.notifications.info(`Applied ${isSubduing ? fatigueDamage + ' fatigue' : standardDamage + ' standard'} damage to ${target.name}`);
+/** A character's end-of-round damage: 1 from bleeding, plus active continuous-damage effects. */
+async function roundUpkeep(actor) {
+  const effects = actor.items.filter(i => i.type === "activeEffect" && i.system.active && i.system.effectType === "continuous_damage")
+    .map(i => ({ name: i.name, standard: Number(i.system.continuousDamage?.standardDamage) || 0, fatigue: Number(i.system.continuousDamage?.fatigueDamage) || 0 }))
+    .filter(e => e.standard > 0 || e.fatigue > 0);
+  if (actor.system.bleeding) effects.unshift({ name: "Bleeding", standard: 1, fatigue: 0 });
+  if (!effects.length) return;
+  const sum = (k) => effects.reduce((t, e) => t + e[k], 0);
+  const taken = await actor.takeRoundDamage({ standard: sum("standard"), fatigue: sum("fatigue") });
+  const parts = ["standard", "fatigue"].filter(k => sum(k)).map(k => `${sum(k)} ${k} damage (${taken[k][0]} → ${taken[k][1]})`);
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    content: `<div class="mech-foundry continuous-damage"><i class="fas fa-tint"></i> <strong>${esc(actor.name)}</strong> takes ${parts.join(" and ")}: <em>${esc(effects.map(e => e.name).join(", "))}</em></div>`
   });
-
-  // Defender Choice button handlers (Block vs Mutual Damage)
-  html.find('.defender-choice-btn').click(async (event) => {
-    event.preventDefault();
-    const button = event.currentTarget;
-    const rollId = button.dataset.rollId;
-    const choice = button.dataset.choice;
-
-    // Send choice via socket for cross-player communication
-    SocketHandler.emit(SOCKET_EVENTS.DEFENDER_CHOICE, {
-      rollId: rollId,
-      choice: choice,
-      attackerUserId: message.user.id
-    });
-
-    // Also resolve locally if this is a pending choice
-    const pendingChoice = game.mechfoundry.pendingDefenderChoices?.[rollId];
-    if (pendingChoice) {
-      pendingChoice.resolve(choice);
-      delete game.mechfoundry.pendingDefenderChoices[rollId];
-    }
-
-    // Disable all choice buttons
-    html.find('.defender-choice-btn').each((i, btn) => {
-      btn.disabled = true;
-      btn.classList.add('disabled');
-    });
-
-    // Update the choice section to show selection and reveal damage buttons if mutual
-    const choiceSection = html.find('.defender-choice-section');
-    if (choice === 'block') {
-      choiceSection.html(`<div class="choice-made">Defender chose to block!</div>`);
-    } else {
-      // Mutual damage - show both Apply Damage buttons
-      choiceSection.html(`<div class="choice-made">Both combatants deal damage!</div>`);
-      // Show the hidden damage application buttons
-      html.find('.apply-attacker-damage').show();
-      html.find('.apply-defender-damage').show();
-    }
-  });
-});
+}
 
 /* -------------------------------------------- */
 /*  Vision Effect Hooks                         */
@@ -1024,55 +732,8 @@ async function applyVisionEffects(token, actor) {
 
   // Calculate vision effects fresh from items (don't rely on cached actor.system.visionEffects
   // as it may not have been recalculated yet after an item update)
-  const visionEffects = ItemEffectsHelper.getVisionEffects(actor);
-  if (!visionEffects) return;
-
-  const { vision, light } = visionEffects;
-  const updates = {};
-
-  // Get current token settings for comparison
-  const currentDoc = token.document;
-  const hasActiveVisionEffect = vision?.visionMode && vision.visionRange > 0;
-  const hasActiveLightEffect = light?.brightRadius > 0 || light?.dimRadius > 0;
-
-  // Apply vision mode if present, or reset to defaults if no vision effects
-  if (hasActiveVisionEffect) {
-    updates['sight.range'] = vision.visionRange;
-    updates['sight.visionMode'] = vision.visionMode;
-    updates['sight.enabled'] = true;
-  } else {
-    // Reset vision to defaults if currently using a non-basic mode from item effects
-    // Only reset if the current mode suggests it came from an item effect
-    const currentMode = currentDoc.sight?.visionMode;
-    if (currentMode && currentMode !== 'basic') {
-      updates['sight.visionMode'] = 'basic';
-      updates['sight.range'] = 0;
-    }
-  }
-
-  // Apply light emission if present, or reset if no light effects
-  if (hasActiveLightEffect) {
-    updates['light.bright'] = light.brightRadius || 0;
-    updates['light.dim'] = light.dimRadius || 0;
-    updates['light.angle'] = 360; // Full circle light
-
-    if (light.lightColor) {
-      updates['light.color'] = light.lightColor;
-    }
-  } else {
-    // Reset light to off if currently emitting light
-    const currentBright = currentDoc.light?.bright || 0;
-    const currentDim = currentDoc.light?.dim || 0;
-    if (currentBright > 0 || currentDim > 0) {
-      updates['light.bright'] = 0;
-      updates['light.dim'] = 0;
-    }
-  }
-
-  // Apply any updates
-  if (Object.keys(updates).length > 0 && token.document) {
-    await token.document.update(updates);
-  }
+  const updates = ItemEffectsHelper.tokenVisionUpdate(token.document, ItemEffectsHelper.getVisionEffects(actor));
+  if (updates) await token.document?.update(updates);
 }
 
 // Update token vision when a token is created
@@ -1119,19 +780,23 @@ Hooks.on('updateActor', async (actor, changes, options, userId) => {
   }
 });
 
+/** Data a unit's status is made of (see unitDestroyed): a change to it shows on open company and ship sheets. */
+const UNIT_STATUS_FIELDS = ['armor', 'structure', 'structuralIntegrity', 'systemHits', 'critSlots', 'pilot', 'conditions', 'crits', 'crew', 'troopers'];
+const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry'];
+
 /**
- * When a combat unit's armor/structure changes, refresh any open company sheet
- * that lists it in its MTOE so the derived unit-damage status stays current.
- * Runs on every client (rendering is local), so no user guard.
+ * Keep open company and ship sheets current with the units, ships and
+ * installations they list. Runs on every client (rendering is local).
  */
 Hooks.on('updateActor', (actor, changes) => {
-  if (!['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft'].includes(actor.type)) return;
-  const sys = changes?.system;
-  if (!sys || !('armor' in sys || 'structure' in sys || 'structuralIntegrity' in sys)) return;
-  for (const company of game.actors) {
-    if (company.type !== 'company' || !company.sheet?.rendered) continue;
-    const referenced = (company.system.mtoe || []).some(box =>
-      (box.units || []).some(u => u.actorId === actor.id));
-    if (referenced) company.sheet.render(false);
+  const sys = changes?.system ?? {};
+  const base = ['naval_ship', 'installation'].includes(actor.type);
+  if (!base && !(UNIT_TYPES.includes(actor.type) && ('name' in changes || UNIT_STATUS_FIELDS.some(k => k in sys)))) return;
+  for (const other of game.actors) {
+    if (other === actor || !['company', 'naval_ship'].includes(other.type) || !other.sheet?.rendered) continue;
+    const lists = other.type === 'naval_ship' ? !base : base
+      ? (other.system.locations || []).some(l => l.actorId === actor.id)
+      : (other.system.mtoe || []).some(box => (box.units || []).some(u => u.actorId === actor.id));
+    if (lists) other.sheet.render(false);
   }
 });

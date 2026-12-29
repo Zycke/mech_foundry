@@ -19,7 +19,7 @@ import {
 import { phaseDamageSoFar, psrDamageMods } from "./tw-psr.mjs";
 import { postCard, resolveFall } from "./tw-falls.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "./tw-cards.mjs";
-import { MECH_LOC_LABEL, clusterHits, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
+import { MECH_LOC_LABEL, actorToken, clusterHits, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
 import { actuatorEffects, physicalDamage, physicalThisTurn, rollKickLocation, rollPunchLocation } from "./tw-physical.mjs";
 import { isAero } from "./tw-aero.mjs";
 import {
@@ -27,6 +27,7 @@ import {
 } from "./tw-infantry.mjs";
 import { crewConditionMods, pilotingMods, skillMod } from "./tw-skills.mjs";
 import { hexAt, terrainRegions } from "./tw-terrain.mjs";
+import { beginUnsaved, endUnsaved } from "./tw-shield.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -174,7 +175,8 @@ export async function antiMechAttack(actor) {
   if (!actor) return;
   const target = [...(game.user?.targets ?? [])][0] || null;
   const targetActor = target?.actor || null;
-  const token = actor.getActiveTokens?.()[0] || null;
+  const { token, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is attacking.`); return; }
   const dist = token && target ? measureHexes(token, target) : null;
   const legOk = !antiMechBlock(actor, 'leg', targetActor, dist);
   const swarmOk = !antiMechBlock(actor, 'swarm', targetActor, dist);
@@ -277,7 +279,7 @@ export function baSwarmDamage(actor) {
   const n = liveTroopers(actor);
   const arm = (actor.system?.weapons || []).filter(w => !w.destroyed && (w.location || 'arm') === 'arm' && baWeaponKind(w) === 'direct');
   const base = arm.reduce((t, w) => t + num(w.damage), 0) * n;
-  return { damage: base > 0 ? base + vibroBonus(actor) : 0, weapons: arm.map(w => w.name || 'Weapon'), troopers: n };
+  return { damage: base + vibroBonus(actor), weapons: arm.map(w => w.name || 'Weapon'), troopers: n };
 }
 
 /** Why a swarming unit can't do swarm damage now, or null. */
@@ -310,9 +312,10 @@ export async function swarmAttack(actor) {
   let groups;
   if (actor.type === 'battle_armor') {
     const sd = baSwarmDamage(actor);
-    if (!sd.damage) { ui.notifications.warn(`${actor.name} has no working arm-mounted non-missile weapons for swarm damage.`); return null; }
-    groups = [sd.damage];
-    notes.push(`${sd.weapons.join(' + ')} × ${sd.troopers} trooper${sd.troopers === 1 ? '' : 's'}${vibroBonus(actor) ? ` + ${vibroBonus(actor)} vibro-claw` : ''} = ${sd.damage}, one group`);
+    // Without damage a 'Mech still takes the critical roll (MegaMek's SwarmWeaponAttackHandler).
+    groups = sd.damage || carrier.type === 'mech' ? [sd.damage] : [];
+    const parts = [sd.weapons.length ? `${sd.weapons.join(' + ')} × ${sd.troopers} trooper${sd.troopers === 1 ? '' : 's'}` : 'No arm-mounted non-missile weapon', ...(vibroBonus(actor) ? [`${vibroBonus(actor)} vibro-claw`] : [])];
+    notes.push(`${parts.join(' + ')} = ${sd.damage}, one group`);
   } else {
     const pd = await platoonAttackDamage(actor, rolls, clusterHits);
     groups = pd.groups;
@@ -393,6 +396,7 @@ export async function removeSwarmers(mech, { arms = null } = {}) {
   if (!swarmers.length) { ui.notifications.info(`${mech.name} isn't swarmed.`); return null; }
   if (physicalThisTurn(mech).length) { ui.notifications.warn(`${mech.name} has already made a physical attack this turn.`); return null; }
   if (mech.system.conditions?.shutdown) { ui.notifications.warn(`${mech.name} is shut down.`); return null; }
+  if (mech.system.conditions?.prone) { ui.notifications.warn(`${mech.name} is prone: it can't pull off swarming infantry.`); return null; }
   const usable = ['la', 'ra'].filter(a => !armRemovalBlock(mech, a));
   if (!usable.length) { ui.notifications.warn(`Neither arm can be used: ${['la', 'ra'].map(a => armRemovalBlock(mech, a)).join('; ')}.`); return null; }
   if (arms === null) {
@@ -418,27 +422,31 @@ export async function removeSwarmers(mech, { arms = null } = {}) {
   arms = arms.filter(a => usable.includes(a));
   if (!arms.length) return null;
 
-  beginRecording();
+  beginUnsaved(beginRecording()); // both arms may miss and hit it
   const rolls = [], results = [], notes = [], frags = [];
   const magnetic = magneticSwarmers(swarmers);
   let off = false;
-  for (const arm of arms) {
-    const type = arm === 'la' ? 'punchL' : 'punchR';
-    const act = actuatorEffects(mech, type, arm);
-    const extra = [{ label: 'Removing swarming infantry', value: 4 }, ...act.mods];
-    if (magnetic) extra.push({ label: 'Magnetic claws', value: 1 });
-    const res = await psrRow(mech, `${arm === 'la' ? 'Left' : 'Right'} arm`, extra, rolls);
-    results.push(res);
-    const punch = physicalDamage(mech, type, { halvings: act.halvings });
-    if (res.success) {
-      if (!off) {
-        notes.push(...await knockOff(swarmers, { damage: punch, why: `is pulled off (${punch} punch damage)` }, rolls));
-        off = true;
-      } else notes.push(`${arm === 'la' ? 'Left' : 'Right'} arm succeeds — the infantry is already off.`);
-    } else if (punch > 0) {
-      const frag = await resolveDamageAgainst(mech, 'front', [punch], rolls, mech.name, { locationRoller: rollPunchLocation, noIntercept: true });
-      frags.push({ title: `${mech.name} punches itself (${arm === 'la' ? 'left' : 'right'} arm, ${punch})`, total: punch, ...frag });
+  try {
+    for (const arm of arms) {
+      const type = arm === 'la' ? 'punchL' : 'punchR';
+      const act = actuatorEffects(mech, type, arm);
+      const extra = [{ label: 'Removing swarming infantry', value: 4 }, ...act.mods];
+      if (magnetic) extra.push({ label: 'Magnetic claws', value: 1 });
+      const res = await psrRow(mech, `${arm === 'la' ? 'Left' : 'Right'} arm`, extra, rolls);
+      results.push(res);
+      const punch = physicalDamage(mech, type, { halvings: act.halvings });
+      if (res.success) {
+        if (!off) {
+          notes.push(...await knockOff(swarmers, { damage: punch, why: `is pulled off (${punch} punch damage)` }, rolls));
+          off = true;
+        } else notes.push(`${arm === 'la' ? 'Left' : 'Right'} arm succeeds — the infantry is already off.`);
+      } else if (punch > 0) {
+        const frag = await resolveDamageAgainst(mech, 'front', [punch], rolls, mech.name, { locationRoller: rollPunchLocation, noIntercept: true });
+        frags.push({ title: `${mech.name} punches itself (${arm === 'la' ? 'left' : 'right'} arm, ${punch})`, total: punch, ...frag });
+      }
     }
+  } finally {
+    endUnsaved();
   }
   if (currentTurnKey()) await writeDoc(mech, { 'flags.mech-foundry.physical': { key: currentTurnKey(), list: [...physicalThisTurn(mech), 'removeSwarm'] } });
   if (!off) notes.push('The infantry stays attached.');
@@ -609,7 +617,8 @@ export function mountBlock(actor, carrier, distance = null) {
  */
 export async function mountCarrier(actor, target = [...(game.user?.targets ?? [])][0] || null) {
   const carrier = target?.actor || null;
-  const token = actor.getActiveTokens?.()[0] || null;
+  const { token, ambiguous } = actorToken(actor);
+  if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is mounting.`); return null; }
   const dist = token && target ? measureHexes(token, target) : null;
   const why = mountBlock(actor, carrier, dist);
   if (why) { ui.notifications.warn(why); return null; }

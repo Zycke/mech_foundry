@@ -1,6 +1,6 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
-import { weaponAttack, heatResolvedThisTurn, resolveMechHeat, standardMechSlots, SLOT_TYPES } from "../helpers/tw-combat.mjs";
+import { heatResolvedThisTurn, resolveMechHeat, standardMechSlots, SLOT_TYPES } from "../helpers/tw-combat.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
 import { mechEffectiveMP } from "../helpers/tw-movement.mjs";
 import { manualFall, rollPendingPSR, standUp, wakeRoll } from "../helpers/tw-falls.mjs";
@@ -9,8 +9,6 @@ const CRIT_LOCATIONS = [
   ['head', 'Head'], ['ct', 'Center Torso'], ['lt', 'Left Torso'], ['rt', 'Right Torso'],
   ['la', 'Left Arm'], ['ra', 'Right Arm'], ['ll', 'Left Leg'], ['rl', 'Right Leg']
 ];
-
-const { DialogV2 } = foundry.applications.api;
 
 /** Armor locations in display order, with rear-armor mapping for torsos. */
 const ARMOR_LOCATIONS = [
@@ -48,7 +46,6 @@ const PILOT_HIT_MAX = 6;
  */
 export class MechFoundryMechSheet extends MechFoundryUnitSheet {
 
-  #activeTab = null;
   #mechBound = null;
 
   /** @override */
@@ -58,15 +55,10 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
   };
 
   /** @override — mech uses its own template, not the shared placeholder. */
-  static PARTS = {
-    form: {
-      template: "systems/mech-foundry/templates/actor/actor-mech-sheet.hbs",
-      scrollable: [".sheet-body"]
-    }
-  };
+  static PARTS = MechFoundryUnitSheet.unitParts('mech');
 
-  /** Weapon fields stored as integers on this sheet. */
-  static NUMERIC_WEAPON_FIELDS = ['heat', 'damage', 'rangeMin', 'rangeS', 'rangeM', 'rangeL', 'ammo', 'shotsPerTon', 'clusterSize'];
+  /** @override */
+  static CREW = { path: 'pilot', title: 'Link Pilot / Crew' };
 
   /* -------------------------------------------- */
   /*  Context                                      */
@@ -186,8 +178,10 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     const slotOptions = (type, weaponId) => weaponsList
       .filter(w => type !== 'ammo' || String(w.ammoType || '').trim())
       .map(w => ({ id: w.id, selected: w.id === weaponId, label: type === 'ammo' ? `Ammo (${w.ammoType}) — ${w.name || 'weapon'}` : (w.name || 'Weapon') }));
+    // CASE: a slot of its own, or (Clan) none — then ticked here (system.caseLocations).
+    const slotless = Array.isArray(sys.caseLocations) ? sys.caseLocations : [];
     context.critSlotLocations = CRIT_LOCATIONS.map(([key, label]) => ({
-      key, label,
+      key, label, caseSlot: (cs[key] || []).some(s => s.type === 'case'), hasCase: slotless.includes(key),
       slots: (cs[key] || []).map((s, i) => {
         const linkable = s.type === 'weapon' || s.type === 'ammo';
         return { index: i + 1, name: s.name, type: s.type, hit: !!s.hit, linkable, options: linkable ? slotOptions(s.type, s.weaponId) : [] };
@@ -241,22 +235,12 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
       this._activateMechListeners($(this.element));
       this.#mechBound = this.element;
     }
-    this._applyActiveTab();
   }
 
   _activateMechListeners(html) {
-    html.on('click', '.sheet-tabs .item[data-tab]', (ev) => {
-      ev.preventDefault();
-      this.#activeTab = ev.currentTarget.dataset.tab;
-      this._applyActiveTab();
-    });
     if (!this.isEditable) return;
     html.on('click', '.sys-pip', this._onSystemHitPip.bind(this));
     html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
-    html.on('click', '.pilot-link', this._onPilotLink.bind(this));
-    html.on('click', '.pilot-unlink', this._onPilotUnlink.bind(this));
-    html.on('click', '.pilot-open', this._onPilotOpen.bind(this));
-    html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
     html.on('click', '.resolve-heat', (ev) => {
       ev.preventDefault();
       if (heatResolvedThisTurn(this.actor)) return ui.notifications.warn(`${this.actor.name}'s heat has already been resolved this turn.`);
@@ -265,16 +249,30 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     html.on('click', '.init-critslots', this._onInitCritSlots.bind(this));
     html.on('change', '.critslot-field', this._onCritSlotFieldChange.bind(this));
     html.on('change', '.critslot-hit', this._onCritSlotHitToggle.bind(this));
+    html.on('change', '.case-location', this._onCaseToggle.bind(this));
     html.on('click', '.psr-roll', (ev) => { ev.preventDefault(); rollPendingPSR(this.actor); });
     html.on('click', '.stand-up', (ev) => { ev.preventDefault(); standUp(this.actor); });
     html.on('click', '.mech-fall', (ev) => { ev.preventDefault(); manualFall(this.actor); });
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
   }
 
-  async _updateCritSlots(mutator) {
-    const cs = foundry.utils.deepClone(this.actor.system.critSlots || {});
-    if (mutator(cs) === false) return;
-    await this.actor.update({ 'system.critSlots': cs });
+  _updateCritSlots(mutator) {
+    return this._queueWrite(async () => {
+      const cs = foundry.utils.deepClone(this.actor.system.critSlots || {});
+      if (mutator(cs) === false) return;
+      await this.actor.update({ 'system.critSlots': cs });
+    });
+  }
+
+  /** CASE in a location that uses no critical slot (Clan CASE). */
+  async _onCaseToggle(event) {
+    const { loc } = event.currentTarget.dataset;
+    const checked = event.currentTarget.checked;
+    await this._queueWrite(() => {
+      const locs = new Set(Array.isArray(this.actor.system.caseLocations) ? this.actor.system.caseLocations : []);
+      if (checked) locs.add(loc); else locs.delete(loc);
+      return this.actor.update({ 'system.caseLocations': [...locs] });
+    });
   }
 
   /** Fill the standard biped layout for any location that has no slots yet. */
@@ -317,31 +315,9 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     });
   }
 
-  _applyActiveTab() {
-    const navs = this.element.querySelectorAll(".sheet-tabs .item[data-tab]");
-    const bodies = this.element.querySelectorAll(".sheet-body .tab[data-tab]");
-    if (!navs.length || !bodies.length) return;
-    if (!this.#activeTab || ![...bodies].some(b => b.dataset.tab === this.#activeTab)) {
-      this.#activeTab = bodies[0].dataset.tab;
-    }
-    for (const n of navs) n.classList.toggle("active", n.dataset.tab === this.#activeTab);
-    for (const b of bodies) b.classList.toggle("active", b.dataset.tab === this.#activeTab);
-  }
-
   /* -------------------------------------------- */
   /*  Handlers                                     */
   /* -------------------------------------------- */
-
-  /** @override — richer default weapon for the mech combat table. */
-  async _onAddWeapon(event) {
-    event.preventDefault();
-    await this._updateWeapons(w => {
-      w.push({
-        id: foundry.utils.randomID(), name: '', location: '',
-        heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0
-      });
-    });
-  }
 
   /** Click a system-hit pip: set the level, or clear it if already at that level. */
   async _onSystemHitPip(event) {
@@ -380,56 +356,5 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     if (applied) {
       ui.notifications.info(`${this.actor.name}: applied ${applied} pilot hit(s) to ${linked.name} (${CREW_DAMAGE.pilotHit.bd} damage each).`);
     }
-  }
-
-  /** Link the pilot block to a world character/NPC actor. */
-  async _onPilotLink(event) {
-    event.preventDefault();
-    const candidates = game.actors.filter(a => ['character', 'npc'].includes(a.type));
-    if (!candidates.length) {
-      ui.notifications.warn("No character or NPC actors exist to link as a pilot.");
-      return;
-    }
-    const options = candidates
-      .map(a => `<option value="${a.id}">${foundry.utils.escapeHTML?.(a.name) ?? a.name}</option>`)
-      .join('');
-    const result = await DialogV2.wait({
-      window: { title: "Link Pilot / Crew", icon: "fa-solid fa-user-plus" },
-      content: `<div class="form-group"><label>Actor</label><select name="actorId">${options}</select></div>`,
-      buttons: [
-        {
-          action: "link", label: "Link", icon: "fa-solid fa-link", default: true,
-          callback: (ev, button) => button.form.elements.actorId.value
-        },
-        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
-      ],
-      rejectClose: false
-    });
-    if (!result || result === "cancel") return;
-    const actor = game.actors.get(result);
-    if (!actor) return;
-    const update = { 'system.pilot.actorId': actor.id };
-    if (!this.actor.system.pilot?.name) update['system.pilot.name'] = actor.name;
-    await this.actor.update(update);
-  }
-
-  async _onPilotUnlink(event) {
-    event.preventDefault();
-    await this.actor.update({ 'system.pilot.actorId': '' });
-  }
-
-  _onPilotOpen(event) {
-    event.preventDefault();
-    const actor = game.actors.get(this.actor.system.pilot?.actorId);
-    if (actor) actor.sheet.render(true);
-    else ui.notifications.warn("Linked pilot actor was not found.");
-  }
-
-  /** Open the GATOR to-hit dialog for the clicked weapon. */
-  async _onWeaponAttack(event) {
-    event.preventDefault();
-    const id = event.currentTarget.dataset.weaponId;
-    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
-    if (weapon) await weaponAttack(this.actor, weapon);
   }
 }

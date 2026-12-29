@@ -1,0 +1,65 @@
+{{!-- One hit on a character: location, armor, wound effect and Apply Damage. Context: hit (see OpposedRollHelper.resolveHit), targetName --}}
+{{#with hit}}
+<div class="hit-location">
+  <span class="hit-label">Hit Location:</span>
+  <span class="hit-value">{{hitLocation.displayLocation}}</span>
+  {{#if hitLocation.roll}}<span class="hit-roll">[{{hitLocation.roll}}{{#if hitLocation.subRoll}}, {{hitLocation.subRoll}}{{/if}}]</span>{{/if}}
+</div>
+<div class="armor-calc">
+  <div class="armor-line">
+    <span class="armor-label">Target Armor:</span>
+    <span class="armor-value">{{armorCalc.armorValue}}</span>
+  </div>
+  <div class="armor-line">
+    <span class="armor-label">Effective Armor:</span>
+    <span class="armor-value">{{armorCalc.effectiveArmor}}</span>
+    <span class="armor-breakdown">({{armorCalc.armorValue}} - {{armorCalc.apValue}} AP)</span>
+  </div>
+  <div class="armor-line">
+    <span class="armor-label">Damage After Armor:</span>
+    <span class="armor-value">{{armorCalc.damageAfterArmor}}</span>
+  </div>
+  <div class="armor-line">
+    <span class="armor-label">Location Modifier:</span>
+    <span class="armor-value">{{armorCalc.locationMultiplierDisplay}}</span>
+    <span class="armor-breakdown">({{hitLocation.displayLocation}})</span>
+  </div>
+  <div class="armor-line final">
+    <span class="armor-label">Damage Taken:</span>
+    <span class="armor-value">{{#if standard}}{{standard}} standard, {{/if}}{{fatigue}} fatigue</span>
+    {{#if armorCalc.absorbed}}<span class="armor-absorbed">({{armorCalc.absorbed}} absorbed)</span>{{/if}}
+  </div>
+</div>
+{{#if woundEffect}}
+<div class="wound-effect">
+  <div class="wound-header">
+    <span class="wound-label">WOUND EFFECT</span>
+    <span class="wound-roll">[{{woundEffect.roll}}]</span>
+    {{#if isDoubles}}<span class="doubles-indicator">(Doubles!)</span>{{/if}}
+  </div>
+  <div class="wound-name">{{woundEffect.name}}</div>
+  <div class="wound-description">{{woundEffect.description}}</div>
+  {{#if woundEffect.additionalFatigue}}
+  <div class="wound-damage-line">
+    <span class="wound-damage-label">Additional Fatigue (included above):</span>
+    <span class="wound-damage-value">+{{woundEffect.additionalFatigue}}</span>
+    <span class="wound-roll-result">[1d6 = {{woundEffect.additionalRoll}}]</span>
+  </div>
+  {{/if}}
+  {{#if woundEffect.additionalStandard}}
+  <div class="wound-damage-line">
+    <span class="wound-damage-label">Additional Standard (included above):</span>
+    <span class="wound-damage-value">+{{woundEffect.additionalStandard}}</span>
+    <span class="wound-roll-result">[1d6 = {{woundEffect.additionalRoll}}]</span>
+  </div>
+  {{/if}}
+  {{#if woundEffect.note}}<div class="wound-note">{{woundEffect.note}}</div>{{/if}}
+</div>
+{{/if}}
+<button type="button" class="apply-damage" data-final="true"
+        data-target-id="{{actorId}}" data-token-id="{{tokenId}}" data-scene-id="{{sceneId}}"
+        data-standard="{{standard}}" data-fatigue="{{fatigue}}" data-raw-damage="{{raw}}"
+        data-location="{{hitLocation.armorLocation}}"{{#if woundEffect}} data-wound-type="{{woundEffect.type}}"{{/if}}>
+  Apply Damage{{#if ../targetName}} to {{../targetName}}{{/if}}
+</button>
+{{/with}}

@@ -1,0 +1,4 @@
+{{!-- Carry-status toggle of an inventory row. Hash: equipIcon (icon when equipped). --}}
+<a class="carry-status-toggle" data-status="{{system.carryStatus}}" data-tooltip="Carry status: {{system.carryStatus}} — click to cycle {{#if canEquip}}equipped / {{/if}}carried / stored">
+  {{~#if (eq system.carryStatus "equipped")}}<i class="fas {{equipIcon}}"></i>{{else if (eq system.carryStatus "stored")}}<i class="fas fa-warehouse"></i>{{else}}<i class="fas fa-suitcase"></i>{{/if~}}
+</a>

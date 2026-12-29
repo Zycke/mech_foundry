@@ -3,8 +3,9 @@
  * Handles targeting, opposed roll resolution, hit locations, and damage calculations
  */
 
-import { SocketHandler, SOCKET_EVENTS } from './socket-handler.mjs';
 import { DiceMechanics } from './dice-mechanics.mjs';
+import { ItemEffectsHelper } from './effects-helper.mjs';
+import { getSkillLevelFromXP } from './xp-math.mjs';
 
 export class OpposedRollHelper {
 
@@ -32,7 +33,7 @@ export class OpposedRollHelper {
       i.name.toLowerCase().includes('melee weapons')
     );
     if (meleeWeapons) {
-      const level = this._getSkillLevel(meleeWeapons.system.xp);
+      const level = getSkillLevelFromXP(meleeWeapons.system.xp);
       if (level >= 0) {
         options.push({
           id: meleeWeapons.id,
@@ -49,7 +50,7 @@ export class OpposedRollHelper {
       i.name.toLowerCase().includes('martial arts')
     );
     if (martialArts) {
-      const level = this._getSkillLevel(martialArts.system.xp);
+      const level = getSkillLevelFromXP(martialArts.system.xp);
       if (level >= 0) {
         options.push({
           id: martialArts.id,
@@ -79,19 +80,6 @@ export class OpposedRollHelper {
     });
 
     return options;
-  }
-
-  /**
-   * Calculate skill level from XP
-   * @param {number} xp The XP amount
-   * @returns {number} The skill level (-1 if no ranks)
-   */
-  static _getSkillLevel(xp) {
-    const costs = [20, 30, 50, 80, 120, 170, 230, 300, 380, 470, 570];
-    for (let i = 10; i >= 0; i--) {
-      if (xp >= costs[i]) return i;
-    }
-    return -1;
   }
 
   /**
@@ -267,31 +255,13 @@ export class OpposedRollHelper {
     };
   }
 
-  /**
-   * Get BAR value for a specific damage type and location
-   * @param {Actor} actor The target actor
-   * @param {string} damageType 'm', 'b', 'e', or 'x'
-   * @param {string} armorLocation 'head', 'torso', 'arms', or 'legs'
-   * @returns {number} The highest BAR value
-   */
-  static getBAR(actor, damageType, armorLocation) {
-    const equippedArmor = actor.items.filter(i =>
-      i.type === 'armor' && i.isEquipped
-    );
-
-    return equippedArmor.reduce((max, armor) => {
-      const coverage = armor.system.coverage || {};
-
-      // Check if this armor covers the location
-      if (!coverage[armorLocation]) return max;
-
-      const bar = armor.system.bar?.[damageType] || 0;
-      return Math.max(max, bar);
-    }, 0);
+  /** Damage type ('m', 'b', 'e', 'x') of an AP Factor letter. */
+  static damageTypeOf(apFactor, fallback = 'm') {
+    return { M: 'm', B: 'b', E: 'e', X: 'x' }[apFactor] || fallback;
   }
 
   /**
-   * Calculate damage after armor reduction
+   * Calculate damage after armor reduction (no location multiplier: blasts)
    * @param {number} damage Raw damage amount
    * @param {number} ap Armor penetration
    * @param {string} damageType 'm', 'b', 'e', or 'x'
@@ -300,7 +270,7 @@ export class OpposedRollHelper {
    * @returns {Object} Damage calculation result
    */
   static calculateDamageAfterArmor(damage, ap, damageType, targetActor, armorLocation) {
-    const bar = this.getBAR(targetActor, damageType, armorLocation);
+    const bar = targetActor.getBAR(damageType, armorLocation);
     const effectiveArmor = Math.max(0, bar - ap);
     const finalDamage = Math.max(0, damage - effectiveArmor);
 
@@ -317,6 +287,42 @@ export class OpposedRollHelper {
   }
 
   /**
+   * Resolve a hit on a character: location, armor and wound effect.
+   * @param {Object} damage  From calculateMeleeDamage or a ranged attack ({ isSubduing, standardDamage, fatigueDamage, ap, damageType })
+   * @param {Actor} target   The character hit
+   * @param {number[]} diceResults The attack's dice (doubles cause a wound)
+   * @param {Object} o
+   * @param {Token|null} o.targetToken   The target's token, so an unlinked one takes its own damage
+   * @param {string|null} o.aimedLocation Aimed shot location, if any
+   * @returns {Promise<Object>} What the card shows, and { standard, fatigue, raw }: exactly what Apply Damage applies
+   */
+  static async resolveHit(damage, target, diceResults, { targetToken = null, aimedLocation = null } = {}) {
+    const hitLocation = aimedLocation ? this.getAimedHitLocation(aimedLocation) : await this.rollHitLocation();
+    const raw = damage.isSubduing ? damage.fatigueDamage : damage.standardDamage;
+    const armorCalc = this.calculateDamageWithLocation(raw, damage.ap, damage.damageType, target, hitLocation.armorLocation, hitLocation.location);
+    let standard = damage.isSubduing ? 0 : armorCalc.finalDamage;
+    // A standard hit that gets through also causes 1 Fatigue.
+    let fatigue = damage.isSubduing || armorCalc.finalDamage <= 0 ? armorCalc.finalDamage : 1;
+
+    // Wound effects: doubles on a successful attack that does damage
+    const isDoubles = this.isDoubles(diceResults);
+    let woundEffect = null;
+    if (isDoubles && armorCalc.finalDamage > 0) {
+      woundEffect = await this.rollWoundEffect();
+      standard += woundEffect.additionalStandard;
+      fatigue += woundEffect.additionalFatigue;
+    }
+
+    return {
+      hitLocation, armorCalc, woundEffect, isDoubles, standard, fatigue, raw,
+      damageTypeName: this.getDamageTypeName(damage.damageType),
+      actorId: target.id,
+      tokenId: targetToken?.document?.id || targetToken?.id || null,
+      sceneId: canvas.scene?.id || null
+    };
+  }
+
+  /**
    * Calculate melee damage
    * @param {Actor} attacker The attacking actor
    * @param {Item|null} weapon The weapon item (null for unarmed)
@@ -324,32 +330,21 @@ export class OpposedRollHelper {
    * @returns {Object} Damage calculation
    */
   static calculateMeleeDamage(attacker, weapon, mos) {
-    const str = attacker.system.attributes.str?.total || 5;
+    const str = attacker.system.attributes.str?.total ?? 5;
     const baseDamage = weapon?.system.bd || 0;
     const ap = weapon?.system.ap || 0;
     const apFactor = weapon?.system.apFactor || 'M';
-    const isSubduing = weapon?.system.subduing || baseDamage === 0;
+    const itemDamage = ItemEffectsHelper.getDamageModifier(attacker, 'melee', weapon?.id).totalBonus;
 
     const strDamage = Math.ceil(str / 4);
     const mosDamage = Math.ceil(mos * 0.25);
+    const amount = Math.max(0, baseDamage + strDamage + mosDamage + itemDamage);
 
-    let standardDamage = 0;
-    let fatigueDamage = 0;
-
-    if (isSubduing) {
-      // Unarmed or subduing - all fatigue damage
-      fatigueDamage = strDamage + mosDamage;
-    } else {
-      // Armed melee - standard damage + 1 fatigue
-      standardDamage = baseDamage + strDamage + mosDamage;
-      fatigueDamage = 1;
-    }
-
-    // Map AP factor to damage type
-    const damageTypeMap = {
-      'M': 'm', 'B': 'b', 'E': 'e', 'X': 'x'
-    };
-    const damageType = damageTypeMap[apFactor] || 'm';
+    // Unarmed or subduing: all fatigue. Armed: standard damage + 1 fatigue.
+    const isSubduing = !!weapon?.system.subduing || String(weapon?.system.bdFactor || '').toUpperCase().includes('D') || baseDamage === 0;
+    const standardDamage = isSubduing ? 0 : amount;
+    const fatigueDamage = isSubduing ? amount : amount > 0 ? 1 : 0;
+    const damageType = this.damageTypeOf(apFactor);
 
     return {
       standardDamage,
@@ -357,6 +352,7 @@ export class OpposedRollHelper {
       baseDamage,
       strDamage,
       mosDamage,
+      itemDamage,
       ap,
       apFactor,
       damageType,
@@ -412,82 +408,28 @@ export class OpposedRollHelper {
       "systems/mech-foundry/templates/dialog/defender-prompt.hbs",
       {
         attackerName: data.attackerName,
+        defenderName: actor.name,
         weaponName: data.weaponName || "Melee Attack",
         options: options
       }
     );
 
-    // Store reference to options for use in callback
-    const defenseOptions = options;
-    const helper = this;
-
-    return new Promise((resolve) => {
-      let resolved = false;
-
-      const dialog = new Dialog({
-        title: "Defend Against Attack",
-        content: content,
-        buttons: {
-          defend: {
-            icon: '<i class="fas fa-shield-alt"></i>',
-            label: "Defend",
-            callback: async (html) => {
-              if (resolved) return;
-              resolved = true;
-
-              // Get the form element - html is a jQuery object wrapping the dialog content
-              const formElement = html[0].querySelector('form.defender-prompt-dialog');
-
-              let selectedOption = null;
-              let modifier = 0;
-
-              if (formElement) {
-                // Use FormData to extract values
-                const formData = new FormData(formElement);
-                selectedOption = formData.get('defenseOption');
-                modifier = parseInt(formData.get('modifier')) || 0;
-              }
-
-              // Fallback: try direct query
-              if (!selectedOption) {
-                const checked = html[0].querySelector('input[name="defenseOption"]:checked');
-                selectedOption = checked?.value;
-              }
-
-              // Fallback: try jQuery on entire html
-              if (!selectedOption) {
-                selectedOption = html.find('input[name="defenseOption"]:checked').val();
-              }
-
-              // Final fallback: use first non-decline option
-              if (!selectedOption && defenseOptions.length > 0) {
-                const firstNonDecline = defenseOptions.find(o => o.type !== 'decline');
-                selectedOption = firstNonDecline ? firstNonDecline.id : defenseOptions[0].id;
-              }
-
-              const defenseResult = await helper._makeDefenseRoll(
-                actor,
-                selectedOption,
-                modifier,
-                defenseOptions
-              );
-
-              resolve(defenseResult);
-            }
-          }
-        },
-        default: "defend",
-        close: () => {
-          // If closed without clicking button, treat as declined
-          if (!resolved) {
-            resolved = true;
-            resolve({ declined: true, mos: -3, success: false });
-          }
+    const choice = await foundry.applications.api.DialogV2.wait({
+      window: { title: `Defend — ${actor.name}`, icon: "fa-solid fa-shield-halved" },
+      position: { width: 400 },
+      content,
+      buttons: [{
+        action: "defend", label: "Defend", icon: "fa-solid fa-shield-halved", default: true,
+        callback: (_event, button) => {
+          const f = button.form.elements;
+          return { option: f.defenseOption?.value || null, modifier: parseInt(f.modifier.value) || 0 };
         }
-      }, { width: 400 });
-
-      dialog.render(true);
+      }],
+      rejectClose: false
     });
+    // Closed without choosing: no defense.
+    if (!choice?.option) return { declined: true, mos: -3, success: false };
+    return this._makeDefenseRoll(actor, choice.option, choice.modifier, options);
   }
 
   /**
@@ -569,26 +511,13 @@ export class OpposedRollHelper {
       return { declined: true, mos: -3, success: false };
     }
 
-    const skillData = skill.system;
-    const targetNumber = skillData.targetNumber || 7;
-    const xp = skillData.xp || 0;
-    const skillLevel = this._getSkillLevel(xp);
-
-    // Calculate link modifiers
-    let linkMod = 0;
-    if (skillData.linkedAttribute1) {
-      const attr1 = actor.system.attributes[skillData.linkedAttribute1];
-      if (attr1) linkMod += attr1.linkMod || 0;
-    }
-    if (skillData.linkedAttribute2) {
-      const attr2 = actor.system.attributes[skillData.linkedAttribute2];
-      if (attr2) linkMod += attr2.linkMod || 0;
-    }
+    const targetNumber = skill.system.targetNumber || 7;
+    const { level: skillLevel, linkMod, effectMod } = actor.getSkillModifiers(skill);
 
     const injuryMod = actor.system.injuryModifier || 0;
     const fatigueMod = actor.system.fatigueModifier || 0;
 
-    const totalMod = skillLevel + linkMod + injuryMod + fatigueMod + modifier;
+    const totalMod = skillLevel + linkMod + effectMod + injuryMod + fatigueMod + modifier;
 
     const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
     const diceResults = roll.dice[0].results.map(r => r.result);
@@ -677,7 +606,7 @@ export class OpposedRollHelper {
    * @returns {Object} Damage calculation result with location modifier applied
    */
   static calculateDamageWithLocation(damage, ap, damageType, targetActor, armorLocation, specificLocation) {
-    const bar = this.getBAR(targetActor, damageType, armorLocation);
+    const bar = targetActor.getBAR(damageType, armorLocation);
     const effectiveArmor = Math.max(0, bar - ap);
     const damageAfterArmor = Math.max(0, damage - effectiveArmor);
 

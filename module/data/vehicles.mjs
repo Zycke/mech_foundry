@@ -8,7 +8,7 @@
 
 const VEH_IMG = 'icons/environment/settlement/wagon-black.webp';
 
-/** Map a printed vehicle class to the item's vehicleType keyword. */
+/** Map a printed vehicle class to the item's vehicleType keyword (the vehicle sheet's options). */
 function typeFor(cls) {
   const c = (cls || '').toLowerCase();
   if (c.includes('hover') || c.includes('wige')) return 'hover';

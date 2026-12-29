@@ -18,9 +18,16 @@ Priority things to test in a real v14 world:
 - [ ] **V2 stub sheets** (Ship, Vehicle) open, render, and save name/image/biography.
 - [ ] **AOE / suppression** Scene Regions port: `canvas.regions.placeRegion`, region
       shapes (circle / line), scatter, token detection, chat output.
-- [ ] **Opposed melee across two clients**: single-responder selection (no duplicate
-      GM prompt), unlinked-token defender uses token actor, Roll survives the socket.
-- [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`.
+- [ ] **Opposed melee across two clients**: the defender's own player is asked (else the GM),
+      an unlinked token uses its own actor, Block / Both Deal Damage shows for everyone.
+- [ ] **Apply Damage** on a card by the target's owner, not the attacker: once only, and shown
+      as applied on every client.
+- [ ] **NPC attacks** from the NPC sheet; **NPC armor BAR** shows `M/B/E/X`; its skill level,
+      ammo / reload, armor, gear and effects controls.
+- [ ] **Token movement**: a waypoint drag, several tokens at once, Alt, and Ctrl+Z each charge or
+      refund the right MP; Q / E turn a selected unit without changing its elevation.
+- [ ] **Next Turn** by a player on the last combatant starts the next phase (GM online).
+- [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
       behaviours, saves its type / level / depth, colours and names the region; the fire dialog
@@ -41,45 +48,10 @@ Priority things to test in a real v14 world:
 - [ ] Character sheet internals: its ~60 jQuery-style handlers still run through
       `_activateSheetListeners` in `_onRender`; converting them to V2 `actions` is optional
       cleanup (works as is).
-- [ ] Move the large **inline-HTML dialogs** (First Aid/Stabilize/Surgery, weapon
+- [ ] Move the large **inline-HTML dialogs** (medical checks, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
-- [ ] Replace `Dialog` (appv1) with `DialogV2`: 17 in the character sheet (First Aid /
-      Stabilize / Surgery, XP, confirmations…) and 1 in `opposed-rolls.mjs` — needed before V1 is
-      removed (~v16); every unit-combat dialog already uses DialogV2.
-
-## 2. Design decisions needed (do NOT auto-fix)
-
-- [x] ~~**Company sheet math (H4/B2)**: unit readiness/health averaging is wrong~~ —
-      obsolete; the personnel-item averaging model was removed in the company overhaul
-      (personnel are now numeric pools, no per-member skill/health averaging).
-- [ ] **Logistics auto-population**: Ship/ground ammo needs and per-chassis spare-parts/
-      maintenance sums should pull from unit sheets' weapon/equipment data once those
-      placeholder unit sheets carry real data models. Currently manual entry.
-- [?] **Token bars (M1)**: `system.json` sets `primaryTokenAttribute: "damage"` /
-      `secondaryTokenAttribute: "fatigue"`, but `company` and the unit actor types
-      (`naval_ship` / `mech` / `ground_vehicle` / `aerospace_fighter` / `battle_armor` /
-      `installation`) lack those fields → empty bars. Decide what (if anything) those
-      bars should show.
-
-## 3. Intentional divergences (leave as-is)
-
-- [x] **Wound system is deliberate homebrew** — confirmed intentional. Do NOT align it
-      to the rulebook's Specific Wound Effects table. (Also noted in CLAUDE.md.)
-
-## 4. Localization (partial)
-
-- [x] Special-roll labels (Fumble/Stunning/Miraculous) + damage-type names.
-- [ ] Full i18n pass: inline chat HTML in `actor.mjs`, all dialog strings, company
-      sheet, wound names/descriptions, `ui.notifications`, effects helper. Large —
-      best paired with the template-extraction / V2 work.
-
-## 5. Cleanups / improvements (from the review; quality, not bugs)
-
-- [ ] **Template partials**: the character Inventory tab repeats ~8 near-identical
-      category tables; the Biography tab repeats the life-stage block 5×.
-- [ ] Consolidate the two item-create paths (`_onItemCreate` vs `_onAddInventoryItem`).
-- [ ] Handlebars helpers: register all logical helpers (`and`/`or`/`not`) or rely on
-      core consistently (currently half-and-half).
+- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet: the skill, attribute,
+      attack, add-wound, XP and add-item dialogs. Needed before V1 is removed (~v16).
 - [ ] `MECHFOUNDRY` config: exposed as `game.mechfoundry.config` but some sheets may
       expect `CONFIG.MECHFOUNDRY`; remove/def dead maps (`targetNumbers`, `weaponTypes`,
       and the cover/size/range modifier maps that are re-declared inline instead).
@@ -121,7 +93,9 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
     - [x] **Skills/Traits editability**: promoted to editable `mech-foundry.skills` /
           `mech-foundry.traits` compendia (seeded from the master lists); the runtime config
           lists are rebuilt FROM the compendia at ready, so GM edits flow to the wizard
-          without breaking dropdowns/tooltips/grant. `game.mechfoundry.reseedReferences()`.
+          without breaking dropdowns/tooltips/grant. `game.mechfoundry.reseedReferences()`. Compendia
+          get only built-in items this world has never been given (`seedCompendia`, world setting
+          `seededEntries`): items a GM deletes or renames stay that way; `reseed…()` restores them.
     - [x] **Starting C-Bills / gear**: Wealth Trait sets `system.cbills` (TP table, default
           1,000); Equipped Trait yields the max equipment rating (D/B/B…) shown in Review and
           the sheet summary. Gear itself is bought via the existing inventory (compatible with
@@ -135,6 +109,23 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
 - [x] **Lump flexible XP**: pools can be `{lump:true, amount}` (distribute a total freely) in
       addition to count-based `{amount,count}`; the wizard renders a distribution UI
       (target + XP-amount rows with a running total) and gates/ validates on full allocation.
+- [x] **Rebuild and checks**: Rebuild reopens the saved choices, keeps XP, C-bills, items and
+      languages gained in play, and warns about modules that no longer exist. Field
+      prerequisites and selection, phenotype, excluded categories and forbidden Traits are errors
+      with the strict setting and warnings without it. Modules state these as data
+      (`grantsFields`, `prerequisites.forbidTraits` / `phenotypes` / `forbidCategories`); fields a
+      world's compendium lacks come from the shipped module (`withSeedDefaults`), and values
+      shipped wrongly are corrected once per version (`correct` in `makeFolderedSeeder`).
+- [ ] Not enforced: requirements given only as prose (Explorer's 150 XP in Connections …),
+      Agitator's +50 per Attribute, Fire Mandrill's −20 to another Attribute.
+- [?] Modules whose XP doesn't match their cost (granted − cost): Word of Blake −10, Covert
+      Operations / Free Worlds League +100, Clan Warrior Washout +60, Scientist Caste Service +75,
+      To Serve and Protect +50, Solaris VII Games +50, Merchant −380. Check against the book.
+- [?] Wizard readings (current behaviour in parentheses): affiliation-specific bans given in notes
+      (*not enforced*); a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
+      cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
+      Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
+      Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
 - [ ] **M8 (data track)** — transcribe the full A Time of War module/affiliation catalogue
       against the schema. **Done so far:** Capellan Confederation (accurate main + all 5
       Commonality sub-affiliations); **all 11 Stage 1 (Early Childhood) and all 12 Stage 2
@@ -151,6 +142,17 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
+- [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
+- [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
+      failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
+- [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
+      (its patch cost) and its own Technician/Mechanical check, never untrained (p. 39), and gives
+      back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values
+      of the p. 41 table.
+- [x] **Decided:** a failed armor repair check wastes the patch.
+- [?] Check against p. 259 (read only as a summary): the
+      penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
+      House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
 - [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
       standard Aerospace Fighter record-sheet heat scale. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):
@@ -292,9 +294,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
       self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
       jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (Artemis IV/V cluster
-      bonus, targeting computers, A-Pods, PPC
-      capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
+- [ ] Importer follow-ups: equipment effects the importer only lists (targeting computers,
+      A-Pods, PPC capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
       tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, DropShips and
       larger craft, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
       VSP, Snub-nose PPC import with 0 damage), one-shot launchers, per-bin ammunition (bins are

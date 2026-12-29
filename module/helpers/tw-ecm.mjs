@@ -114,8 +114,7 @@ export function c3Network(token, { tokens = sceneTokens(), sources = ecmSources(
     && (!master || t === master || !enemyECM(side, centerOf(t), centerOf(master), { sources, pxPerHex }));
   if (!linked(token)) return null;
   const members = all.filter(linked);
-  // Network sizes: a master and 3 slaves (a company with more masters); C3i 6 units.
-  return { role: own.role, name: own.network, members, master: master ?? null, full: own.role === 'c3i' ? members.length > 6 : false };
+  return { role: own.role, name: own.network, members, master: master ?? null };
 }
 
 /**

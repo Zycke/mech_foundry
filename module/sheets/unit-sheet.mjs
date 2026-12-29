@@ -1,9 +1,9 @@
 import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
-import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } from "../helpers/tw-movement.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
-import { EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
+import { EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { torsoTwist } from "../helpers/tw-facing.mjs";
 import { setTorsoTwist, twistText } from "../helpers/tw-facing-ui.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
@@ -15,29 +15,33 @@ import {
   antiMechAttack, attachedSummary, dismountCarrier, dropProneShakeOff, jumpShakeOff, mountCarrier, releaseSwarm, removeSwarmers,
   riderBuildingCheck, swarmAttack, takeOffShakeOff, vehicleShakeOff
 } from "../helpers/tw-antimech.mjs";
+import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
+
+const { DialogV2 } = foundry.applications.api;
+const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
 
 /** Weight classes offered on unit sheets (free-form fallback allowed). */
 const WEIGHT_CLASSES = ['Light', 'Medium', 'Heavy', 'Assault'];
 
-const TYPE_LABELS = {
-  mech: 'Mech',
-  ground_vehicle: 'Ground Vehicle',
-  aerospace_fighter: 'Aerospace Fighter',
-  battle_armor: 'Battle Armor',
-  infantry: 'Conventional Infantry'
-};
+/** Partials every unit sheet's template uses (Foundry loads a part's `templates` before rendering it). */
+const PARTIALS = ['unit-gear', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
+  .map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /**
- * Shared editable sheet for the combat unit actor types (mech, ground vehicle,
- * aerospace fighter, battle armor). Placeholder-level: enough data (weight
- * class / tonnage / armor / a weapons+ammo table) to drive the company MTOE
- * loadout display and the Logistics ammo roll-up. Foundry v14 ApplicationV2.
+ * What the combat unit sheets (mech, ground vehicle, aerospace fighter / small
+ * craft, battle armor, infantry) share: the weapon table, this turn's movement,
+ * swarming / riding infantry, tabs, the linked crew member, repairs. Each type
+ * has its own subclass and template. Foundry v14 ApplicationV2.
  *
  * @extends {MechFoundryActorSheetV2}
  */
 export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
 
   #boundElement = null;
+  #activeTab = null;
+  /** Weapons whose set-up line is open (weapon ids); kept through re-renders. */
+  #openWeapons = new Set();
+  #writes = Promise.resolve();
 
   /** @override */
   static DEFAULT_OPTIONS = {
@@ -45,20 +49,21 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     position: { width: 640, height: 560 }
   };
 
-  /** @override — all four unit types share one template. */
-  static PARTS = {
-    form: {
-      template: "systems/mech-foundry/templates/actor/actor-unit-sheet.hbs",
-      scrollable: [".sheet-body"]
-    }
-  };
+  /** PARTS for a unit sheet's template. */
+  static unitParts(name) {
+    return { form: { template: `systems/mech-foundry/templates/actor/actor-${name}-sheet.hbs`, templates: PARTIALS, scrollable: [".sheet-body"] } };
+  }
+
+  /** Where the linked character is stored (system.crew, or system.pilot on a 'Mech) and the link dialog's title. */
+  static CREW = { path: 'crew', title: 'Link Crew' };
+
+  /** A new weapon's fields. */
+  static NEW_WEAPON = { name: '', location: '', heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 };
 
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     context.isGM = game.user.isGM;
-    context.isBattleArmor = this.actor.type === 'battle_armor';
-    context.typeLabel = TYPE_LABELS[this.actor.type] || 'Unit';
     context.weightClasses = WEIGHT_CLASSES;
     // Per-weapon state: fired this turn (only meaningful during combat), out of
     // ammunition, destroyed (set by crits or the row's toggle).
@@ -71,7 +76,11 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       destroyed: !!w.destroyed,
       fired: fired[w.id] !== undefined,
       outOfAmmo: usesAmmo(w) && !hasAnyAmmo(w),
+      tracksAmmo: usesAmmo(w),
       special: weaponSpecialContext(w, this.actor),
+      notes: weaponNotes(w),
+      open: this.#openWeapons.has(w.id),
+      rangeText: [w.rangeS, w.rangeM, w.rangeL].some(Number) ? `${Number(w.rangeMin) > 0 ? `(${w.rangeMin}) ` : ''}${[w.rangeS, w.rangeM, w.rangeL].map(r => Number(r) || 0).join('/')}` : '—',
       animDelay: w.animationDelay === undefined || w.animationDelay === '' ? 50 : w.animationDelay,
       animDuration: Number(w.animationDuration) || 0,
       animShots: Number(w.animationShots) > 0 ? Number(w.animationShots) : -1,
@@ -115,6 +124,19 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       this._activateUnitListeners($(this.element));
       this.#boundElement = this.element;
     }
+    this._applyActiveTab();
+  }
+
+  /** Show the active tab (sheets without tabs: nothing to do). */
+  _applyActiveTab() {
+    const navs = this.element.querySelectorAll(".sheet-tabs .item[data-tab]");
+    const bodies = this.element.querySelectorAll(".sheet-body .tab[data-tab]");
+    if (!navs.length || !bodies.length) return;
+    if (!this.#activeTab || ![...bodies].some(b => b.dataset.tab === this.#activeTab)) {
+      this.#activeTab = bodies[0].dataset.tab;
+    }
+    for (const n of navs) n.classList.toggle("active", n.dataset.tab === this.#activeTab);
+    for (const b of bodies) b.classList.toggle("active", b.dataset.tab === this.#activeTab);
   }
 
   /** `<details data-keep="…">` blocks the user opened stay open through re-renders. */
@@ -135,7 +157,18 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   }
 
   _activateUnitListeners(html) {
+    html.on('click', '.sheet-tabs .item[data-tab]', (ev) => {
+      ev.preventDefault();
+      this.#activeTab = ev.currentTarget.dataset.tab;
+      this._applyActiveTab();
+    });
+    html.on('click', '.weapon-more', this._onToggleWeaponMore.bind(this));
     if (!this.isEditable) return;
+    html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
+    html.on('click', '.repair-unit', this._onRepair.bind(this));
+    html.on('click', '.pilot-link, .crew-link', this._onCrewLink.bind(this));
+    html.on('click', '.pilot-unlink, .crew-unlink', this._onCrewUnlink.bind(this));
+    html.on('click', '.pilot-open, .crew-open', this._onCrewOpen.bind(this));
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
     html.on('click', '.duplicate-weapon', this._onDuplicateWeapon.bind(this));
@@ -154,7 +187,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('change', '.weapon-flag', this._onWeaponFlagChange.bind(this));
     html.on('change', '.aero-evading', (ev) => setAeroTurn(this.actor, { evading: ev.currentTarget.checked }));
     html.on('click', '.physical-attack', (ev) => { ev.preventDefault(); physicalAttack(this.actor); });
-    html.on('click', '.fire-weapons', (ev) => { ev.preventDefault(); fireWeapons(this.actor); });
+    html.on('click', '.fire-weapons', async (ev) => { ev.preventDefault(); await this.#writes; fireWeapons(this.actor); });
     html.on('click', '.skid-check', (ev) => { ev.preventDefault(); skidCheck(this.actor); });
     html.on('click', '.sideslip-check', (ev) => { ev.preventDefault(); sideslipCheck(this.actor); });
     html.on('click', '.vehicle-crash', (ev) => { ev.preventDefault(); vehicleCrash(this.actor); });
@@ -220,17 +253,53 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     });
   }
 
-  async _updateWeapons(mutator) {
-    const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
-    if (mutator(weapons) === false) return;
-    await this.actor.update({ 'system.weapons': weapons });
+  /**
+   * Run a read-change-write of a whole array or object after the ones already
+   * under way, so each starts from the last one's result: a field left by
+   * clicking a button is still being saved when the button's handler runs.
+   */
+  _queueWrite(write) {
+    const done = this.#writes.then(write);
+    this.#writes = done.catch(() => {});
+    return done;
   }
 
+  /** Change the weapons in place with `mutator` (return false to skip) and save them. */
+  _updateWeapons(mutator) {
+    return this._queueWrite(async () => {
+      const weapons = foundry.utils.deepClone(this.actor.system.weapons || []);
+      if (mutator(weapons) === false) return;
+      await this.actor.update({ 'system.weapons': weapons });
+    });
+  }
+
+  /** Open the GATOR to-hit dialog for the clicked weapon. */
+  async _onWeaponAttack(event) {
+    event.preventDefault();
+    const id = event.currentTarget.dataset.weaponId;
+    await this.#writes; // the field the player just left
+    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
+    if (weapon) await weaponAttack(this.actor, weapon);
+  }
+
+  /** Open or close a weapon's set-up line. */
+  _onToggleWeaponMore(event) {
+    event.preventDefault();
+    const button = event.currentTarget, id = button.dataset.weaponId;
+    const open = !this.#openWeapons.has(id);
+    if (open) this.#openWeapons.add(id);
+    else this.#openWeapons.delete(id);
+    button.setAttribute('aria-expanded', String(open));
+    const line = button.closest('tr')?.nextElementSibling;
+    if (line) line.hidden = !open;
+  }
+
+  /** Add a weapon, with its set-up line open. */
   async _onAddWeapon(event) {
     event.preventDefault();
-    await this._updateWeapons(w => {
-      w.push({ id: foundry.utils.randomID(), name: '', ammoType: '', shotsPerTon: 0 });
-    });
+    const id = foundry.utils.randomID();
+    this.#openWeapons.add(id);
+    await this._updateWeapons(w => { w.push({ id, ...this.constructor.NEW_WEAPON }); });
   }
 
   async _onRemoveWeapon(event) {
@@ -243,12 +312,12 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   }
 
   /** Weapon fields stored as non-negative integers (all others are strings). */
-  static NUMERIC_WEAPON_FIELDS = ['shotsPerTon', 'heat', 'ammo', 'animationDelay', 'animationDuration'];
+  static NUMERIC_WEAPON_FIELDS = ['heat', 'damage', 'clusterSize', 'rangeMin', 'rangeS', 'rangeM', 'rangeL', 'rangeE', 'ammo', 'shotsPerTon', 'animationDelay', 'animationDuration'];
 
   async _onWeaponFieldChange(event) {
     const { weaponId, field } = event.currentTarget.dataset;
     const raw = event.currentTarget.value;
-    const numeric = this.constructor.NUMERIC_WEAPON_FIELDS.includes(field);
+    const numeric = MechFoundryUnitSheet.NUMERIC_WEAPON_FIELDS.includes(field);
     await this._updateWeapons(w => {
       const wpn = w.find(x => x.id === weaponId);
       if (!wpn) return false;
@@ -260,6 +329,76 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       else if (field === 'clusterAmmo' || Object.values(MUNITIONS).some(m => m.field === field)) wpn[field] = String(raw).trim() === '' ? '' : Math.max(0, parseInt(raw) || 0);
       else wpn[field] = numeric ? Math.max(0, parseInt(raw) || 0) : raw;
     });
+  }
+
+  /* -------------------------------------------- */
+  /*  Crew and repairs                             */
+  /* -------------------------------------------- */
+
+  /** Link the unit's pilot / crew to a world character or NPC. */
+  async _onCrewLink(event) {
+    event.preventDefault();
+    const { path, title } = this.constructor.CREW;
+    const candidates = game.actors.filter(a => ['character', 'npc'].includes(a.type));
+    if (!candidates.length) { ui.notifications.warn("No character or NPC actors exist to link."); return; }
+    const options = candidates.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+    const result = await DialogV2.wait({
+      window: { title, icon: "fa-solid fa-user-plus" },
+      content: `<div class="form-group"><label>Actor</label><select name="actorId">${options}</select></div>`,
+      buttons: [
+        { action: "link", label: "Link", icon: "fa-solid fa-link", default: true, callback: (ev, button) => button.form.elements.actorId.value },
+        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
+      ],
+      rejectClose: false
+    });
+    if (!result || result === "cancel") return;
+    const actor = game.actors.get(result);
+    if (!actor) return;
+    const update = { [`system.${path}.actorId`]: actor.id };
+    if (!this.actor.system[path]?.name) update[`system.${path}.name`] = actor.name;
+    await this.actor.update(update);
+  }
+
+  async _onCrewUnlink(event) {
+    event.preventDefault();
+    await this.actor.update({ [`system.${this.constructor.CREW.path}.actorId`]: '' });
+  }
+
+  _onCrewOpen(event) {
+    event.preventDefault();
+    const actor = game.actors.get(this.actor.system[this.constructor.CREW.path]?.actorId);
+    if (actor) actor.sheet.render(true);
+    else ui.notifications.warn("The linked character was not found.");
+  }
+
+  /** Repair dialog: pick which damaged parts to put right (tw-repair.mjs). */
+  async _onRepair(event) {
+    event.preventDefault();
+    const options = repairOptions(this.actor);
+    if (!options.length) { ui.notifications.info(`${this.actor.name} has no damage to repair.`); return; }
+    const mech = this.actor.type === 'mech';
+    const sinks = mech ? repairedSinks(this.actor, options.map(o => o.key)) : 0;
+    const result = await DialogV2.wait({
+      window: { title: `Repair Damage — ${this.actor.name}`, icon: "fa-solid fa-screwdriver-wrench" },
+      content: `<div class="tw-attack-dialog">
+        <p>Everything ticked goes back to undamaged. Ammunition isn't reloaded${mech ? " and the pilot isn't healed" : ''}.</p>
+        ${options.map(o => `<div class="form-group"><label>${esc(o.label)}</label><input type="checkbox" name="part" value="${o.key}" checked /></div>`).join('')}
+        ${mech ? `<div class="form-group"><label>Heat sinks afterwards</label><input type="number" name="heatSinks" value="${sinks}" min="0" /></div>` : ''}
+      </div>`,
+      buttons: [
+        {
+          action: "repair", label: "Repair", icon: "fa-solid fa-screwdriver-wrench", default: true,
+          callback: (ev, button) => ({
+            parts: [...button.form.querySelectorAll('input[name="part"]:checked')].map(i => i.value),
+            heatSinks: button.form.elements.heatSinks?.value
+          })
+        },
+        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
+      ],
+      rejectClose: false
+    });
+    if (!result?.parts?.length) return;
+    await this._queueWrite(() => this.actor.update(repairUpdate(this.actor, result.parts, { heatSinks: result.heatSinks })));
   }
 }
 
@@ -279,7 +418,20 @@ export function registerToHitRefresh() {
   Hooks.on("updateActor", () => { if (game.user.targets?.size) refresh(); });
 }
 
-/** Sheet data for a weapon's Special cell (see tw-weapons.mjs). */
+/** Short notes under a weapon's name: its fire control and special rounds carried. */
+function weaponNotes(w) {
+  const control = { artemis4: 'Artemis IV', artemis5: 'Artemis V', narc: 'Narc-capable' }[guidable(w) ? w.guidance : ''];
+  const notes = control ? [{ text: control, title: 'Fire control' }] : [];
+  if (!usesAmmo(w)) return notes;
+  if (weaponKind(w) === 'lbx' && String(w.clusterAmmo ?? '').trim() !== '') notes.push({ text: `${w.clusterAmmo} cluster`, title: 'LB-X cluster rounds left' });
+  for (const k of munitionKeys(w)) {
+    const left = munitionShots(w, k);
+    if (left !== null) notes.push({ text: `${left} ${MUNITIONS[k].label.toLowerCase()}`, title: `${MUNITIONS[k].label} rounds left` });
+  }
+  return notes;
+}
+
+/** Sheet data for a weapon's details line (see tw-weapons.mjs). */
 function weaponSpecialContext(w, actor) {
   const kind = weaponKind(w);
   const auto = weaponOwnToHit({ ...w, toHit: undefined }, actor);

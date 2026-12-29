@@ -9,6 +9,10 @@
  * Scope is deliberately narrow — the GM client re-validates every request:
  *  - `update`: only combat-unit damage fields, or `system.unconscious: true`
  *    on a character / NPC.
+ *  - `medical`: healing a character / NPC (First Aid, Stabilize, Surgery).
+ *  - `cardState`: which buttons of a personal combat card were used.
+ *  - `cbills`, `ledgerDelete`, `cargoTransfer`: money and cargo, one at a time
+ *    (shared-writes.mjs, which checks the sender owns the actors).
  *  - other ops (e.g. `crewDamage`) are registered by the modules that own them
  *    and must validate their own payloads.
  * A world setting ("gmDamageRelay") lets the GM disable the relay entirely.
@@ -42,7 +46,7 @@ const UPDATE_WHITELIST = {
   npc: ['system.unconscious']
 };
 
-const handlers = { update: handleUpdate };
+const handlers = { update: handleUpdate, medical: handleMedical, cardState: handleCardState };
 const pending = new Map();
 
 /** Register a GM-side handler for a relay op. The handler must validate its payload. */
@@ -137,8 +141,12 @@ export function initGMRelay() {
   game.socket.on(SOCKET, onMessage);
 }
 
-/** Exposed for tests; the socket listener. */
-export async function onMessage(data) {
+/**
+ * The socket listener (exported for tests). `senderId` is who really sent the
+ * message, where Foundry says so: a request claiming to be from someone else is dropped.
+ */
+export async function onMessage(data, senderId) {
+  if (typeof senderId === "string" && data?.eventType === REQUEST && data.userId !== senderId) return;
   if (data?.eventType === RESULT) {
     if (data.userId !== game.user.id) return;
     const done = pending.get(data.requestId);
@@ -162,6 +170,64 @@ export async function onMessage(data) {
   game.socket.emit(SOCKET, { eventType: RESULT, requestId: data.requestId, userId: data.userId, ok, error });
 }
 
+/** What medical care may do to a patient: { field: (value, current) => allowed }. Healing only. */
+const MEDICAL_FIELDS = {
+  'system.damage.value': (v, now) => Number.isInteger(v) && v >= 0 && v <= now,
+  'system.fatigue.value': (v, now) => Number.isInteger(v) && v >= 0 && v <= now,
+  'system.firstAidUsedThisCombat': (v) => v === true,
+  'system.bleeding': (v) => v === false,
+  'system.dying': (v) => v === false,
+  'system.unconscious': (v) => v === false,
+  'system.criticallyInjured': (v) => v === false,
+  'system.stabilized': (v) => typeof v === "boolean",
+  // The patient's own wounds, less one or less severe.
+  'system.wounds': (v, now) => {
+    const left = [...(now || [])];
+    return Array.isArray(v) && v.every(w => {
+      const i = left.findIndex(x => x.type === w?.type && Object.keys(w).every(k => k === "severity" || k in x) && Number(w.severity ?? 5) <= Number(x.severity ?? 5));
+      return i >= 0 && left.splice(i, 1).length > 0;
+    });
+  }
+};
+
+/** Update a patient with the result of medical care: directly when this user may, otherwise through the GM. */
+export async function writePatient(patient, data) {
+  if (!patient) return false;
+  if (patient.isOwner || game.user.isGM) { await patient.update(data); return true; }
+  return relayRequest('medical', { uuid: patient.uuid, data });
+}
+
+async function handleMedical(payload) {
+  const doc = await fromUuid(payload?.uuid);
+  if (doc?.documentName !== "Actor" || !["character", "npc"].includes(doc.type)) throw new Error("Patient is not a character");
+  const entries = Object.entries(payload?.data ?? {});
+  if (!entries.length) throw new Error("Empty update");
+  const bad = entries.filter(([k, v]) => !(Object.hasOwn(MEDICAL_FIELDS, k) && MEDICAL_FIELDS[k](v, foundry.utils.getProperty(doc, k)))).map(([k]) => k);
+  if (bad.length) throw new Error(`Not a healing change: ${bad.join(", ")}`);
+  await doc.update(payload.data);
+  return true;
+}
+
+/** What a personal combat card may remember: which Apply Damage buttons were used, and the defender's choice. */
+const CARD_STATE = {
+  damageApplied: (v) => !!v && typeof v === "object" && Object.entries(v).every(([k, x]) => /^\d+$/.test(k) && x === true),
+  defenderChoice: (v) => v === "block" || v === "mutual"
+};
+
+/** Record state on a personal combat card for everyone to see. Only its author and GMs may write it, so others ask the GM. */
+export async function setCardState(message, key, value) {
+  if (message.isOwner || game.user.isGM) { await message.update({ [`flags.mech-foundry.${key}`]: value }); return true; }
+  return relayRequest('cardState', { id: message.id, key, value });
+}
+
+async function handleCardState({ id, key, value } = {}) {
+  const message = game.messages.get(id);
+  if (!message) throw new Error("No such message");
+  if (!Object.hasOwn(CARD_STATE, key) || !CARD_STATE[key](value)) throw new Error(`Not a card state: ${key}`);
+  await message.update({ [`flags.mech-foundry.${key}`]: value });
+  return true;
+}
+
 /** Map terrain: damage to a building region (its CF lost) and its collapse into rubble. */
 const BUILDING_FIELDS = ['system.damage', 'system.terrain'];
 
@@ -183,8 +249,43 @@ async function handleUpdate(payload) {
   return true;
 }
 
+/** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
+const CARD_FIELDS = new Set(['armor', 'structure', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+  'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation']);
+
+/**
+ * May a GM's click on a chat card write this? The changes come from the
+ * message's flags, and any player can create a message with any flags, so they
+ * get checked like a relayed request: combat fields of a unit, `unconscious` on
+ * a character / NPC, or a terrain building's damage. Returns why not, or ''.
+ */
+export function cardWriteBlock(doc, data) {
+  const keys = data && typeof data === "object" ? Object.keys(data) : [];
+  if (!keys.length) return "empty update";
+  if (doc?.documentName === "RegionBehavior") {
+    try { checkBuildingUpdate(doc, data); return ''; } catch (e) { return e.message; }
+  }
+  if (doc?.documentName !== "Actor") return "not a combat unit";
+  if (["character", "npc"].includes(doc.type)) {
+    return keys.length === 1 && typeof data["system.unconscious"] === "boolean" ? '' : `field(s) not allowed on a character: ${keys.join(", ")}`;
+  }
+  if (!UPDATE_WHITELIST[doc.type]) return `actor type "${doc.type}" is not a combat unit`;
+  const bad = keys.filter(k => {
+    const m = /^(?:system\.(\w+)|flags\.mech-foundry\.\w+)(?:\.\w+)*$/.exec(k);
+    return !m || (m[1] !== undefined && !CARD_FIELDS.has(m[1]));
+  });
+  return bad.length ? `field(s) not allowed: ${bad.join(", ")}` : '';
+}
+
 /** A relayed write to a building: only its damage (0 … CF) and collapsing it to rubble / restoring it. */
 async function handleBuildingUpdate(doc, data) {
+  checkBuildingUpdate(doc, data);
+  await doc.update(data);
+  return true;
+}
+
+/** Throws unless `data` is a legal building write (see handleBuildingUpdate). */
+function checkBuildingUpdate(doc, data) {
   if (doc.type !== "mech-foundry.terrain") throw new Error("Only Mech Foundry terrain behaviours are relay-writable");
   const keys = data && typeof data === "object" ? Object.keys(data) : [];
   if (!keys.length) throw new Error("Empty update");
@@ -197,6 +298,4 @@ async function handleBuildingUpdate(doc, data) {
     if (!Number.isInteger(d) || d < 0 || d > Number(doc.system?.cf ?? 0)) throw new Error("Building damage out of range");
   }
   if ("system.terrain" in data && !["rubble", "building"].includes(data["system.terrain"])) throw new Error("A building can only collapse to rubble");
-  await doc.update(data);
-  return true;
 }

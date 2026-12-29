@@ -1,11 +1,13 @@
 import { OpposedRollHelper } from '../helpers/opposed-rolls.mjs';
 import { SocketHandler, SOCKET_EVENTS } from '../helpers/socket-handler.mjs';
-import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
+import { DiceMechanics, postRoll } from '../helpers/dice-mechanics.mjs';
 import { ItemEffectsHelper } from '../helpers/effects-helper.mjs';
 import { AOEHelper } from '../helpers/aoe-helper.mjs';
 import { AnimationHelper } from '../helpers/animation-helper.mjs';
 import * as XP from '../helpers/xp-math.mjs';
 import { baTroopers } from '../helpers/tw-infantry.mjs';
+import { writePatient } from '../helpers/gm-relay.mjs';
+import { ATTRIBUTE_KEYS } from '../helpers/character-builder.mjs';
 
 /**
  * Extend the base Actor document for Mech Foundry system
@@ -21,7 +23,15 @@ export class MechFoundryActor extends Actor {
 
   /** @override */
   prepareBaseData() {
-    // Data modifications in this step occur before processing embedded documents or derived data
+    // Every character / NPC has all eight attributes, whatever its stored data
+    // holds: actors made before template.json nested them under `attributes`
+    // have none, and derived data and rolls read them unconditionally.
+    if (["character", "npc"].includes(this.type)) {
+      const attributes = this.system.attributes ??= {};
+      for (const key of ATTRIBUTE_KEYS) {
+        attributes[key] = { value: 5, xp: 0, modifier: 0, ...(attributes[key] ?? {}) };
+      }
+    }
   }
 
   /** @override */
@@ -130,6 +140,10 @@ export class MechFoundryActor extends Actor {
         "prototypeToken.displayBars": CONST.TOKEN_DISPLAY_MODES.OWNER_HOVER
       });
     }
+    // A player character's token is the character: damage on either shows on both.
+    if (this.type === "character" && foundry.utils.getProperty(data, "prototypeToken.actorLink") === undefined) {
+      this.updateSource({ "prototypeToken.actorLink": true });
+    }
     // Infantry: one bar of active troopers.
     if (["battle_armor", "infantry"].includes(this.type) && !hasBars) {
       this.updateSource({
@@ -144,7 +158,7 @@ export class MechFoundryActor extends Actor {
    * @param {Object} systemData
    */
   _calculateAttributeTotals(systemData) {
-    for (let [key, attr] of Object.entries(systemData.attributes || {})) {
+    for (const attr of Object.values(systemData.attributes || {})) {
       const baseValue = attr.value || 0;
       const modifier = attr.modifier || 0;
       // Total is base + modifier. A Time of War attributes normally run 1-8,
@@ -161,7 +175,7 @@ export class MechFoundryActor extends Actor {
    * @param {Object} systemData
    */
   _calculateLinkModifiers(systemData) {
-    for (let [key, attr] of Object.entries(systemData.attributes || {})) {
+    for (const attr of Object.values(systemData.attributes || {})) {
       attr.linkMod = MechFoundryActor.getLinkModifier(attr.total);
     }
   }
@@ -200,10 +214,10 @@ export class MechFoundryActor extends Actor {
    */
   _calculateDerivedStats(systemData) {
     // Use total (base + modifier) for derived stats
-    const str = systemData.attributes.str?.total || 5;
-    const bod = systemData.attributes.bod?.total || 5;
-    const rfl = systemData.attributes.rfl?.total || 5;
-    const wil = systemData.attributes.wil?.total || 5;
+    const str = systemData.attributes.str?.total ?? 5;
+    const bod = systemData.attributes.bod?.total ?? 5;
+    const rfl = systemData.attributes.rfl?.total ?? 5;
+    const wil = systemData.attributes.wil?.total ?? 5;
 
     // Calculate wound effects FIRST before other derived stats
     const woundEffects = this._calculateWoundEffects(systemData);
@@ -336,8 +350,8 @@ export class MechFoundryActor extends Actor {
     const criticalThreshold = Math.ceil(systemData.damageCapacity * 0.75);
     systemData.criticalThreshold = criticalThreshold;
 
-    // Auto-set dying if damage exceeds effective capacity (can only be removed by stabilization)
-    if (systemData.damageCapacity > 0 && (systemData.damage?.value || 0) > systemData.damageCapacity) {
+    // Dying while damage exceeds effective capacity, until stabilized
+    if (!systemData.stabilized && systemData.damageCapacity > 0 && (systemData.damage?.value || 0) > systemData.damageCapacity) {
       systemData.dying = true;
     }
 
@@ -415,9 +429,9 @@ export class MechFoundryActor extends Actor {
       // Skip vehicles - they carry you, not the other way around
       if (item.type === 'vehicle') continue;
 
-      // Add item mass
-      const mass = parseFloat(item.system.mass) || 0;
-      totalWeight += mass;
+      // Field gear is listed with the mass of one and a quantity.
+      const count = item.type === 'supplies' ? Number(item.system.quantity ?? 1) || 0 : 1;
+      totalWeight += (parseFloat(item.system.mass) || 0) * count;
     }
 
     return totalWeight;
@@ -713,42 +727,10 @@ export class MechFoundryActor extends Actor {
     const skillData = skill.system;
     const targetNumber = skillData.targetNumber || 7;
 
-    // Skill level from XP (single source of truth, Standard rate p.60)
-    const skillLevel = MechFoundryActor.getSkillLevelFromXP(skillData.xp);
-
-    // Track linked attribute modifiers separately
-    let linkMod = 0;
-    if (skillData.linkedAttribute1) {
-      const attr1 = this.system.attributes[skillData.linkedAttribute1];
-      if (attr1) linkMod += attr1.linkMod || 0;
-    }
-    if (skillData.linkedAttribute2) {
-      const attr2 = this.system.attributes[skillData.linkedAttribute2];
-      if (attr2) linkMod += attr2.linkMod || 0;
-    }
-
-    // Get injury and fatigue modifiers
+    const { level: skillLevel, linkMod, effectMod } = this.getSkillModifiers(skill);
     const injuryMod = this.system.injuryModifier || 0;
     const fatigueMod = this.system.fatigueModifier || 0;
     const inputMod = options.modifier || 0;
-
-    // Get active effect skill modifiers
-    const activeSkillMods = this.system.activeSkillModifiers || {};
-    const skillModData = activeSkillMods[skill.name.toLowerCase()];
-    let effectMod = 0;
-    if (skillModData) {
-      // Apply additive modifiers
-      effectMod = skillModData.additive || 0;
-      // Apply multiplicative modifiers to skill level (if any)
-      if (skillModData.multiplicative && skillModData.multiplicative.length > 0) {
-        let modifiedSkillLevel = skillLevel;
-        for (const multiplier of skillModData.multiplicative) {
-          modifiedSkillLevel *= multiplier;
-        }
-        // Adjust effectMod to account for the skill level change
-        effectMod += Math.round(modifiedSkillLevel) - skillLevel;
-      }
-    }
 
     // Calculate total modifier
     const totalMod = skillLevel + linkMod + injuryMod + fatigueMod + inputMod + effectMod;
@@ -784,6 +766,7 @@ export class MechFoundryActor extends Actor {
         inputMod: inputMod,
         injuryMod: injuryMod,
         fatigueMod: fatigueMod,
+        effectMod,
         // Special roll info
         specialRoll: specialRoll
       }
@@ -796,8 +779,98 @@ export class MechFoundryActor extends Actor {
       rolls: [roll]
     };
 
-    ChatMessage.create(messageData);
+    postRoll(messageData);
     return { roll, success, marginOfSuccess, specialRoll };
+  }
+
+  /** Does a BD Factor include a letter? Factors may combine several ("BCS" = Burst + Continuous + Splash). */
+  static hasFactor(code, letter) {
+    return String(code || '').toUpperCase().includes(letter);
+  }
+
+  /** Personal combat resolves against characters and NPCs; other actors (units, companies) have no such damage. */
+  static isPersonalTarget(actor) {
+    return ['character', 'npc'].includes(actor?.type);
+  }
+
+  /**
+   * A skill's modifiers, the same for every roll that uses it.
+   * @param {Item|null} skill The skill item (null = untrained, no skill)
+   * @returns {{level: number, linkMod: number, effectMod: number}} effectMod: active effects and equipped items
+   */
+  getSkillModifiers(skill) {
+    if (!skill) return { level: 0, linkMod: 0, effectMod: 0 };
+    // Skill level from XP (single source of truth, Standard rate p.60)
+    const level = MechFoundryActor.getSkillLevelFromXP(skill.system.xp);
+    let linkMod = 0;
+    for (const key of [skill.system.linkedAttribute1, skill.system.linkedAttribute2]) {
+      if (key) linkMod += this.system.attributes[key]?.linkMod || 0;
+    }
+    const active = this.system.activeSkillModifiers?.[skill.name.toLowerCase()];
+    let effectMod = active?.additive || 0;
+    // Multipliers apply to the skill level.
+    if (active?.multiplicative?.length) effectMod += Math.round(active.multiplicative.reduce((lvl, m) => lvl * m, level)) - level;
+    effectMod += ItemEffectsHelper.getSkillModifier(this, skill.name).totalBonus;
+    return { level, linkMod, effectMod };
+  }
+
+  /**
+   * To-hit modifiers from the target and the attack options, shared by normal
+   * and opposed attacks.
+   */
+  _targetModifiers(targetActor, isMelee, { aimedShot = false, aimedLocation = null, ignoreCover = false, friendlyInLoF = false } = {}) {
+    const sys = MechFoundryActor.isPersonalTarget(targetActor) ? targetActor.system : null;
+    const cover = { none: 0, light: -1, moderate: -2, heavy: -3, full: -4 };
+    const aimed = { chest: -2, arm: -3, leg: -3, abdomen: -3, head: -5, hand: -5, foot: -5 };
+    const size = { monstrous: 5, veryLarge: 3, large: 1, medium: 0, small: -1, verySmall: -2, extremelySmall: -3, tiny: -4 };
+    return {
+      coverMod: sys && !isMelee && !ignoreCover ? cover[sys.cover] || 0 : 0,
+      proneMod: sys?.prone ? (isMelee ? 2 : -1) : 0,
+      sizeMod: size[sys?.personalData?.size] ?? 0,
+      friendlyInLoFMod: !isMelee && friendlyInLoF ? -1 : 0,
+      aimedShotMod: aimedShot && aimedLocation ? aimed[aimedLocation] || 0 : 0
+    };
+  }
+
+  /**
+   * Check that a weapon can fire `shots` times. Returns null (after telling the
+   * user) when it can't, else an object whose `spend()` uses up the ammunition.
+   * A weapon with no ammunition family (bows, C8, a Tranq Gun …) is
+   * self-contained: it uses its own magazine count and needs nothing loaded.
+   */
+  _ammoFor(weapon, shots = 1) {
+    const sys = weapon.system;
+    const loaded = sys.loadedAmmo ? this.items.get(sys.loadedAmmo) : null;
+    const magazine = sys.ammo?.max > 0;
+    if (!loaded && sys.ammoType && (magazine || sys.pps > 0)) {
+      ui.notifications.warn(`${weapon.name} has no ammo loaded!`);
+      return null;
+    }
+    if (loaded?.system.ammoCategory === 'energy') {
+      // Energy weapons consume PPS from the power pack
+      const needed = (sys.pps || 1) * shots;
+      const available = loaded.system.quantity.value;
+      if (available < needed) {
+        ui.notifications.error(`Not enough power! Need ${needed} PP, have ${available} PP.`);
+        return null;
+      }
+      return { loaded, spend: () => loaded.update({ 'system.quantity.value': Math.max(0, available - needed) }) };
+    }
+    if (!magazine) return { loaded, spend: async () => {} };
+    const available = sys.ammo.value || 0;
+    if (available < shots) {
+      ui.notifications.error(`Not enough ammunition! Need ${shots}, have ${available}.`);
+      return null;
+    }
+    return {
+      loaded,
+      spend: async () => {
+        const left = Math.max(0, available - shots);
+        await weapon.update({ 'system.ammo.value': left });
+        // The loaded ammo item mirrors the magazine.
+        if (loaded) await loaded.update({ 'system.quantity.value': left });
+      }
+    };
   }
 
   /**
@@ -809,212 +882,96 @@ export class MechFoundryActor extends Actor {
     const weapon = this.items.get(weaponId);
     if (!weapon || weapon.type !== 'weapon') return;
 
+    const { hasFactor } = MechFoundryActor;
     const weaponData = weapon.system;
+    const weaponType = weaponData.weaponType || 'smallarms';
+    const isMelee = weaponType === 'melee';
 
-    // Check for loaded ammo (required for ranged weapons with ammo capacity)
-    const loadedAmmoId = weaponData.loadedAmmo;
-    const loadedAmmo = loadedAmmoId ? this.items.get(loadedAmmoId) : null;
-    const ammoCategory = loadedAmmo?.system?.ammoCategory || null;
-    const isEnergyWeapon = ammoCategory === 'energy';
-
-    // For weapons that require ammo, ensure ammo is loaded
-    if (weaponData.ammo?.max > 0 || weaponData.pps > 0) {
-      if (!loadedAmmo) {
-        ui.notifications.warn(`${weapon.name} has no ammo loaded!`);
-        return;
-      }
-    }
-
-    // Get effective weapon stats (may be modified by ammo)
-    const effectiveStats = this.getWeaponEffectiveStats(weaponId);
-
-    // A weapon's BD Factor may combine several letters (e.g. "BCS" = Burst +
-    // Continuous + Splash on support weapons), so test membership, not equality.
-    const hasFactor = (code, letter) => String(code || '').toUpperCase().includes(letter);
+    // The weapon as loaded: ordnance launchers get their damage and factors from the munition.
+    const stats = this.getWeaponEffectiveStats(weaponId);
 
     // AOE weapons use the dedicated AOE attack flow
-    if (hasFactor(weaponData.bdFactor, 'A')) {
-      return AOEHelper.initiateAOEAttack(this, weapon, options);
+    if (hasFactor(stats.bdFactor, 'A')) {
+      const ammo = this._ammoFor(weapon);
+      if (!ammo) return;
+      return AOEHelper.initiateAOEAttack(this, weapon, { ...options, stats, ammo });
     }
 
     // Suppression fire: delegate to template placement if targets not yet detected
-    const firingModeCheck = options.firingMode || 'single';
-    if (firingModeCheck === 'suppression' && !options.suppressionTargets) {
+    const hasBurstFire = hasFactor(stats.bdFactor, 'B');
+    const firingMode = hasBurstFire ? options.firingMode || 'single' : 'single';
+    if (firingMode === 'suppression' && !options.suppressionTargets) {
       return AOEHelper.initiateSuppressionFire(this, weapon, options);
     }
 
-    const hasBurstFire = hasFactor(weaponData.bdFactor, 'B');
-    const recoil = weaponData.recoil || 0;
+    // Recoil is a penalty; the compendium lists it as a negative number, older weapons as a positive one.
+    const recoil = Math.abs(Number(weaponData.recoil) || 0);
     const burstRating = weaponData.burstRating || 0;
-    const currentAmmo = weaponData.ammo?.value || 0;
-    const firingMode = options.firingMode || 'single';
-    const weaponType = weaponData.weaponType || 'smallarms';
 
     // Track modifiers separately for display
     let recoilMod = 0;
     let firingModeMod = 0;
-    let splashMod = 0;
-    let coverMod = 0;
-    let friendlyInLoFMod = 0;
-    let aimedShotMod = 0;
-    let proneMod = 0;
-    let sizeMod = 0;
     let rangeMod = 0;
     let rangeCategory = null;
     let measuredDistance = null;
+    // Splash weapons get +2 to ranged attack rolls
+    const splashMod = !isMelee && hasFactor(stats.bdFactor, 'S') ? 2 : 0;
     const inputMod = options.modifier || 0;
     const injuryMod = this.system.injuryModifier || 0;
     const fatigueMod = this.system.fatigueModifier || 0;
 
-    // Aimed shot options
-    const aimedShot = options.aimedShot || false;
-    const aimedLocation = options.aimedLocation || null;
-    const ignoreCover = options.ignoreCover || false;
-    const friendlyInLoF = options.friendlyInLoF || false;
+    const { aimedShot = false, aimedLocation = null, ignoreCover = false, friendlyInLoF = false } = options;
+    const isSuppression = firingMode === 'suppression';
+    // The tokens attacked: everyone in the suppressed area, else the one targeted.
+    const targetTokens = isSuppression ? options.suppressionTargets.map(t => t.token) : [options.target ?? null];
+    const isSubduing = weaponData.subduing || hasFactor(stats.bdFactor, 'D');
+    const isBurst = firingMode === 'burst' || firingMode === 'controlled';
 
     // Determine attack type
     let attackType = 'Standard Ranged';
-    const isMelee = weaponType === 'melee';
-
-    if (isMelee) {
-      attackType = 'Standard Melee';
-    } else if (firingMode === 'burst' && hasBurstFire) {
-      attackType = 'Burst Fire';
-    } else if (firingMode === 'controlled' && hasBurstFire) {
-      attackType = 'Controlled Burst';
-    } else if (firingMode === 'suppression' && hasBurstFire) {
-      attackType = 'Suppression Fire';
-    }
-
-    // Check BD Factor for special attack types
-    if (hasFactor(weaponData.bdFactor, 'A')) {
-      attackType = 'Area Effect';
-    } else if (hasFactor(weaponData.bdFactor, 'S')) {
-      attackType = 'Splash Fire';
-      // Splash weapons get +2 to ranged attack rolls
-      splashMod = 2;
-    } else if (hasFactor(weaponData.bdFactor, 'D') || weaponData.subduing) {
-      attackType = 'Subduing';
-    }
-
+    if (isMelee) attackType = 'Standard Melee';
+    else if (firingMode === 'burst') attackType = 'Burst Fire';
+    else if (firingMode === 'controlled') attackType = 'Controlled Burst';
+    else if (isSuppression) attackType = 'Suppression Fire';
+    else if (splashMod) attackType = 'Splash Fire';
+    if (isSubduing) attackType = attackType.startsWith('Standard') ? 'Subduing' : `${attackType} (Subduing)`;
     // Override with explicit attack type if provided
-    if (options.attackType) {
-      attackType = options.attackType;
-    }
+    if (options.attackType) attackType = options.attackType;
 
     // Calculate ammo consumption
     let ammoUsed = 1;
-    let numAttacks = 1;
-
-    if (firingMode === 'burst' && hasBurstFire) {
+    if (firingMode === 'burst') {
       ammoUsed = options.burstShots || 1;
-      recoilMod = recoil;  // Track recoil separately
-    } else if (firingMode === 'controlled' && hasBurstFire) {
+      recoilMod = recoil;
+    } else if (firingMode === 'controlled') {
       ammoUsed = options.controlledShots || 2;
       firingModeMod = 1;  // Fixed -1 modifier (stored positive, applied negative)
-    } else if (firingMode === 'suppression' && hasBurstFire) {
+    } else if (isSuppression) {
       ammoUsed = burstRating * 2;
-      // Use detected targets from template, or fall back to manual count
-      const suppressionTargets = options.suppressionTargets || [];
-      numAttacks = suppressionTargets.length > 0 ? suppressionTargets.length : (options.numTargets || 1);
-      const area = options.suppressionArea || 1;
-      const roundsPerSqm = options.roundsPerSqm || 1;
       recoilMod = recoil;
-      firingModeMod = area - roundsPerSqm;  // Area penalty minus rounds benefit
+      // Area penalty minus rounds benefit
+      firingModeMod = (options.suppressionArea || 1) - (options.roundsPerSqm || 1);
     }
 
-    // Check ammo availability
-    let ammoAvailable, ammoNeeded;
-    if (isEnergyWeapon) {
-      // Energy weapons consume PPS from the power pack
-      const pps = weaponData.pps || 1;
-      ammoNeeded = pps * ammoUsed; // ammoUsed is shots count for burst
-      ammoAvailable = loadedAmmo.system.quantity.value;
-      if (ammoAvailable < ammoNeeded) {
-        ui.notifications.error(`Not enough power! Need ${ammoNeeded} PP, have ${ammoAvailable} PP.`);
-        return;
-      }
-    } else if (weaponData.ammo?.max > 0) {
-      // Ballistics/Ordnance consume from weapon's magazine
-      ammoNeeded = ammoUsed;
-      ammoAvailable = currentAmmo;
-      if (ammoAvailable < ammoNeeded) {
-        ui.notifications.error(`Not enough ammunition! Need ${ammoNeeded}, have ${ammoAvailable}.`);
-        return;
-      }
-    }
+    const ammo = this._ammoFor(weapon, ammoUsed);
+    if (!ammo) return;
 
-    // Find linked skill
-    const skillName = weaponData.skill;
-    let skill = null;
-    let skillLevel = 0;
-    let linkMod = 0;
-
-    if (skillName) {
-      skill = this.items.find(i => i.type === 'skill' && i.name === skillName);
-      if (skill) {
-        // Skill level from XP (single source of truth)
-        skillLevel = MechFoundryActor.getSkillLevelFromXP(skill.system.xp);
-
-        // Add linked attribute modifiers
-        if (skill.system.linkedAttribute1) {
-          const attr1 = this.system.attributes[skill.system.linkedAttribute1];
-          if (attr1) linkMod += attr1.linkMod || 0;
-        }
-        if (skill.system.linkedAttribute2) {
-          const attr2 = this.system.attributes[skill.system.linkedAttribute2];
-          if (attr2) linkMod += attr2.linkMod || 0;
-        }
-      }
-    }
-
-    // Combined skill modifier
-    const skillMod = skillLevel + linkMod;
-
-    // Get combat modifiers from equipped item effects
+    // Linked skill, equipped-item bonuses
+    const skill = weaponData.skill ? this.items.find(i => i.type === 'skill' && i.name === weaponData.skill) : null;
+    const skillMods = this.getSkillModifiers(skill);
+    const skillMod = skillMods.level + skillMods.linkMod;
     const combatType = isMelee ? 'melee' : 'ranged';
     const itemCombatMod = ItemEffectsHelper.getCombatModifier(this, combatType, weaponId);
-    const itemEffectMod = itemCombatMod.totalBonus;
+    const itemEffectMod = itemCombatMod.totalBonus + skillMods.effectMod;
 
-    // Apply cover modifier for ranged attacks against a target
-    if (!isMelee && options.target?.actor && !ignoreCover) {
-      const targetCover = options.target.actor.system?.cover || 'none';
-      const coverModifiers = { none: 0, light: -1, moderate: -2, heavy: -3, full: -4 };
-      coverMod = coverModifiers[targetCover] || 0;
-    }
-
-    // Apply prone target modifier
-    if (options.target?.actor?.system?.prone) {
-      proneMod = isMelee ? 2 : -1;
-    }
-
-    // Apply friendly in line of fire penalty (ranged only)
-    if (!isMelee && friendlyInLoF) {
-      friendlyInLoFMod = -1;
-    }
-
-    // Apply aimed shot penalty
-    if (aimedShot && aimedLocation) {
-      const aimedModifiers = {
-        chest: -2, arm: -3, leg: -3, abdomen: -3,
-        head: -5, hand: -5, foot: -5
-      };
-      aimedShotMod = aimedModifiers[aimedLocation] || 0;
-    }
-
-    // Apply target size modifier
-    if (options.target?.actor) {
-      const targetSize = options.target.actor.system?.personalData?.size || 'medium';
-      const sizeModifiers = {
-        monstrous: 5, veryLarge: 3, large: 1, medium: 0,
-        small: -1, verySmall: -2, extremelySmall: -3, tiny: -4
-      };
-      sizeMod = sizeModifiers[targetSize] ?? 0;
-    }
+    // Modifiers from the target. In suppressed ground they differ per token (below).
+    const target = options.target?.actor ?? null;
+    const aimOptions = { aimedShot, aimedLocation, ignoreCover, friendlyInLoF };
+    const shownMods = this._targetModifiers(isSuppression ? null : target, isMelee, aimOptions);
 
     // Apply range modifier for ranged attacks
-    if (!isMelee && options.target) {
-      const rangeResult = this._calculateRangeModifier(weaponData, options.target);
+    if (!isMelee && !isSuppression && options.target) {
+      const rangeResult = this._calculateRangeModifier(stats, options.target);
       if (rangeResult) {
         rangeMod = rangeResult.modifier;
         rangeCategory = rangeResult.category;
@@ -1022,335 +979,159 @@ export class MechFoundryActor extends Actor {
       }
     }
 
-    // Calculate total modifier
-    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + splashMod + coverMod + proneMod + friendlyInLoFMod + aimedShotMod + sizeMod + rangeMod - recoilMod - firingModeMod;
+    const baseMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + splashMod + rangeMod - recoilMod - firingModeMod;
     const targetNumber = skill?.system.targetNumber || 7;
 
-    // Get weapon damage values (use effective stats if ammo modifies them)
-    const baseDamage = effectiveStats?.bd ?? weaponData.bd ?? 0;
-    const ap = effectiveStats?.ap ?? weaponData.ap ?? 0;
-    const apFactor = effectiveStats?.apFactor ?? weaponData.apFactor ?? '';
-    const bdFactor = effectiveStats?.bdFactor ?? weaponData.bdFactor ?? '';
-    const isSubduing = weaponData.subduing || hasFactor(bdFactor, 'D');
-    const ammoSpecialEffects = effectiveStats?.specialEffects || [];
-    const str = this.system.attributes.str?.total || 5;
-
-    // Get damage modifiers from equipped item effects
-    const itemDamageMod = ItemEffectsHelper.getDamageModifier(this, combatType, weaponId);
-    const itemDamageBonus = itemDamageMod.totalBonus;
-
-    // Calculate extra shots for burst fire damage cap
-    const extraShots = (firingMode === 'burst') ? (options.burstShots || 1) - 1 :
-                       (firingMode === 'controlled') ? (options.controlledShots || 2) - 1 : 0;
+    // Damage values
+    const baseDamage = stats.bd || 0;
+    const itemDamageBonus = ItemEffectsHelper.getDamageModifier(this, combatType, weaponId).totalBonus;
+    // Shots beyond the first cap a burst's extra damage
+    const extraShots = isBurst ? ammoUsed - 1 : 0;
 
     // Make attack roll(s)
     const results = [];
-    for (let i = 0; i < numAttacks; i++) {
-      const rollFormula = `2d6 + ${totalMod}`;
-      const roll = new Roll(rollFormula);
-      await roll.evaluate();
-
+    for (let i = 0; i < targetTokens.length; i++) {
+      const targetToken = targetTokens[i];
+      // Personal weapons don't resolve damage against 'Mechs, vehicles and other units.
+      const targetActor = MechFoundryActor.isPersonalTarget(targetToken?.actor) ? targetToken.actor : null;
+      const mods = isSuppression ? this._targetModifiers(targetActor, isMelee, aimOptions) : shownMods;
+      const totalMod = baseMod + Object.values(mods).reduce((sum, m) => sum + m, 0);
+      const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
       const diceResults = roll.dice[0].results.map(r => r.result);
 
       // Check for special roll mechanics (Fumble, Stunning Success, Miraculous Feat)
       const specialRoll = await DiceMechanics.evaluateSpecialRoll(diceResults);
       const successInfo = DiceMechanics.determineSuccess(roll.total, targetNumber, specialRoll);
+      const { success, mos: marginOfSuccess } = successInfo;
 
-      const success = successInfo.success;
-      const marginOfSuccess = successInfo.mos;
-      const finalTotal = successInfo.finalTotal;
-
-      // Calculate damage if attack succeeds
-      let standardDamage = 0;
-      let fatigueDamage = 0;
-      let mosDamage = 0;
-      let strDamage = 0;
-
+      let damage = null;
+      let hit = null;
       if (success && marginOfSuccess >= 0) {
         if (isMelee) {
-          // Melee damage: (Weapon Damage) + ceil(STR / 4) + ceil(MoS × 0.25)
-          // Unarmed: No weapon damage, AP = 0M, damage as Subduing
-          strDamage = Math.ceil(str / 4);
-          mosDamage = Math.ceil(marginOfSuccess * 0.25);
-
-          if (baseDamage === 0) {
-            // Unarmed - damage is subduing (fatigue)
-            fatigueDamage = strDamage + mosDamage;
-          } else {
-            // Armed melee
-            standardDamage = baseDamage + strDamage + mosDamage;
-            fatigueDamage = 1; // All damage causes 1 fatigue
-          }
-        } else if (attackType === 'Burst Fire' || attackType === 'Controlled Burst') {
-          // Burst/Controlled: Base damage + 1 per MoS (capped at extra shots)
-          mosDamage = Math.min(marginOfSuccess, extraShots);
-          standardDamage = baseDamage + mosDamage;
-          fatigueDamage = isSubduing ? 0 : 1;
-
-          if (isSubduing) {
-            fatigueDamage = standardDamage;
-            standardDamage = 0;
-          }
-        } else if (isSubduing || attackType === 'Subduing') {
-          // Subduing: Base damage + floor(MoS × 0.25), dealt as fatigue only
-          mosDamage = Math.floor(marginOfSuccess * 0.25);
-          fatigueDamage = baseDamage + mosDamage;
-          standardDamage = 0;
+          damage = OpposedRollHelper.calculateMeleeDamage(this, weapon, marginOfSuccess);
         } else {
-          // Standard Ranged / Suppression Fire / Area Effect / Splash Fire
-          // Base damage + floor(MoS × 0.25) + 1 fatigue
-          mosDamage = Math.floor(marginOfSuccess * 0.25);
-          standardDamage = baseDamage + mosDamage;
-          fatigueDamage = 1;
+          // Burst: +1 per MoS up to the extra shots. Otherwise + floor(MoS × 0.25).
+          const mosDamage = isBurst ? Math.min(marginOfSuccess, extraShots) : Math.floor(marginOfSuccess * 0.25);
+          const amount = Math.max(0, baseDamage + mosDamage + itemDamageBonus);
+          damage = {
+            isSubduing, baseDamage, strDamage: 0, mosDamage, itemDamage: itemDamageBonus, ap: stats.ap || 0, apFactor: stats.apFactor || '',
+            damageType: OpposedRollHelper.damageTypeOf(stats.apFactor),
+            standardDamage: isSubduing ? 0 : amount,
+            fatigueDamage: isSubduing ? amount : amount > 0 ? 1 : 0
+          };
         }
-
-        // Apply item effect damage bonus
-        if (itemDamageBonus > 0) {
-          if (isSubduing || attackType === 'Subduing' || (isMelee && baseDamage === 0)) {
-            fatigueDamage += itemDamageBonus;
-          } else {
-            standardDamage += itemDamageBonus;
-          }
-        }
-      }
-
-      // Calculate hit location and armor if we have a target
-      let hitLocation = null;
-      let armorCalc = null;
-      let canApplyDamage = false;
-      let targetActorId = null;
-      let targetTokenId = null;
-      let targetSceneId = null;
-      let damageTypeName = null;
-      let woundEffect = null;
-
-      // For suppression fire with template targets, use the detected token for this roll
-      const suppressionTargets = options.suppressionTargets || [];
-      let targetToken = options.target || null;
-      if (firingMode === 'suppression' && suppressionTargets.length > 0 && i < suppressionTargets.length) {
-        targetToken = suppressionTargets[i].token;
-      }
-      const targetActor = targetToken?.actor || null;
-      if (targetActor && success && standardDamage > 0) {
-        // Use aimed shot location or roll hit location
-        if (aimedShot && aimedLocation) {
-          hitLocation = OpposedRollHelper.getAimedHitLocation(aimedLocation);
-        } else {
-          hitLocation = await OpposedRollHelper.rollHitLocation();
-        }
-
-        // Determine damage type from apFactor
-        const damageTypeMap = { 'M': 'm', 'B': 'b', 'E': 'e', 'X': 'x' };
-        const damageType = damageTypeMap[apFactor] || 'm';
-        damageTypeName = OpposedRollHelper.getDamageTypeName(damageType);
-
-        // Calculate armor reduction with location damage multiplier
-        armorCalc = OpposedRollHelper.calculateDamageWithLocation(
-          standardDamage,
-          ap,
-          damageType,
-          targetActor,
-          hitLocation.armorLocation,
-          hitLocation.location
-        );
-
-        targetActorId = targetActor.id;
-        targetTokenId = targetToken?.document?.id || targetToken?.id || null;
-        targetSceneId = canvas.scene?.id || null;
-        canApplyDamage = targetActor.isOwner || game.user.isGM;
-
-        // Check for wound effects: doubles on successful attack AND damage dealt
-        if (OpposedRollHelper.isDoubles(diceResults) && armorCalc.finalDamage > 0) {
-          woundEffect = await OpposedRollHelper.rollWoundEffect();
-          // Add wound effect damage to totals
-          if (woundEffect.additionalFatigue > 0) {
-            fatigueDamage += woundEffect.additionalFatigue;
-          }
-          if (woundEffect.additionalStandard > 0) {
-            armorCalc.finalDamage += woundEffect.additionalStandard;
-            armorCalc.woundDamage = woundEffect.additionalStandard;
-          }
+        if (targetActor && damage.standardDamage + damage.fatigueDamage > 0) {
+          hit = await OpposedRollHelper.resolveHit(damage, targetActor, diceResults, { targetToken, aimedLocation: aimedShot ? aimedLocation : null });
         }
       }
 
       results.push({
         roll,
-        total: finalTotal,
+        total: successInfo.finalTotal,
         rawTotal: roll.total,
         diceResults,
         success,
         marginOfSuccess,
-        targetIndex: numAttacks > 1 ? i + 1 : null,
-        targetName: (firingMode === 'suppression' && targetActor) ? targetActor.name : null,
-        // Damage info
-        standardDamage,
-        fatigueDamage,
-        baseDamage: isMelee ? baseDamage + strDamage : baseDamage,
-        mosDamage,
-        ap,
-        apFactor,
-        isSubduing: isSubduing || (isMelee && baseDamage === 0),
-        // Target info
-        hitLocation,
-        armorCalc,
-        canApplyDamage,
-        targetActorId,
-        targetTokenId,
-        targetSceneId,
-        damageTypeName,
-        // Special roll info
-        specialRoll,
-        // Wound effect info (doubles on successful attack with damage)
-        woundEffect,
-        isDoubles: OpposedRollHelper.isDoubles(diceResults)
+        targetIndex: isSuppression ? i + 1 : null,
+        targetName: isSuppression ? (targetToken?.document?.hidden ? 'Someone unseen' : targetToken?.name ?? null) : null,
+        mods,
+        damage,
+        hit,
+        specialRoll
       });
     }
 
-    // Reduce ammo
-    if (isEnergyWeapon && loadedAmmo) {
-      // Energy weapons: decrement power pack PP
-      const newPP = loadedAmmo.system.quantity.value - ammoNeeded;
-      await loadedAmmo.update({ 'system.quantity.value': Math.max(0, newPP) });
-    } else if (weaponData.ammo?.max > 0) {
-      // Ballistics/Ordnance: decrement weapon magazine and sync ammo item
-      const newAmmoValue = Math.max(0, currentAmmo - ammoUsed);
-      await weapon.update({ "system.ammo.value": newAmmoValue });
-      // Also update the ammo item to stay in sync
-      if (loadedAmmo) {
-        await loadedAmmo.update({ 'system.quantity.value': newAmmoValue });
-      }
-    }
-
-    // Play weapon attack animations (if Sequencer is available and animation is configured)
-    const animationPath = weaponData.animation;
-    if (animationPath && !isMelee) {
-      const sourceToken = AnimationHelper.getActorToken(this);
-      const targetToken = options.target || null;
-      const animationDelay = weaponData.animationDelay ?? 50;
-      const animationDuration = weaponData.animationDuration ?? 0;
-
-      if (sourceToken) {
-        if (firingMode === 'suppression' && options.suppressionPlacement) {
-          // Suppression fire: spray bullets across the placed Region area.
-          // v14: geometry is passed through directly (no MeasuredTemplate lookup).
-          await AnimationHelper.playSuppressionAnimation(
-            sourceToken,
-            {
-              x: options.suppressionPlacement.x,
-              y: options.suppressionPlacement.y,
-              direction: options.suppressionPlacement.direction,
-              distance: options.suppressionPlacement.distance
-            },
-            ammoUsed,
-            { file: animationPath, bulletDelay: animationDelay, duration: animationDuration }
-          );
-        } else if (firingMode === 'burst' || firingMode === 'controlled') {
-          // Burst fire: individual bullet trajectories with hit/miss distribution
-          if (targetToken && results.length > 0) {
-            const firstResult = results[0];
-            // For burst, hits = base 1 + MoS (capped at extra shots)
-            const hitsCount = firstResult.success ? 1 + Math.min(firstResult.marginOfSuccess, ammoUsed - 1) : 0;
-            await AnimationHelper.playBurstAnimation(
-              sourceToken,
-              targetToken,
-              {
-                totalBullets: ammoUsed,
-                hitsCount: hitsCount,
-                attackHit: firstResult.success,
-                marginOfSuccess: firstResult.marginOfSuccess
-              },
-              { file: animationPath, bulletDelay: animationDelay, duration: animationDuration }
-            );
-          }
-        } else if (targetToken && results.length > 0) {
-          // Single shot: hit goes to target, miss goes to scattered coords
-          const firstResult = results[0];
-          await AnimationHelper.playSingleShotAnimation(
-            sourceToken,
-            targetToken,
-            {
-              success: firstResult.success,
-              marginOfSuccess: firstResult.marginOfSuccess
-            },
-            { file: animationPath, duration: animationDuration }
-          );
-        }
-      }
-    }
-
-    // Create chat message
-    const targetActor = options.target?.actor || null;
+    await ammo.spend();
 
     // Prepare aimed shot display info
     const aimedLocationLabels = {
       chest: 'Chest', arm: 'Arm', leg: 'Leg', abdomen: 'Abdomen',
       head: 'Head', hand: 'Hand', foot: 'Foot'
     };
-
-    // Prepare cover display info
-    const coverLabels = { none: 'None', light: 'Light', moderate: 'Moderate', heavy: 'Heavy', full: 'Full' };
-    const targetCoverStatus = (!isMelee && targetActor && !ignoreCover) ? (targetActor.system?.cover || 'none') : 'none';
-
-    // Prepare size display info (only show if not medium)
+    const coverLabels = { light: 'Light', moderate: 'Moderate', heavy: 'Heavy', full: 'Full' };
     const sizeLabels = {
-      monstrous: 'Monstrous', veryLarge: 'Very Large', large: 'Large', medium: 'Medium',
+      monstrous: 'Monstrous', veryLarge: 'Very Large', large: 'Large',
       small: 'Small', verySmall: 'Very Small', extremelySmall: 'Extremely Small', tiny: 'Tiny'
     };
-    const targetSizeKey = targetActor?.system?.personalData?.size || 'medium';
-    const targetSizeLabel = sizeMod !== 0 ? sizeLabels[targetSizeKey] : null;
+    const personalTarget = MechFoundryActor.isPersonalTarget(target);
 
     const messageContent = await foundry.applications.handlebars.renderTemplate(
       "systems/mech-foundry/templates/chat/weapon-attack.hbs",
       {
         weaponName: weapon.name,
-        attackType: attackType,
-        firingMode: firingMode,
-        ammoUsed: ammoUsed,
-        targetNumber: targetNumber,
-        results: results,
-        targetName: targetActor?.name || null,
+        attackType,
+        firingMode,
+        ammoUsed,
+        targetNumber,
+        results,
+        targetName: isSuppression ? null : target?.name ?? null,
+        unitTarget: !!target && !personalTarget && !isSuppression,
+        noTargets: isSuppression && !results.length,
+        regionId: options.suppressionRegion?.id ?? null,
+        sceneId: canvas.scene?.id ?? null,
         // Loaded ammo info
-        loadedAmmoName: loadedAmmo?.name || null,
-        ammoSpecialEffects: ammoSpecialEffects,
+        loadedAmmoName: ammo.loaded?.name || null,
+        ammoSpecialEffects: stats.specialEffects,
         // Broken down modifiers for display
-        skillMod: skillMod,
-        inputMod: inputMod,
-        recoilMod: recoilMod,
-        firingModeMod: firingModeMod,
-        injuryMod: injuryMod,
-        fatigueMod: fatigueMod,
-        itemEffectMod: itemEffectMod,
-        itemCombatModBreakdown: itemCombatMod.breakdown,
-        splashMod: splashMod,
-        // New combat option modifiers
-        coverMod: coverMod,
-        coverLabel: coverMod !== 0 ? coverLabels[targetCoverStatus] : null,
-        ignoreCover: ignoreCover && targetActor?.system?.cover && targetActor.system.cover !== 'none',
-        friendlyInLoF: friendlyInLoF,
-        friendlyInLoFMod: friendlyInLoFMod,
-        aimedShot: aimedShot,
-        aimedShotMod: aimedShotMod,
+        skillMod,
+        inputMod,
+        recoilMod,
+        firingModeMod,
+        injuryMod,
+        fatigueMod,
+        itemEffectMod,
+        splashMod,
+        ...shownMods,
+        coverLabel: shownMods.coverMod ? coverLabels[target.system.cover] : null,
+        ignoreCover: ignoreCover && personalTarget && (target.system.cover ?? 'none') !== 'none',
+        friendlyInLoF,
+        aimedShot,
         aimedLocationLabel: aimedShot ? aimedLocationLabels[aimedLocation] : null,
-        proneMod: proneMod,
-        targetProne: options.target?.actor?.system?.prone || false,
-        // Size modifier
-        sizeMod: sizeMod,
-        targetSizeLabel: targetSizeLabel,
+        targetProne: !!shownMods.proneMod,
+        targetSizeLabel: shownMods.sizeMod ? sizeLabels[target.system.personalData.size] : null,
         // Range modifier
-        rangeMod: rangeMod,
-        rangeCategory: rangeCategory,
-        measuredDistance: measuredDistance
+        rangeMod,
+        rangeCategory,
+        measuredDistance
       }
     );
 
-    ChatMessage.create({
+    await postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       flavor: `${weapon.name} Attack`,
       content: messageContent,
       rolls: results.map(r => r.roll)
     });
 
+    // Visual only: the card never waits for it.
+    this._animateAttack(weapon, options, { firingMode, ammoUsed, results });
+
     return results;
+  }
+
+  /** Play a ranged weapon's attack animation (if Sequencer is available and one is configured). Never throws. */
+  async _animateAttack(weapon, options, { firingMode, ammoUsed, results }) {
+    const file = weapon.system.animation;
+    const sourceToken = AnimationHelper.getActorToken(this);
+    if (!file || !sourceToken || weapon.system.weaponType === 'melee') return;
+    const timing = { file, bulletDelay: weapon.system.animationDelay ?? 50, duration: weapon.system.animationDuration ?? 0 };
+    const first = results[0];
+    try {
+      if (firingMode === 'suppression') {
+        if (options.suppressionPlacement) await AnimationHelper.playSuppressionAnimation(sourceToken, options.suppressionPlacement, ammoUsed, timing);
+      } else if (options.target && first) {
+        if (firingMode === 'single') {
+          await AnimationHelper.playSingleShotAnimation(sourceToken, options.target, first, timing);
+        } else {
+          // For burst, hits = base 1 + MoS (capped at extra shots)
+          const hitsCount = first.success ? 1 + Math.min(first.marginOfSuccess, ammoUsed - 1) : 0;
+          await AnimationHelper.playBurstAnimation(sourceToken, options.target,
+            { totalBullets: ammoUsed, hitsCount, attackHit: first.success, marginOfSuccess: first.marginOfSuccess }, timing);
+        }
+      }
+    } catch (err) {
+      console.warn('mech-foundry | Attack animation failed', err);
+    }
   }
 
   /**
@@ -1365,93 +1146,65 @@ export class MechFoundryActor extends Actor {
 
     const targetActor = target.actor;
     if (!targetActor) return;
+    // Only people can defend themselves in melee; against a unit it is a normal attack.
+    if (!MechFoundryActor.isPersonalTarget(targetActor)) return this.rollWeaponAttack(weaponId, options);
 
-    const weaponData = weapon.system;
+    const ammo = this._ammoFor(weapon);
+    if (!ammo) return;
+
     const rollId = OpposedRollHelper.generateRollId();
 
     // Make attacker's roll
-    const attackerResult = await this._makeAttackRoll(weapon, options);
-    if (!attackerResult) return;
+    const attackerResult = await this._makeAttackRoll(weapon, targetActor, options);
+    await ammo.spend();
 
-    // Determine if defender is owned by a different player
-    const defenderOwner = game.users.find(u =>
-      u.active && targetActor.ownership[u.id] === CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER
-    );
-
+    const prompt = {
+      rollId,
+      attackerUserId: game.user.id,
+      attackerActorId: this.id,
+      attackerName: this.name,
+      targetActorId: targetActor.id,
+      targetTokenId: target.id,
+      sceneId: canvas.scene?.id || null,
+      weaponName: weapon.name,
+      attackType: 'melee'
+    };
+    // The defender's player answers if they're here, else a GM, else whoever attacks.
+    const responder = SocketHandler.responderFor(targetActor);
     let defenderResult;
-
-    if (defenderOwner && defenderOwner.id !== game.user.id && !game.user.isGM) {
-      // Remote player owns defender - use socket
-      SocketHandler.emit(SOCKET_EVENTS.DEFENDER_PROMPT, {
-        rollId: rollId,
-        attackerUserId: game.user.id,
-        attackerActorId: this.id,
-        attackerName: this.name,
-        targetActorId: targetActor.id,
-        targetTokenId: target.id,
-        sceneId: canvas.scene?.id || null,
-        weaponName: weapon.name,
-        attackType: 'melee'
-      });
-
-      // Wait for response
+    if (responder && responder.id !== game.user.id) {
+      ui.notifications.info(`Waiting for ${responder.name} to defend ${targetActor.name}…`);
+      SocketHandler.emit(SOCKET_EVENTS.DEFENDER_PROMPT, prompt);
       defenderResult = await SocketHandler.waitForDefenderResponse(rollId);
+      if (defenderResult.timedOut) ui.notifications.warn(`${responder.name} didn't answer in time: ${targetActor.name} does not defend.`);
     } else {
-      // Local player/GM handles defense
-      defenderResult = await OpposedRollHelper.showDefenderDialog({
-        attackerName: this.name,
-        weaponName: weapon.name,
-        targetActorId: targetActor.id,
-        targetTokenId: target.id,
-        sceneId: canvas.scene?.id || null
-      });
+      defenderResult = await OpposedRollHelper.showDefenderDialog(prompt);
     }
 
     // Resolve the opposed roll
-    await this._resolveOpposedMelee(attackerResult, defenderResult, weapon, target, targetActor, rollId);
+    return this._resolveOpposedMelee(attackerResult, defenderResult, weapon, target, options);
   }
 
   /**
-   * Make an attack roll and return the result
+   * Make a melee attack roll and return the result
    * @param {Item} weapon The weapon item
+   * @param {Actor} targetActor The defender
    * @param {Object} options Roll options
    * @returns {Object} Roll result
    */
-  async _makeAttackRoll(weapon, options = {}) {
-    const weaponData = weapon.system;
+  async _makeAttackRoll(weapon, targetActor, options = {}) {
     const inputMod = options.modifier || 0;
     const injuryMod = this.system.injuryModifier || 0;
     const fatigueMod = this.system.fatigueModifier || 0;
+    const skillName = weapon.system.skill;
+    const skill = skillName ? this.items.find(i => i.type === 'skill' && i.name === skillName) : null;
+    const skillMods = this.getSkillModifiers(skill);
+    const skillMod = skillMods.level + skillMods.linkMod;
+    const itemEffectMod = ItemEffectsHelper.getCombatModifier(this, 'melee', weapon.id).totalBonus + skillMods.effectMod;
+    const targetMods = this._targetModifiers(targetActor, true, options);
 
-    // Find linked skill
-    const skillName = weaponData.skill;
-    let skill = null;
-    let skillLevel = 0;
-    let linkMod = 0;
-
-    if (skillName) {
-      skill = this.items.find(i => i.type === 'skill' && i.name === skillName);
-      if (skill) {
-        skillLevel = MechFoundryActor.getSkillLevelFromXP(skill.system.xp);
-
-        if (skill.system.linkedAttribute1) {
-          const attr1 = this.system.attributes[skill.system.linkedAttribute1];
-          if (attr1) linkMod += attr1.linkMod || 0;
-        }
-        if (skill.system.linkedAttribute2) {
-          const attr2 = this.system.attributes[skill.system.linkedAttribute2];
-          if (attr2) linkMod += attr2.linkMod || 0;
-        }
-      }
-    }
-
-    const skillMod = skillLevel + linkMod;
-
-    // Get combat modifiers from equipped item effects (melee for this function)
-    const itemCombatMod = ItemEffectsHelper.getCombatModifier(this, 'melee', weapon.id);
-    const itemEffectMod = itemCombatMod.totalBonus;
-
-    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod;
+    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod
+      + Object.values(targetMods).reduce((sum, m) => sum + m, 0);
     const targetNumber = skill?.system.targetNumber || 7;
 
     const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
@@ -1461,25 +1214,15 @@ export class MechFoundryActor extends Actor {
     const specialRoll = await DiceMechanics.evaluateSpecialRoll(diceResults);
     const successInfo = DiceMechanics.determineSuccess(roll.total, targetNumber, specialRoll);
 
-    const success = successInfo.success;
-    const mos = successInfo.mos;
-    const finalTotal = successInfo.finalTotal;
-
     return {
       roll,
-      total: finalTotal,
+      total: successInfo.finalTotal,
       rawTotal: roll.total,
       diceResults,
-      success,
-      mos,
+      success: successInfo.success,
+      mos: successInfo.mos,
       targetNumber,
       modifier: totalMod,
-      skillMod,
-      inputMod,
-      injuryMod,
-      fatigueMod,
-      itemEffectMod,
-      itemCombatModBreakdown: itemCombatMod.breakdown,
       specialRoll
     };
   }
@@ -1490,179 +1233,35 @@ export class MechFoundryActor extends Actor {
    * @param {Object} defenderResult Defender's roll result
    * @param {Item} weapon Attacker's weapon
    * @param {Token} target Target token
-   * @param {Actor} targetActor Target actor
-   * @param {string} rollId Unique roll ID
+   * @param {Object} options Attack options (aimed shot)
    */
-  async _resolveOpposedMelee(attackerResult, defenderResult, weapon, target, targetActor, rollId) {
-    // Resolve the opposed roll
+  async _resolveOpposedMelee(attackerResult, defenderResult, weapon, target, options = {}) {
+    const targetActor = target.actor;
     const resolution = OpposedRollHelper.resolveMeleeOpposed(attackerResult, defenderResult);
+    // This actor's own token (not another unlinked token of the same actor)
+    const attackerToken = this.token?.object ?? this.getActiveTokens()[0] ?? null;
 
-    // Get token IDs for unlinked token support
-    const defenderTokenId = target?.document?.id || target?.id || null;
-    const attackerToken = canvas.tokens?.placeables.find(t => t.actor?.id === this.id);
-    const attackerTokenId = attackerToken?.document?.id || attackerToken?.id || null;
-    const sceneId = canvas.scene?.id || null;
-
-    // Prepare template data
     const templateData = {
-      rollId,
       attackerName: this.name,
-      attackerActorId: this.id,
-      attackerTokenId,
       attackerWeaponName: weapon.name,
       attackerResult,
       defenderName: targetActor.name,
-      defenderActorId: targetActor.id,
-      defenderTokenId,
-      sceneId,
       defenderResult,
       resolution
     };
 
-    // Calculate attacker damage to defender if applicable
-    if (resolution.attackerDealsDefenderDamage) {
-      const attackerDamage = OpposedRollHelper.calculateMeleeDamage(this, weapon, attackerResult.mos);
-      const attackerHitLocation = await OpposedRollHelper.rollHitLocation();
-
-      // Calculate armor reduction with location damage modifier
-      const attackerArmorCalc = OpposedRollHelper.calculateDamageWithLocation(
-        attackerDamage.isSubduing ? attackerDamage.fatigueDamage : attackerDamage.standardDamage,
-        attackerDamage.ap,
-        attackerDamage.damageType,
-        targetActor,
-        attackerHitLocation.armorLocation,
-        attackerHitLocation.location
-      );
-
-      // Check for wound effects: doubles on successful attack AND damage dealt
-      let attackerWoundEffect = null;
-      if (OpposedRollHelper.isDoubles(attackerResult.diceResults) && attackerArmorCalc.finalDamage > 0) {
-        attackerWoundEffect = await OpposedRollHelper.rollWoundEffect();
-        // Add wound effect damage to totals
-        if (attackerWoundEffect.additionalFatigue > 0) {
-          attackerDamage.fatigueDamage += attackerWoundEffect.additionalFatigue;
-        }
-        if (attackerWoundEffect.additionalStandard > 0) {
-          attackerArmorCalc.finalDamage += attackerWoundEffect.additionalStandard;
-          attackerArmorCalc.woundDamage = attackerWoundEffect.additionalStandard;
-        }
-      }
-
-      templateData.attackerDamage = attackerDamage;
-      templateData.attackerHitLocation = attackerHitLocation;
-      templateData.attackerArmorCalc = attackerArmorCalc;
-      templateData.attackerDamageTypeName = OpposedRollHelper.getDamageTypeName(attackerDamage.damageType);
-      templateData.attackerWoundEffect = attackerWoundEffect;
-      templateData.attackerIsDoubles = OpposedRollHelper.isDoubles(attackerResult.diceResults);
-      templateData.canApplyAttackerDamage = targetActor.isOwner || game.user.isGM;
+    // When the defender has the advantage, both sides' damage is worked out now
+    // and counts only if they choose to trade blows.
+    if (resolution.attackerDealsDefenderDamage || resolution.defenderChoice) {
+      const damage = OpposedRollHelper.calculateMeleeDamage(this, weapon, Math.max(0, attackerResult.mos));
+      templateData.attackerDamage = damage;
+      templateData.attackerHit = await OpposedRollHelper.resolveHit(damage, targetActor, attackerResult.diceResults,
+        { targetToken: target, aimedLocation: options.aimedShot ? options.aimedLocation : null });
     }
-
-    // Calculate defender damage to attacker (counterstrike or mutual damage)
-    if (resolution.defenderDealsAttackerDamage) {
-      const defenderWeapon = OpposedRollHelper.getDefenderWeapon(targetActor);
-      const defenderDamage = OpposedRollHelper.calculateMeleeDamage(targetActor, defenderWeapon, defenderResult.mos);
-      const defenderHitLocation = await OpposedRollHelper.rollHitLocation();
-
-      // Calculate armor reduction with location damage modifier against attacker
-      const defenderArmorCalc = OpposedRollHelper.calculateDamageWithLocation(
-        defenderDamage.isSubduing ? defenderDamage.fatigueDamage : defenderDamage.standardDamage,
-        defenderDamage.ap,
-        defenderDamage.damageType,
-        this,
-        defenderHitLocation.armorLocation,
-        defenderHitLocation.location
-      );
-
-      // Check for wound effects: doubles on successful defense roll AND damage dealt
-      let defenderWoundEffect = null;
-      if (defenderResult.diceResults && OpposedRollHelper.isDoubles(defenderResult.diceResults) && defenderArmorCalc.finalDamage > 0) {
-        defenderWoundEffect = await OpposedRollHelper.rollWoundEffect();
-        // Add wound effect damage to totals
-        if (defenderWoundEffect.additionalFatigue > 0) {
-          defenderDamage.fatigueDamage += defenderWoundEffect.additionalFatigue;
-        }
-        if (defenderWoundEffect.additionalStandard > 0) {
-          defenderArmorCalc.finalDamage += defenderWoundEffect.additionalStandard;
-          defenderArmorCalc.woundDamage = defenderWoundEffect.additionalStandard;
-        }
-      }
-
-      templateData.defenderDamage = defenderDamage;
-      templateData.defenderHitLocation = defenderHitLocation;
-      templateData.defenderArmorCalc = defenderArmorCalc;
-      templateData.defenderDamageTypeName = OpposedRollHelper.getDamageTypeName(defenderDamage.damageType);
-      templateData.defenderWoundEffect = defenderWoundEffect;
-      templateData.defenderIsDoubles = defenderResult.diceResults ? OpposedRollHelper.isDoubles(defenderResult.diceResults) : false;
-      templateData.canApplyDefenderDamage = this.isOwner || game.user.isGM;
-    }
-
-    // Show defender choice if applicable
-    if (resolution.defenderChoice) {
-      templateData.showDefenderChoice = targetActor.isOwner || game.user.isGM;
-
-      // Pre-calculate potential damage for both choices
-      const attackerDamage = OpposedRollHelper.calculateMeleeDamage(this, weapon, attackerResult.mos);
-      const attackerHitLocation = await OpposedRollHelper.rollHitLocation();
-      const attackerArmorCalc = OpposedRollHelper.calculateDamageWithLocation(
-        attackerDamage.isSubduing ? attackerDamage.fatigueDamage : attackerDamage.standardDamage,
-        attackerDamage.ap,
-        attackerDamage.damageType,
-        targetActor,
-        attackerHitLocation.armorLocation,
-        attackerHitLocation.location
-      );
-
-      // Check for wound effects for attacker's potential damage
-      let attackerWoundEffect = null;
-      if (OpposedRollHelper.isDoubles(attackerResult.diceResults) && attackerArmorCalc.finalDamage > 0) {
-        attackerWoundEffect = await OpposedRollHelper.rollWoundEffect();
-        if (attackerWoundEffect.additionalFatigue > 0) {
-          attackerDamage.fatigueDamage += attackerWoundEffect.additionalFatigue;
-        }
-        if (attackerWoundEffect.additionalStandard > 0) {
-          attackerArmorCalc.finalDamage += attackerWoundEffect.additionalStandard;
-          attackerArmorCalc.woundDamage = attackerWoundEffect.additionalStandard;
-        }
-      }
-
-      templateData.attackerDamage = attackerDamage;
-      templateData.attackerHitLocation = attackerHitLocation;
-      templateData.attackerArmorCalc = attackerArmorCalc;
-      templateData.attackerDamageTypeName = OpposedRollHelper.getDamageTypeName(attackerDamage.damageType);
-      templateData.attackerWoundEffect = attackerWoundEffect;
-      templateData.attackerIsDoubles = OpposedRollHelper.isDoubles(attackerResult.diceResults);
-
-      const defenderWeapon = OpposedRollHelper.getDefenderWeapon(targetActor);
-      const defenderDamage = OpposedRollHelper.calculateMeleeDamage(targetActor, defenderWeapon, defenderResult.mos);
-      const defenderHitLocation = await OpposedRollHelper.rollHitLocation();
-      const defenderArmorCalc = OpposedRollHelper.calculateDamageWithLocation(
-        defenderDamage.isSubduing ? defenderDamage.fatigueDamage : defenderDamage.standardDamage,
-        defenderDamage.ap,
-        defenderDamage.damageType,
-        this,
-        defenderHitLocation.armorLocation,
-        defenderHitLocation.location
-      );
-
-      // Check for wound effects for defender's potential counterstrike damage
-      let defenderWoundEffect = null;
-      if (defenderResult.diceResults && OpposedRollHelper.isDoubles(defenderResult.diceResults) && defenderArmorCalc.finalDamage > 0) {
-        defenderWoundEffect = await OpposedRollHelper.rollWoundEffect();
-        if (defenderWoundEffect.additionalFatigue > 0) {
-          defenderDamage.fatigueDamage += defenderWoundEffect.additionalFatigue;
-        }
-        if (defenderWoundEffect.additionalStandard > 0) {
-          defenderArmorCalc.finalDamage += defenderWoundEffect.additionalStandard;
-          defenderArmorCalc.woundDamage = defenderWoundEffect.additionalStandard;
-        }
-      }
-
-      templateData.defenderDamage = defenderDamage;
-      templateData.defenderHitLocation = defenderHitLocation;
-      templateData.defenderArmorCalc = defenderArmorCalc;
-      templateData.defenderDamageTypeName = OpposedRollHelper.getDamageTypeName(defenderDamage.damageType);
-      templateData.defenderWoundEffect = defenderWoundEffect;
-      templateData.defenderIsDoubles = defenderResult.diceResults ? OpposedRollHelper.isDoubles(defenderResult.diceResults) : false;
+    if (resolution.defenderDealsAttackerDamage || resolution.defenderChoice) {
+      const damage = OpposedRollHelper.calculateMeleeDamage(targetActor, OpposedRollHelper.getDefenderWeapon(targetActor), Math.max(0, defenderResult.mos));
+      templateData.defenderDamage = damage;
+      templateData.defenderHit = await OpposedRollHelper.resolveHit(damage, this, defenderResult.diceResults, { targetToken: attackerToken });
     }
 
     // Create chat message
@@ -1674,7 +1273,7 @@ export class MechFoundryActor extends Actor {
     const rolls = [attackerResult.roll];
     if (defenderResult.roll) rolls.push(defenderResult.roll);
 
-    await ChatMessage.create({
+    await postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       flavor: "Opposed Melee Attack",
       content: messageContent,
@@ -1765,7 +1364,7 @@ export class MechFoundryActor extends Actor {
       rolls: [roll]
     };
 
-    ChatMessage.create(messageData);
+    postRoll(messageData);
     return { roll, success, marginOfSuccess, specialRoll };
   }
 
@@ -1779,7 +1378,11 @@ export class MechFoundryActor extends Actor {
     const edg = this.system.attributes?.edg;
     if (!edg) return 0;
     const available = (edg.total || 0) - (edg.burned || 0);
-
+    points = Math.trunc(Number(points));
+    if (!(points > 0)) {
+      ui.notifications.warn("Enter how many Edge points to burn.");
+      return 0;
+    }
     if (points > available) {
       ui.notifications.warn("Not enough Edge points available!");
       return 0;
@@ -1800,95 +1403,83 @@ export class MechFoundryActor extends Actor {
   }
 
   /**
-   * Apply damage to this actor
+   * Apply one attack's damage to this actor, armor first.
    * @param {number} damage Amount of damage
    * @param {number} ap Armor Penetration of the attack
    * @param {string} damageType Type of damage ('m', 'b', 'e', 'x')
    * @param {string} location Hit location
    * @param {boolean} isSubduing Whether this is subduing damage
+   * @param {boolean} isExplosive Always check for knockdown
+   * @param {number|null} rawDamageForKnockdown The damage before armor, when `damage` is already reduced by it
    */
   async applyDamage(damage, ap = 0, damageType = 'm', location = null, isSubduing = false, isExplosive = false, rawDamageForKnockdown = null) {
-    // If rawDamageForKnockdown is provided, use it for knockdown check
-    // Otherwise assume damage is raw and needs armor reduction
-    const knockdownDamage = rawDamageForKnockdown ?? damage;
+    let final = damage;
+    if (rawDamageForKnockdown === null) final = Math.max(0, damage - Math.max(0, this.getBAR(damageType, location) - ap));
+    await this.takeDamage({
+      standard: isSubduing ? 0 : final,
+      fatigue: isSubduing ? final : final > 0 ? 1 : 0, // standard damage also causes 1 Fatigue
+      raw: rawDamageForKnockdown ?? damage, location, explosive: isExplosive
+    });
+  }
 
-    let finalDamage = damage;
-
-    // Only apply armor reduction if rawDamageForKnockdown wasn't provided
-    // (meaning damage is raw and needs reduction)
-    if (rawDamageForKnockdown === null) {
-      const bar = this.getBAR(damageType, location);
-      // If BAR > AP, reduce damage by difference
-      if (bar > ap) {
-        finalDamage = Math.max(0, damage - (bar - ap));
-      }
-    }
-
+  /**
+   * Take damage that armor and hit location have already been applied to.
+   * @param {object} hit
+   * @param {number} hit.standard  Standard damage
+   * @param {number} hit.fatigue   Fatigue, everything the hit causes (subduing damage, the 1 point of a standard hit, Dazed)
+   * @param {number} hit.raw       The damage before armor, for the knockdown check
+   * @param {string} hit.location  Armor location struck
+   * @param {boolean} hit.explosive Always check for knockdown
+   */
+  async takeDamage({ standard = 0, fatigue = 0, raw = standard || fatigue, location = null, explosive = false } = {}) {
     // Apply armor damage: 1 point per 5 damage dealt to location (after reduction)
-    // Only applies if damage actually got through
-    if (finalDamage >= 5 && location) {
-      const armorDamageAmount = Math.floor(finalDamage / 5);
-      await this.applyArmorDamageAtLocation(armorDamageAmount, location);
-    }
+    const dealt = standard || fatigue;
+    if (dealt >= 5 && location) await this.applyArmorDamageAtLocation(Math.floor(dealt / 5), location);
 
     // Check for knockdown (based on raw damage before armor)
     // Explosive weapons always trigger knockdown check
     // Non-explosive only trigger if raw damage > STR
-    const str = this.system.attributes.str?.total || 5;
-    if (isExplosive || knockdownDamage > str) {
-      await this._checkKnockdown(knockdownDamage, str, isExplosive);
-    }
+    const str = this.system.attributes.str?.total ?? 5;
+    if (explosive || raw > str) await this._checkKnockdown(raw, str, explosive);
 
-    if (finalDamage <= 0) {
+    if (dealt <= 0) {
       ui.notifications.info("Attack absorbed by armor!");
       return;
     }
 
-    if (isSubduing) {
-      // Subduing damage applies to Fatigue and causes Stun
-      const newFatigue = (this.system.fatigue.value || 0) + finalDamage;
-      await this.update({
-        "system.fatigue.value": newFatigue,
-        "system.stun": true
-      });
-    } else {
-      // Standard damage
-      const newDamage = (this.system.damage.value || 0) + finalDamage;
-      // Standard damage also causes 1 Fatigue
-      const newFatigue = (this.system.fatigue.value || 0) + 1;
+    const wasCriticallyInjured = this.system.criticallyInjured || false;
+    const update = { "system.fatigue.value": (this.system.fatigue.value || 0) + fatigue, "system.stun": true };
+    if (standard > 0) update["system.damage.value"] = (this.system.damage.value || 0) + standard;
+    await this.update(update);
 
-      // Check if this damage causes critical injury (>75% capacity)
-      const criticalThreshold = Math.ceil(this.system.damageCapacity * 0.75);
-      const wasCriticallyInjured = this.system.criticallyInjured || false;
-      const isCriticallyInjured = newDamage >= criticalThreshold;
-
-      // Check if dying (damage exceeds capacity)
-      const isDying = newDamage > this.system.damageCapacity;
-
-      await this.update({
-        "system.damage.value": newDamage,
-        "system.fatigue.value": newFatigue,
-        "system.stun": true,
-        "system.criticallyInjured": isCriticallyInjured,
-        "system.dying": isDying
-      });
-
-      // If just became critically injured, trigger consciousness check
-      if (isCriticallyInjured && !wasCriticallyInjured) {
+    if (standard > 0) {
+      if (this.system.criticallyInjured && !wasCriticallyInjured) {
         ui.notifications.warn(`${this.name} is critically injured! Consciousness check required.`);
       }
-
-      // If dying, notify
-      if (isDying) {
-        ui.notifications.error(`${this.name} is dying! Stabilization required immediately.`);
-      }
-
       // Check for bleeding: if standard damage >= ceil(BOD/2) and not already bleeding
-      await this._checkBleedingFromDamage(finalDamage);
+      await this._checkBleedingFromDamage(standard);
     }
-
-    // Check for unconsciousness or death
     await this._checkCondition();
+  }
+
+  /**
+   * Conditions that follow from standard damage, whatever changed it: critical
+   * injury (75% of capacity), dying (beyond capacity, until stabilized) and, on
+   * fresh damage, no longer stabilized. Healing doesn't end dying; Stabilize does.
+   * @override
+   */
+  async _preUpdate(changed, options, user) {
+    const allowed = await super._preUpdate(changed, options, user);
+    if (allowed === false) return false;
+    const damage = foundry.utils.getProperty(changed, "system.damage.value");
+    if (damage === undefined || !MechFoundryActor.isPersonalTarget(this)) return allowed;
+    const set = (key, value) => { if (changed.system[key] === undefined) changed.system[key] = value; };
+    set('criticallyInjured', damage > 0 && damage >= this.system.criticalThreshold);
+    if (damage > (this.system.damage?.value || 0)) {
+      set('stabilized', false);
+      if (damage > this.system.damageCapacity) set('dying', true);
+    }
+    return allowed;
   }
 
   /**
@@ -1900,16 +1491,15 @@ export class MechFoundryActor extends Actor {
     // Skip if already bleeding
     if (this.system.bleeding) return;
 
-    const bod = this.system.attributes.bod?.value || 5;
+    const bod = this.system.attributes.bod?.total ?? 5;
     const threshold = Math.ceil(bod / 2);
 
     if (damageDealt < threshold) return;
 
     // Perform BOD attribute check (single attribute, TN 12)
-    const bodTotal = this.system.attributes.bod?.total || bod;
     const injuryMod = this.system.injuryModifier || 0;
     const fatigueMod = this.system.fatigueModifier || 0;
-    const totalMod = bodTotal + injuryMod + fatigueMod;
+    const totalMod = bod + injuryMod + fatigueMod;
 
     const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
     const diceResults = roll.dice[0].results.map(r => r.result);
@@ -1925,7 +1515,7 @@ export class MechFoundryActor extends Actor {
     const resultText = finalSuccess ? 'Success' : 'Failure - Bleeding!';
     const resultClass = finalSuccess ? 'success' : 'failure';
 
-    await ChatMessage.create({
+    await postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       content: `<div class="mech-foundry roll-result bod-bleeding-check">
         <div class="roll-title">BOD Check - Heavy Damage</div>
@@ -1956,9 +1546,8 @@ export class MechFoundryActor extends Actor {
     // Need canvas and tokens to measure distance
     if (!canvas?.ready || !canvas?.scene) return null;
 
-    // Find attacker token on canvas
-    const attackerTokens = this.getActiveTokens(true);
-    const attackerToken = attackerTokens[0];
+    // Find attacker token on canvas (this actor's own, linked or not)
+    const attackerToken = this.token?.object ?? this.getActiveTokens()[0];
     if (!attackerToken || !targetToken) return null;
 
     // Measure distance using Foundry's grid system
@@ -2013,7 +1602,7 @@ export class MechFoundryActor extends Actor {
   }
 
   /**
-   * Check for unconsciousness or death
+   * Check for dying or unconsciousness
    */
   async _checkCondition() {
     const damage = this.system.damage.value || 0;
@@ -2021,8 +1610,8 @@ export class MechFoundryActor extends Actor {
     const damageCapacity = this.system.damageCapacity;
     const fatigueCapacity = this.system.fatigueCapacity;
 
-    if (damage >= damageCapacity) {
-      ui.notifications.error(`${this.name} has died!`);
+    if (damage > damageCapacity) {
+      if (!this.system.stabilized) ui.notifications.error(`${this.name} is dying! Stabilization required immediately.`);
     } else if (fatigue >= fatigueCapacity) {
       ui.notifications.warn(`${this.name} has fallen unconscious!`);
       await this.update({ "system.unconscious": true });
@@ -2050,7 +1639,7 @@ export class MechFoundryActor extends Actor {
     const modifierText = modifier >= 0 ? `+${modifier}` : `${modifier}`;
 
     // Perform RFL attribute check (single attribute, TN 12)
-    const rfl = this.system.attributes.rfl?.total || 5;
+    const rfl = this.system.attributes.rfl?.total ?? 5;
     const injuryMod = this.system.injuryModifier || 0;
     const fatigueMod = this.system.fatigueModifier || 0;
     const totalMod = rfl + modifier + injuryMod + fatigueMod;
@@ -2081,7 +1670,7 @@ export class MechFoundryActor extends Actor {
       </div>
     `;
 
-    ChatMessage.create({
+    postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       content: messageContent,
       rolls: [roll]
@@ -2107,7 +1696,7 @@ export class MechFoundryActor extends Actor {
       "system.fatigue.value": newFatigue
     });
 
-    ChatMessage.create({
+    postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       content: `${this.name} recovers ${Math.min(bod, currentFatigue)} Fatigue points.`
     });
@@ -2126,79 +1715,24 @@ export class MechFoundryActor extends Actor {
       "system.stun": false
     });
 
-    ChatMessage.create({
+    postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       content: `${this.name} shakes off the stun effect.`
     });
   }
 
   /**
-   * Apply standard damage to this actor (used by active effects)
-   * @param {number} amount Amount of standard damage to apply
-   * @returns {Object} Result with newDamage value and any triggered conditions
+   * Damage at the end of a round from bleeding and continuous effects: no armor,
+   * knockdown or stun.
+   * @returns {Promise<{standard: number[], fatigue: number[]}>} [before, after] of each track
    */
-  async applyStandardDamage(amount) {
-    if (amount <= 0) return { newDamage: this.system.damage?.value || 0, died: false };
-
-    const currentDamage = this.system.damage?.value || 0;
-    const maxDamage = this.system.damageCapacity || 10;
-    const newDamage = Math.min(currentDamage + amount, maxDamage);
-
-    await this.update({
-      "system.damage.value": newDamage
-    });
-
-    // Check for death
-    const died = newDamage >= maxDamage;
-    if (died) {
-      ui.notifications.error(`${this.name} has died!`);
-    }
-
-    return { newDamage, died };
-  }
-
-  /**
-   * Apply fatigue damage to this actor (used by active effects)
-   * @param {number} amount Amount of fatigue damage to apply
-   * @returns {Object} Result with newFatigue value and any triggered conditions
-   */
-  async applyFatigueDamage(amount) {
-    if (amount <= 0) return { newFatigue: this.system.fatigue?.value || 0, unconscious: false, excessDamage: 0 };
-
-    const currentFatigue = this.system.fatigue?.value || 0;
-    const maxFatigue = this.system.fatigueCapacity || 10;
-    const newFatigue = Math.min(currentFatigue + amount, maxFatigue);
-
-    await this.update({
-      "system.fatigue.value": newFatigue
-    });
-
-    // Check for unconsciousness
-    let unconscious = false;
-    let excessDamage = 0;
-
-    if (newFatigue >= maxFatigue) {
-      unconscious = true;
-      ui.notifications.warn(`${this.name} has fallen unconscious!`);
-      await this.update({ "system.unconscious": true });
-
-      // Calculate excess fatigue that becomes standard damage
-      excessDamage = (currentFatigue + amount) - maxFatigue;
-      if (excessDamage > 0) {
-        const currentDamage = this.system.damage?.value || 0;
-        const maxDamage = this.system.damageCapacity || 10;
-        const newDamage = Math.min(currentDamage + excessDamage, maxDamage);
-        await this.update({
-          "system.damage.value": newDamage
-        });
-
-        if (newDamage >= maxDamage) {
-          ui.notifications.error(`${this.name} has died from excess fatigue!`);
-        }
-      }
-    }
-
-    return { newFatigue, unconscious, excessDamage };
+  async takeRoundDamage({ standard = 0, fatigue = 0 } = {}) {
+    const read = () => [this.system.damage?.value || 0, this.system.fatigue?.value || 0];
+    const before = read();
+    await this.update({ "system.damage.value": before[0] + standard, "system.fatigue.value": before[1] + fatigue });
+    await this._checkCondition();
+    const after = read();
+    return { standard: [before[0], after[0]], fatigue: [before[1], after[1]] };
   }
 
   /**
@@ -2226,6 +1760,8 @@ export class MechFoundryActor extends Actor {
 
     if (!success) {
       await this.update({ "system.unconscious": true });
+    } else if (this.system.unconscious && !this.system.coma) {
+      await this.update({ "system.unconscious": false });
     }
 
     // Build special roll display
@@ -2240,7 +1776,7 @@ export class MechFoundryActor extends Actor {
       </div>`;
     }
 
-    ChatMessage.create({
+    postRoll({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       flavor: "Consciousness Check (TN 7)",
       content: `
@@ -2260,27 +1796,6 @@ export class MechFoundryActor extends Actor {
 
     return success;
   }
-
-  /**
-   * Roll initiative (2d6, highest RFL breaks ties)
-   */
-  async rollInitiativeDialog() {
-    // Check for Combat Sense trait (roll 3d6, use highest 2)
-    const hasCombatSense = this.items.some(i =>
-      i.type === 'trait' &&
-      i.name.toLowerCase().includes('combat sense')
-    );
-
-    const formula = hasCombatSense ? '3d6kh2' : '2d6';
-    const roll = new Roll(formula);
-    await roll.evaluate();
-
-    return roll.total;
-  }
-
-  /* -------------------------------------------- */
-  /*  Ammunition Management                        */
-  /* -------------------------------------------- */
 
   /**
    * Check if ammo is compatible with a weapon.
@@ -2340,6 +1855,11 @@ export class MechFoundryActor extends Actor {
     // Validate compatibility
     if (!this._isAmmoCompatible(weapon, ammo)) {
       ui.notifications.warn(`${ammo.name} is not compatible with ${weapon.name}.`);
+      return false;
+    }
+
+    if (this.getWeaponHolding(ammo)) {
+      ui.notifications.warn(`${ammo.name} is already loaded in ${this.getWeaponHolding(ammo).name}.`);
       return false;
     }
 
@@ -2477,68 +1997,86 @@ export class MechFoundryActor extends Actor {
   }
 
   /**
-   * Reload a weapon from its currently loaded ammo type (if available in inventory).
-   * For energy weapons, this is a no-op (swap power packs instead).
+   * Reload a weapon. A spare stack of the ammunition already loaded tops up the
+   * magazine; any other compatible ammunition is swapped in. The loaded ammo
+   * item mirrors the magazine, so it is never a source of rounds itself.
    * @param {string} weaponId The weapon item ID
-   * @param {string} [ammoId] Optional specific ammo ID to reload from
+   * @param {string} [ammoId] The spare to draw from (default: every spare stack of the loaded kind, until full)
+   * @returns {Promise<boolean>} True if any rounds were loaded
    */
   async reloadWeapon(weaponId, ammoId = null) {
     const weapon = this.items.get(weaponId);
-    if (!weapon) return;
+    if (!weapon) return false;
 
-    const currentAmmoId = ammoId || weapon.system.loadedAmmo;
-    if (!currentAmmoId) {
-      ui.notifications.warn('No ammo type selected for reload.');
-      return;
+    // No ammunition family: the weapon carries its own (bows, a Tranq Gun …); charges and grenades are used up.
+    if (!weapon.system.ammoType) {
+      const { value, max } = weapon.system.ammo ?? {};
+      if (!(max > 0) || value >= max) {
+        ui.notifications.info(`${weapon.name} doesn't need reloading.`);
+        return false;
+      }
+      if (weapon.system.weaponType === 'explosives') {
+        ui.notifications.warn(`${weapon.name} is used up.`);
+        return false;
+      }
+      await weapon.update({ 'system.ammo.value': max });
+      ui.notifications.info(`Reloaded ${weapon.name}.`);
+      return true;
     }
 
-    const ammo = this.items.get(currentAmmoId);
-    if (!ammo) {
-      ui.notifications.warn('Ammo not found in inventory.');
-      return;
+    const spares = this.getCompatibleAmmo(weaponId);
+    const loaded = this.items.get(weapon.system.loadedAmmo);
+    const sameAsLoaded = (a) => !!loaded && a.name === loaded.name && a.system.ammoCategory === loaded.system.ammoCategory;
+    const chosen = ammoId ? spares.find(a => a.id === ammoId) : null;
+    if (ammoId && !chosen) {
+      ui.notifications.warn('That ammunition is not available to load.');
+      return false;
     }
-
-    const ammoCategory = ammo.system.ammoCategory;
-
-    if (ammoCategory === 'energy') {
-      // Energy packs don't reload - swap instead
+    // Nothing loaded yet, or different ammunition (and power packs, always swapped whole).
+    if (chosen && (!sameAsLoaded(chosen) || chosen.system.ammoCategory === 'energy')) return this.loadAmmoIntoWeapon(weaponId, chosen.id);
+    if (loaded?.system.ammoCategory === 'energy') {
       ui.notifications.info('Swap power packs using Load Ammo.');
-      return;
+      return false;
     }
 
-    const currentInMag = weapon.system.ammo.value;
-    const magazineCapacity = weapon.system.ammo.max;
-    const needed = magazineCapacity - currentInMag;
-    const available = ammo.system.quantity.value;
-
+    const inMagazine = weapon.system.ammo.value;
+    let needed = weapon.system.ammo.max - inMagazine;
     if (needed <= 0) {
       ui.notifications.info('Magazine is already full.');
-      return;
+      return false;
     }
-
-    if (available <= 0) {
+    const sources = chosen ? [chosen] : spares.filter(sameAsLoaded);
+    if (!sources.length) {
       ui.notifications.warn('No ammo available to reload.');
-      return;
+      return false;
     }
 
-    const toLoad = Math.min(needed, available);
-
-    await weapon.update({ 'system.ammo.value': currentInMag + toLoad });
-
-    const remaining = available - toLoad;
-    if (remaining <= 0) {
-      await ammo.delete();
-    } else {
-      await ammo.update({ 'system.quantity.value': remaining });
+    let taken = 0;
+    for (const source of sources) {
+      if (needed <= 0) break;
+      const n = Math.min(needed, source.system.quantity.value);
+      needed -= n;
+      taken += n;
+      if (n >= source.system.quantity.value) await source.delete();
+      else await source.update({ 'system.quantity.value': source.system.quantity.value - n });
     }
+    await weapon.update({ 'system.ammo.value': inMagazine + taken });
+    await loaded.update({ 'system.quantity.value': inMagazine + taken });
+    ui.notifications.info(`Reloaded ${taken} rounds into ${weapon.name}.`);
+    return true;
+  }
 
-    ui.notifications.info(`Reloaded ${toLoad} rounds into ${weapon.name}.`);
+  /** The weapon an ammo item is loaded in, or null (also when that weapon is gone or holds something else now). */
+  getWeaponHolding(ammo) {
+    const weapon = this.items.get(ammo?.system?.loadedInWeapon);
+    return weapon && weapon.system.loadedAmmo === ammo.id ? weapon : null;
   }
 
   /**
-   * Get compatible ammo items from inventory for a weapon.
+   * Ammunition in inventory a weapon could be loaded or reloaded from: compatible,
+   * not empty, and not already loaded in a weapon (this one included).
    * @param {string} weaponId The weapon item ID
-   * @returns {Item[]} Array of compatible ammo items
+   * @returns {Item[]} Array of compatible spare ammo items
    */
   getCompatibleAmmo(weaponId) {
     const weapon = this.items.get(weaponId);
@@ -2547,7 +2085,8 @@ export class MechFoundryActor extends Actor {
     return this.items.filter(item =>
       item.type === 'ammo' &&
       this._isAmmoCompatible(weapon, item) &&
-      item.system.quantity.value > 0
+      item.system.quantity.value > 0 &&
+      !this.getWeaponHolding(item)
     );
   }
 
@@ -2576,6 +2115,9 @@ export class MechFoundryActor extends Actor {
     if (!loadedAmmo) return base;
 
     const ammoData = loadedAmmo.system;
+    // Ammo saved by an old item sheet can hold a [ballistics, ordnance] pair here.
+    let bdFactorOverride = ammoData.bdFactorOverride;
+    if (Array.isArray(bdFactorOverride)) bdFactorOverride = bdFactorOverride[ammoData.ammoCategory === 'ordnance' ? 1 : 0];
 
     if (ammoData.ammoCategory === 'ballistics') {
       // Apply modifiers
@@ -2584,7 +2126,7 @@ export class MechFoundryActor extends Actor {
 
       // Override factors if specified
       if (ammoData.apFactorOverride) base.apFactor = ammoData.apFactorOverride;
-      if (ammoData.bdFactorOverride) base.bdFactor = ammoData.bdFactorOverride;
+      if (bdFactorOverride) base.bdFactor = bdFactorOverride;
 
       // Apply range modifier
       if (ammoData.rangeModifier && ammoData.rangeModifier !== 1.0) {
@@ -2603,7 +2145,7 @@ export class MechFoundryActor extends Actor {
       base.ap = ammoData.ap;
       base.apFactor = ammoData.damageType;
       base.bd = ammoData.bd;
-      base.bdFactor = ammoData.bdFactorOverride || '';
+      base.bdFactor = bdFactorOverride || '';
       base.specialEffects = ammoData.specialEffects || [];
     }
     // Energy weapons: no stat modification, just power consumption
@@ -2700,7 +2242,7 @@ export class MechFoundryActor extends Actor {
    * @param {number} amount The amount to reduce severity by
    */
   async reduceWoundSeverity(woundIndex, amount) {
-    const wounds = [...(this.system.wounds || [])];
+    const wounds = foundry.utils.deepClone(this.system.wounds || []);
     if (woundIndex < 0 || woundIndex >= wounds.length) {
       console.warn(`Invalid wound index: ${woundIndex}`);
       return;
@@ -2710,12 +2252,13 @@ export class MechFoundryActor extends Actor {
     const currentSeverity = wound.severity ?? 5;
     wound.severity = Math.max(0, currentSeverity - amount);
 
-    await this.update({ "system.wounds": wounds });
+    // The surgeon may not own the patient (gm-relay.mjs).
+    if (!await writePatient(this, { "system.wounds": wounds })) return;
     return wound;
   }
 
   async healWound(woundIndex) {
-    const wounds = [...(this.system.wounds || [])];
+    const wounds = foundry.utils.deepClone(this.system.wounds || []);
     if (woundIndex < 0 || woundIndex >= wounds.length) {
       console.warn(`Invalid wound index: ${woundIndex}`);
       return;
@@ -2733,7 +2276,7 @@ export class MechFoundryActor extends Actor {
       }
     }
 
-    await this.update(updates);
+    if (!await writePatient(this, updates)) return;
 
     ui.notifications.info(`${this.name}'s ${this._getWoundName(removedWound.type)} wound has been healed.`);
     return removedWound;

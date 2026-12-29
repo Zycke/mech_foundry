@@ -1,0 +1,68 @@
+{{!-- The weapons of a combat unit (kind = mech | vehicle | aero | ba). One row per weapon with what a player
+     needs to fire it; the arrow opens a second line with the fields set once from the record sheet. --}}
+{{#if weapons.length}}
+<table class="wt">
+  <thead><tr>
+    <th class="w-fire">Fire</th>
+    <th class="w-name">Weapon</th>
+    <th{{#if (eq kind "ba")}} title="Arm-mounted weapons count for swarm attacks"{{/if}}>{{#if (eq kind "aero")}}Arc{{else}}Loc{{/if}}</th>
+    {{#if (or (eq kind "mech") (eq kind "aero"))}}<th title="Heat">Ht</th>{{/if}}
+    <th title="{{#if (eq kind "ba")}}Damage per trooper (per missile for launchers){{else}}Damage (per missile for launchers){{/if}}">Dmg</th>
+    <th title="{{#if (eq kind "aero")}}Longest aerospace range bracket (Short 0–6, Medium 7–12, Long 13–20, Extreme 21–25 hexes; capital ×2){{else}}(Minimum) short / medium / long range in hexes{{/if}}">Range</th>
+    <th title="{{#if (eq kind "ba")}}Missile shots left (other weapons don't track ammunition){{else}}Rounds left{{/if}}">Rds</th>
+    <th></th>
+  </tr></thead>
+  <tbody>
+    {{#each weapons}}
+    <tr class="w-row{{#if destroyed}} w-destroyed{{/if}}{{#if fired}} w-fired{{/if}}">
+      <td class="w-fire">{{#if ../editable}}{{#unless destroyed}}<button type="button" class="weapon-attack{{#if toHit}} has-tohit{{/if}}" data-weapon-id="{{id}}" aria-label="Attack with {{name}}" title="{{#if fired}}Already fired this turn{{else if outOfAmmo}}Out of ammunition{{else if toHit}}{{toHit.title}}{{else}}Attack (target a token to see the to-hit number){{/if}}" {{#if fired}}disabled{{else if outOfAmmo}}disabled{{else if toHit.oor}}disabled{{/if}}>{{#if toHit}}<span class="w-tohit">{{toHit.text}}</span>{{else}}<i class="fas fa-bolt"></i>{{/if}}</button>{{/unless}}{{/if}}</td>
+      <td class="w-name">
+        <input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="name" value="{{name}}" placeholder="Weapon" title="{{name}}" aria-label="Weapon name" {{#unless ../editable}}disabled{{/unless}} />
+        <span class="w-badges">
+          {{#if destroyed}}<span class="w-badge dmg">DESTROYED</span>{{else if malfunction}}<span class="w-badge warn">JAMMED</span>{{#if ../editable}}<a class="clear-malfunction" data-weapon-id="{{id}}" title="Spend this turn's Weapon Attack Phase clearing the malfunction (no weapon attacks)"><i class="fas fa-screwdriver-wrench"></i></a>{{/if}}{{else if outOfAmmo}}<span class="w-badge warn">NO AMMO</span>{{else if fired}}<span class="w-badge">FIRED</span>{{/if}}
+          {{#if jammed}}<span class="w-badge dmg" title="{{#if special.rotary}}Rotary AC: Unjam instead of attacking (2D6 ≥ Gunnery + 3){{else}}Jammed for the rest of the battle{{/if}}">JAMMED</span>{{#if ../editable}}{{#if special.rotary}}<button type="button" class="weapon-unjam" data-weapon-id="{{id}}" title="Try to unjam (takes the Weapon Attack Phase)"><i class="fas fa-screwdriver-wrench"></i> Unjam</button>{{/if}}{{/if}}{{/if}}
+          {{#if spent}}<span class="w-badge" title="One-shot weapon: fired">SPENT</span>{{/if}}
+          {{#if ../editable}}{{#if special.clearable}}<a class="weapon-clear-state" data-weapon-id="{{id}}" title="Clear jam / reload (between battles)"><i class="fas fa-rotate-left"></i></a>{{/if}}{{/if}}
+          {{#each notes}}<span class="w-note" title="{{title}}">{{text}}</span>{{/each}}
+        </span>
+      </td>
+      <td>{{#if locOpts}}<select class="weapon-field loc" data-weapon-id="{{id}}" data-field="location" aria-label="Location" {{#unless ../editable}}disabled{{/unless}}>{{#each locOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        {{else}}<input type="text" class="weapon-field loc" data-weapon-id="{{id}}" data-field="location" value="{{location}}" title="{{location}}" aria-label="Location" {{#if (eq ../kind "aero")}}placeholder="Nose"{{/if}} {{#unless ../editable}}disabled{{/unless}} />{{/if}}</td>
+      {{#if (or (eq ../kind "mech") (eq ../kind "aero"))}}<td><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="heat" value="{{heat}}" aria-label="Heat" {{#unless ../editable}}disabled{{/unless}} /></td>{{/if}}
+      <td class="w-dmg"><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="damage" value="{{damage}}" aria-label="Damage" {{#unless ../editable}}disabled{{/unless}} />{{#if (gt clusterSize 1)}}<span class="w-x" title="Cluster / launcher size">×{{clusterSize}}</span>{{/if}}</td>
+      <td class="w-range">{{#if (eq ../kind "aero")}}<select class="weapon-field w-arange" data-weapon-id="{{id}}" data-field="aeroRange" aria-label="Longest range bracket" {{#unless ../editable}}disabled{{/unless}}>
+          <option value="short" {{#if (eq aeroMax "short")}}selected{{/if}}>Short</option><option value="medium" {{#if (eq aeroMax "medium")}}selected{{/if}}>Medium</option>
+          <option value="long" {{#if (eq aeroMax "long")}}selected{{/if}}>Long</option><option value="extreme" {{#if (eq aeroMax "extreme")}}selected{{/if}}>Extreme</option></select>
+        {{else}}{{rangeText}}{{/if}}</td>
+      <td>{{#if tracksAmmo}}<input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="ammo" value="{{ammo}}" aria-label="Rounds left" {{#unless ../editable}}disabled{{/unless}} />{{else}}<span class="na">—</span>{{/if}}</td>
+      <td class="w-actions"><button type="button" class="weapon-more" data-weapon-id="{{id}}" aria-expanded="{{#if open}}true{{else}}false{{/if}}" aria-label="Weapon details" title="Ranges, ammunition, fire control; destroy, copy or remove"><i class="fas fa-chevron-down"></i></button></td>
+    </tr>
+    <tr class="w-more" {{#unless open}}hidden{{/unless}}>
+      <td colspan="{{#if (or (eq ../kind "mech") (eq ../kind "aero"))}}8{{else}}7{{/if}}">
+        <div class="w-fields">
+          <label class="w-f"><span>{{#if (eq ../kind "ba")}}Missiles{{else}}Cluster{{/if}}</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="clusterSize" value="{{clusterSize}}" title="{{#if (eq ../kind "ba")}}Missiles per trooper's launcher (0 = not a missile weapon){{else}}Cluster / launcher size (0 = single){{/if}}" {{#unless ../editable}}disabled{{/unless}} /></label>
+          {{#if clusterSize}}<label class="w-f"><span>Groups</span><select class="weapon-field" data-weapon-id="{{id}}" data-field="clusterGroup" title="Damage grouping: 5-point groups (LRM, MRM, ATM) or each missile / pellet separately (SRM, LB-X)" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless clusterGroup}}selected{{/unless}}>{{#if (eq ../kind "ba")}}each (auto){{else}}auto{{/if}}</option><option value="five" {{#if (eq clusterGroup "five")}}selected{{/if}}>5-point</option><option value="each" {{#if (eq clusterGroup "each")}}selected{{/if}}>each</option></select></label>{{/if}}
+          {{#unless (eq ../kind "aero")}}
+          <label class="w-f"><span>Min</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeMin" value="{{rangeMin}}" title="Minimum range (0 = none)" {{#unless ../editable}}disabled{{/unless}} /></label>
+          <label class="w-f"><span>Short</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeS" value="{{rangeS}}" {{#unless ../editable}}disabled{{/unless}} /></label>
+          <label class="w-f"><span>Medium</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeM" value="{{rangeM}}" {{#unless ../editable}}disabled{{/unless}} /></label>
+          <label class="w-f"><span>Long</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="rangeL" value="{{rangeL}}" {{#unless ../editable}}disabled{{/unless}} /></label>
+          {{/unless}}
+          <label class="w-f"><span>vs Infantry</span><select class="weapon-field" data-weapon-id="{{id}}" data-field="infClass" title="Against conventional infantry: the weapon's row on the Non-Infantry Weapon Damage table (auto guesses from the name)" {{#unless ../editable}}disabled{{/unless}}><option value="" {{#unless infClass}}selected{{/unless}}>auto</option><option value="direct" {{#if (eq infClass "direct")}}selected{{/if}}>direct</option><option value="clusterBallistic" {{#if (eq infClass "clusterBallistic")}}selected{{/if}}>cluster ballistic</option><option value="pulse" {{#if (eq infClass "pulse")}}selected{{/if}}>pulse</option><option value="clusterMissile" {{#if (eq infClass "clusterMissile")}}selected{{/if}}>cluster missile</option><option value="burst" {{#if (eq infClass "burst")}}selected{{/if}}>burst</option><option value="ae" {{#if (eq infClass "ae")}}selected{{/if}}>area</option></select></label>
+          <label class="w-f wide"><span>Ammo Type</span><input type="text" class="weapon-field" data-weapon-id="{{id}}" data-field="ammoType" value="{{ammoType}}" placeholder="— none —" title="Weapons with the same ammo type add up in the company Logistics roll-up" {{#unless ../editable}}disabled{{/unless}} /></label>
+          {{#if tracksAmmo}}{{#if (eq ../kind "mech")}}<label class="w-f"><span>Shots / ton</span><input type="number" min="0" class="weapon-field n" data-weapon-id="{{id}}" data-field="shotsPerTon" value="{{shotsPerTon}}" placeholder="0" title="Rounds in a full ton: the most one ammunition slot can explode with (0 = every round left)" {{#unless ../editable}}disabled{{/unless}} /></label>{{/if}}{{/if}}
+          {{#if (eq ../kind "aero")}}<label class="w-f chk"><span>Capital</span><input type="checkbox" class="weapon-flag" data-weapon-id="{{id}}" data-field="capital" {{checked capital}} title="Capital-scale weapon" {{#unless ../editable}}disabled{{/unless}} /></label>{{/if}}
+          {{#if (eq ../kind "ba")}}<label class="w-f chk"><span>Anti-pers.</span><input type="checkbox" class="weapon-flag" data-weapon-id="{{id}}" data-field="ap" {{checked ap}} title="Anti-personnel weapon (Rifle, Ballistic column)" {{#unless ../editable}}disabled{{/unless}} /></label>{{/if}}
+          {{> "systems/mech-foundry/templates/actor/parts/weapon-special.hbs" w=this editable=../editable}}
+        </div>
+        {{#if ../editable}}<div class="w-tools">
+          <button type="button" class="toggle-weapon-destroyed" data-weapon-id="{{id}}"><i class="fas {{#if destroyed}}fa-screwdriver-wrench{{else}}fa-ban{{/if}}"></i> {{#if destroyed}}Mark repaired{{else}}Mark destroyed{{/if}}</button>
+          <button type="button" class="duplicate-weapon" data-weapon-id="{{id}}"><i class="fas fa-clone"></i> Duplicate</button>
+          <button type="button" class="remove-weapon" data-weapon-id="{{id}}"><i class="fas fa-trash"></i> Remove</button>
+        </div>{{/if}}
+      </td>
+    </tr>
+    {{/each}}
+  </tbody>
+</table>
+{{else}}<p class="empty-notice">No weapons yet.{{#if editable}} Click "Add", or import the whole unit from a MegaMek file (Actors tab).{{/if}}</p>{{/if}}

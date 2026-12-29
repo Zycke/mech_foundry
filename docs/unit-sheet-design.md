@@ -122,7 +122,8 @@ criticals and cluster grouping:
   Crits tab "Init standard") — engine/gyro/sensors/life-support/cockpit, weapons, heat sinks,
   ammo, actuators resolved to specific slots.
 - **Combat Vehicle / VTOL:** hit location + Motive System Damage + Ground/VTOL crit tables.
-- **Aerospace / Small Craft:** facing armor + threshold crits + Structural Integrity.
+- **Aerospace / Small Craft:** facing armor, then half of what's left (at least 1) off Structural
+  Integrity; a hit of more than the facing's threshold, or one that reaches SI, is a critical.
 - **Heat phase:** mech "Resolve" nets Heat Point Table gains vs. sink dissipation. Advancing
   the tracker into the Heat Phase resolves heat for every 'Mech and aerospace unit in the
   combat with the defaults (this turn's movement, weapons fired, engine hits, sinks); a unit
@@ -131,12 +132,16 @@ criticals and cluster grouping:
   geometry from MegaMek's ComputeArc / sideTable). Six hexside facings read from the token
   rotation (world setting for which way the art faces). Moving a unit token turns it to its
   direction of travel along the path (auto-facing, world setting); a leg straight back is
-  backing up (facing kept); Alt while dropping keeps the facing. Q / E (rebindable) and token
+  backing up (facing kept); Alt while dropping keeps the facing. Auto-facing and MP apply only in
+  the Movement Phase during a combat. Q / E (rebindable; they win over Foundry's elevation keys
+  only while a unit token is selected) and token
   HUD buttons turn one hexside; Shift+Q / Shift+E twist a 'Mech's torso one hexside for the
   turn (not while prone). Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles
-  (free when jumping; infantry and battle armor turn freely): MP spent = hexes + turns drives
+  (free when jumping; infantry and battle armor turn freely): MP spent = hexes + turns + terrain
+  + 2 per attempt to stand (1 with only 1 Running MP) drives
   the walked / ran inference, the over-MP warnings, the checklist and the round summary;
-  running while backing up is flagged. Turning is held to the Movement Phase like moving.
+  running while backing up is flagged. Undoing a move (Ctrl+Z) takes back exactly what it charged,
+  pending rolls included. Turning is held to the Movement Phase like moving.
   Tokens show the legs' facing as a small amber arrowhead on the edge (the token's rotation —
   it also sets the hit table). A twisted torso adds the same arrowhead in cyan where the torso
   faces. The selected unit's arcs are
@@ -201,7 +206,8 @@ criticals and cluster grouping:
   physical weapons reach a 'Mech on the same level or one higher (one higher: legs, Kick Location
   Table) and a vehicle or infantry only one level higher (normal table); kicks a 'Mech on the same
   level or one lower (one lower: Punch Location Table), a vehicle or infantry the same level;
-  clubs one level either way; pushes the same level; charges within a unit's height. The physical
+  clubs one level either way; pushes the same level; charges within a unit's height. A prone 'Mech
+  can be kicked on the same level, punched or clubbed only one level higher, never pushed. The physical
   dialog also fills the target's woods and water cover from the map. A unit displaced (push,
   charge, death from above) into a hex more than one level lower falls: the mover and GM are told
   and the sheet's Fall… dialog has the levels filled in.
@@ -264,7 +270,7 @@ criticals and cluster grouping:
   A-A's own item settings. One projectile per missile / pellet / Ultra or Rotary shot, as many
   reaching the target as the Cluster Hits Table says; misses land at a random spot just outside the
   target token's edge (15–50 % of its radius beyond it), never on a line through the token. Out-of-range, jammed and Streak-no-lock shots don't animate; a building
-  target gets Sequencer animations only. The volley's animations play before its chat card.
+  target gets Sequencer animations only. The volley's animations play before its chat card, which waits 10 s for them at most.
 - **Electronic warfare** (`module/helpers/tw-ecm.mjs`; TW, checked against MegaMek ComputeECM /
   ComputeC3Spotter): sides come from token disposition (different dispositions are enemies; a
   secret token counts as hostile). An ECM suite projects a 6-hex bubble (not while shut down or
@@ -313,13 +319,18 @@ criticals and cluster grouping:
   listed last with what destroyed them. The data comes from a compact record each combat card
   stores on its chat message (`flags.mech-foundry.summary`: attacks, rolls, heat) plus the
   units' current state; the phase button reads "Start Round N".
-- **Phases:** the tracker bar steps forward and back (stepping back undoes nothing). After
+- **Phases:** the tracker bar steps forward and back (stepping back undoes nothing). With
+  units in the combat, Next Turn after the last combatant starts the next phase from the first one
+  (a player's client asks the GM's to). After
   the End Phase — or the tracker's own Next Round — the round advances to Initiative and
   every combatant's initiative is cleared for re-rolling.
 - **Weapon to-hit modifiers:** each weapon's own modifier (pulse lasers −2, Clan ER pulse −1,
   heavy lasers +1, X-pulse −2, …) comes from the MegaMek-derived catalog — imported weapons
-  store it as `toHit`; hand-entered weapons are looked up by name. The weapon table's Special
-  column overrides it (blank = catalog).
+  store it as `toHit`; hand-entered weapons are looked up by name. A weapon's details
+  line overrides it (blank = catalog).
+- **Weapon rows** (`parts/weapon-table.hbs`, one table for every unit type): attack button, name,
+  location, heat, damage, range and rounds; the arrow opens the fields set once from the record
+  sheet plus Destroy, Duplicate and Remove.
 - **Weapon special rules** (`module/helpers/tw-weapons.mjs`, checked against MegaMek's
   handlers). The fire dialog has a Mode column where a weapon has choices:
   - *Ultra AC* single / double rate (2 shots: 2× ammo and heat, Cluster Hits 2 column, each
@@ -337,8 +348,8 @@ criticals and cluster grouping:
   11 − 4; 1 ammo and its heat). Narc / iNarc hits attach a pod (shown on the target's sheet,
   removable there); TAG designates the target for the turn; Streaks that miss don't fire
   (no ammo or heat); one-shot weapons are spent after firing. Jams and spent one-shots are
-  reset from the Special column between battles. The importer reads Artemis IV / V units
-  (linked to the location's launchers), Narc-capable ammo and LB-X cluster bins.
+  reset from the weapon's row between battles. The importer reads Artemis IV / V units
+  (linked to the launcher they follow), Narc-capable ammo and LB-X cluster bins.
 - **Condensed chat cards** (`module/helpers/tw-cards.mjs`): every combat result is one
   outcome-first card. A weapons volley (`tw-volley.hbs`) posts a single message: header with
   round and phase, attacker → target, range / arc and the shared base to-hit (click for its
@@ -403,8 +414,9 @@ criticals and cluster grouping:
   death from above. To-hit = Piloting + the Physical Attack Modifiers value + movement / target /
   terrain modifiers (no heat or sensors; no terrain for DFA) + actuator damage (arm +2 each and
   half punch damage, hand +1, leg +2 and half kick damage, foot +1, shoulder +2 to push) +
-  relative Piloting for charge / DFA. Blocks: shoulder / hand / hip hits, destroyed limbs, arms
-  whose weapons fired, weapons fired before a charge / DFA, a jump before a charge (DFA needs
+  relative Piloting for charge / DFA. A lower arm or hand the arm was built
+  without counts as destroyed. Blocks: shoulder / hand / hip hits, destroyed limbs, no hand for a
+  hatchet, sword or club, arms whose weapons fired, kicks when both legs' weapons fired, weapons fired before a charge / DFA, a jump before a charge (DFA needs
   one), one physical attack per turn (two punches may combine), no punching / clubbing vehicles
   or infantry, 'Mechs can't charge vehicles, only 'Mechs are pushed. Damage: punch ⌈t/10⌉, kick
   and club ⌈t/5⌉, charge ⌈t/10 × hexes⌉ (attacker takes ⌈target t/10⌉), DFA ⌈t/10 × 3⌉ on the
@@ -425,10 +437,25 @@ criticals and cluster grouping:
   character's traits and break ties on that character's RFL (`MechFoundryCombatant`).
 - **Cluster grouping:** a cluster weapon's damage lands in 5-point groups (LRM, MRM, ATM) or one
   location per missile / pellet (SRM, Streak SRM, LB-X); set per weapon (auto guesses from the name).
+- **Destroyed 'Mech locations:** a location reduced to 0 structure loses everything in it at once
+  (`destroyLocationContents`, as MegaMek's `destroyLocation`): its critical slots and weapons are
+  marked destroyed, ammunition is lost without exploding (a bin's share of the weapon's pooled
+  shots), heat sinks and jump jets stop counting, and a side torso takes its arm and any XL / light
+  engine slots (engine hits). Hits rolled on a location already gone move to the next one in,
+  critical chance included. ECM, probes, C3, MASC, TSM and AMS in a lost location don't work, also
+  when its structure was set to 0 on the sheet. The sheet's **Repair…**
+  button (`tw-repair.mjs`; vehicles and fighters too) puts chosen parts right: armor, structure,
+  slots, weapons, sinks, motive damage and vehicle crew, not ammunition or pilots.
+- **Undo / Apply on chat cards** write only combat fields of units, `unconscious` on characters and
+  terrain building damage (`cardWriteBlock` in gm-relay.mjs); a card holding anything else is
+  refused whole, because any player can create a message with any flags.
 - **Ammunition explosions:** weapon and ammo crit slots link to a weapon on the Crits tab. A struck
   bin explodes for shots in the bin (Shots/Ton, capped at what's left) × damage per shot (a full
   salvo for cluster weapons), straight into that location's internal structure and transferring
-  to the next location's internal structure; a CASE slot in the location vents the rest. Explosion damage can cause further crits;
+  to the next location's internal structure; CASE in a location the explosion
+  destroys vents the rest: a CASE slot there, or its key in `system.caseLocations` (Clan CASE, no
+  slot). LB-X cluster rounds and special munitions explode like standard ones, and are lost with
+  their location. Explosion damage can cause further crits;
   the warrior takes 2 per explosion. The heat phase rolls the 19+ avoid roll (4+/6+/8+) and blows
   the most damaging bin on a failure.
 - **Restart:** a shut-down 'Mech restarts automatically below 14 heat, otherwise on a roll against
@@ -436,7 +463,8 @@ criticals and cluster grouping:
 - **Partial cover:** besides +1 to hit, leg hits on a 'Mech in partial cover strike the cover.
 - **Weapon fire UI:** with a token targeted, each weapon row's attack button shows its target
   number (hover for the chance and the modifiers; OOR buttons are disabled; terrain isn't known
-  there). The Fire… button opens one declaration for several weapons: shared modifiers and
+  there). With several
+  tokens of one actor on the scene, select the one that fires. The Fire… button opens one declaration for several weapons: shared modifiers and
   terrain once, a checklist with each weapon's live target number and the heat of the checked
   weapons, then every checked weapon rolls and resolves in turn into one chat message.
 - **Token status icons** (`tw-status.mjs`): Prone, Shut Down, Warrior Unconscious, Immobile, Out
@@ -446,12 +474,14 @@ criticals and cluster grouping:
   the prior value of each field it writes. Cards then offer **Roll PSR** (to owners of units left
   with a pending roll), **Apply damage** (GM; writes that couldn't be made because no GM was
   online) and **Undo** (GM; restores every unit the card changed — AToW damage to linked
-  characters is not undone). The system's chat hook now uses v14's `renderChatMessageHTML`.
+  characters is not undone). Shots after a write that failed build on it, so Apply damage keeps
+  the whole volley. An Area Attack's card also removes its blast region (Undo does too). The system's chat hook now uses v14's `renderChatMessageHTML`.
 - **'Mech critical hit effects** (TW pp. 126–128): second sensor hit stops weapons fire; weapons in
   a destroyed location (or an arm whose side torso is gone) can't fire; a side torso's loss takes
-  its arm and counts its (XL) engine slots as engine hits; head blown off or center torso destroyed
-  by an ammo explosion kills the warrior (linked character: unconscious, as for the cockpit house
-  rule); ICE / fuel cell engine hits add no heat but roll 2D6 (+3 / +6) for a 10+ explosion; jump
+  its arm and counts its (XL) engine slots as engine hits; a head destroyed or blown off, or a
+  center torso destroyed by an ammo explosion, kills the warrior (linked character: unconscious, as for the cockpit house
+  rule), and so does reactor failure, a house rule (third engine hit, or an engine explosion); a center torso
+  destroyed by ordinary damage leaves the warrior unharmed; ICE / fuel cell engine hits add no heat but roll 2D6 (+3 / +6) for a 10+ explosion; jump
   jet slots; a multi-slot heat sink is lost once; punch / kick halving rounds down; life support
   1 point at 15+ heat, 2 at 25+ (AToW crew-damage bands, chosen over TW's 26+). Destroyed units get Foundry's defeated (skull) status.
 - **Effective MP & movement PSRs:** the mech sheet shows current Walk / Run / Jump after damage
@@ -472,7 +502,7 @@ criticals and cluster grouping:
 - **Ground Combat Vehicle critical hit effects** (TW pp. 194–195): results that can't apply (no
   such item in the location, already taken) move down the column, wrapping 12 → 6. Driver Hit +2
   Driving; Commander Hit stuns and gives +1 to-hit and Driving; repeats become Crew Stunned
-  (no firing the following turn, repeats extend; after both driver and commander hits it's Crew
+  (no firing the following turn, repeats extend, over when that combat is; after both driver and commander hits it's Crew
   Killed). Crew Killed: intact but immobile and out (VTOL / WiGE destroyed). Sensors +1 each, the
   4th stops fire. Stabilizer doubles the attacker movement modifier for weapons in that location.
   Turret Jam (clear with a Weapon Attack Phase; a 2nd jam locks), Turret Locks, Turret Blown Off
@@ -500,7 +530,8 @@ criticals and cluster grouping:
   column (a "Wing" result rolls 1D6 for the side). Against ground targets the dialog offers
   strafing (+4, +2 more at NOE), striking (+2) or bombing (+2 + altitude; no terrain or target
   movement modifiers); air-to-ground has no range modifier and flags the attacker −3 to hit that
-  turn. Per-turn aero state (evading, air-to-ground, thrust) is the `aeroTurn` actor flag.
+  turn. Per-turn aero state (evading, air-to-ground, thrust) is the `aeroTurn` actor flag;
+  thrust from an earlier turn doesn't count.
 - **Control Rolls & aero heat** (`tw-aero-flight.mjs`; TW pp. 93, 161, 249): Avionics / Control
   criticals and any damage in atmosphere (+1 per 20 damage) queue Control Rolls (Piloting + pilot
   damage, avionics, life support, atmosphere +2 / fighter −1, above Safe Thrust +1, +1 per point
@@ -616,7 +647,8 @@ criticals and cluster grouping:
   Internal Structure Table, crit slots mapped onto the slot model (engine, gyro, sensors, life
   support, cockpit, actuators, heat sinks — each multi-slot double sink named separately — jump
   jets, CASE, ammunition, weapons; Endo Steel / Ferro-Fibrous slots as named empties), weapons
-  built from their slot runs (rear mounts, weapons split across two locations), ammunition bins
+  built from their slot runs (rear mounts, weapons split across two locations), Clan
+  CASE where ammunition or a Gauss weapon calls for it (`caseLocations`), ammunition bins
   pooled per weapon type and linked to the weapon they feed (for explosions). Vehicles: facing
   armor (front / right / left / rear / turret or rotor), structure ⌈t/10⌉ for the single pool.
   Fighters / small craft: thrust (max = ⌈safe × 1.5⌉), SI (file value, else the higher of ⌊t/10⌋
@@ -627,7 +659,7 @@ criticals and cluster grouping:
   × squad size), platoon type, the generic weapon type from the secondary (else primary) weapon,
   MP from the generic table. Weapons also carry their burst-fire dice against infantry and a
   Streak flag (Streak launchers now hit with every missile). Equipment without automated effects
-  (Artemis, ECM, MASC, C3, targeting computers, physical weapons, …) is listed in the notes.
+  (targeting computers, physical weapons, …) is listed in the notes.
 **Intentional house rules** (deliberate divergences — don't "correct" toward the book):
 - Combat vehicles roll a critical on any hit that penetrates to internal structure, in
   addition to the tables' marked results (2/12, or 8 on side attacks).

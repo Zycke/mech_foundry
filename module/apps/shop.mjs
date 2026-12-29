@@ -1,5 +1,6 @@
 import { availableShopTabs } from '../data/shop-catalog.mjs';
 import { SocketHandler } from '../helpers/socket-handler.mjs';
+import { changeCBills } from '../helpers/shared-writes.mjs';
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -48,6 +49,8 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   #approvalSeq = 0;
   /** The request id currently awaiting a GM response (null when none). */
   #pendingRequestId = null;
+  /** A purchase is being made: the cart is locked until it is done. */
+  #busy = false;
 
   /** Socket event names for the GM-approval handshake. */
   static SHOP_EVENTS = {
@@ -58,6 +61,9 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** Open shop instances on this client, so socket responses can find them. */
   static #openInstances = new Set();
+
+  /** GM side: the open approval popup per player, replaced when they ask again. */
+  static #approvalDialogs = new Map();
 
   constructor(options = {}) {
     super(options);
@@ -154,7 +160,11 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
       </div>`;
 
     // Wire the per-row remove buttons once the dialog renders.
+    const dialogs = ShopApplication.#approvalDialogs;
+    let popup = null;
     const wire = (_event, dialog) => {
+      popup = dialog;
+      dialogs.set(data.fromUserId, dialog);
       const root = dialog?.element instanceof HTMLElement ? dialog.element : dialog;
       if (!root?.querySelectorAll) return;
       for (const btn of root.querySelectorAll('.mf-ap-remove')) {
@@ -182,6 +192,7 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     };
 
+    dialogs.get(data.fromUserId)?.close();
     let result = null;
     try {
       result = await DialogV2.wait({
@@ -196,6 +207,9 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
         modal: false
       });
     } catch (_e) { result = null; }
+    if (popup && dialogs.get(data.fromUserId) === popup) dialogs.delete(data.fromUserId);
+    // Closing the popup is not an answer: another GM may still decide, and the player can ask again.
+    if (result !== 'approve' && result !== 'deny') return;
 
     ShopApplication.#emit(ShopApplication.SHOP_EVENTS.RESPONSE, {
       requestId: data.requestId,
@@ -331,9 +345,8 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
     const needsApproval = !isGM;
     const approved = isGM || this.#approvalState === 'approved';
     const hasCart = lines.length > 0;
-    const canRequest = needsApproval && hasCart && affordable && !!this.#actor?.isOwner
-      && this.#approvalState !== 'pending' && this.#approvalState !== 'approved';
-    const canBuy = hasCart && affordable && !!this.#actor?.isOwner && approved;
+    const canRequest = needsApproval && hasCart && affordable && !!this.#actor?.isOwner && this.#approvalState !== 'approved';
+    const canBuy = hasCart && affordable && !!this.#actor?.isOwner && approved && !this.#busy;
 
     return {
       hasActor: !!this.#actor,
@@ -476,8 +489,7 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   #typeLabel(type) {
-    const map = { weapon: 'Weapon', armor: 'Armor', ammunition: 'Ammunition',
-      equipment: 'Equipment', supplies: 'Field Gear', drugpoison: 'Drug / Poison' };
+    const map = { ammo: 'Ammunition', supplies: 'Field Gear', drugpoison: 'Drug / Poison' };
     return map[type] || (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Item');
   }
 
@@ -541,6 +553,7 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static #onAddToCart(event, target) {
+    if (this.#busy) return;
     const uuid = target.dataset.uuid;
     // The active tab's catalog was cached during the last _prepareContext.
     const cache = this.#catalogCache.get(this.#activeTab) || [];
@@ -554,11 +567,13 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static #onIncCart(event, target) {
+    if (this.#busy) return;
     const l = this.#cart.get(target.dataset.uuid);
     if (l) { l.qty += 1; this.#invalidateApproval(); this.render(); }
   }
 
   static #onDecCart(event, target) {
+    if (this.#busy) return;
     const uuid = target.dataset.uuid;
     const l = this.#cart.get(uuid);
     if (!l) return;
@@ -569,13 +584,14 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static #onRemoveCart(event, target) {
+    if (this.#busy) return;
     this.#cart.delete(target.dataset.uuid);
     this.#invalidateApproval();
     this.render();
   }
 
   static #onClearCart() {
-    if (!this.#cart.size) return;
+    if (this.#busy || !this.#cart.size) return;
     this.#cart.clear();
     this.#invalidateApproval();
     this.render();
@@ -619,7 +635,18 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static async #onCheckout() {
-    if (!this.#actor) return;
+    if (!this.#actor || this.#busy) return;
+    this.#busy = true;
+    try {
+      await this.#purchase();
+    } finally {
+      this.#busy = false;
+      this.render();
+    }
+  }
+
+  /** Buy the cart: charge the actor first, then create the items (refunded if that fails). */
+  async #purchase() {
     if (!this.#actor.isOwner) {
       ui.notifications.warn('You do not have permission to modify this character.');
       return;
@@ -634,41 +661,49 @@ export class ShopApplication extends HandlebarsApplicationMixin(ApplicationV2) {
       return;
     }
     const free = this.#free && game.user.isGM;
+    this.render(); // Buy shows as disabled while this runs
+
+    // Resolve each cart line into concrete item documents (one per quantity).
+    const docs = [];
+    const missing = [];
     let subtotal = 0;
-    for (const l of this.#cart.values()) subtotal += l.cost * l.qty;
+    for (const [uuid, line] of this.#cart) {
+      const item = await fromUuid(uuid);
+      if (!item) { missing.push(line.name); continue; }
+      subtotal += line.cost * line.qty;
+      for (let n = 0; n < line.qty; n++) {
+        const data = item.toObject();
+        delete data._id;
+        data.system = data.system || {};
+        if (item.type !== 'vehicle') data.system.carryStatus = 'carried';
+        data.flags = data.flags || {};
+        data.flags['mech-foundry'] = { ...(data.flags['mech-foundry'] || {}), fromShop: true };
+        docs.push(data);
+      }
+    }
+    if (missing.length) ui.notifications.warn(`No longer in the shop, and not charged: ${missing.join(', ')}.`);
+    if (!docs.length) {
+      ui.notifications.error('None of the cart items could be purchased.');
+      return;
+    }
     const cbills = Number(this.#actor.system?.cbills) || 0;
     if (!free && subtotal > cbills) {
       ui.notifications.error(`Not enough C-bills: this order costs ${subtotal.toLocaleString()}, but ${this.#actor.name} has ${cbills.toLocaleString()}.`);
       return;
     }
 
-    // Resolve each cart line into concrete item documents (one per quantity).
-    const docs = [];
-    for (const [uuid, line] of this.#cart) {
-      const item = await fromUuid(uuid);
-      if (!item) { console.warn(`mech-foundry | Shop: could not resolve ${uuid}`); continue; }
-      for (let n = 0; n < line.qty; n++) {
-        const data = item.toObject();
-        delete data._id;
-        data.system = data.system || {};
-        data.system.carryStatus = 'carried';
-        data.flags = data.flags || {};
-        data.flags['mech-foundry'] = { ...(data.flags['mech-foundry'] || {}), fromShop: true };
-        docs.push(data);
-      }
-    }
-    if (!docs.length) {
-      ui.notifications.error('None of the cart items could be purchased (see console).');
+    const cost = free ? 0 : subtotal;
+    if (cost && !await changeCBills(this.#actor, -cost, 'Equipment purchase')) return;
+    try {
+      await this.#actor.createEmbeddedDocuments('Item', docs);
+    } catch (err) {
+      console.error('mech-foundry | Shop: could not add the purchased items:', err);
+      const refunded = !cost || await changeCBills(this.#actor, cost, 'Refund: purchase failed');
+      ui.notifications.error(`The purchase failed (see console). ${refunded ? 'No C-bills were spent.' : `Give ${this.#actor.name} back ${cost.toLocaleString()} C-bills.`}`);
       return;
     }
-
-    await this.#actor.createEmbeddedDocuments('Item', docs);
-    if (!free && subtotal > 0) {
-      await this.#actor.update({ 'system.cbills': cbills - subtotal });
-    }
-    ui.notifications.info(`Purchased ${docs.length} item(s) for ${free ? '0 (GM gift)' : subtotal.toLocaleString()} C-bills.`);
+    ui.notifications.info(`Purchased ${docs.length} item(s) for ${free ? '0 (GM gift)' : cost.toLocaleString()} C-bills.`);
     this.#cart.clear();
     this.#invalidateApproval();
-    this.render();
   }
 }

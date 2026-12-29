@@ -369,14 +369,6 @@
   margin: 10px 0;
 }
 
-.mech-foundry .status-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: bold;
-  font-size: 0.9em;
-}
-
 .mech-foundry .condition-modifiers {
   display: flex;
   gap: 15px;
@@ -628,48 +620,10 @@
 }
 
 /* Edge Section */
-.mech-foundry .edge-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .edge-display {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
 .mech-foundry .edge-current {
   display: flex;
   align-items: baseline;
   font-size: 1.5em;
-}
-
-.mech-foundry .edge-value {
-  font-weight: bold;
-  color: var(--mf-accent);
-}
-
-.mech-foundry .edge-separator {
-  margin: 0 5px;
-  color: var(--mf-border);
-}
-
-.mech-foundry .edge-max {
-  color: var(--mf-dark);
-}
-
-.mech-foundry .edge-burned {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mech-foundry .edge-burned input {
-  width: 50px;
 }
 
 .mech-foundry .burn-edge {
@@ -687,55 +641,6 @@
 }
 
 /* XP Section */
-.mech-foundry .xp-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-}
-
-.mech-foundry .xp-display {
-  display: flex;
-  gap: 20px;
-}
-
-.mech-foundry .xp-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.mech-foundry .xp-field label {
-  font-size: 0.85em;
-  color: var(--mf-dark);
-}
-
-.mech-foundry .xp-field input {
-  width: 80px;
-  text-align: center;
-  font-size: 1.1em;
-}
-
-/* XP Add Buttons */
-.mech-foundry .add-xp-btn {
-  background: var(--mf-success);
-  color: white;
-  border: none;
-  border-radius: var(--mf-border-radius);
-  padding: 3px 8px;
-  font-size: 0.8em;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.mech-foundry .add-xp-btn:hover {
-  background: #3d8a3d;
-}
-
-.mech-foundry .add-xp-btn i {
-  margin-right: 3px;
-}
-
 .mech-foundry .maxed {
   color: var(--mf-accent);
   font-weight: bold;
@@ -753,44 +658,6 @@
   font-weight: bold;
   font-size: 1.2em;
   color: var(--mf-primary);
-}
-
-.mech-foundry .xp-invested {
-  font-size: 0.9em;
-  color: #666;
-}
-
-/* Edge Section Updates */
-.mech-foundry .edge-stats {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.mech-foundry .edge-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.mech-foundry .edge-stat label {
-  font-size: 0.75em;
-  color: #666;
-  margin-bottom: 4px;
-}
-
-.mech-foundry .edge-score,
-.mech-foundry .edge-current-val {
-  font-size: 1.5em;
-  font-weight: bold;
-  color: var(--mf-accent);
-}
-
-.mech-foundry .edge-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-left: auto;
 }
 
 /* ----------------------------------------- */
@@ -1034,26 +901,6 @@
   font-weight: bold;
 }
 
-.mech-foundry .encumbering-badge {
-  display: inline-block;
-  background: var(--mf-warning);
-  color: white;
-  padding: 1px 5px;
-  border-radius: var(--mf-border-radius);
-  font-size: 0.75em;
-  font-weight: bold;
-  margin-left: 5px;
-}
-
-.mech-foundry .equipment-section,
-.mech-foundry .vehicles-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
 /* ----------------------------------------- */
 /* Total Armor Display                        */
 /* ----------------------------------------- */
@@ -1187,29 +1034,10 @@
   white-space: nowrap;
 }
 
-.mech-foundry .weapon-ammo .ammo-controls {
-  display: flex;
-  gap: 4px;
-}
-
-.mech-foundry .weapon-ammo .ammo-controls a {
-  font-size: 0.9em;
-  color: var(--mf-primary);
-}
-
-.mech-foundry .weapon-ammo .ammo-controls a:hover {
-  color: var(--mf-accent);
-}
-
 .mech-foundry .weapon-ammo .no-ammo-warning {
   color: var(--mf-danger);
   font-weight: bold;
   font-size: 0.85em;
-}
-
-.mech-foundry .weapon-ammo .weapon-load-ammo {
-  color: var(--mf-success);
-  margin-left: 4px;
 }
 
 /* Ammo inventory section */
@@ -1258,46 +1086,6 @@
   margin-bottom: 10px;
 }
 
-.mech-foundry.ammo-sheet .hidden {
-  display: none;
-}
-
-.mech-foundry .compatibility-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  min-height: 40px;
-}
-
-.mech-foundry .compatibility-tags .tag-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mech-foundry .compatibility-tags .tag-item input {
-  width: 120px;
-  padding: 4px 8px;
-  font-size: 0.85em;
-}
-
-.mech-foundry .compatibility-tags .remove-tag,
-.mech-foundry .compatibility-tags .remove-ammo-tag {
-  color: var(--mf-danger);
-  cursor: pointer;
-}
-
-.mech-foundry .compatibility-tags .add-tag,
-.mech-foundry .compatibility-tags .add-ammo-tag {
-  color: var(--mf-success);
-  cursor: pointer;
-  font-size: 0.85em;
-}
-
 .mech-foundry .special-effects-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -1328,305 +1116,6 @@
   font-style: italic;
 }
 
-/* ----------------------------------------- */
-/* Biography Tab - Life Modules               */
-/* ----------------------------------------- */
-
-/* Bio Header Row - Phenotype & Affiliation */
-.mech-foundry .bio-header-row {
-  display: flex;
-  gap: 15px;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .bio-header-row .form-group {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-.mech-foundry .bio-header-row label {
-  font-weight: bold;
-  font-size: 0.85em;
-  margin-bottom: 4px;
-  color: var(--mf-dark);
-}
-
-.mech-foundry .bio-header-row input {
-  padding: 6px 10px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-}
-
-/* Languages Section */
-.mech-foundry .languages-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .languages-section .section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.mech-foundry .languages-section .section-title {
-  margin: 0;
-  flex: 1;
-}
-
-.mech-foundry .languages-section .add-language {
-  background: var(--mf-secondary);
-  color: var(--mf-light);
-  padding: 4px 10px;
-  border-radius: var(--mf-border-radius);
-  cursor: pointer;
-  font-size: 0.85em;
-}
-
-.mech-foundry .languages-section .add-language:hover {
-  background: var(--mf-accent);
-}
-
-.mech-foundry .languages-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.mech-foundry .language-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 5px;
-  background: rgba(0, 0, 0, 0.03);
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry .language-row select {
-  width: 100px;
-  padding: 4px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry .language-row input {
-  flex: 1;
-  padding: 4px 8px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry .language-row .remove-language {
-  color: var(--mf-danger);
-  cursor: pointer;
-  opacity: 0.6;
-}
-
-.mech-foundry .language-row .remove-language:hover {
-  opacity: 1;
-}
-
-.mech-foundry .no-languages {
-  color: var(--mf-border);
-  font-style: italic;
-  text-align: center;
-  padding: 10px;
-  margin: 0;
-}
-
-/* Life Stages Grid */
-.mech-foundry .life-stages-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 15px;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .life-stage-panel {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  min-height: 200px;
-}
-
-.mech-foundry .life-stage-placeholder {
-  /* Empty placeholder for grid alignment */
-}
-
-.mech-foundry .stage-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.mech-foundry .stage-header .section-title {
-  margin: 0;
-  flex: 1;
-  font-size: 0.9em;
-}
-
-.mech-foundry .stage-header .add-module {
-  background: var(--mf-secondary);
-  color: var(--mf-light);
-  padding: 3px 8px;
-  border-radius: var(--mf-border-radius);
-  cursor: pointer;
-  font-size: 0.8em;
-}
-
-.mech-foundry .stage-header .add-module:hover {
-  background: var(--mf-accent);
-}
-
-/* Module Sub-panels */
-.mech-foundry .module-subpanels {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.mech-foundry .module-subpanel {
-  background: rgba(0, 0, 0, 0.03);
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-}
-
-.mech-foundry .module-subpanel.empty-module {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100px;
-  color: var(--mf-border);
-  font-style: italic;
-}
-
-.mech-foundry .subpanel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  gap: 10px;
-}
-
-.mech-foundry .module-name-input {
-  flex: 1;
-  padding: 5px 8px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  font-weight: bold;
-  font-size: 0.95em;
-}
-
-.mech-foundry .subpanel-header .remove-module {
-  color: var(--mf-danger);
-  cursor: pointer;
-  opacity: 0.6;
-}
-
-.mech-foundry .subpanel-header .remove-module:hover {
-  opacity: 1;
-}
-
-.mech-foundry .subpanel-xp {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed var(--mf-border);
-}
-
-.mech-foundry .subpanel-xp label {
-  font-size: 0.85em;
-  font-weight: bold;
-  color: var(--mf-dark);
-}
-
-.mech-foundry .subpanel-xp input {
-  width: 80px;
-  padding: 4px 8px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  text-align: center;
-}
-
-/* Three Column Layout */
-.mech-foundry .subpanel-columns {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-
-.mech-foundry .subpanel-column {
-  display: flex;
-  flex-direction: column;
-}
-
-.mech-foundry .column-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--mf-border);
-}
-
-.mech-foundry .column-header label {
-  font-size: 0.8em;
-  font-weight: bold;
-  text-transform: uppercase;
-  color: var(--mf-primary);
-}
-
-.mech-foundry .column-header .add-entry {
-  color: var(--mf-secondary);
-  cursor: pointer;
-  font-size: 0.8em;
-}
-
-.mech-foundry .column-header .add-entry:hover {
-  color: var(--mf-accent);
-}
-
-.mech-foundry .column-entries {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.mech-foundry .entry-row {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.mech-foundry .entry-row input {
-  flex: 1;
-  padding: 3px 6px;
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  font-size: 0.85em;
-}
-
-.mech-foundry .entry-row .remove-entry {
-  color: var(--mf-danger);
-  cursor: pointer;
-  opacity: 0.5;
-  font-size: 0.8em;
-}
-
-.mech-foundry .entry-row .remove-entry:hover {
-  opacity: 1;
-}
-
 /* Biography Notes Section */
 .mech-foundry .biography-section {
   background: var(--mf-bg-light);
@@ -1646,6 +1135,7 @@
 .mech-foundry.roll-result {
   padding: 10px;
   background: var(--mf-light);
+  color: var(--mf-dark);
   border-radius: var(--mf-border-radius);
 }
 
@@ -1824,64 +1314,6 @@
   font-size: 0.9em;
   opacity: 0.8;
   margin-left: 5px;
-}
-
-/* Weapon Attack Chat Message */
-.mech-foundry.weapon-attack-result {
-  padding: 8px;
-}
-
-.mech-foundry.weapon-attack-result .attack-header {
-  margin-bottom: 5px;
-  border-bottom: 1px solid var(--mf-border);
-  padding-bottom: 5px;
-}
-
-.mech-foundry.weapon-attack-result .attack-info {
-  font-size: 0.85em;
-  color: var(--mf-secondary);
-  margin-left: 10px;
-}
-
-.mech-foundry.weapon-attack-result .firing-mode {
-  font-style: italic;
-  font-size: 0.9em;
-  margin-bottom: 5px;
-}
-
-.mech-foundry.weapon-attack-result .attack-roll {
-  padding: 4px 8px;
-  margin: 3px 0;
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry.weapon-attack-result .attack-roll.success {
-  background: rgba(74, 157, 74, 0.2);
-}
-
-.mech-foundry.weapon-attack-result .attack-roll.failure {
-  background: rgba(196, 69, 54, 0.2);
-}
-
-.mech-foundry.weapon-attack-result .dice {
-  font-family: monospace;
-}
-
-.mech-foundry.weapon-attack-result .total {
-  font-weight: bold;
-}
-
-.mech-foundry.weapon-attack-result .result i.fa-check {
-  color: var(--mf-success);
-}
-
-.mech-foundry.weapon-attack-result .result i.fa-times {
-  color: var(--mf-danger);
-}
-
-.mech-foundry.weapon-attack-result .target-num {
-  font-weight: bold;
-  margin-right: 5px;
 }
 
 /* ----------------------------------------- */
@@ -2359,6 +1791,24 @@
   margin-bottom: 10px;
 }
 
+.mech-foundry.item-sheet .bd-factors > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 15px;
+}
+
+.mech-foundry.item-sheet .bd-factors > div label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: normal;
+}
+
+.mech-foundry.item-sheet .bd-factors input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
 .mech-foundry.item-sheet .range-fields {
   display: flex;
   gap: 8px;
@@ -2400,18 +1850,6 @@
     grid-template-columns: 1fr;
   }
 
-  .mech-foundry .life-stages-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .mech-foundry .subpanel-columns {
-    grid-template-columns: 1fr;
-  }
-
-  .mech-foundry .bio-header-row {
-    flex-direction: column;
-  }
-
   .mech-foundry .personal-data-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -2420,25 +1858,6 @@
 /* ----------------------------------------- */
 /* Active Effects / Conditions Tab            */
 /* ----------------------------------------- */
-
-.mech-foundry .conditions-section {
-  padding: 10px;
-}
-
-.mech-foundry .conditions-section .section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .conditions-section .section-title {
-  margin: 0;
-}
-
-.mech-foundry .active-effects-list {
-  margin-bottom: 20px;
-}
 
 .mech-foundry .effects-table {
   width: 100%;
@@ -2489,16 +1908,6 @@
   border-radius: 10px;
   font-size: 0.8em;
   font-weight: bold;
-}
-
-.mech-foundry .damage-tag {
-  background: var(--mf-danger);
-  color: white;
-}
-
-.mech-foundry .persistent-tag {
-  background: var(--mf-secondary);
-  color: white;
 }
 
 .mech-foundry .effect-row .effect-controls,
@@ -2581,20 +1990,6 @@
 /* ----------------------------------------- */
 /* Active Effect Item Sheet                   */
 /* ----------------------------------------- */
-
-.mech-foundry.activeeffect-sheet .active-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-}
-
-.mech-foundry.activeeffect-sheet .active-toggle label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
 
 .mech-foundry.activeeffect-sheet .continuous-damage-section,
 .mech-foundry.activeeffect-sheet .persistent-effect-section {
@@ -2710,7 +2105,8 @@
 
 .mech-foundry.opposed-roll {
   padding: 10px;
-  background: var(--mf-bg-light);
+  background: var(--mf-light);
+  color: var(--mf-dark);
   border-radius: var(--mf-border-radius);
 }
 
@@ -2851,25 +2247,25 @@
   border-bottom: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .hit-location {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-location {
   margin-bottom: 8px;
   padding: 5px 8px;
   background: rgba(0, 0, 0, 0.05);
   border-radius: 3px;
 }
 
-.mech-foundry.opposed-roll .hit-label,
-.mech-foundry.opposed-roll .damage-label,
-.mech-foundry.opposed-roll .armor-label {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-label,
+.mech-foundry:is(.opposed-roll, .weapon-attack) .damage-label,
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-label {
   color: #666;
   font-size: 0.9em;
 }
 
-.mech-foundry.opposed-roll .hit-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-value {
   font-weight: bold;
 }
 
-.mech-foundry.opposed-roll .hit-roll {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-roll {
   color: #999;
   font-size: 0.85em;
 }
@@ -2904,40 +2300,40 @@
   font-size: 0.85em;
 }
 
-.mech-foundry.opposed-roll .armor-calc {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-calc {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .armor-line {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line {
   display: flex;
   gap: 5px;
   margin-bottom: 2px;
   align-items: baseline;
 }
 
-.mech-foundry.opposed-roll .armor-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-value {
   font-weight: bold;
 }
 
-.mech-foundry.opposed-roll .armor-line.final {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line.final {
   margin-top: 5px;
   padding-top: 5px;
   border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .armor-line.final .armor-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line.final .armor-value {
   color: var(--mf-danger);
   font-size: 1.1em;
 }
 
-.mech-foundry.opposed-roll .armor-absorbed {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-absorbed {
   color: var(--mf-success);
   font-size: 0.85em;
 }
 
-.mech-foundry.opposed-roll .apply-damage {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage {
   display: block;
   width: 100%;
   margin-top: 10px;
@@ -2951,11 +2347,11 @@
   transition: background 0.2s ease;
 }
 
-.mech-foundry.opposed-roll .apply-damage:hover:not(.disabled) {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage:hover:not(.disabled) {
   background: #a83928;
 }
 
-.mech-foundry.opposed-roll .apply-damage.disabled {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage.disabled {
   background: #999;
   cursor: not-allowed;
 }
@@ -3017,6 +2413,17 @@
   text-align: center;
   font-style: italic;
   color: #666;
+}
+
+.mech-foundry .remove-blast {
+  width: 100%;
+  margin-top: 8px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--mf-dark);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-border-radius);
+  cursor: pointer;
 }
 
 /* ----------------------------------------- */
@@ -3630,22 +3037,6 @@
    Cover Section Styles
    ======================================== */
 
-.mech-foundry .cover-section {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 6px 8px;
-  background: rgba(0, 0, 0, 0.05);
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry .cover-section label {
-  font-weight: 600;
-  font-size: 0.9em;
-  min-width: 45px;
-}
-
 .mech-foundry .cover-select {
   flex: 1;
   padding: 4px 8px;
@@ -4000,16 +3391,6 @@
 }
 
 /* Legacy Status Panel Styles (for backwards compatibility) */
-.mech-foundry .status-panel {
-  margin-bottom: 8px;
-}
-
-.mech-foundry .status-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .mech-foundry .status-field {
   display: flex;
   align-items: center;
@@ -4024,11 +3405,6 @@
 
 .mech-foundry .status-field .cover-select {
   flex: 1;
-}
-
-.mech-foundry .status-toggles {
-  display: flex;
-  gap: 10px;
 }
 
 .mech-foundry .status-toggle {
@@ -4071,18 +3447,6 @@
   background: rgba(87, 131, 123, 0.15);
   color: var(--mf-secondary);
   border: 1px solid rgba(87, 131, 123, 0.3);
-}
-
-/* Bleeding damage chat message */
-.mech-foundry.bleeding-damage {
-  padding: 6px 10px;
-  color: var(--mf-danger);
-  font-size: 0.95em;
-}
-
-.mech-foundry.bleeding-damage i {
-  color: var(--mf-danger);
-  margin-right: 4px;
 }
 
 /* BOD bleeding check chat card */
@@ -4247,55 +3611,6 @@
   padding: 8px;
 }
 
-/* Personnel List */
-.mech-foundry .personnel-header,
-.mech-foundry .supplies-header,
-.mech-foundry .assets-header {
-  background: var(--mf-panel-2);
-  color: var(--mf-ink);
-  padding: 4px 8px;
-  border-radius: 3px;
-  font-weight: bold;
-  font-size: 0.85em;
-  margin-bottom: 2px;
-}
-
-.mech-foundry .personnel-list .item,
-.mech-foundry .supplies-list .item,
-.mech-foundry .assets-list .item {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--mf-line);
-  align-items: center;
-  font-size: 0.9em;
-}
-
-.mech-foundry .personnel-list .item:nth-child(even),
-.mech-foundry .supplies-list .item:nth-child(even),
-.mech-foundry .assets-list .item:nth-child(even) {
-  background: rgba(255,255,255,0.03);
-}
-
-.mech-foundry .personnel-list .item:hover,
-.mech-foundry .supplies-list .item:hover,
-.mech-foundry .assets-list .item:hover {
-  background: rgba(242,165,58,0.08);
-}
-
-.mech-foundry .personnel-roll {
-  cursor: pointer;
-  color: var(--mf-amber);
-  text-decoration: none;
-}
-
-.mech-foundry .personnel-roll:hover {
-  color: var(--mf-amber-2);
-  text-decoration: underline;
-}
-
-.mech-foundry .personnel-roll i {
-  margin-right: 4px;
-}
-
 .mech-foundry .empty-notice {
   text-align: center;
   color: var(--mf-ink-dim);
@@ -4354,204 +3669,6 @@
   font-size: 1em;
 }
 
-/* Organization Tab - Units */
-.mech-foundry .organization-controls {
-  margin-bottom: 10px;
-}
-
-.mech-foundry .organization-controls button {
-  background: var(--mf-panel-2);
-  color: var(--mf-ink);
-  border: none;
-  border-radius: 4px;
-  padding: 6px 14px;
-  cursor: pointer;
-  font-size: 0.9em;
-}
-
-.mech-foundry .organization-controls button:hover {
-  background: var(--mf-panel);
-}
-
-.mech-foundry .units-container {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.mech-foundry .unit-panel {
-  border: 2px solid var(--mf-steel);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--mf-panel);
-}
-
-.mech-foundry .unit-header {
-  display: flex;
-  align-items: center;
-  background: var(--mf-panel-2);
-  padding: 6px 10px;
-  gap: 8px;
-}
-
-.mech-foundry .unit-header .unit-name-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--mf-line);
-  color: var(--mf-ink);
-  font-size: 1.1em;
-  font-weight: bold;
-}
-
-.mech-foundry .unit-header .delete-unit {
-  background: rgba(217,72,59,0.7);
-  border: none;
-  color: var(--mf-ink);
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 0.75em;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.mech-foundry .unit-header .delete-unit:hover {
-  background: var(--mf-danger);
-}
-
-/* Unit Skill Summary Badges */
-.mech-foundry .unit-skill-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 10px;
-  background: rgba(242,165,58,0.05);
-  border-bottom: 1px solid var(--mf-line);
-}
-
-.mech-foundry .skill-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--mf-panel-2);
-  color: var(--mf-amber);
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 0.8em;
-  font-weight: bold;
-}
-
-.mech-foundry .skill-badge .remove-unit-skill {
-  color: var(--mf-ink-dim);
-  cursor: pointer;
-  font-size: 0.85em;
-}
-
-.mech-foundry .skill-badge .remove-unit-skill:hover {
-  color: var(--mf-ink);
-}
-
-.mech-foundry .unit-skill-controls {
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--mf-line);
-}
-
-.mech-foundry .unit-skill-controls button {
-  background: var(--mf-panel);
-  color: var(--mf-ink);
-  border: none;
-  border-radius: 3px;
-  padding: 2px 8px;
-  cursor: pointer;
-  font-size: 0.8em;
-}
-
-.mech-foundry .unit-skill-controls button:hover {
-  background: var(--mf-panel-2);
-}
-
-/* Unit Leader & Members Sections */
-.mech-foundry .unit-leader,
-.mech-foundry .unit-members {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--mf-line);
-}
-
-.mech-foundry .unit-leader h4,
-.mech-foundry .unit-members h4 {
-  margin: 0 0 6px 0;
-  font-size: 0.9em;
-  color: var(--mf-amber);
-  text-transform: uppercase;
-}
-
-/* Member Cards (shared for leader and members) */
-.mech-foundry .member-card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
-  background: rgba(242,165,58,0.05);
-  border-radius: 4px;
-  margin-bottom: 4px;
-  flex-wrap: wrap;
-}
-
-.mech-foundry .member-card.leader-card {
-  background: rgba(255,207,122,0.1);
-  border: 1px solid rgba(255,207,122,0.3);
-}
-
-.mech-foundry .member-card img {
-  border-radius: 50%;
-  border: 2px solid var(--mf-steel);
-  flex-shrink: 0;
-}
-
-.mech-foundry .member-card.leader-card img {
-  border-color: var(--mf-amber-2);
-}
-
-.mech-foundry .member-name {
-  font-weight: bold;
-  min-width: 80px;
-}
-
-.mech-foundry .member-status {
-  font-size: 0.8em;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: rgba(255,255,255,0.06);
-  white-space: nowrap;
-}
-
-.mech-foundry .member-skill-level {
-  font-size: 0.75em;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--mf-panel);
-  color: var(--mf-ink);
-  white-space: nowrap;
-}
-
-.mech-foundry .remove-leader,
-.mech-foundry .remove-member {
-  color: var(--mf-danger);
-  cursor: pointer;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.mech-foundry .remove-leader:hover,
-.mech-foundry .remove-member:hover {
-  color: var(--mf-danger);
-}
-
 /* Drop Zones */
 .mech-foundry .drop-zone {
   border: 2px dashed var(--mf-line);
@@ -4566,35 +3683,6 @@
 .mech-foundry .drop-zone:hover {
   border-color: var(--mf-steel);
   background: rgba(242,165,58,0.03);
-}
-
-/* MTOE Tab */
-.mech-foundry .mtoe-header {
-  background: var(--mf-panel-2);
-  color: var(--mf-ink);
-  padding: 4px 8px;
-  border-radius: 3px;
-  font-weight: bold;
-  font-size: 0.85em;
-  margin-bottom: 2px;
-}
-
-.mech-foundry .mtoe-list .item {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--mf-line);
-  align-items: center;
-  font-size: 0.9em;
-}
-
-.mech-foundry .mtoe-list .item-name img {
-  margin-right: 6px;
-  vertical-align: middle;
-  border-radius: 3px;
-}
-
-.mech-foundry .mtoe-remove {
-  color: var(--mf-danger);
-  cursor: pointer;
 }
 
 /* Asset Categories */
@@ -4707,366 +3795,8 @@
   color: var(--mf-amber-2);
 }
 
-/* Assets Tab */
-.mech-foundry .assets-list .item-name img {
-  margin-right: 6px;
-  vertical-align: middle;
-  border-radius: 3px;
-}
-
-/* ================================================ */
-/*  Company Sheet - Condensed Personnel & Org       */
-/* ================================================ */
-
-/* Personnel Type Panels */
-.mech-foundry .personnel-type-panel {
-  margin-bottom: 12px;
-}
-
-.mech-foundry .panel-header {
-  background: var(--mf-panel-2);
-  color: var(--mf-ink);
-  padding: 4px 10px;
-  border-radius: 3px 3px 0 0;
-}
-
-.mech-foundry .panel-header.infantry-header {
-  background: var(--mf-amber-2);
-  color: #16181b;
-}
-
-.mech-foundry .panel-header.pilot-header {
-  background: var(--mf-panel);
-}
-
-.mech-foundry .panel-header h4 {
-  margin: 0;
-  font-size: 0.85em;
-}
-
-.mech-foundry .panel-header h4 i {
-  margin-right: 4px;
-}
-
-/* Condensed Personnel List */
-.mech-foundry .personnel-condensed-list {
-  border: 1px solid var(--mf-line);
-  border-top: none;
-  border-radius: 0 0 3px 3px;
-}
-
-.mech-foundry .condensed-header {
-  font-size: 0.75em;
-  padding: 2px 4px;
-}
-
-.mech-foundry .condensed-row {
-  padding: 2px 4px;
-  font-size: 0.8em;
-  line-height: 1.4;
-  border-bottom: 1px solid var(--mf-line);
-  align-items: center;
-}
-
-.mech-foundry .condensed-row:nth-child(even) {
-  background: rgba(255,255,255,0.03);
-}
-
-.mech-foundry .condensed-row:hover {
-  background: rgba(242,165,58,0.06);
-}
-
-/* Skill and stat column widths for condensed rows */
-.mech-foundry .skill-col {
-  flex: 0 0 38px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.mech-foundry .stat-col {
-  flex: 0 0 48px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.mech-foundry .ctrl-col {
-  flex: 0 0 72px;
-  text-align: center;
-}
-
-.mech-foundry .ctrl-col a {
-  margin: 0 1px;
-  cursor: pointer;
-  color: var(--mf-amber);
-  font-size: 0.9em;
-}
-
-.mech-foundry .ctrl-col a:hover {
-  color: var(--mf-amber-2);
-}
-
-/* Assignment Tags */
-.mech-foundry .assignment-tag {
-  background: var(--mf-panel-2);
-  color: var(--mf-amber);
-  padding: 0 5px;
-  border-radius: 8px;
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-
 .mech-foundry .unassigned {
   color: var(--mf-ink-dim);
-}
-
-/* Organization Section */
-.mech-foundry .org-section {
-  margin-bottom: 16px;
-}
-
-.mech-foundry .org-section > h3 {
-  color: var(--mf-amber);
-  border-bottom: 2px solid var(--mf-steel);
-  padding-bottom: 4px;
-  margin-bottom: 8px;
-  font-size: 1em;
-}
-
-.mech-foundry .org-section > h3 i {
-  margin-right: 4px;
-}
-
-/* Collapsible Department Panels */
-.mech-foundry .department-panel {
-  border: 1px solid var(--mf-steel);
-  border-radius: 4px;
-  margin-bottom: 4px;
-  overflow: hidden;
-}
-
-.mech-foundry .department-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  background: var(--mf-panel);
-  color: var(--mf-ink);
-  cursor: pointer;
-  font-size: 0.85em;
-  flex-wrap: wrap;
-}
-
-.mech-foundry .department-header:hover {
-  background: var(--mf-panel-2);
-}
-
-.mech-foundry .dept-name {
-  font-weight: bold;
-  min-width: 80px;
-}
-
-.mech-foundry .department-badge {
-  background: var(--mf-panel-2);
-  padding: 1px 6px;
-  border-radius: 10px;
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-
-.mech-foundry .department-badge.clickable-rating {
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.mech-foundry .department-badge.clickable-rating:hover {
-  background: rgba(242,165,58,0.5);
-}
-
-.mech-foundry .department-panel.collapsed .department-content {
-  display: none;
-}
-
-.mech-foundry .department-content {
-  padding: 6px 10px;
-  background: var(--mf-panel);
-}
-
-.mech-foundry .dept-leader-section,
-.mech-foundry .dept-members-section {
-  margin-bottom: 6px;
-}
-
-.mech-foundry .dept-leader-section h4,
-.mech-foundry .dept-members-section h4 {
-  margin: 0 0 4px 0;
-  font-size: 0.85em;
-  color: var(--mf-amber);
-  text-transform: uppercase;
-}
-
-.mech-foundry .dept-member-card {
-  font-size: 0.85em;
-  padding: 3px 6px;
-}
-
-.mech-foundry .leader-type-tag {
-  font-size: 0.75em;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--mf-panel);
-  color: var(--mf-ink);
-}
-
-.mech-foundry .leader-type-tag.actor-tag {
-  background: var(--mf-amber-2);
-  color: #16181b;
-}
-
-.mech-foundry .remove-dept-leader,
-.mech-foundry .remove-from-department {
-  color: var(--mf-danger);
-  cursor: pointer;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.mech-foundry .remove-dept-leader:hover,
-.mech-foundry .remove-from-department:hover {
-  color: var(--mf-danger);
-}
-
-.mech-foundry .promote-dept-leader,
-.mech-foundry .promote-unit-leader-actor,
-.mech-foundry .promote-unit-leader-item {
-  color: var(--mf-amber-2);
-  cursor: pointer;
-  margin-left: auto;
-}
-
-.mech-foundry .promote-dept-leader:hover,
-.mech-foundry .promote-unit-leader-actor:hover,
-.mech-foundry .promote-unit-leader-item:hover {
-  color: var(--mf-amber);
-}
-
-/* Unit Type Badges */
-.mech-foundry .unit-type-badge {
-  font-size: 0.7em;
-  padding: 1px 6px;
-  border-radius: 3px;
-  text-transform: uppercase;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-
-.mech-foundry .unit-type-badge.vehicle {
-  background: var(--mf-panel);
-  color: var(--mf-ink);
-}
-
-.mech-foundry .unit-type-badge.infantry {
-  background: var(--mf-amber-2);
-  color: #16181b;
-}
-
-/* Unit Header - Two Line Layout */
-.mech-foundry .unit-header {
-  padding: 6px 10px;
-}
-
-.mech-foundry .unit-header-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mech-foundry .unit-header-top .unit-name-input {
-  flex: 1;
-}
-
-.mech-foundry .unit-header-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.mech-foundry .unit-skill-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  align-items: center;
-}
-
-.mech-foundry .skill-badge.summary-skill-roll {
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.mech-foundry .skill-badge.summary-skill-roll:hover {
-  background: rgba(242,165,58,0.2);
-}
-
-.mech-foundry .skill-badge-separator {
-  color: var(--mf-ink-dim);
-  font-weight: bold;
-}
-
-.mech-foundry .leader-skill-badge {
-  background: var(--mf-amber-2);
-  color: #16181b;
-}
-
-.mech-foundry .unit-stat-badge {
-  font-size: 0.75em;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: var(--mf-panel-2);
-  color: var(--mf-ink);
-  white-space: nowrap;
-}
-
-.mech-foundry .unit-toggle {
-  cursor: pointer;
-  flex-shrink: 0;
-  color: var(--mf-ink);
-}
-
-.mech-foundry .unit-toggle:hover {
-  color: var(--mf-amber-2);
-}
-
-/* Unit Content (collapsible) */
-.mech-foundry .unit-panel.collapsed .unit-content {
-  display: none;
-}
-
-.mech-foundry .unit-content {
-  padding: 4px;
-}
-
-.mech-foundry .unit-personnel-members {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--mf-line);
-}
-
-.mech-foundry .unit-personnel-members h4 {
-  margin: 0 0 6px 0;
-  font-size: 0.9em;
-  color: var(--mf-amber);
-  text-transform: uppercase;
-}
-
-.mech-foundry .remove-unit-personnel {
-  color: var(--mf-danger);
-  cursor: pointer;
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.mech-foundry .remove-unit-personnel:hover {
-  color: var(--mf-danger);
 }
 
 /* Small empty notice variant */
@@ -5332,6 +4062,12 @@
 .mech-foundry .weapon-stats,
 .mech-foundry .skill-level { color: var(--mf-ink-dim); font-family: var(--mf-font-mono); font-size: 0.85em; white-space: nowrap; }
 .mech-foundry .item-controls { display: flex; gap: 6px; flex: 0 0 auto; }
+.mech-foundry .items-list .item-status,
+.mech-foundry .items-list .weapon-ammo,
+.mech-foundry .items-list .ammo-quantity,
+.mech-foundry .items-list input[type="checkbox"] { flex: 0 0 auto; }
+.mech-foundry .items-list .skill-level-input { flex: 0 0 44px; text-align: center; }
+.mech-foundry .items-header a.add-inventory-item { flex: 0 0 auto; padding: 0; background: none; color: inherit; }
 
 /* ---- Icon controls (edit/delete/roll/etc.) ----------------- */
 .mech-foundry .item-controls a,
@@ -5400,8 +4136,7 @@
 .mech-foundry .item-sheet-content button:hover { border-color: var(--mf-amber); color: var(--mf-amber-2); }
 
 /* ---- Attribute cells (readout look) ----------------------- */
-.mech-foundry .attribute-compact,
-.mech-foundry .attribute-box {
+.mech-foundry .attribute-compact {
   background: var(--mf-panel);
   border: 1px solid var(--mf-line);
   border-radius: 2px;
@@ -5467,7 +4202,6 @@
 .mech-foundry .effect-row,
 .mech-foundry .effect-row:hover,
 .mech-foundry.activeeffect-sheet .modifier-row,
-.mech-foundry .compatibility-tags,
 .mech-foundry .special-effects-list {
   background: var(--mf-panel-2);
   border-color: var(--mf-line);
@@ -5505,7 +4239,6 @@
 
 /* Numeric readouts: amber so scores/targets stand out. */
 .mech-foundry .score-display,
-.mech-foundry .skill-target-number,
 .mech-foundry .attribute-score input { color: var(--mf-amber); font-weight: 700; }
 
 /* Link modifiers keep the mono readout but with a touch more life. */
@@ -5527,13 +4260,6 @@
 .mech-foundry .cover-select { color: var(--mf-ink); }
 
 /* "Add Effect" and similar action links were too faint. */
-.mech-foundry .add-effect,
-.mech-foundry .effect-create,
-.mech-foundry .add-effect-btn { color: var(--mf-amber); }
-.mech-foundry .add-effect:hover,
-.mech-foundry .effect-create:hover,
-.mech-foundry .add-effect-btn:hover { color: var(--mf-amber-2); }
-
 /* 4. Row-control vertical alignment: edit/delete/roll icons were
       sitting high relative to the row text (both in flex list rows
       and in inventory table rows). */
@@ -5688,6 +4414,7 @@
 /* ---- Stepper ---------------------------------------------- */
 .mech-foundry .wizard-steps {
   display: flex;
+  flex-wrap: wrap; /* ten steps don't fit one row at the default width */
   gap: 4px;
   padding: 10px 12px;
   background: linear-gradient(180deg, #10151a 0%, #202a33 60%, #171d23 100%);
@@ -5707,6 +4434,12 @@
   letter-spacing: 0.04em;
   font-size: 0.82em;
 }
+/* A step is a button (jump to it): undo the button look. */
+.mech-foundry .wizard-steps button.wizard-step {
+  height: auto; min-height: 0; margin: 0;
+  background: none; box-shadow: none; line-height: inherit; cursor: pointer;
+}
+.mech-foundry .wizard-steps button.wizard-step:disabled { opacity: 1; cursor: default; }
 .mech-foundry .wizard-step .step-index {
   display: inline-flex;
   align-items: center;
@@ -5924,11 +4657,6 @@
 .mech-foundry .creation-summary .cs-launch:hover { color: var(--mf-amber-2); }
 .mech-foundry .creation-summary .cs-meta { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0; color: var(--mf-ink-dim); font-size: 0.82em; }
 .mech-foundry .creation-summary .cs-meta strong { color: var(--mf-ink); }
-.mech-foundry .creation-summary .cs-modules { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.mech-foundry .creation-summary .cs-modules li {
-  font-size: 0.8em; color: var(--mf-ink); background: var(--mf-panel-2);
-  border: 1px solid var(--mf-line); border-radius: 2px; padding: 1px 6px;
-}
 .mech-foundry .creation-summary .cs-stage { color: var(--mf-amber); font-family: var(--mf-font-mono); }
 
 /* Builder summary — selected life-path cards, grouped by stage */
@@ -6015,6 +4743,7 @@
 /* ---- Wizard: card notes + restriction reason + variants --- */
 .mech-foundry .card-meta .card-note { color: var(--mf-ink-dim); font-size: 0.72em; cursor: help; }
 .mech-foundry .choice-card .choice-restricted { color: var(--mf-danger); font-size: 0.74em; }
+.mech-foundry .wizard-panel p.choice-restricted { margin: 4px 0; color: var(--mf-danger); font-size: 0.85em; }
 .mech-foundry .variant-picker {
   border: 1px solid var(--mf-line); border-left: 3px solid var(--mf-amber);
   border-radius: 3px; background: var(--mf-panel); padding: 8px 10px; margin: 8px 0;
@@ -6363,15 +5092,13 @@
 /* ---- Location cards ---------------------------------------- */
 .mech-foundry.company-sheet .location-card,
 .mech-foundry.company-sheet .mtoe-box,
-.mech-foundry.company-sheet .logi-location,
 .mech-foundry.company-sheet .pool-editor {
   background: var(--mf-panel);
   border: 1px solid var(--mf-line);
   border-radius: 3px;
   margin-bottom: 10px;
 }
-.mech-foundry.company-sheet .location-head,
-.mech-foundry.company-sheet .mtoe-box-head {
+.mech-foundry.company-sheet .location-head {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -6389,21 +5116,15 @@
   letter-spacing: 0.03em;
 }
 .mech-foundry.company-sheet .location-type { color: var(--mf-ink-dim); font-size: 0.72em; }
-.mech-foundry.company-sheet .location-status-field,
-.mech-foundry.company-sheet .mtoe-status-field { display: flex; align-items: center; gap: 5px; }
-.mech-foundry.company-sheet .location-status-field label,
-.mech-foundry.company-sheet .mtoe-status-field label { color: var(--mf-ink-dim); font-size: 0.72em; text-transform: uppercase; }
-.mech-foundry.company-sheet .location-crew-total,
-.mech-foundry.company-sheet .mtoe-troop-total { color: var(--mf-ink); font-family: var(--mf-font-mono); font-size: 0.8em; white-space: nowrap; }
+.mech-foundry.company-sheet .location-status-field { display: flex; align-items: center; gap: 5px; }
+.mech-foundry.company-sheet .location-status-field label { color: var(--mf-ink-dim); font-size: 0.72em; text-transform: uppercase; }
 .mech-foundry.company-sheet .location-remove,
 .mech-foundry.company-sheet .remove-mtoe-box { color: var(--mf-danger); cursor: pointer; }
 
-.mech-foundry.company-sheet .location-body,
-.mech-foundry.company-sheet .mtoe-box-body { padding: 8px 10px; }
+.mech-foundry.company-sheet .location-body { padding: 8px 10px; }
 
 .mech-foundry.company-sheet .dept-block-header,
-.mech-foundry.company-sheet .ammo-block-head,
-.mech-foundry.company-sheet .mtoe-subhead {
+.mech-foundry.company-sheet .ammo-block-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6414,7 +5135,6 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.mech-foundry.company-sheet .mtoe-subhead { justify-content: flex-start; gap: 6px; margin-top: 4px; }
 
 /* ---- Department rows --------------------------------------- */
 .mech-foundry.company-sheet .dept-row {
@@ -6429,54 +5149,18 @@
   border-radius: 2px;
 }
 .mech-foundry.company-sheet .dept-row.understaffed { border-left: 3px solid var(--mf-danger); }
-.mech-foundry.company-sheet .dept-name { flex: 0 0 130px; }
 .mech-foundry.company-sheet .dept-crew-grid { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; flex-wrap: wrap; }
 .mech-foundry.company-sheet .dept-crew-cell { display: flex; flex-direction: column; gap: 2px; }
 .mech-foundry.company-sheet .dept-crew-label { color: var(--mf-ink-dim); font-size: 0.68em; text-transform: uppercase; letter-spacing: 0.04em; }
 .mech-foundry.company-sheet .dept-crew-inputs { display: flex; align-items: center; gap: 2px; }
-.mech-foundry.company-sheet .dept-crew { width: 42px; text-align: center; }
-.mech-foundry.company-sheet .dept-crew.req { opacity: 0.85; }
 .mech-foundry.company-sheet .dept-crew-sep { color: var(--mf-ink-dim); }
 .mech-foundry.company-sheet .dept-fill { color: var(--mf-ink); font-family: var(--mf-font-mono); font-size: 0.8em; }
 .mech-foundry.company-sheet .dept-fill.short { color: var(--mf-danger); }
-.mech-foundry.company-sheet .remove-department { color: var(--mf-danger); cursor: pointer; }
 
 /* ---- Buttons ----------------------------------------------- */
-.mech-foundry.company-sheet .add-department,
-.mech-foundry.company-sheet .add-mtoe-box,
-.mech-foundry.company-sheet .add-ship-ammo,
-.mech-foundry.company-sheet .add-ground-ammo {
-  padding: 3px 10px;
-  background: var(--mf-panel-2);
-  color: var(--mf-amber-2);
-  border: 1px solid var(--mf-steel);
-  border-radius: 2px;
-  font-size: 0.75em;
-  text-transform: uppercase;
-  cursor: pointer;
-  width: auto;
-}
-.mech-foundry.company-sheet .add-department:hover,
-.mech-foundry.company-sheet .add-mtoe-box:hover,
-.mech-foundry.company-sheet .add-ship-ammo:hover,
-.mech-foundry.company-sheet .add-ground-ammo:hover { border-color: var(--mf-amber); }
 .mech-foundry.company-sheet .mtoe-controls { margin: 4px 0 10px; }
 
 /* ---- MTOE unit chips + drop zone --------------------------- */
-.mech-foundry.company-sheet .mtoe-units { margin-bottom: 8px; }
-.mech-foundry.company-sheet .mtoe-unit-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  margin: 0 5px 5px 0;
-  background: var(--mf-panel-2);
-  border: 1px solid var(--mf-line);
-  border-radius: 2px;
-}
-.mech-foundry.company-sheet .mtoe-unit-chip.missing { border-color: var(--mf-danger); opacity: 0.7; }
-.mech-foundry.company-sheet .mtoe-unit-chip .unit-name { color: var(--mf-ink); font-size: 0.82em; }
-.mech-foundry.company-sheet .mtoe-unit-chip .unit-type { color: var(--mf-ink-dim); font-size: 0.7em; }
 .mech-foundry.company-sheet .mtoe-unit-remove { color: var(--mf-danger); cursor: pointer; }
 .mech-foundry.company-sheet .drop-zone {
   padding: 8px;
@@ -6489,14 +5173,12 @@
 .mech-foundry.company-sheet .drop-zone.small { padding: 5px; font-size: 0.72em; }
 
 /* ---- Troop / supply numeric grids -------------------------- */
-.mech-foundry.company-sheet .troop-grid,
 .mech-foundry.company-sheet .supply-grid,
 .mech-foundry.company-sheet .pool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 6px;
 }
-.mech-foundry.company-sheet .troop-cell,
 .mech-foundry.company-sheet .supply-cell,
 .mech-foundry.company-sheet .pool-edit-cell {
   display: flex;
@@ -6507,7 +5189,6 @@
   border: 1px solid var(--mf-line);
   border-radius: 2px;
 }
-.mech-foundry.company-sheet .troop-cell label,
 .mech-foundry.company-sheet .supply-cell label,
 .mech-foundry.company-sheet .pool-edit-cell label {
   color: var(--mf-ink-dim);
@@ -6523,17 +5204,6 @@
 .mech-foundry.company-sheet .pool-sub { color: var(--mf-ink-dim); font-size: 0.68em; font-family: var(--mf-font-mono); }
 
 /* ---- Logistics --------------------------------------------- */
-.mech-foundry.company-sheet .logi-section { margin-bottom: 14px; }
-.mech-foundry.company-sheet .logi-location-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: linear-gradient(90deg, var(--mf-panel-2), var(--mf-panel));
-  border-bottom: 1px solid var(--mf-line);
-}
-.mech-foundry.company-sheet .logi-location .supply-grid,
-.mech-foundry.company-sheet .logi-location .ammo-block { padding: 8px 10px; }
 .mech-foundry.company-sheet .ground-group { margin-bottom: 8px; }
 .mech-foundry.company-sheet .logi-note { color: var(--mf-ink-dim); font-size: 0.72em; font-style: italic; margin: 5px 0 0; }
 
@@ -6547,8 +5217,6 @@
   margin-bottom: 4px;
 }
 .mech-foundry.company-sheet .ammo-row.wide { grid-template-columns: 1fr 1fr 80px auto; }
-.mech-foundry.company-sheet .remove-ship-ammo,
-.mech-foundry.company-sheet .remove-ground-ammo { color: var(--mf-danger); cursor: pointer; }
 
 /* ---- Pool editor (Status tab) ------------------------------ */
 .mech-foundry.company-sheet .pool-editor { padding: 8px 10px; margin-top: 10px; }
@@ -6557,7 +5225,6 @@
 /* ---- Shared input styling within new sections -------------- */
 .mech-foundry.company-sheet .location-card input,
 .mech-foundry.company-sheet .mtoe-box input,
-.mech-foundry.company-sheet .logi-location input,
 .mech-foundry.company-sheet .ground-group input,
 .mech-foundry.company-sheet .pool-editor input,
 .mech-foundry.company-sheet .status-overview input {
@@ -6569,7 +5236,6 @@
 }
 .mech-foundry.company-sheet .location-card input:focus,
 .mech-foundry.company-sheet .mtoe-box input:focus,
-.mech-foundry.company-sheet .logi-location input:focus,
 .mech-foundry.company-sheet .ground-group input:focus,
 .mech-foundry.company-sheet .pool-editor input:focus,
 .mech-foundry.company-sheet .status-overview input:focus { border-color: var(--mf-amber); outline: none; }
@@ -6644,7 +5310,6 @@
   flex-wrap: wrap;
   margin-bottom: 0;
 }
-.mech-foundry.company-sheet .dept-type { flex: 0 0 150px; }
 
 /* ---- Medical table ----------------------------------------- */
 .mech-foundry.company-sheet .medical-section { margin-top: 12px; }
@@ -6674,32 +5339,7 @@
 .mech-foundry.company-sheet .medical-table .med-total-row td { font-weight: 700; color: var(--mf-amber-2); background: var(--mf-panel-2); }
 
 /* ---- MTOE: two-up boxes, roster --------------------------- */
-.mech-foundry.company-sheet .mtoe-boxes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  align-items: start;
-}
-@media (max-width: 760px) {
-  .mech-foundry.company-sheet .mtoe-boxes { grid-template-columns: 1fr; }
-}
 .mech-foundry.company-sheet .mtoe-box { margin-bottom: 0; }
-.mech-foundry.company-sheet .mtoe-box-controls {
-  display: flex;
-  gap: 10px;
-  padding: 6px 10px 0;
-  flex-wrap: wrap;
-}
-.mech-foundry.company-sheet .mtoe-box-controls .ctl {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.7em;
-  text-transform: uppercase;
-  color: var(--mf-ink-dim);
-  flex: 1 1 45%;
-}
-.mech-foundry.company-sheet .mtoe-box-controls select { width: 100%; }
 .mech-foundry.company-sheet .mtoe-box-vet {
   display: flex;
   align-items: center;
@@ -6757,9 +5397,6 @@
 .mech-foundry.company-sheet .mtoe-unit-remove { color: var(--mf-danger); cursor: pointer; }
 
 /* status dropdown color hints */
-.mech-foundry.company-sheet .status-Active   { color: var(--mf-ok); }
-.mech-foundry.company-sheet .status-Injured  { color: var(--mf-amber); }
-.mech-foundry.company-sheet .status-KIA      { color: var(--mf-danger); }
 .mech-foundry.company-sheet .vstatus-Undamaged { color: var(--mf-ok); }
 .mech-foundry.company-sheet .vstatus-Damaged   { color: var(--mf-amber); }
 .mech-foundry.company-sheet .vstatus-Destroyed { color: var(--mf-danger); }
@@ -6863,12 +5500,6 @@
 .mech-foundry.naval-ship-sheet .arc-inputs { display: flex; align-items: center; gap: 4px; }
 .mech-foundry.naval-ship-sheet .arc-inputs input { width: 54px; text-align: center; }
 .mech-foundry.naval-ship-sheet .arc-sep { color: var(--mf-ink-dim); }
-
-.mech-foundry.naval-ship-sheet .ship-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 6px;
-}
 .mech-foundry.naval-ship-sheet .ship-stat {
   display: flex; flex-direction: column; gap: 2px;
   padding: 5px 8px; background: var(--mf-panel-2); border: 1px solid var(--mf-line); border-radius: 2px;
@@ -6901,11 +5532,6 @@
 .mech-foundry.naval-ship-sheet .dept-total-row td { background: var(--mf-panel-2); font-weight: 700; color: var(--mf-amber-2); }
 .mech-foundry.naval-ship-sheet .crit-legend { color: var(--mf-ink-dim); font-size: 0.74em; margin: 2px 0 6px; }
 
-.mech-foundry.naval-ship-sheet .ship-bays { display: flex; flex-direction: column; gap: 5px; }
-.mech-foundry.naval-ship-sheet .bay-row { display: flex; align-items: center; gap: 8px; }
-.mech-foundry.naval-ship-sheet .bay-row label { flex: 0 0 130px; color: var(--mf-ink-dim); font-size: 0.75em; text-transform: uppercase; }
-.mech-foundry.naval-ship-sheet .bay-row input { flex: 1 1 auto; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 2px 6px; }
-
 .mech-foundry.naval-ship-sheet .weapons-bar { display: flex; align-items: center; justify-content: space-between; }
 .mech-foundry.naval-ship-sheet .add-weapon,
 .mech-foundry.naval-ship-sheet .add-ship-dept {
@@ -6937,16 +5563,6 @@
   white-space: nowrap;
 }
 .mech-foundry.company-sheet .loc-sum i { color: var(--mf-amber); }
-.mech-foundry.company-sheet .dept-penalty {
-  padding: 1px 6px;
-  border: 1px solid var(--mf-danger);
-  border-radius: 2px;
-  color: #f0a59d;
-  font-size: 0.7em;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
 
 /* ============================================================= */
 /* Company round 5 — logistics summary/cards + ship bays         */
@@ -7008,39 +5624,14 @@
 }
 .mech-foundry.naval-ship-sheet .bay-panel-head .bay-name { flex: 1 1 auto; min-width: 140px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 2px 6px; font-family: var(--mf-font-head); }
 .mech-foundry.naval-ship-sheet .remove-bay { color: var(--mf-danger); cursor: pointer; }
-.mech-foundry.naval-ship-sheet .bay-components { padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
-.mech-foundry.naval-ship-sheet .bay-component {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 4px 8px; background: var(--mf-panel-2); border: 1px solid var(--mf-line); border-radius: 2px;
-}
-.mech-foundry.naval-ship-sheet .bay-component .comp-label { flex: 0 0 170px; color: var(--mf-amber); font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.03em; }
-.mech-foundry.naval-ship-sheet .bay-component select { background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 1px 4px; }
-.mech-foundry.naval-ship-sheet .bay-component .comp-num { display: flex; align-items: center; gap: 4px; color: var(--mf-ink-dim); font-size: 0.72em; text-transform: uppercase; }
-.mech-foundry.naval-ship-sheet .bay-component .comp-num input { width: 60px; text-align: center; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
 .mech-foundry.naval-ship-sheet .component-open { color: var(--mf-amber-2); cursor: pointer; }
 .mech-foundry.naval-ship-sheet .remove-component { color: var(--mf-danger); cursor: pointer; margin-left: auto; }
-.mech-foundry.naval-ship-sheet .bay-add-row { display: flex; align-items: center; gap: 8px; padding: 0 10px 10px; }
-.mech-foundry.naval-ship-sheet .bay-add-row select { flex: 0 0 auto; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 2px 6px; }
 
 /* ============================================================= */
 /* Company round 6 — MTOE ↔ location assignment                  */
 /* ============================================================= */
-.mech-foundry.company-sheet .mtoe-location-tag {
-  margin: 0 10px 6px;
-  padding: 3px 8px;
-  background: var(--mf-panel-2);
-  border: 1px solid var(--mf-line);
-  border-left: 3px solid var(--mf-amber);
-  border-radius: 2px;
-  font-size: 0.76em;
-  color: var(--mf-ink);
-}
-.mech-foundry.company-sheet .mtoe-location-tag i { color: var(--mf-amber); }
 
 /* Ship cubicle occupied by an MTOE unit (read-only) */
-.mech-foundry.naval-ship-sheet .comp-mtoe { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; }
-.mech-foundry.naval-ship-sheet .comp-mtoe a { color: var(--mf-amber-2); cursor: pointer; }
-.mech-foundry.naval-ship-sheet .comp-mtoe a:hover { text-decoration: underline; }
 .mech-foundry.naval-ship-sheet .comp-mtoe-unit { color: var(--mf-ink-dim); font-size: 0.82em; }
 .mech-foundry.naval-ship-sheet .comp-mtoe-status { font-size: 0.78em; }
 
@@ -7097,8 +5688,6 @@
 .mech-foundry.naval-ship-sheet .ammo-chip strong { color: var(--mf-ink); font-family: var(--mf-font-mono); }
 
 /* ---- MTOE grouped roster + typed add-crew ------------------ */
-.mech-foundry.company-sheet .roster-group { margin-bottom: 8px; }
-.mech-foundry.company-sheet .roster-group + .roster-group { border-top: 1px solid var(--mf-line); padding-top: 6px; }
 .mech-foundry.company-sheet .mtoe-warning.small { margin: 0 0 4px; padding: 2px 6px; font-size: 0.72em; }
 .mech-foundry.company-sheet .mtoe-box-actions .add-personnel {
   padding: 3px 10px; background: var(--mf-panel-2); color: var(--mf-amber-2);
@@ -7106,28 +5695,6 @@
   width: auto; max-width: 180px;
 }
 .mech-foundry.company-sheet .mtoe-box-actions .add-personnel:hover { border-color: var(--mf-amber); }
-
-/* ============================================================= */
-/* Combat unit sheets (mech / vehicle / fighter / battle armor)  */
-/* ============================================================= */
-.mech-foundry.unit-sheet .unit-idfields { display: flex; gap: 14px; margin-top: 4px; flex-wrap: wrap; }
-.mech-foundry.unit-sheet .unit-idfields label { display: flex; align-items: center; gap: 5px; color: var(--mf-ink-dim); font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.04em; }
-.mech-foundry.unit-sheet .unit-idfields input,
-.mech-foundry.unit-sheet .unit-idfields select { background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 2px 6px; }
-.mech-foundry.unit-sheet .weapons-bar { display: flex; align-items: center; justify-content: space-between; }
-.mech-foundry.unit-sheet .add-weapon {
-  padding: 3px 10px; background: var(--mf-panel-2); color: var(--mf-amber-2);
-  border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.74em; cursor: pointer; width: auto;
-}
-.mech-foundry.unit-sheet .add-weapon:hover { border-color: var(--mf-amber); }
-.mech-foundry.unit-sheet table.unit-weapons { width: 100%; border-collapse: collapse; background: var(--mf-panel); border: 1px solid var(--mf-line); }
-.mech-foundry.unit-sheet table.unit-weapons th,
-.mech-foundry.unit-sheet table.unit-weapons td { border: 1px solid var(--mf-line); padding: 3px 6px; text-align: center; font-size: 0.82em; color: var(--mf-ink); }
-.mech-foundry.unit-sheet table.unit-weapons th { background: var(--mf-panel-2); color: var(--mf-amber); font-family: var(--mf-font-head); text-transform: uppercase; font-size: 0.72em; letter-spacing: 0.03em; }
-.mech-foundry.unit-sheet table.unit-weapons .w-name { text-align: left; min-width: 140px; }
-.mech-foundry.unit-sheet table.unit-weapons input { width: 100%; text-align: center; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 1px 4px; }
-.mech-foundry.unit-sheet table.unit-weapons .w-name input { text-align: left; }
-.mech-foundry.unit-sheet .remove-weapon { color: var(--mf-danger); cursor: pointer; }
 
 /* ============================================================= */
 /* MTOE org-chart tree (compact collapsible, one type per block) */
@@ -7334,18 +5901,43 @@
 .mech-foundry.mech-sheet .skillpair .sk input { width: 34px; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-amber-2); font-family: var(--mf-font-mono); font-size: 1rem; text-align: center; padding: 0 2px; }
 
 /* ---- Weapons table ---- */
-.mech-foundry.mech-sheet table.wt { width: 100%; border-collapse: collapse; }
+/* One row per weapon (attack button first), and a hidden second row with its set-up fields. */
+.mech-foundry.mech-sheet table.wt { width: 100%; border-collapse: collapse; background: none; margin: 0; }
 .mech-foundry.mech-sheet table.wt th { text-align: left; font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.03em; font-size: 0.62rem; color: var(--mf-ink-dim); font-weight: 500; padding: 3px 4px; border-bottom: 1px solid var(--mf-line); }
 .mech-foundry.mech-sheet table.wt td { padding: 3px 4px; border-bottom: 1px solid #262f38; }
-.mech-foundry.mech-sheet table.wt .w-name { min-width: 120px; }
-.mech-foundry.mech-sheet table.wt input { width: 100%; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink); font-family: var(--mf-font-mono); font-size: 0.74rem; padding: 1px 4px; }
-.mech-foundry.mech-sheet table.wt input.n { width: 42px; text-align: center; }
-.mech-foundry.mech-sheet table.wt input.loc { width: 54px; }
-.mech-foundry.mech-sheet table.wt .w-name input { font-family: var(--mf-font-body); }
-.mech-foundry.mech-sheet .w-actions { white-space: nowrap; text-align: right; }
-.mech-foundry.mech-sheet .weapon-attack { font-size: 0.68rem; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--mf-steel); background: #0e1216; color: var(--mf-amber); cursor: pointer; width: auto; }
+.mech-foundry.mech-sheet table.wt input, .mech-foundry.mech-sheet table.wt select { width: 100%; height: 22px; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink); font-family: var(--mf-font-mono); font-size: 0.74rem; padding: 1px 4px; }
+.mech-foundry.mech-sheet table.wt input[type="checkbox"] { width: 16px; height: 16px; padding: 0; }
+.mech-foundry.mech-sheet table.wt input.n { width: 44px; padding: 1px 2px; text-align: center; }
+.mech-foundry.mech-sheet table.wt .w-name { width: 100%; }
+.mech-foundry.mech-sheet table.wt .w-name input { font-family: var(--mf-font-body); font-size: 0.8rem; text-align: left; }
+.mech-foundry.mech-sheet table.wt .loc { width: 62px; }
+.mech-foundry.mech-sheet table.wt .w-arange { width: 78px; }
+.mech-foundry.mech-sheet table.wt .w-fire { width: 44px; }
+.mech-foundry.mech-sheet table.wt .w-dmg, .mech-foundry.mech-sheet table.wt .w-range { white-space: nowrap; }
+.mech-foundry.mech-sheet table.wt .w-range, .mech-foundry.mech-sheet .w-x { font-family: var(--mf-font-mono); font-size: 0.74rem; color: var(--mf-ink); }
+.mech-foundry.mech-sheet .w-x { margin-left: 2px; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .w-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.mech-foundry.mech-sheet .w-badges > * { margin-top: 3px; }
+.mech-foundry.mech-sheet .w-note { font-size: 0.66rem; color: var(--mf-ink-dim); margin-right: 5px; }
+.mech-foundry.mech-sheet .w-badges a { color: var(--mf-amber-2); cursor: pointer; font-size: 0.72rem; }
+.mech-foundry.mech-sheet .w-actions { width: 28px; text-align: right; }
+.mech-foundry.mech-sheet .weapon-attack { min-width: 38px; height: 24px; font-size: 0.72rem; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--mf-steel); background: #0e1216; color: var(--mf-amber); cursor: pointer; width: auto; }
 .mech-foundry.mech-sheet .weapon-attack:hover { border-color: var(--mf-amber); }
-.mech-foundry.mech-sheet .remove-weapon { color: var(--mf-danger); cursor: pointer; margin-left: 6px; }
+.mech-foundry.mech-sheet .weapon-more { width: 24px; height: 22px; line-height: 1; padding: 0; border: 1px solid transparent; background: none; color: var(--mf-ink-dim); cursor: pointer; }
+.mech-foundry.mech-sheet .weapon-more:hover { border-color: var(--mf-steel); color: var(--mf-amber); }
+.mech-foundry.mech-sheet .weapon-more[aria-expanded="true"] i { transform: rotate(180deg); }
+.mech-foundry.mech-sheet tr.w-more[hidden] { display: none; }
+.mech-foundry.mech-sheet table.wt tr.w-more > td { padding: 6px 8px 8px; background: rgba(0,0,0,0.18); }
+.mech-foundry.mech-sheet .w-fields { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
+.mech-foundry.mech-sheet .w-f { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+.mech-foundry.mech-sheet .w-f > span { font-size: 0.62rem; color: var(--mf-ink-dim); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.mech-foundry.mech-sheet table.wt .w-f input.n { width: 52px; }
+.mech-foundry.mech-sheet table.wt .w-f select { width: auto; max-width: 130px; }
+.mech-foundry.mech-sheet table.wt .w-f.wide input { width: 130px; }
+.mech-foundry.mech-sheet .w-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mech-foundry.mech-sheet .w-tools button, .mech-foundry.mech-sheet .weapon-unjam { width: auto; height: 22px; line-height: 1.2; padding: 1px 8px; font-size: 0.7rem; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; cursor: pointer; }
+.mech-foundry.mech-sheet .w-tools button:hover, .mech-foundry.mech-sheet .weapon-unjam:hover { border-color: var(--mf-amber); }
+.mech-foundry.mech-sheet .w-tools .remove-weapon { margin-left: auto; color: var(--mf-danger); }
 .mech-foundry.mech-sheet .mf-panel > h4 .add-weapon { padding: 2px 9px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.68rem; cursor: pointer; width: auto; }
 .mech-foundry.mech-sheet .mf-panel > h4 .add-weapon:hover { border-color: var(--mf-amber); }
 
@@ -7434,11 +6026,7 @@
 .mech-foundry.tw-attack-card { border: 1px solid var(--mf-steel); border-radius: 4px; background: var(--mf-panel); color: var(--mf-ink); padding: 8px; font-family: var(--mf-font-body); }
 .mech-foundry.tw-attack-card .tw-atk-head { display: flex; align-items: center; gap: 6px; font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.04em; color: var(--mf-amber-2); border-bottom: 1px solid var(--mf-line); padding-bottom: 4px; margin-bottom: 6px; }
 .mech-foundry.tw-attack-card .tw-atk-head i { color: var(--mf-amber); }
-.mech-foundry.tw-attack-card .tw-atk-loc { margin-left: auto; font-size: 0.72rem; color: var(--mf-ink-dim); }
 .mech-foundry.tw-attack-card .tw-atk-target { font-size: 0.82rem; color: var(--mf-ink-dim); margin-bottom: 4px; }
-.mech-foundry.tw-attack-card .tw-atk-tn { display: flex; justify-content: space-between; align-items: baseline; }
-.mech-foundry.tw-attack-card .tw-atk-tn .tw-atk-label { font-size: 0.72rem; text-transform: uppercase; color: var(--mf-ink-dim); }
-.mech-foundry.tw-attack-card .tw-atk-tnval { font-family: var(--mf-font-mono); font-size: 1.1rem; color: var(--mf-amber-2); }
 .mech-foundry.tw-attack-card .tw-atk-mods { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .mech-foundry.tw-attack-card .tw-mod { font-family: var(--mf-font-mono); font-size: 0.68rem; color: var(--mf-ink-dim); border: 1px solid var(--mf-line); border-radius: 8px; padding: 0 6px; }
 .mech-foundry.tw-attack-card .tw-atk-roll { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--mf-line); }
@@ -7482,7 +6070,9 @@
 .mech-foundry.mech-sheet .critslot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 620px) { .mech-foundry.mech-sheet .critslot-grid { grid-template-columns: 1fr; } }
 .mech-foundry.mech-sheet .critslot-loc { background: #0e1216; border: 1px solid var(--mf-line); border-radius: 4px; padding: 5px 6px; }
-.mech-foundry.mech-sheet .csl-head { font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; color: var(--mf-amber); border-bottom: 1px solid var(--mf-line); padding-bottom: 3px; margin-bottom: 4px; }
+.mech-foundry.mech-sheet .csl-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; color: var(--mf-amber); border-bottom: 1px solid var(--mf-line); padding-bottom: 3px; margin-bottom: 4px; }
+.mech-foundry.mech-sheet .csl-case { display: inline-flex; align-items: center; gap: 3px; font-size: 0.6rem; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .csl-case input { width: 13px; height: 13px; margin: 0; }
 .mech-foundry.mech-sheet .csl-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
 .mech-foundry.mech-sheet .csl-row .csl-idx { width: 14px; text-align: right; font-family: var(--mf-font-mono); font-size: 0.62rem; color: var(--mf-ink-dim); }
 .mech-foundry.mech-sheet .csl-row .csl-name { flex: 1 1 auto; min-width: 40px; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink); font-size: 0.7rem; padding: 0 4px; height: 18px; }
@@ -7510,8 +6100,6 @@
 .mech-foundry.mech-sheet .w-badge.dmg { color: var(--mf-danger); border-color: #6b2a26; }
 .mech-foundry.mech-sheet .w-badge.warn { color: var(--mf-hazard); border-color: #6b5417; }
 .mech-foundry.mech-sheet .weapon-attack[disabled] { opacity: 0.35; cursor: not-allowed; }
-.mech-foundry.mech-sheet .toggle-weapon-destroyed { color: var(--mf-ink-dim); cursor: pointer; margin-left: 6px; }
-.mech-foundry.mech-sheet .toggle-weapon-destroyed:hover { color: var(--mf-danger); }
 .mech-foundry.tw-attack-card .tw-atk-ammo { margin-top: 4px; font-size: 0.74rem; color: var(--mf-ink-dim); font-family: var(--mf-font-mono); }
 
 /* Per-turn movement record on unit sheets */
@@ -7550,10 +6138,6 @@
 .mech-foundry .consc-state { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.72rem; }
 .mech-foundry .consc-state .chk { margin-left: auto; }
 .mech-foundry .tw-psr-line { color: var(--mf-amber); }
-.mech-foundry .tw-psr-roll { margin: 4px 0; }
-.mech-foundry .tw-psr-reason { font-weight: 600; font-size: 0.8rem; margin-top: 4px; }
-.mech-foundry .tw-psr-reason .tw-psr-tn { font-weight: 400; opacity: 0.8; }
-.mech-foundry .tw-psr-fall { margin-top: 6px; border-top: 1px dashed rgba(128,128,128,.4); padding-top: 4px; }
 .mech-foundry .tw-phase-psr { font-size: 0.78rem; margin-top: 4px; color: var(--mf-amber); }
 
 /* Physical attack button (sits beside Add in the Weapons header) */
@@ -7564,12 +6148,9 @@
 .mech-foundry.mech-sheet .mf-panel > h4 .physical-attack:hover { border-color: var(--mf-amber); }
 .mech-foundry .tw-self-head { margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(128,128,128,.4); font-size: 0.78rem; font-weight: 600; }
 
-/* Cluster grouping picker beside the launcher size */
-.mech-foundry .w-clus { white-space: nowrap; }
-.mech-foundry .w-clus .w-grp { width: 46px; height: 20px; font-size: 0.66rem; padding: 0 2px; margin-left: 2px; }
 
 /* To-hit number on the weapon row's attack button (vs the current target) */
-.mech-foundry .weapon-attack.has-tohit { min-width: 34px; font-family: var(--mf-font-mono); font-weight: 700; }
+.mech-foundry .weapon-attack.has-tohit { font-family: var(--mf-font-mono); font-weight: 700; }
 .mech-foundry .weapon-attack:disabled { opacity: 0.45; cursor: not-allowed; }
 .mech-foundry .weapon-attack .w-tohit { font-size: 0.72rem; }
 
@@ -7601,7 +6182,6 @@
 .mech-foundry.battle-armor-sheet .ba-trooper .ba-state { flex: 0 0 auto; font-size: 0.72rem; color: var(--mf-ink-dim); }
 .mech-foundry.battle-armor-sheet .ba-trooper.dead .ba-state { color: var(--mf-danger); font-weight: 600; }
 .mech-foundry.battle-armor-sheet .ba-trooper.dead .ba-tn { color: var(--mf-danger); text-decoration: line-through; }
-.mech-foundry.battle-armor-sheet .wt select.loc { width: 64px; }
 .mech-foundry.mech-sheet .mf-panel > h4 .platoon-attack { margin-left: auto; }
 .mech-foundry.mech-sheet .mf-panel > h4 .platoon-attack,
 .mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack { padding: 2px 9px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.68rem; cursor: pointer; width: auto; }
@@ -7611,10 +6191,9 @@
 .mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack:disabled { opacity: 0.45; cursor: not-allowed; }
 .mech-foundry.mech-sheet .mf-infantry-on { border-color: #6b5417; }
 .mech-foundry .mf-actions { flex-wrap: wrap; }
-.mech-foundry.mech-sheet .wt select.w-inf { width: 58px; height: 20px; font-size: 0.64rem; padding: 0 2px; }
 
 /* ---- MegaMek import ---- */
-.mf-import-megamek { flex: 0 0 100%; margin-top: 4px; }
+.mf-import-megamek, .mf-create-character { flex: 0 0 100%; margin-top: 4px; }
 .mech-foundry.mf-import-report .mf-import-unit { margin: 4px 0; font-size: 0.8rem; }
 .mech-foundry.mf-import-report .mf-import-unit ul { margin: 2px 0 0 1em; padding: 0; font-size: 0.74rem; }
 .mech-foundry.mf-import-report .mf-import-unit.failed { color: var(--mf-danger, #c33); }
@@ -7675,18 +6254,12 @@
 .mech-foundry.tw-v .tw-v-wd .tw-atk-roll, .mech-foundry.tw-v .tw-v-wd .tw-hit-loc, .mech-foundry.tw-v .tw-v-wd .tw-cluster { margin-top: 4px; padding-top: 4px; }
 .mech-foundry.tw-v .tw-v-wd .tw-die { width: 20px; height: 20px; font-size: 0.78rem; }
 .mech-foundry.tw-v .tw-v-foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--mf-line); font-size: 0.7rem; color: var(--mf-ink-dim); font-family: var(--mf-font-mono); line-height: 1.5; }
-.mech-foundry.tw-v .tw-v-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .mech-foundry.tw-v .tw-v-effects { margin-top: 6px; }
 .mech-foundry.tw-v .tw-v-more { margin-top: 8px; }
 .mech-foundry.tw-v .tw-v-wd .tw-hl-event { font-size: 0.74rem; }
 .mech-foundry.tw-v .tw-v-head > span:first-of-type { white-space: nowrap; }
 .mech-foundry.tw-v .tw-v-legend { margin-top: 3px; font-size: 0.68rem; color: var(--mf-ink-dim); font-style: italic; }
 .tw-fire-dialog .tw-fw-mode select { font-size: 0.75rem; width: auto; max-width: 9em; padding: 0 2px; height: auto; }
-/* Weapon special rules (tw-weapons.mjs) */
-.mech-foundry .wt td.w-special { white-space: nowrap; }
-.mech-foundry .wt td.w-special select.w-guid { width: 4.4em; font-size: 0.72rem; padding: 0 1px; }
-.mech-foundry .wt td.w-special input.w-th, .mech-foundry .wt td.w-special input.w-clammo, .mech-foundry .wt td.w-special input.w-mun { width: 2.6em; }
-.mech-foundry .wt td.w-special .weapon-unjam { padding: 0 4px; width: auto; line-height: 1.2; font-size: 0.72rem; }
 .mech-foundry .mf-weapon-markers { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 6px; }
 /* GM phase checklist (combat tracker) */
 .tw-phase-checklist { margin: 0 0 4px; padding: 3px 8px; background: var(--mf-panel, #1c232a); border: 1px solid var(--mf-line, #313b44); border-radius: 3px; font-size: 0.8em; }

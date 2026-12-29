@@ -1,6 +1,6 @@
-<form class="mech-foundry defender-prompt-dialog">
+<div class="mech-foundry defender-prompt-dialog">
   <div class="attack-warning">
-    <p><strong>{{attackerName}}</strong> is attacking you with <strong>{{weaponName}}</strong>!</p>
+    <p><strong>{{attackerName}}</strong> is attacking <strong>{{defenderName}}</strong> with <strong>{{weaponName}}</strong>!</p>
   </div>
 
   <div class="form-group">
@@ -15,10 +15,10 @@
           {{#if @first}}checked{{/if}}/>
         <span class="option-name">{{this.name}}</span>
         {{#if this.level}}
-        <span class="option-level">(+{{this.level}})</span>
+        <span class="option-level">({{formatMod this.level}})</span>
         {{/if}}
         {{#if this.total}}
-        <span class="option-total">(+{{this.total}})</span>
+        <span class="option-total">({{formatMod this.total}})</span>
         {{/if}}
         {{#if (eq this.type "decline")}}
         <span class="option-warning">(Auto-fail MoS -3)</span>
@@ -34,4 +34,4 @@
     <label>Additional Modifiers</label>
     <input type="number" name="modifier" value="0"/>
   </div>
-</form>
+</div>

@@ -9,16 +9,15 @@
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
-import { MOVE_MODES, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
+import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, phaseRuleOn, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
-import { pendingPSR } from "./tw-psr.mjs";
+import { pendingPSR, queuePSR } from "./tw-psr.mjs";
 import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
-import { turnsCostMP } from "./tw-facing.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
-import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation } from "./tw-terrain.mjs";
+import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation, waterPSR } from "./tw-terrain.mjs";
 
 const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -52,50 +51,30 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
   return { walk, run, jump, limit: run, limitLabel: runLabel, walkLabel };
 }
 
-/**
- * A warning when a move takes the unit past its limit this turn, or null.
- * @param {Actor} actor
- * @param {number} hexes  total hexes moved this turn after the move
- * @param {number} turns  total facing changes; `terrain` total terrain MP (map)
- */
-export function movementWarning(actor, hexes, turns = null, backward = null, terrain = null) {
+/** A warning when the unit's movement this turn is past its limit, or null. */
+export function movementWarning(actor) {
   const mv = movedThisTurn(actor);
   const lim = movementLimit(actor, mv.mode);
   if (!lim) return null;
-  const t = turns ?? mv.turns;
-  const back = backward ?? mv.backward;
-  const ter = mv.mode === 'jumped' ? 0 : (terrain ?? mv.terrain);
-  // MP spent: hexes plus hexside turns ('Mechs / ground vehicles, not when jumping) plus terrain.
-  const turnMP = turnsCostMP(actor, mv.mode) ? t : 0;
-  const mp = hexes + turnMP + ter;
-  const bits = [`${hexes} hex${hexes === 1 ? '' : 'es'}`];
-  if (turnMP) bits.push(`${t} facing change${t === 1 ? '' : 's'}`);
-  if (ter) bits.push(`${ter} for terrain`);
-  const spent = mp === hexes ? `${hexes} hex${hexes === 1 ? '' : 'es'} (${hexes * GROUND_HEX_M} m)` : `${mp} MP (${bits.join(' + ')})`;
+  const spent = mv.mp === mv.hexes ? `${mpBreakdown(mv)} (${mv.hexes * GROUND_HEX_M} m)` : mpBreakdown(mv);
   // Units can't run (flank) while backing up.
-  if (back > 0 && mv.mode === 'ran' && mp > lim.walk && ['mech', 'ground_vehicle'].includes(actor.type)) {
-    return `${actor.name} moved backward this turn, so it can't use ${lim.runLabel} MP: ${spent} is more than its ${lim.walkLabel} MP of ${lim.walk}.`;
+  if (mv.backward > 0 && mv.mode === 'ran' && mv.mp > lim.walk && ['mech', 'ground_vehicle'].includes(actor.type)) {
+    return `${actor.name} moved backward this turn, so it can't use ${lim.limitLabel} MP: ${spent} is more than its ${lim.walkLabel} MP of ${lim.walk}.`;
   }
   // A declared walk (cruise) is held to Walking MP.
-  if (mv.modeSet && mv.mode === 'walked' && mp > lim.walk && mp <= lim.limit) {
-    return `${actor.name} is set to ${lim.walkLabel.toLowerCase()} but has spent ${spent} — more than its ${lim.walkLabel} MP of ${lim.walk}. Set its movement to Auto or ${lim.runLabel === 'Flanking' ? 'Flanked' : 'Ran'} on the sheet.`;
+  if (mv.modeSet && mv.mode === 'walked' && mv.mp > lim.walk && mv.mp <= lim.limit) {
+    return `${actor.name} is set to ${lim.walkLabel.toLowerCase()} but has spent ${spent} — more than its ${lim.walkLabel} MP of ${lim.walk}. Set its movement to Auto or ${lim.limitLabel === 'Flanking' ? 'Flanked' : 'Ran'} on the sheet.`;
   }
-  if (mp <= lim.limit) return null;
+  if (mv.mp <= lim.limit) return null;
   const over = `${actor.name} has spent ${spent} this turn — more than its ${lim.limitLabel} MP of ${lim.limit}`;
   // Moving past Running MP but within Jumping MP: probably a jump that wasn't declared.
-  if (mv.mode !== 'jumped' && lim.jump >= hexes) return `${over}. If it jumped, set "Jumped" on its sheet.`;
+  if (mv.mode !== 'jumped' && lim.jump >= mv.hexes) return `${over}. If it jumped, set "Jumped" on its sheet.`;
   return `${over}.`;
 }
 
 /** "7 MP: 5 hexes + 2 turns" / "5 hexes" for this turn's movement. */
 export function mpText(mv) {
   return mpBreakdown(mv);
-}
-
-/** Is the phase rule on? (world setting; on by default) */
-function enforcing() {
-  try { return game.settings.get("mech-foundry", "enforceMovementPhase") !== false; }
-  catch { return true; }
 }
 
 /** Is this token's unit in the running combat? */
@@ -105,18 +84,12 @@ function inCombat(doc) {
   return (c.combatants ?? []).some(x => (doc.id && x.tokenId === doc.id) || (doc.actor && x.actor === doc.actor));
 }
 
-/** A physical attack that displaces units lets them move once this turn. */
-export function mayMoveOutOfPhase(actor) {
-  const key = currentTurnKey();
-  return !!key && actor?.flags?.['mech-foundry']?.mayMove?.key === key;
-}
-
 /**
  * Why a player can't move this token now, or null. Only units in a running
  * combat are held to the Movement Phase; the GM is never blocked.
  */
 export function moveBlockReason(doc, user = game.user) {
-  if (user?.isGM || !enforcing()) return null;
+  if (user?.isGM || !phaseRuleOn()) return null;
   const actor = doc?.actor;
   if (!PHASED_TYPES.has(actor?.type) || !inCombat(doc)) return null;
   const phase = game.combat.phaseName;
@@ -219,61 +192,67 @@ export function checklistHTML(combat) {
 /*  Hooks                                                               */
 /* ------------------------------------------------------------------ */
 
+/** Tell the mover and the GMs (a whisper). */
+async function tell(actor, text, icon) {
+  ui.notifications.warn(text);
+  const gms = game.users?.filter?.(u => u.isGM).map(u => u.id) ?? [];
+  await ChatMessage.create({ whisper: [...new Set([game.user.id, ...gms])], speaker: ChatMessage.getSpeaker({ actor }),
+    content: `<div class="mech-foundry tw-phase-psr"><i class="fas ${icon}"></i> ${esc(text)}</div>` });
+}
+
 /**
- * Register after registerMovementTracking(): its preUpdateToken measures the
- * move (options.mfMovedMeters / mfMovedHexes), which this one reads.
+ * A unit displaced by a physical attack (pushed, charged, death from above) has
+ * moved: that uses up its out-of-phase move. Displaced into a hex more than one
+ * level lower it falls (TW; MegaMek displacement); a 'Mech displaced into water
+ * makes the Piloting Skill Roll for entering it (MegaMek doEntityDisplacement).
  */
+async function displaced(doc, from) {
+  const actor = doc.actor;
+  const regions = terrainRegions(doc.parent ?? globalThis.canvas?.scene);
+  let drop = 0, water = null;
+  if (regions.length) {
+    const elev = unitElevation(actor, doc);
+    const a = hexAt(tokenCenter(doc, from), regions), b = hexAt(tokenCenter(doc, doc._source ?? doc), regions);
+    drop = unitBase(actor, a, elev) - unitBase(actor, b, elev);
+    if (actor.type === 'mech' && !actor.system?.conditions?.prone && !elev && b.water && b.depth > 0 && !b.ice) water = waterPSR(b.depth, 'Displaced into');
+  }
+  const falls = drop > 1 && !(actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(actor.system?.movementType));
+  await actor.update({ 'flags.mech-foundry.mayMove': null, ...(falls ? { 'flags.mech-foundry.fallDrop': { key: currentTurnKey(), levels: drop } } : {}),
+    ...(water && !falls ? { 'flags.mech-foundry.psr': queuePSR(actor, [water]) } : {}) });
+  if (falls) await tell(actor, `${actor.name} was displaced ${drop} levels down and falls: use Fall… on its sheet (${drop} levels filled in).`, 'fa-person-falling');
+  else if (water) await tell(actor, `${actor.name}: a Piloting Skill Roll is pending (${water.label}).`, 'fa-person-falling');
+}
+
 export function registerPhaseEnforcement() {
   Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
     if (userId !== game.user.id || options.mfSystem) return;
     if (!('x' in changes) && !('y' in changes) && !('rotation' in changes)) return;
     const why = moveBlockReason(doc);
     if (why) { ui.notifications.warn(why); return false; }
+  });
+  // A displacing physical attack's move, once the token has arrived (a drag
+  // through waypoints can come as several moves: `origins` is where it began).
+  const origins = new Map();
+  Hooks.on("moveToken", (doc, movement, options, user) => {
+    if ((user?.id ?? user) !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
-    // A displaced unit (pushed, charged, death from above): how many levels it drops.
-    if (actor && ('x' in changes || 'y' in changes) && game.combat?.phaseName !== 'Movement' && mayMoveOutOfPhase(actor)) {
-      const regions = terrainRegions(doc.parent ?? globalThis.canvas?.scene);
-      if (regions.length) {
-        const src = doc._source ?? doc;
-        const elev = unitElevation(actor, doc);
-        const from = hexAt(tokenCenter(doc, src), regions);
-        const to = hexAt(tokenCenter(doc, { x: changes.x ?? src.x, y: changes.y ?? src.y }), regions);
-        options.mfDrop = unitBase(actor, from, elev) - unitBase(actor, to, elev);
-      }
-    }
-    if (!actor || !currentTurnKey() || !(options.mfMovedMeters || options.mfMovedHexes || options.mfTurns || options.mfBackward)) return;
-    const cur = movedThisTurn(actor);
-    const hexes = options.mfMovedMeters
-      ? Math.max(1, Math.ceil((cur.meters + options.mfMovedMeters) / GROUND_HEX_M - 0.05))
-      : cur.hexes + num(options.mfMovedHexes);
-    const ter = options.mfTerrain;
-    const warns = [movementWarning(actor, hexes, cur.turns + num(options.mfTurns), cur.backward + num(options.mfBackward), cur.terrain + num(ter?.mp))];
-    if (ter?.prohibited?.length) warns.push(`${actor.name} moved through prohibited terrain: ${ter.prohibited.join('; ')}.`);
+    if (!actor || !currentTurnKey() || game.combat?.phaseName === 'Movement' || !mayMoveOutOfPhase(actor) || !(actor.isOwner || game.user.isGM)) return;
+    const from = origins.get(doc.id) ?? movement.origin;
+    if (movement.pending?.waypoints?.length) { origins.set(doc.id, from); return; }
+    origins.delete(doc.id);
+    return displaced(doc, from);
+  });
+  // A move was added to the unit's record (tw-movement.mjs): past its MP, or through prohibited terrain?
+  Hooks.on("mechFoundryUnitMoved", async (actor, terrain) => {
+    const warns = [movementWarning(actor)];
+    if (terrain?.prohibited?.length) warns.push(`${actor.name} moved through prohibited terrain: ${terrain.prohibited.join('; ')}.`);
     const warn = warns.filter(Boolean).join(' ');
     if (!warn) return;
     ui.notifications.warn(warn);
     const gms = game.users?.filter(u => u.isGM).map(u => u.id) ?? [];
     if (!game.user.isGM && gms.length) {
-      ChatMessage.create({ whisper: gms, speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-shoe-prints"></i> ${esc(warn)}</div>` });
+      await ChatMessage.create({ whisper: gms, speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-shoe-prints"></i> ${esc(warn)}</div>` });
     }
-  });
-  // A displacing physical attack's move is used up once the token moves. Displaced
-  // into a hex more than one level lower, the unit falls (TW; MegaMek displacement).
-  Hooks.on("updateToken", async (doc, changes, options, userId) => {
-    if (userId !== game.user.id || (!('x' in changes) && !('y' in changes))) return;
-    const actor = doc.actor;
-    if (!actor || game.combat?.phaseName === 'Movement' || !mayMoveOutOfPhase(actor)) return;
-    const drop = num(options.mfDrop);
-    const falls = drop > 1 && !(actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(actor.system?.movementType));
-    if (actor.isOwner || game.user.isGM) {
-      await actor.update({ 'flags.mech-foundry.mayMove': null, ...(falls ? { 'flags.mech-foundry.fallDrop': { key: currentTurnKey(), levels: drop } } : {}) });
-    }
-    if (!falls) return;
-    const text = `${actor.name} was displaced ${drop} levels down and falls: use Fall… on its sheet (${drop} levels filled in).`;
-    ui.notifications.warn(text);
-    const gms = game.users?.filter?.(u => u.isGM).map(u => u.id) ?? [];
-    await ChatMessage.create({ whisper: [...new Set([game.user.id, ...gms])], speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-person-falling"></i> ${esc(text)}</div>` });
   });
   // Keep the GM checklist current as units move, fire and resolve heat.
   let pending = null;

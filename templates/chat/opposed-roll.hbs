@@ -80,282 +80,36 @@
   </div>
 
   {{!-- Attacker Damage to Defender --}}
-  {{#if attackerDamage}}
+  {{#if attackerHit}}
   <div class="damage-section attacker-damage">
     <div class="damage-header">Damage to {{defenderName}}</div>
-
-    {{#if attackerHitLocation}}
-    <div class="hit-location">
-      <span class="hit-label">Hit Location:</span>
-      <span class="hit-value">{{attackerHitLocation.displayLocation}}</span>
-      <span class="hit-roll">[{{attackerHitLocation.roll}}{{#if attackerHitLocation.subRoll}}, {{attackerHitLocation.subRoll}}{{/if}}]</span>
-    </div>
-    {{/if}}
-
     <div class="damage-details">
-      {{#if attackerDamage.isSubduing}}
-      <div class="damage-line subduing">
-        <span class="damage-label">Fatigue:</span>
-        <span class="damage-value">{{attackerDamage.fatigueDamage}}</span>
-        <span class="damage-breakdown">({{attackerDamage.strDamage}} STR + {{attackerDamage.mosDamage}} MoS)</span>
-      </div>
-      {{else}}
-      <div class="damage-line standard">
-        <span class="damage-label">Standard:</span>
-        <span class="damage-value">{{attackerDamage.standardDamage}}</span>
-        <span class="damage-breakdown">({{attackerDamage.baseDamage}} base + {{attackerDamage.strDamage}} STR + {{attackerDamage.mosDamage}} MoS)</span>
-      </div>
-      <div class="damage-line fatigue">
-        <span class="damage-label">Fatigue:</span>
-        <span class="damage-value">{{attackerDamage.fatigueDamage}}</span>
-      </div>
-      {{/if}}
-
-      <div class="damage-line ap">
-        <span class="damage-label">AP:</span>
-        <span class="damage-value">{{attackerDamage.ap}}{{attackerDamage.apFactor}}</span>
-        <span class="damage-type">({{attackerDamageTypeName}})</span>
-      </div>
-
-      {{#if attackerArmorCalc}}
-      <div class="armor-calc">
-        <div class="armor-line">
-          <span class="armor-label">Target Armor:</span>
-          <span class="armor-value">{{attackerArmorCalc.armorValue}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Effective Armor:</span>
-          <span class="armor-value">{{attackerArmorCalc.effectiveArmor}}</span>
-          <span class="armor-breakdown">({{attackerArmorCalc.armorValue}} - {{attackerArmorCalc.apValue}} AP)</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Damage After Armor:</span>
-          <span class="armor-value">{{attackerArmorCalc.damageAfterArmor}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Location Modifier:</span>
-          <span class="armor-value">{{attackerArmorCalc.locationMultiplierDisplay}}</span>
-          <span class="armor-breakdown">({{attackerHitLocation.displayLocation}})</span>
-        </div>
-        {{#if attackerArmorCalc.woundDamage}}
-        <div class="armor-line wound-damage">
-          <span class="armor-label">Wound Effect Damage:</span>
-          <span class="armor-value">+{{attackerArmorCalc.woundDamage}}</span>
-        </div>
-        {{/if}}
-        <div class="armor-line final">
-          <span class="armor-label">Final Damage:</span>
-          <span class="armor-value">{{attackerArmorCalc.finalDamage}}</span>
-          {{#if attackerArmorCalc.absorbed}}
-          <span class="armor-absorbed">({{attackerArmorCalc.absorbed}} absorbed)</span>
-          {{/if}}
-        </div>
-      </div>
-      {{/if}}
-
-      {{!-- Attacker Wound Effect --}}
-      {{#if attackerWoundEffect}}
-      <div class="wound-effect">
-        <div class="wound-header">
-          <span class="wound-label">WOUND EFFECT</span>
-          <span class="wound-roll">[{{attackerWoundEffect.roll}}]</span>
-          {{#if attackerIsDoubles}}<span class="doubles-indicator">(Doubles!)</span>{{/if}}
-        </div>
-        <div class="wound-name">{{attackerWoundEffect.name}}</div>
-        <div class="wound-description">{{attackerWoundEffect.description}}</div>
-        {{#if attackerWoundEffect.additionalFatigue}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Fatigue:</span>
-          <span class="wound-damage-value">+{{attackerWoundEffect.additionalFatigue}}</span>
-          <span class="wound-roll-result">[1d6 = {{attackerWoundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if attackerWoundEffect.additionalStandard}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Standard:</span>
-          <span class="wound-damage-value">+{{attackerWoundEffect.additionalStandard}}</span>
-          <span class="wound-roll-result">[1d6 = {{attackerWoundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if attackerWoundEffect.note}}
-        <div class="wound-note">{{attackerWoundEffect.note}}</div>
-        {{/if}}
-      </div>
-      {{/if}}
+      {{> "systems/mech-foundry/templates/chat/parts/personal-damage.hbs" damage=attackerDamage}}
+      {{> "systems/mech-foundry/templates/chat/parts/personal-hit.hbs" hit=attackerHit targetName=defenderName}}
     </div>
-
-    {{#if canApplyAttackerDamage}}
-    <button class="apply-damage apply-attacker-damage"
-            data-target-id="{{defenderActorId}}"
-            data-token-id="{{defenderTokenId}}"
-            data-scene-id="{{sceneId}}"
-            data-standard="{{attackerArmorCalc.finalDamage}}"
-            data-fatigue="{{attackerDamage.fatigueDamage}}"
-            data-subduing="{{attackerDamage.isSubduing}}"
-            data-raw-damage="{{attackerDamage.standardDamage}}"
-            data-location="{{attackerHitLocation.armorLocation}}"
-            {{#if attackerWoundEffect}}data-wound-type="{{attackerWoundEffect.type}}"{{/if}}>
-      Apply Damage to {{defenderName}}
-    </button>
-    {{else if showDefenderChoice}}
-    {{!-- Hidden button for mutual damage scenario --}}
-    <button class="apply-damage apply-attacker-damage" style="display:none;"
-            data-target-id="{{defenderActorId}}"
-            data-standard="{{attackerArmorCalc.finalDamage}}"
-            data-fatigue="{{attackerDamage.fatigueDamage}}"
-            data-subduing="{{attackerDamage.isSubduing}}"
-            data-raw-damage="{{attackerDamage.standardDamage}}"
-            data-location="{{attackerHitLocation.armorLocation}}"
-            {{#if attackerWoundEffect}}data-wound-type="{{attackerWoundEffect.type}}"{{/if}}>
-      Apply Damage to {{defenderName}}
-    </button>
-    {{/if}}
   </div>
   {{/if}}
 
   {{!-- Defender Damage to Attacker (Counterstrike or Mutual) --}}
-  {{#if defenderDamage}}
+  {{#if defenderHit}}
   <div class="damage-section defender-damage">
     <div class="damage-header">Damage to {{attackerName}}</div>
-
-    {{#if defenderHitLocation}}
-    <div class="hit-location">
-      <span class="hit-label">Hit Location:</span>
-      <span class="hit-value">{{defenderHitLocation.displayLocation}}</span>
-      <span class="hit-roll">[{{defenderHitLocation.roll}}{{#if defenderHitLocation.subRoll}}, {{defenderHitLocation.subRoll}}{{/if}}]</span>
-    </div>
-    {{/if}}
-
     <div class="damage-details">
-      {{#if defenderDamage.isSubduing}}
-      <div class="damage-line subduing">
-        <span class="damage-label">Fatigue:</span>
-        <span class="damage-value">{{defenderDamage.fatigueDamage}}</span>
-        <span class="damage-breakdown">({{defenderDamage.strDamage}} STR + {{defenderDamage.mosDamage}} MoS)</span>
-      </div>
-      {{else}}
-      <div class="damage-line standard">
-        <span class="damage-label">Standard:</span>
-        <span class="damage-value">{{defenderDamage.standardDamage}}</span>
-        <span class="damage-breakdown">({{defenderDamage.baseDamage}} base + {{defenderDamage.strDamage}} STR + {{defenderDamage.mosDamage}} MoS)</span>
-      </div>
-      <div class="damage-line fatigue">
-        <span class="damage-label">Fatigue:</span>
-        <span class="damage-value">{{defenderDamage.fatigueDamage}}</span>
-      </div>
-      {{/if}}
-
-      <div class="damage-line ap">
-        <span class="damage-label">AP:</span>
-        <span class="damage-value">{{defenderDamage.ap}}{{defenderDamage.apFactor}}</span>
-        <span class="damage-type">({{defenderDamageTypeName}})</span>
-      </div>
-
-      {{#if defenderArmorCalc}}
-      <div class="armor-calc">
-        <div class="armor-line">
-          <span class="armor-label">Target Armor:</span>
-          <span class="armor-value">{{defenderArmorCalc.armorValue}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Effective Armor:</span>
-          <span class="armor-value">{{defenderArmorCalc.effectiveArmor}}</span>
-          <span class="armor-breakdown">({{defenderArmorCalc.armorValue}} - {{defenderArmorCalc.apValue}} AP)</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Damage After Armor:</span>
-          <span class="armor-value">{{defenderArmorCalc.damageAfterArmor}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Location Modifier:</span>
-          <span class="armor-value">{{defenderArmorCalc.locationMultiplierDisplay}}</span>
-          <span class="armor-breakdown">({{defenderHitLocation.displayLocation}})</span>
-        </div>
-        {{#if defenderArmorCalc.woundDamage}}
-        <div class="armor-line wound-damage">
-          <span class="armor-label">Wound Effect Damage:</span>
-          <span class="armor-value">+{{defenderArmorCalc.woundDamage}}</span>
-        </div>
-        {{/if}}
-        <div class="armor-line final">
-          <span class="armor-label">Final Damage:</span>
-          <span class="armor-value">{{defenderArmorCalc.finalDamage}}</span>
-          {{#if defenderArmorCalc.absorbed}}
-          <span class="armor-absorbed">({{defenderArmorCalc.absorbed}} absorbed)</span>
-          {{/if}}
-        </div>
-      </div>
-      {{/if}}
-
-      {{!-- Defender Wound Effect --}}
-      {{#if defenderWoundEffect}}
-      <div class="wound-effect">
-        <div class="wound-header">
-          <span class="wound-label">WOUND EFFECT</span>
-          <span class="wound-roll">[{{defenderWoundEffect.roll}}]</span>
-          {{#if defenderIsDoubles}}<span class="doubles-indicator">(Doubles!)</span>{{/if}}
-        </div>
-        <div class="wound-name">{{defenderWoundEffect.name}}</div>
-        <div class="wound-description">{{defenderWoundEffect.description}}</div>
-        {{#if defenderWoundEffect.additionalFatigue}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Fatigue:</span>
-          <span class="wound-damage-value">+{{defenderWoundEffect.additionalFatigue}}</span>
-          <span class="wound-roll-result">[1d6 = {{defenderWoundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if defenderWoundEffect.additionalStandard}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Standard:</span>
-          <span class="wound-damage-value">+{{defenderWoundEffect.additionalStandard}}</span>
-          <span class="wound-roll-result">[1d6 = {{defenderWoundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if defenderWoundEffect.note}}
-        <div class="wound-note">{{defenderWoundEffect.note}}</div>
-        {{/if}}
-      </div>
-      {{/if}}
+      {{> "systems/mech-foundry/templates/chat/parts/personal-damage.hbs" damage=defenderDamage}}
+      {{> "systems/mech-foundry/templates/chat/parts/personal-hit.hbs" hit=defenderHit targetName=attackerName}}
     </div>
-
-    {{#if canApplyDefenderDamage}}
-    <button class="apply-damage apply-defender-damage"
-            data-target-id="{{attackerActorId}}"
-            data-token-id="{{attackerTokenId}}"
-            data-scene-id="{{sceneId}}"
-            data-standard="{{defenderArmorCalc.finalDamage}}"
-            data-fatigue="{{defenderDamage.fatigueDamage}}"
-            data-subduing="{{defenderDamage.isSubduing}}"
-            data-raw-damage="{{defenderDamage.standardDamage}}"
-            data-location="{{defenderHitLocation.armorLocation}}"
-            {{#if defenderWoundEffect}}data-wound-type="{{defenderWoundEffect.type}}"{{/if}}>
-      Apply Damage to {{attackerName}}
-    </button>
-    {{else if showDefenderChoice}}
-    {{!-- Hidden button for mutual damage scenario --}}
-    <button class="apply-damage apply-defender-damage" style="display:none;"
-            data-target-id="{{attackerActorId}}"
-            data-standard="{{defenderArmorCalc.finalDamage}}"
-            data-fatigue="{{defenderDamage.fatigueDamage}}"
-            data-subduing="{{defenderDamage.isSubduing}}"
-            data-raw-damage="{{defenderDamage.standardDamage}}"
-            data-location="{{defenderHitLocation.armorLocation}}"
-            {{#if defenderWoundEffect}}data-wound-type="{{defenderWoundEffect.type}}"{{/if}}>
-      Apply Damage to {{attackerName}}
-    </button>
-    {{/if}}
   </div>
   {{/if}}
 
-  {{!-- Defender Choice Buttons (when defender has advantage) --}}
-  {{#if showDefenderChoice}}
-  <div class="defender-choice-section">
+  {{!-- Defender's choice (when the defender has the advantage). Who may use it is decided as the card renders: helpers/personal-cards.mjs --}}
+  {{#if resolution.defenderChoice}}
+  <div class="defender-choice-section" data-target-id="{{attackerHit.actorId}}" data-token-id="{{attackerHit.tokenId}}" data-scene-id="{{attackerHit.sceneId}}">
     <div class="choice-prompt">Defender: Choose your response!</div>
     <div class="choice-buttons">
-      <button class="defender-choice-btn choose-block" data-roll-id="{{rollId}}" data-choice="block">
+      <button type="button" class="defender-choice-btn choose-block" data-choice="block">
         <i class="fas fa-shield-alt"></i> Block
       </button>
-      <button class="defender-choice-btn choose-mutual" data-roll-id="{{rollId}}" data-choice="mutual">
+      <button type="button" class="defender-choice-btn choose-mutual" data-choice="mutual">
         <i class="fas fa-exchange-alt"></i> Both Deal Damage
       </button>
     </div>

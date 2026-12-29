@@ -1,11 +1,10 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
-import { heatResolvedThisTurn, weaponAttack } from "../helpers/tw-combat.mjs";
+import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
-import { aeroLanding, aeroManeuver, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
+import { setAeroTurn } from "../helpers/tw-aero.mjs";
+import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
-
-const { DialogV2 } = foundry.applications.api;
 
 /** Armor facings in display order (each carries a threshold). */
 const AERO_FACINGS = [
@@ -36,7 +35,6 @@ const PILOT_HIT_MAX = 6;
  */
 export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
 
-  #activeTab = null;
   #aeroBound = null;
 
   /** @override */
@@ -46,15 +44,13 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
   };
 
   /** @override */
-  static PARTS = {
-    form: {
-      template: "systems/mech-foundry/templates/actor/actor-aerospace_fighter-sheet.hbs",
-      scrollable: [".sheet-body"]
-    }
-  };
+  static PARTS = MechFoundryUnitSheet.unitParts('aerospace_fighter');
 
   /** @override */
-  static NUMERIC_WEAPON_FIELDS = ['heat', 'damage', 'rangeS', 'rangeM', 'rangeL', 'rangeE', 'ammo', 'shotsPerTon', 'clusterSize'];
+  static CREW = { path: 'crew', title: 'Link Pilot' };
+
+  /** @override */
+  static NEW_WEAPON = { ...MechFoundryUnitSheet.NEW_WEAPON, rangeE: 0 };
 
   /* -------------------------------------------- */
 
@@ -82,7 +78,7 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
     // Aerospace heat gauge + live effects.
     const heat = Number(sys.heat?.value) || 0;
     context.heat = { value: heat, scale: 30, pct: Math.min(100, Math.round((heat / 30) * 100)) };
-    context.heatEffects = MechFoundryAerospaceFighterSheet.aeroHeatEffects(heat, !!sys.crits?.lifeSupport);
+    context.heatEffects = MechFoundryAerospaceFighterSheet.aeroHeatEffects(heat);
 
     // Flight.
     const safe = Number(sys.thrust?.safe) || 0;
@@ -90,7 +86,7 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
       safe, max: Math.ceil(safe * 1.5),
       velocity: Number(sys.flight?.velocity) || 0,
       altitude: Number(sys.flight?.altitude) || 0,
-      thrustSpent: Number(sys.flight?.thrustSpent) || 0,
+      thrustSpent: context.aeroTurn.thrust, // this turn's, in combat
       fuel: Number(sys.fuel) || 0
     };
 
@@ -134,26 +130,16 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
     return context;
   }
 
-  /**
-   * Aerospace heat-scale effects (Total Warfare). Firing/shutdown/ammo thresholds
-   * match the mech scale; life-support overheat inflicts pilot damage at 15+/25+
-   * only when the Life Support critical is present.
-   */
-  static aeroHeatEffects(heat, lifeSupportHit) {
+  /** The heat-scale rolls the Heat Phase makes at this heat (AERO_HEAT, tw-aero-flight.mjs), and the firing penalty. */
+  static aeroHeatEffects(heat) {
     const h = Number(heat) || 0;
-    const toHit = [8, 13, 17, 24].filter(t => h >= t).length;
-    const pick = (table) => { let hit = null; for (const r of table) if (h >= r.at) hit = r; return hit; };
-    const sd = pick([{ at: 14, text: '4+' }, { at: 18, text: '6+' }, { at: 22, text: '8+' }, { at: 26, text: '10+' }, { at: 30, text: 'Automatic' }]);
-    const ammo = pick([{ at: 19, text: '4+' }, { at: 23, text: '6+' }, { at: 28, text: '8+' }]);
-    let ls = { active: false, text: '—' };
-    if (lifeSupportHit && h >= 25) ls = { active: true, text: '4 dmg' };
-    else if (lifeSupportHit && h >= 15) ls = { active: true, text: '2 dmg' };
-    else if (h >= 15) ls = { active: false, text: 'if life support hit' };
+    const avoid = (table) => { const n = avoidFor(table, h); return { active: n !== null, text: n === null ? '—' : `${n}+` }; };
     return {
-      toHit,
-      shutdown: { active: !!sd, text: sd ? sd.text : '—' },
-      ammo: { active: !!ammo, text: ammo ? ammo.text : '—' },
-      lifeSupport: ls
+      toHit: [8, 13, 17, 24].filter(t => h >= t).length,
+      randomMovement: avoid(AERO_HEAT.randomMovement),
+      shutdown: h >= 30 ? { active: true, text: 'Automatic' } : avoid(AERO_HEAT.shutdown),
+      ammo: avoid(AERO_HEAT.ammo),
+      pilotDamage: avoid(AERO_HEAT.pilotDamage)
     };
   }
 
@@ -166,22 +152,13 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
       this._activateAeroListeners($(this.element));
       this.#aeroBound = this.element;
     }
-    this._applyActiveTab();
   }
 
   _activateAeroListeners(html) {
-    html.on('click', '.sheet-tabs .item[data-tab]', (ev) => {
-      ev.preventDefault();
-      this.#activeTab = ev.currentTarget.dataset.tab;
-      this._applyActiveTab();
-    });
     if (!this.isEditable) return;
     html.on('click', '.crit-pip', this._onCritPip.bind(this));
     html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
-    html.on('click', '.pilot-link', this._onPilotLink.bind(this));
-    html.on('click', '.pilot-unlink', this._onPilotUnlink.bind(this));
-    html.on('click', '.pilot-open', this._onPilotOpen.bind(this));
-    html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
+    html.on('change', '.flight-thrust', (ev) => setAeroTurn(this.actor, { thrust: Math.max(0, parseInt(ev.currentTarget.value) || 0) }));
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
     html.on('click', '.resolve-heat', (ev) => {
       ev.preventDefault();
@@ -194,26 +171,7 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
     html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); aeroLanding(this.actor); });
   }
 
-  _applyActiveTab() {
-    const navs = this.element.querySelectorAll(".sheet-tabs .item[data-tab]");
-    const bodies = this.element.querySelectorAll(".sheet-body .tab[data-tab]");
-    if (!navs.length || !bodies.length) return;
-    if (!this.#activeTab || ![...bodies].some(b => b.dataset.tab === this.#activeTab)) {
-      this.#activeTab = bodies[0].dataset.tab;
-    }
-    for (const n of navs) n.classList.toggle("active", n.dataset.tab === this.#activeTab);
-    for (const b of bodies) b.classList.toggle("active", b.dataset.tab === this.#activeTab);
-  }
-
   /* -------------------------------------------- */
-
-  /** @override */
-  async _onAddWeapon(event) {
-    event.preventDefault();
-    await this._updateWeapons(w => {
-      w.push({ id: foundry.utils.randomID(), name: '', location: '', heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, rangeE: 0, ammoType: '', ammo: 0 });
-    });
-  }
 
   /** Generic crit-pip toggle (data-path/data-level). */
   async _onCritPip(event) {
@@ -241,42 +199,5 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
         if (applied) ui.notifications.info(`${this.actor.name}: applied ${applied} pilot hit(s) to ${linked.name} (${CREW_DAMAGE.pilotHit.bd} damage each).`);
       }
     }
-  }
-
-  async _onPilotLink(event) {
-    event.preventDefault();
-    const candidates = game.actors.filter(a => ['character', 'npc'].includes(a.type));
-    if (!candidates.length) { ui.notifications.warn("No character or NPC actors exist to link as a pilot."); return; }
-    const options = candidates.map(a => `<option value="${a.id}">${foundry.utils.escapeHTML?.(a.name) ?? a.name}</option>`).join('');
-    const result = await DialogV2.wait({
-      window: { title: "Link Pilot", icon: "fa-solid fa-user-plus" },
-      content: `<div class="form-group"><label>Actor</label><select name="actorId">${options}</select></div>`,
-      buttons: [
-        { action: "link", label: "Link", icon: "fa-solid fa-link", default: true, callback: (ev, b) => b.form.elements.actorId.value },
-        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
-      ],
-      rejectClose: false
-    });
-    if (!result || result === "cancel") return;
-    const actor = game.actors.get(result);
-    if (!actor) return;
-    const update = { 'system.crew.actorId': actor.id };
-    if (!this.actor.system.crew?.name) update['system.crew.name'] = actor.name;
-    await this.actor.update(update);
-  }
-
-  async _onPilotUnlink(event) { event.preventDefault(); await this.actor.update({ 'system.crew.actorId': '' }); }
-
-  _onPilotOpen(event) {
-    event.preventDefault();
-    const actor = game.actors.get(this.actor.system.crew?.actorId);
-    if (actor) actor.sheet.render(true); else ui.notifications.warn("Linked pilot actor was not found.");
-  }
-
-  async _onWeaponAttack(event) {
-    event.preventDefault();
-    const id = event.currentTarget.dataset.weaponId;
-    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
-    if (weapon) await weaponAttack(this.actor, weapon);
   }
 }

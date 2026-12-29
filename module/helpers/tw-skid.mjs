@@ -38,18 +38,6 @@ export function sideslips(actor) {
   return actor?.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType);
 }
 
-/** Did this unit skid this turn? (+1 to its attacks, +2 to attacks against it.) */
-export function skiddedThisTurn(actor) {
-  const key = currentTurnKey();
-  return !!key && actor?.flags?.['mech-foundry']?.skid?.key === key;
-}
-
-/** Did this VTOL / WiGE crash this turn? (It may not attack.) */
-export function crashedThisTurn(actor) {
-  const key = currentTurnKey();
-  return !!key && actor?.flags?.['mech-foundry']?.crashed?.key === key;
-}
-
 const drivingMods = (actor) => vehicleDrivingMods(actor);
 
 async function askHexes(title, hint, extra = '') {

@@ -1,9 +1,7 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, VEHICLE_GUNNERY_SKILLS, VEHICLE_DRIVING_SKILLS } from "../helpers/atow-conversion.mjs";
-import { weaponAttack, crewStunnedNow, clearVehicleProblem } from "../helpers/tw-combat.mjs";
+import { crewStunnedNow, clearVehicleProblem } from "../helpers/tw-combat.mjs";
 import { vehicleEffectiveCruise } from "../helpers/tw-movement.mjs";
-
-const { DialogV2 } = foundry.applications.api;
 
 /** Armor facings in display order; turret/rotor are optional. */
 const VEHICLE_FACINGS = [
@@ -29,7 +27,6 @@ const MOVEMENT_TYPES = ['tracked', 'wheeled', 'hover', 'vtol', 'wige', 'naval', 
  */
 export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
 
-  #activeTab = null;
   #vehBound = null;
 
   /** @override */
@@ -39,15 +36,7 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
   };
 
   /** @override */
-  static PARTS = {
-    form: {
-      template: "systems/mech-foundry/templates/actor/actor-ground_vehicle-sheet.hbs",
-      scrollable: [".sheet-body"]
-    }
-  };
-
-  /** @override */
-  static NUMERIC_WEAPON_FIELDS = ['heat', 'damage', 'rangeMin', 'rangeS', 'rangeM', 'rangeL', 'ammo', 'shotsPerTon', 'clusterSize'];
+  static PARTS = MechFoundryUnitSheet.unitParts('ground_vehicle');
 
   /* -------------------------------------------- */
 
@@ -67,6 +56,7 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
       .filter(f => !f.optional || (Number(armor[f.key]?.max) || 0) > 0 || f.key === 'turret' && sys.hasTurret)
       .map(f => ({ ...f, armor: bar(armor[f.key]) }));
     context.showTurret = !!sys.hasTurret || (Number(armor.turret?.max) || 0) > 0;
+    context.showElevation = ['vtol', 'wige'].includes(sys.movementType);
     context.showRotor = (Number(armor.rotor?.max) || 0) > 0 || sys.movementType === 'vtol';
 
     context.structure = bar(sys.structure);
@@ -134,46 +124,17 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
       this._activateVehicleListeners($(this.element));
       this.#vehBound = this.element;
     }
-    this._applyActiveTab();
   }
 
   _activateVehicleListeners(html) {
-    html.on('click', '.sheet-tabs .item[data-tab]', (ev) => {
-      ev.preventDefault();
-      this.#activeTab = ev.currentTarget.dataset.tab;
-      this._applyActiveTab();
-    });
     if (!this.isEditable) return;
     html.on('click', '.crit-pip', this._onCritPip.bind(this));
     html.on('change', '.crew-hit-flag', this._onCrewHitFlag.bind(this));
-    html.on('click', '.crew-link', this._onCrewLink.bind(this));
-    html.on('click', '.crew-unlink', this._onCrewUnlink.bind(this));
-    html.on('click', '.crew-open', this._onCrewOpen.bind(this));
-    html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
     html.on('click', '.clear-jam', (ev) => { ev.preventDefault(); clearVehicleProblem(this.actor, { jam: true }); });
     html.on('click', '.clear-malfunction', (ev) => { ev.preventDefault(); clearVehicleProblem(this.actor, { weaponId: ev.currentTarget.dataset.weaponId }); });
   }
 
-  _applyActiveTab() {
-    const navs = this.element.querySelectorAll(".sheet-tabs .item[data-tab]");
-    const bodies = this.element.querySelectorAll(".sheet-body .tab[data-tab]");
-    if (!navs.length || !bodies.length) return;
-    if (!this.#activeTab || ![...bodies].some(b => b.dataset.tab === this.#activeTab)) {
-      this.#activeTab = bodies[0].dataset.tab;
-    }
-    for (const n of navs) n.classList.toggle("active", n.dataset.tab === this.#activeTab);
-    for (const b of bodies) b.classList.toggle("active", b.dataset.tab === this.#activeTab);
-  }
-
   /* -------------------------------------------- */
-
-  /** @override — richer default weapon for the combat table. */
-  async _onAddWeapon(event) {
-    event.preventDefault();
-    await this._updateWeapons(w => {
-      w.push({ id: foundry.utils.randomID(), name: '', location: '', heat: 0, damage: 0, clusterSize: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 });
-    });
-  }
 
   /** Generic crit-pip toggle: sets a numeric crit value from data-path/data-level. */
   async _onCritPip(event) {
@@ -183,28 +144,6 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
     const current = Number(foundry.utils.getProperty(this.actor.system, path)) || 0;
     const next = current === lvl ? lvl - 1 : lvl;
     await this.actor.update({ [`system.${path}`]: Math.max(0, next) });
-  }
-
-  async _onCrewLink(event) {
-    event.preventDefault();
-    const candidates = game.actors.filter(a => ['character', 'npc'].includes(a.type));
-    if (!candidates.length) { ui.notifications.warn("No character or NPC actors exist to link as crew."); return; }
-    const options = candidates.map(a => `<option value="${a.id}">${foundry.utils.escapeHTML?.(a.name) ?? a.name}</option>`).join('');
-    const result = await DialogV2.wait({
-      window: { title: "Link Crew", icon: "fa-solid fa-user-plus" },
-      content: `<div class="form-group"><label>Actor</label><select name="actorId">${options}</select></div>`,
-      buttons: [
-        { action: "link", label: "Link", icon: "fa-solid fa-link", default: true, callback: (ev, b) => b.form.elements.actorId.value },
-        { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
-      ],
-      rejectClose: false
-    });
-    if (!result || result === "cancel") return;
-    const actor = game.actors.get(result);
-    if (!actor) return;
-    const update = { 'system.crew.actorId': actor.id };
-    if (!this.actor.system.crew?.name) update['system.crew.name'] = actor.name;
-    await this.actor.update(update);
   }
 
   /**
@@ -222,20 +161,5 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
         ui.notifications.info(`${this.actor.name}: applied Commander/Driver Hit (${CREW_DAMAGE.vehicleCrewHit.bd} damage) to ${linked.name}.`);
       }
     }
-  }
-
-  async _onCrewUnlink(event) { event.preventDefault(); await this.actor.update({ 'system.crew.actorId': '' }); }
-
-  _onCrewOpen(event) {
-    event.preventDefault();
-    const actor = game.actors.get(this.actor.system.crew?.actorId);
-    if (actor) actor.sheet.render(true); else ui.notifications.warn("Linked crew actor was not found.");
-  }
-
-  async _onWeaponAttack(event) {
-    event.preventDefault();
-    const id = event.currentTarget.dataset.weaponId;
-    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
-    if (weapon) await weaponAttack(this.actor, weapon);
   }
 }

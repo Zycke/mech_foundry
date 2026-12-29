@@ -109,11 +109,6 @@ export function inArc(arc, fa) {
   return (ARC_TEST[arc] || ARC_TEST.all)(((num(fa) % 360) + 360) % 360);
 }
 
-/** Where the target lies relative to a unit, in words ("left side", "rear" …). */
-export function whereIs(fa, mech = true) {
-  return attackSideFromAngle(fa, mech);
-}
-
 /**
  * A weapon's firing arc and whether it turns with the torso:
  * { arc, twists }. Locations as the sheets write them.

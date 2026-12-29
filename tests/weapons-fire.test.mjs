@@ -1,0 +1,301 @@
+/** The unit weapons-fire engine: damage rules, ammunition, fire dialog to chat card. Run: node tests/weapons-fire.test.mjs */
+import { MockDocument, checks, dice, docs, messages, templateData } from './support/foundry-mock.mjs';
+
+const T = await import('../module/helpers/tw-combat.mjs');
+const W = await import('../module/helpers/tw-weapons.mjs');
+const I = await import('../module/helpers/tw-infantry.mjs');
+const { rollCard } = await import('../module/helpers/tw-cards.mjs');
+const { animateVolley } = await import('../module/helpers/tw-animate.mjs');
+const { applyCard, cardActionsHTML, undoCard } = await import('../module/helpers/tw-chat.mjs');
+const { activeBuildingTarget, activeShield } = await import('../module/helpers/tw-shield.mjs');
+const { endRecording } = await import('../module/helpers/gm-relay.mjs');
+const { ok, eq, done } = checks();
+
+const L = (v, max = v) => ({ value: v, max });
+const slot = (type, name, o = {}) => ({ type, name, hit: false, ...o });
+const unit = (type, sys = {}, o = {}) => new MockDocument({ type, name: o.name ?? type, statuses: new Set(), system: Object.assign(templateData('Actor', type), sys), ...o });
+const mech = (sys = {}, o = {}) => unit('mech', {
+  tonnage: 75, heat: { value: 0 }, critSlots: T.standardMechSlots(), pilot: { name: 'Kai', gunnery: 4, piloting: 5, hits: 0, actorId: '', unconscious: false },
+  armor: { head: L(9), ct: L(30), ctRear: L(10), lt: L(20), ltRear: L(8), rt: L(20), rtRear: L(8), la: L(20), ra: L(20), ll: L(20), rl: L(20) },
+  structure: { head: L(3), ct: L(23), lt: L(16), rt: L(16), la: L(12), ra: L(12), ll: L(16), rl: L(16) }, ...sys
+}, o);
+const tank = (sys = {}, o = {}) => unit('ground_vehicle', { movementType: 'tracked', armor: { front: L(20), left: L(20), right: L(20), rear: L(20), turret: L(20), rotor: L(2) },
+  structure: L(50), ...sys }, o);
+const fighter = (nose, threshold) => unit('aerospace_fighter', { armor: { nose: { ...L(nose, 30), threshold }, leftWing: L(20), rightWing: L(20), aft: L(20) }, structuralIntegrity: L(8) });
+const squad = (weapons, n = 4) => unit('battle_armor', { troopers: Array.from({ length: n }, () => ({ armor: L(10), alive: true })), weapons });
+const hit = (a, damage, rolls, opts) => { dice.push(...rolls); return T.resolveDamageAgainst(a, 'front', [].concat(damage), [], a.name, opts); };
+/** Run a section with an empty dice queue; dice left over or missing are failures. */
+const section = async (title, fn) => {
+  console.log(title);
+  dice.length = 0;
+  canvas.scene.regions = [];
+  try { await fn(); } catch (e) { ok(false, `${title}: no error`, e.message); }
+  if (dice.length) { ok(false, `${title}: every die is used`, `${dice.length} left`); dice.length = 0; }
+};
+
+/** Fire every weapon through the real dialog (`form` overrides its fields). Returns the card's context, the dialog's HTML and the message. */
+let card = null;
+foundry.applications.handlebars.renderTemplate = async (path, data) => { if (/tw-volley/.test(path)) card = data; return ''; };
+function parseForm(html) {
+  const f = {};
+  for (const [, a] of html.matchAll(/<input([^>]*)>/g)) {
+    const at = (k) => (new RegExp(`${k}="([^"]*)"`).exec(a) || [])[1];
+    f[at('name')] = { value: at('value') ?? '', checked: /\bchecked\b/.test(a) };
+  }
+  for (const [, name, body] of html.matchAll(/<select name="([^"]+)"[^>]*>(.*?)<\/select>/gs)) {
+    const options = [...body.matchAll(/<option value="([^"]*)"([^>]*)>/g)].map(x => ({ v: x[1], s: /selected/.test(x[2]) }));
+    f[name] = { value: (options.find(x => x.s) ?? options[0])?.v ?? '', options: options.map(x => x.v) };
+  }
+  return f;
+}
+async function fire(attacker, target, { form = {}, distance = 90, rolls = [] } = {}) {
+  const at = { center: { x: 0, y: 0 }, document: { rotation: 0, elevation: 0, disposition: 1 }, actor: attacker };
+  const tt = target && { center: { x: distance, y: 0 }, name: target.name, document: { rotation: 0, elevation: 0, disposition: -1 }, actor: target };
+  attacker.getActiveTokens = () => [at];
+  canvas.tokens.placeables = [at, tt].filter(Boolean);
+  game.user.targets = new Set([tt].filter(Boolean));
+  let fields = null, html = '';
+  foundry.applications.api.DialogV2.wait = async (o) => {
+    html = o.content;
+    fields = parseForm(html);
+    for (const [k, v] of Object.entries(form)) if (fields[k]) Object.assign(fields[k], v);
+    return o.buttons[0].callback({}, { form: { elements: fields } });
+  };
+  card = null;
+  messages.length = 0;
+  dice.push(...rolls);
+  await T.fireWeapons(attacker, attacker.system.weapons.map(w => w.id));
+  return { card, html, message: messages[0], shots: card?.lines?.map(l => l.ctx) ?? [] };
+}
+canvas.scene = { grid: { units: 'm', distance: 1, size: 1 }, regions: [], tokens: [] };
+canvas.dimensions = { size: 1, distance: 1 };
+canvas.grid = { size: 1, distance: 1, measurePath: ([a, b]) => ({ distance: Math.hypot(a.x - b.x, a.y - b.y) }) };
+const RANGES = { rangeMin: 0, rangeS: 6, rangeM: 12, rangeL: 18 };
+const LASER = { id: 'ml', name: 'Medium Laser', location: 'RA', damage: 5, heat: 3, ...RANGES };
+const inCombat = (o = {}) => { game.combat = { started: true, id: 'c1', round: 3, getFlag: () => null, ...o }; };
+
+await section('Head destroyed', async () => {
+  const m = mech();
+  const f = await hit(m, 12, [12, 2]);
+  eq([m.system.structure.head.value, f.destroyedByCrit, m.system.pilot.hits], [0, true, 6], "a destroyed head destroys the 'Mech and kills its pilot");
+  ok(f.warriorLines.some(l => /Head destroyed/.test(l)), 'the card says so', f.warriorLines.join(' | '));
+  const kai = new MockDocument({ type: 'character', name: 'Kai', system: { unconscious: false }, applyDamage: async () => ({}) });
+  const linked = mech({ pilot: { name: 'Kai', gunnery: 4, piloting: 5, hits: 0, actorId: kai.id, unconscious: false } });
+  await hit(linked, 12, [12, 2]);
+  eq([kai.system.unconscious, linked.system.pilot.hits], [true, 1], 'a linked pilot is knocked unconscious instead (house rule)');
+});
+
+await section('Center torso destroyed', async () => {
+  const m2 = mech();
+  const f2 = await hit(m2, 60, [7, 2]);
+  eq([m2.system.structure.ct.value, f2.destroyedByCrit, m2.system.pilot.hits], [0, true, 0], "a destroyed center torso destroys the 'Mech, not the pilot");
+  eq(f2.psrReasons, [], 'and it no longer rolls to stay standing');
+});
+
+await section('CASE', async () => {
+  const explode = async (caseIn, sys = {}) => {
+    const m = mech({ weapons: [{ id: 'ac', name: 'AC/20', location: 'RT', damage: 20, ammoType: 'AC/20', ammo: 5, shotsPerTon: 5 }], ...sys });
+    m.system.critSlots.la = [slot('ammo', 'AC/20 Ammo', { weaponId: 'ac' }), ...Array.from({ length: 11 }, () => slot('empty', ''))];
+    if (caseIn) m.system.critSlots[caseIn] = [slot('case', 'CASE'), ...Array.from({ length: 11 }, () => slot('empty', ''))];
+    // 21 to the left arm's armor and structure; one critical, on the bin; the explosion's own critical rolls: none.
+    dice.push(10, 8, 1, 1, 2, 2, 2, 2, 2, 2);
+    await T.resolveDamageAgainst(m, 'front', [21], [], m.name);
+    dice.length = 0;
+    return m.system.structure;
+  };
+  const none = await explode(null);
+  eq([none.la.value, none.lt.value, none.ct.value], [0, 0, 0], 'without it, the explosion goes through to the center torso');
+  const slotted = await explode('lt');
+  eq([slotted.la.value, slotted.lt.value, slotted.ct.value], [0, 0, 23], 'CASE in the next torso contains an explosion that began in the arm');
+  const clan = await explode(null, { caseLocations: ['lt', 'rt'] });
+  eq([clan.lt.value, clan.ct.value], [0, 23], 'and so does CASE without a critical slot (system.caseLocations)');
+});
+
+await section('Special munitions explode too', async () => {
+  const srm = { id: 'srm', name: 'SRM 6', location: 'LT', damage: 2, clusterSize: 6, ammoType: 'SRM 6', ammo: 0, infernoAmmo: 15, shotsPerTon: 15 };
+  const ex = T.ammoExplosionDamage(slot('ammo', 'SRM 6 Inferno Ammo', { weaponId: 'srm' }), [srm]);
+  eq([ex.shots, ex.damage], [15, 180], "an inferno bin's own count");
+  eq(T.ammoExplosionDamage(slot('ammo', 'SRM 6 Ammo', { weaponId: 'srm' }), [srm]).shots, 15, "a bin named as standard rounds holds what's left");
+  const both = [slot('ammo', 'LB 10-X AC Ammo', { weaponId: 'lb' }), slot('ammo', 'LB 10-X Cluster Ammo', { weaponId: 'lb' })];
+  const lb = { id: 'lb', name: 'LB 10-X AC', damage: 10, ammoType: 'LB 10-X AC', ammo: 0, clusterAmmo: 7, shotsPerTon: 10 };
+  eq([T.ammoExplosionDamage(both[0], [lb], { lt: both }).shots, T.ammoExplosionDamage(both[1], [lb], { lt: both }).shots], [0, 7], "cluster rounds aren't counted in the slug bin when they have their own");
+  const v = tank({ weapons: [{ ...srm }], armor: { ...tank().system.armor, rear: L(0, 20) } });
+  dice.push(7, 11); // rear, critical: Ammunition
+  await T.resolveDamageAgainst(v, 'rear', [1], [], 'tank');
+  eq([v.system.structure.value, v.system.weapons[0].infernoAmmo], [0, 0], "a vehicle's Ammunition critical sets off its infernos");
+});
+
+await section('Aerospace damage', async () => {
+  const f = fighter(2, 0);
+  await hit(f, 9, [7, 2, 2]);
+  dice.length = 0;
+  eq(f.system.structuralIntegrity.value, 4, 'damage past the armor is halved (7 → 4) against Structural Integrity');
+  const f1 = fighter(2, 0);
+  await hit(f1, 3, [7, 2, 2]);
+  dice.length = 0;
+  eq(f1.system.structuralIntegrity.value, 7, 'at least 1');
+  const f2 = fighter(30, 5);
+  eq((await hit(f2, 5, [7])).critResults.length, 0, 'damage equal to the threshold is no critical');
+  const f3 = await hit(fighter(30, 5), 6, [7, 7, 7, 7]);
+  dice.length = 0;
+  eq(f3.critResults.length, 1, 'more than it is');
+});
+
+await section('Crew Stunned', async () => {
+  const at = (o, round, id = 'c1') => { game.combat = round ? { started: true, id, round } : null; return T.crewStunnedNow(tank({ conditions: o })); };
+  const now = { stunned: true, stunFrom: 3, stunnedThrough: 4, stunCombat: 'c1' };
+  eq([at(now, 3), at(now, 4), at(now, 5)], [false, true, false], 'the turn after, and only that');
+  eq([at(now, 0), at(now, 4, 'c2')], [false, false], 'not after the combat, nor in another');
+  const old = { stunned: true, stunFrom: 3, stunnedThrough: 4 };
+  eq([at(old, 4), at(old, 5), at(old, 0)], [true, false, false], 'a stun recorded by an older version expires as well');
+  eq([at({ stunned: true }, 4), at({ stunned: true }, 0)], [false, false], 'also one recorded with no round, which never ended');
+  game.combat = null;
+});
+
+await section('LB-X ammunition', async () => {
+  const lb = { id: 'lb', name: 'LB 10-X AC', location: 'RA', damage: 10, ammoType: 'LB 10-X AC', ammo: 0, clusterAmmo: 5, ...RANGES };
+  const modes = (w) => W.fireModes(w).map(m => m.value);
+  eq([modes(lb), modes({ ...lb, ammo: 3, clusterAmmo: 0 }), modes({ ...lb, ammo: 3 })], [['cluster'], ['slug'], ['slug', 'cluster']], 'the dialog offers only the rounds it has');
+  const a = mech({ weapons: [lb] });
+  await fire(a, mech(), { rolls: [2] });
+  eq([a.system.weapons[0].ammo, a.system.weapons[0].clusterAmmo], [0, 4], 'cluster rounds are fired when the slugs are gone');
+});
+
+await section('Hyper-Assault Gauss, Artemis and special munitions', async () => {
+  eq([W.isMissileAttack({ name: 'HAG/30', clusterSize: 30, damage: 1 }), W.isMissileAttack({ name: 'Big Gun', clusterSize: 30, infClass: 'clusterBallistic' }), W.isMissileAttack({ name: 'LRM 15', clusterSize: 15 })],
+    [false, false, true], "an anti-missile system can't engage Gauss slugs");
+  const srm = { name: 'SRM 6', clusterSize: 6, guidance: 'artemis4' };
+  const tagged = { type: 'mech', flags: {} };
+  eq([W.guidanceMods(srm, tagged).length, W.guidanceMods(srm, tagged, null, 'inferno').length, W.guidanceLost(srm, tagged, { artemisECM: true }, 'inferno')], [1, 0, ''], 'infernos get no Artemis IV bonus');
+});
+
+await section('Infernos on a vehicle', async () => {
+  const inferno = { specialCrit: { mod: -2, always: true, label: 'Inferno' }, noIntercept: true };
+  const v = tank({ movementType: 'vtol' });
+  await hit(v, [0], [3, 2], inferno);
+  eq([v.system.crits.motiveHits || 0, v.system.structure.value], [0, 50], "an inferno on the rotor doesn't slow it");
+  const f = await hit(tank(), [0], [2, 7], inferno); // a location roll of 2 is a critical by itself
+  eq([f.critResults[0]?.roll, f.critResults[0]?.effect], [5, 'No Critical Hit'], 'the −2 applies on a critical location roll too');
+});
+
+await section('Battle armor infernos and flamers', async () => {
+  inCombat();
+  const srm = { id: 's', name: 'SRM 2', damage: 2, clusterSize: 2, ammoType: 'SRM 2', ammo: 0, infernoAmmo: 5, ...RANGES };
+  const target = mech();
+  const r = await fire(squad([srm]), target, { form: { m_s: { value: 'inferno' } }, rolls: [12, 7] });
+  eq([r.shots[0]?.hitResult?.clusterInfo?.size, target.flags['mech-foundry']?.externalHeat?.value], [8, 10], 'four troopers fire 8 infernos: 5 hit for 10 heat');
+  const t2 = mech();
+  const f = await fire(squad([{ id: 'f', name: 'Flamer', damage: 2, ...RANGES }]), t2, { form: { m_f: { value: 'heat' } }, rolls: [12, 7] });
+  eq([f.shots[0]?.hitResult?.baFire?.hits, t2.flags['mech-foundry']?.externalHeat?.value], [3, 6], 'flamers heat for each trooper that hits');
+  game.combat = null;
+});
+
+/** A medium building (CF 40, 3 levels) over every point with x ≥ `from`. */
+function building(from) {
+  const b = new MockDocument({ documentName: 'RegionBehavior', type: 'mech-foundry.terrain', uuid: 'Scene.s.Region.b.RegionBehavior.t', system: { terrain: 'building', cf: 40, damage: 0, height: 3, buildingClass: 'medium' } });
+  canvas.scene.regions = [{ name: 'Depot', uuid: 'Scene.s.Region.b', behaviors: [b], testPoint: (p) => p.x >= from, shapes: [{ type: 'rectangle', x: from, y: -50, width: 100, height: 100 }], parent: canvas.scene }];
+  return b;
+}
+await section('Buildings', async () => {
+  const depot = building(25);
+  const at = (w) => fire(mech({ weapons: [w] }), mech(), { distance: 30, rolls: [2] });
+  await at(LASER);
+  eq(depot.system.damage, 5, 'a laser that misses the unit inside hits the building');
+  await at({ id: 'k', name: 'Streak SRM 2', location: 'RA', damage: 2, clusterSize: 2, streak: true, ammoType: 'Streak SRM 2', ammo: 50, ...RANGES });
+  eq(depot.system.damage, 5, "a Streak without a lock never fired, so it doesn't");
+  const a = mech({ weapons: [LASER] });
+  const r = await fire(a, null, { rolls: [2] });
+  ok(/auto <span class="tw-hint">hits/.test(r.html) && r.shots[0]?.automatic && r.shots[0]?.hit, 'the dialog says that every shot at the adjacent building itself hits', String(r.html).slice(0, 80));
+});
+
+await section('Damage that could not be saved', async () => {
+  const gm = game.user, users = game.users;
+  const target = mech({}, { isOwner: false });
+  const attacker = mech({ weapons: [{ ...LASER }, { ...LASER, id: 'ml2' }, { ...LASER, id: 'ml3' }] });
+  game.user = { id: 'player', isGM: false, active: true, targets: new Set() };
+  game.users = Object.assign([game.user], { activeGM: null });
+  const { message, shots } = await fire(attacker, target, { rolls: [12, 7, 12, 7, 12, 10] });
+  game.user = gm;
+  game.users = users;
+  eq([shots.length, target.system.armor.ct.value], [3, 30], 'a player without a GM fires three lasers; nothing is written');
+  await applyCard(new MockDocument({ documentName: 'ChatMessage', uuid: 'ChatMessage.a', flags: message.flags }));
+  eq([target.system.armor.ct.value, target.system.armor.la.value], [20, 15], '"Apply damage" writes all three hits');
+});
+
+await section('A shot that fails', async () => {
+  const err = console.error;
+  console.error = () => {};
+  const target = mech();
+  const attacker = mech({ weapons: [{ ...LASER }, { ...LASER, id: 'ml2' }] });
+  // The second weapon's to-hit roll has no die: the engine throws there.
+  let r = null;
+  try { r = await fire(attacker, target, { rolls: [12, 7] }); } catch { /* the old engine let it through */ }
+  console.error = err;
+  eq([target.system.armor.ct.value, messages.length, r?.shots.length], [25, 1, 1], 'the shots before it still get their card');
+  ok(!!messages[0]?.flags['mech-foundry'].undo?.length, 'with its Undo');
+  eq([activeShield() ?? null, activeBuildingTarget() ?? null, endRecording()], [null, null, {}], 'and nothing of the volley is left over for the next one');
+});
+
+await section('Unlinked units with several tokens', async () => {
+  const a = mech({ weapons: [{ ...LASER }] });
+  const [t1, t2] = [{ controlled: false }, { controlled: false }];
+  a.getActiveTokens = () => [t1, t2];
+  eq(T.actorToken?.(a), { token: { controlled: false }, ambiguous: true }, 'none selected: it must be asked');
+  t2.controlled = true;
+  ok(T.actorToken?.(a).token === t2 && !T.actorToken(a).ambiguous, 'the selected token fires');
+  a.getActiveTokens = () => [t1];
+  ok(T.actorToken?.(a).token === t1 && !T.actorToken(a).ambiguous, 'a single one needs no selecting');
+});
+
+await section('Units that share a name', async () => {
+  const [a, b] = [mech({}, { name: 'Atlas' }), mech({}, { name: 'Atlas' })];
+  const frags = [await hit(a, 5, [7]), await hit(b, 10, [7]), await hit(a, 5, [7])];
+  eq(rollCard({ frags }).units.map(u => [u.name, u.total]), [['Atlas', 10], ['Atlas (2)', 10]], 'are separate on the card');
+});
+
+await section('Area attack', async () => {
+  const m = mech({}, { name: 'Atlas' });
+  const token = { name: 'Atlas', actor: m, center: { x: 0, y: 0 } };
+  canvas.tokens.placeables = [token];
+  game.user.targets = new Set([token]);
+  let deleted = 0;
+  const region = new MockDocument({ documentName: 'Region', uuid: 'Scene.s.Region.blast' });
+  region.delete = async () => { deleted++; docs.delete(region.uuid); };
+  canvas.scene.createEmbeddedDocuments = async (_t, [d]) => { Object.assign(region, { flags: d.flags ?? {} }); return [region]; };
+  foundry.applications.api.DialogV2.wait = async () => ({ damage: 10, radius: 1, cluster: 0 });
+  messages.length = 0;
+  dice.push(7);
+  await T.areaAttack(); // direct damage: one location roll
+  eq(m.system.armor.ct.value, 20, 'it does its damage');
+  const msg = new MockDocument({ documentName: 'ChatMessage', uuid: 'ChatMessage.blast', flags: messages[0].flags ?? {} });
+  ok(/data-mf-action="blast"/.test(cardActionsHTML(msg)) && /data-mf-action="undo"/.test(cardActionsHTML(msg)), 'the card can undo it and remove the blast area');
+  await undoCard(msg);
+  eq([m.system.armor.ct.value, deleted, /"blast"/.test(cardActionsHTML(msg))], [30, 1, false], 'Undo restores the unit and removes the region');
+  const forged = new MockDocument({ documentName: 'ChatMessage', uuid: 'ChatMessage.f', flags: { 'mech-foundry': { blast: 'Scene.s.Region.other' } } });
+  const other = new MockDocument({ documentName: 'Region', uuid: 'Scene.s.Region.other', flags: {} });
+  other.delete = async () => { deleted++; };
+  ok(!/"blast"/.test(cardActionsHTML(forged)), "a card can't point it at any other region");
+});
+
+await section('Animations', async () => {
+  const chain = new Proxy({}, { get: (_t, _k, self) => () => self });
+  globalThis.Sequence = class { effect() { return chain; } play() { return new Promise(() => {}); } };
+  game.modules.set('sequencer', { active: true });
+  const volley = animateVolley({ center: { x: 0, y: 0 } }, { center: { x: 500, y: 0 }, w: 100, h: 100 },
+    [{ weapon: { name: 'PPC', animation: 'x' }, shot: { hit: true, hitResult: {} } }], { limit: 20 });
+  const first = await Promise.race([volley.then(() => 'card'), new Promise(r => setTimeout(() => r('stuck'), 1000))]);
+  eq(first, 'card', "one that never ends doesn't hold back the chat card");
+  game.modules.clear();
+});
+
+await section('Weapons against infantry', async () => {
+  const ba = { type: 'battle_armor', system: {} }, m = { type: 'mech', system: {} };
+  const cls = (name, attacker, o = {}) => I.infantryDamageClass({ name, damage: 2, ...o }, attacker);
+  eq(cls('HAG/30', m, { clusterSize: 30, damage: 1 }), 'clusterBallistic', 'Hyper-Assault Gauss');
+  eq([I.burstDice({ name: 'BA Recoilless Rifle (Heavy)' }, ba), I.burstDice({ name: 'Machine Gun (Heavy)' }, ba), I.burstDice({ name: 'Heavy Flamer' }, m), cls('Medium Re-engineered Laser', m)],
+    ['2d6', '2d6', '6d6', 'pulse'], 'the equipment catalog decides before the name does');
+  eq(I.burstDice({ name: 'Mystery Machine Gun' }, m), '2d6', 'an unknown weapon is still guessed from its name');
+  eq(I.burstDice({ name: 'Machine Gun', burst: '3d6' }, ba), '3d6', "the weapon's own setting wins");
+});
+
+done('weapons fire');

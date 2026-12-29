@@ -295,6 +295,61 @@ const inf = parseUnitFile(INF, 'Test Platoon.blk');
 ok(inf.type === 'infantry' && inf.system.troopers.value === 21 && inf.system.platoonType === 'jump' && inf.system.weaponType === 'srm', 'platoon: 3 × 7 troopers, jump, SRM (secondary weapon)');
 ok(eq(inf.system.movement, { ground: 1, jump: 2 }), 'MP from the generic platoon table');
 
+/* ---- Regressions -------------------------------------------------------- */
+const variant = (base, ...pairs) => pairs.reduce((t, [from, to]) => { if (!t.includes(from)) throw new Error(`test unit has no "${from}"`); return t.replace(from, to); }, base);
+const mtf = (...pairs) => parseUnitFile(variant(MTF, ...pairs), 'Variant.mtf');
+const weaponNamed = (u, name) => u.system.weapons.find(w => w.name === name);
+
+const LT_SLOTS = slots('LRM 10', 'LRM 10', 'IS Ammo LRM-10', 'Jump Jet', 'CASE');
+// Clan CASE fills no slot: MegaMek adds it wherever something explosive is mounted.
+const NO_CASE = [LT_SLOTS, slots('LRM 10', 'LRM 10', 'IS Ammo LRM-10', 'Jump Jet')];
+const CLAN = ['techbase:Inner Sphere', 'techbase:Clan'];
+ok(eq([...mtf(CLAN, NO_CASE).system.caseLocations].sort(), ['ll', 'lt', 'rt']), "Clan 'Mech: CASE in every location with ammunition");
+ok(!mtf(CLAN).system.caseLocations.includes('lt'), 'a location with CASE in a slot is not listed twice');
+ok(eq(mtf(CLAN, NO_CASE, ['era:3025', 'era:3025\nclancaseoptedoutlocs:RT,LL']).system.caseLocations, ['lt']), 'opted-out locations have no CASE');
+ok(eq(mech.system.caseLocations, []), "Inner Sphere 'Mech: none");
+ok(mtf(NO_CASE, ['era:3025', 'era:3025\nnocrit:CLCASE:LA']).system.caseLocations.includes('la'), 'Clan CASE listed as equipment without slots');
+
+ok(eq(mtf([slots('Shoulder', 'Upper Arm Actuator', 'Lower Arm Actuator', 'Hand Actuator', 'Medium Laser'), slots('Shoulder', 'Medium Re-engineered Laser', 'Medium Re-engineered Laser')])
+  .system.critSlots.la.slice(1, 3).map(x => x.type), ['weapon', 'weapon']), 'a Re-engineered laser is a weapon, not an engine slot');
+const patch = mtf(['armor:Standard(Inner Sphere)', 'armor:Patchwork'], ['CT armor:20', 'CT armor:IS Reactive(Inner Sphere):20'], ['LA armor:12', 'LA armor:Clan Standard(Clan):12']);
+ok(patch.system.armor.ct.max === 20 && patch.system.armor.la.value === 12 && patch.system.armor.ra.max === 12, 'patchwork armor: the points after the type');
+
+const isDHS = 'ISDoubleHeatSink', clDHS = 'CLDoubleHeatSink';
+const sinkNames = (u) => u.system.critSlots.lt.filter(x => x.type === 'heatSink').map(x => x.name);
+const six = sinkNames(mtf([LT_SLOTS, slots(...Array(6).fill(isDHS))])), four = sinkNames(mtf(CLAN, [LT_SLOTS, slots(...Array(4).fill(clDHS))]));
+ok(six.length === 6 && new Set(six).size === 2 && six[0] === six[2] && six[2] !== six[3], 'Inner Sphere double heat sinks: one name per three slots');
+ok(four.length === 4 && new Set(four).size === 2 && four[1] !== four[2], 'Clan double heat sinks: one name per two slots');
+const singles = Object.values(ms.critSlots).flat().filter(x => x.type === 'heatSink').map(x => x.name);
+ok(singles.length === 3 && new Set(singles).size === 3, 'single heat sinks have names of their own (combat takes hit slots of one name for one sink)');
+
+// Artemis goes to the launcher it follows in the location.
+const art = mtf([LT_SLOTS, slots('LRM 10', 'LRM 10', 'ISArtemisIV', 'SRM 6', 'SRM 6', 'IS Ammo LRM-10 Artemis-capable', 'IS Ammo SRM-6')]);
+ok(weaponNamed(art, 'LRM 10')?.guidance === 'artemis4' && !weaponNamed(art, 'SRM 6')?.guidance && weaponNamed(art, 'LRM 10').ammo === 12, 'Artemis IV links to the launcher before it');
+const art2 = mtf([LT_SLOTS, slots('SRM 6', 'SRM 6', 'LRM 10', 'LRM 10', 'ISArtemisIV', 'IS Ammo LRM-10', 'IS Ammo SRM-6')]);
+ok(weaponNamed(art2, 'LRM 10')?.guidance === 'artemis4' && !weaponNamed(art2, 'SRM 6')?.guidance, '… also when another launcher comes first in the location');
+
+for (const [size, slotsUsed] of [[5, 1], [10, 2], [15, 3], [20, 5]]) {
+  const t = findWeapon(`Thunderbolt ${size}`);
+  ok(t?.damage === size && t.cluster <= 1 && t.slots === slotsUsed, `Thunderbolt ${size}: one missile doing ${size}`);
+}
+ok(weaponNamed(parseUnitFile(TANK.replace('SRM 6\n', 'Thunderbolt 15\n'), 'T.blk'), 'Thunderbolt 15')?.clusterGroup === 'each', 'its damage stays in one group');
+
+const artTank = parseUnitFile(variant(TANK, ['IS Ammo SRM-6', 'IS Ammo LRM-15 Artemis-capable'], ['SRM 6', 'LRM 15\nISArtemisIV']), 'Artemis Tank.blk');
+ok(weaponNamed(artTank, 'LRM 15')?.ammo === 8 && weaponNamed(artTank, 'LRM 15').guidance === 'artemis4' && !artTank.warnings.some(w => /ammunition/.test(w)), '.blk: Artemis-capable ammunition is ammunition, not a fire-control unit');
+
+ok(fs.hasCASE === true && parseUnitFile(FIGHTER.replace('Clan Level 2', 'IS Level 2'), 'IS Fighter.blk').system.hasCASE === false, 'Clan fighters have CASE');
+const craft = parseUnitFile(variant(FIGHTER, ['AeroSpaceFighter', 'SmallCraft'], ['<Nose Equipment>', '<Left Side Equipment>\n(R) ER Medium Laser\nER Medium Laser\n</Left Side Equipment>\n<Nose Equipment>']), 'Craft.blk');
+ok(eq(craft.system.weapons.map(w => w.location).sort(), ['Left Wing', 'Left Wing (rear)', 'Nose']), 'small craft: rear-mounted side weapons');
+
+// Battle armor: turret mounts, and every bin of a launcher's shots.
+const suit = parseUnitFile(variant(BA, ['ISBASRM2:Body\nBA-SRM2 Ammo:Body:Shots2#', 'ISBASRM2:TU\nBA-SRM2 Ammo:Body:Shots2#\nBA-SRM2 Ammo:Body:Shots4#']), 'Turret Suit.blk');
+const baSrm = suit.system.weapons.find(w => /SRM/.test(w.name));
+ok(baSrm.location === 'turret' && baSrm.ammo === 6, 'turret launcher; both ammunition bins add up');
+ok(suit.system.equipment.bodyMissiles === false, 'only body-mounted launchers have to be jettisoned');
+
+ok(parseUnitFile(variant(INF, ['Rifle (Auto)', 'Submachine Gun'], ['<secondn>\n2', '<secondn>\n0']), 'SMG.blk').system.weaponType === 'rifleBallistic', 'submachine guns are rifles, not machine guns');
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
 try { parseUnitFile('<UnitType>\nDropship\n</UnitType>\n', 'Big.blk'); } catch (e) { threw = e.message; }

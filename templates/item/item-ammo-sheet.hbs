@@ -76,7 +76,8 @@
       </div>
 
       {{!-- Ballistics-specific fields --}}
-      <div class="ammo-ballistics-section {{#unless (eq system.ammoCategory "ballistics")}}hidden{{/unless}}">
+      {{#if (eq system.ammoCategory "ballistics")}}
+      <div class="ammo-ballistics-section">
         <h3>Ballistic Ammunition Modifiers</h3>
         <div class="form-row">
           <div class="form-group">
@@ -100,16 +101,13 @@
             <label>BD Modifier</label>
             <input type="number" name="system.bdModifier" value="{{system.bdModifier}}" data-dtype="Number"/>
           </div>
-          <div class="form-group">
-            <label>BD Factor Override</label>
-            <select name="system.bdFactorOverride">
-              <option value="" {{#unless system.bdFactorOverride}}selected{{/unless}}>-- No Override --</option>
-              <option value="A" {{#if (eq system.bdFactorOverride "A")}}selected{{/if}}>A - Area-Effect</option>
-              <option value="B" {{#if (eq system.bdFactorOverride "B")}}selected{{/if}}>B - Burst-Fire</option>
-              <option value="C" {{#if (eq system.bdFactorOverride "C")}}selected{{/if}}>C - Continuous</option>
-              <option value="D" {{#if (eq system.bdFactorOverride "D")}}selected{{/if}}>D - Subduing</option>
-              <option value="S" {{#if (eq system.bdFactorOverride "S")}}selected{{/if}}>S - Splash</option>
-            </select>
+          <div class="form-group bd-factors" data-bd-factor="system.bdFactorOverride">
+            <label>BD Factor Override <span class="hint-inline">(none checked = the weapon's own)</span></label>
+            <div>
+              {{#each bdFactorOptions}}
+              <label><input type="checkbox" value="{{this.letter}}" {{#if this.checked}}checked{{/if}}/> {{this.letter}} - {{this.label}}</label>
+              {{/each}}
+            </div>
           </div>
         </div>
         <div class="form-row">
@@ -119,9 +117,11 @@
           </div>
         </div>
       </div>
+      {{/if}}
 
       {{!-- Energy-specific fields --}}
-      <div class="ammo-energy-section {{#unless (eq system.ammoCategory "energy")}}hidden{{/unless}}">
+      {{#if (eq system.ammoCategory "energy")}}
+      <div class="ammo-energy-section">
         <h3>Power Packs</h3>
         <div class="form-row">
           <div class="form-group checkbox-group">
@@ -133,9 +133,11 @@
         </div>
         <p class="hint">Power packs use Quantity as Power Points (PP). Current = remaining PP, Max = capacity.</p>
       </div>
+      {{/if}}
 
       {{!-- Ordnance-specific fields --}}
-      <div class="ammo-ordnance-section {{#unless (eq system.ammoCategory "ordnance")}}hidden{{/unless}}">
+      {{#if (eq system.ammoCategory "ordnance")}}
+      <div class="ammo-ordnance-section">
         <h3>Ordnance Stats</h3>
         <div class="form-row">
           <div class="form-group">
@@ -158,17 +160,17 @@
             <label>Ordnance BD</label>
             <input type="number" name="system.bd" value="{{system.bd}}" data-dtype="Number"/>
           </div>
-          <div class="form-group">
-            <label>BD Factor Override</label>
-            <select name="system.bdFactorOverride">
-              <option value="" {{#unless system.bdFactorOverride}}selected{{/unless}}>-- None --</option>
-              <option value="A" {{#if (eq system.bdFactorOverride "A")}}selected{{/if}}>A - Area-Effect</option>
-              <option value="C" {{#if (eq system.bdFactorOverride "C")}}selected{{/if}}>C - Continuous</option>
-              <option value="S" {{#if (eq system.bdFactorOverride "S")}}selected{{/if}}>S - Splash</option>
-            </select>
+          <div class="form-group bd-factors" data-bd-factor="system.bdFactorOverride">
+            <label>BD Factors <span class="hint-inline">(any combination)</span></label>
+            <div>
+              {{#each bdFactorOptions}}
+              <label><input type="checkbox" value="{{this.letter}}" {{#if this.checked}}checked{{/if}}/> {{this.letter}} - {{this.label}}</label>
+              {{/each}}
+            </div>
           </div>
         </div>
       </div>
+      {{/if}}
 
       {{!-- Special Effects --}}
       <h3>Special Effects</h3>

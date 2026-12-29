@@ -25,6 +25,8 @@ const num = (v) => Number(v) || 0;
 const MAX_PROJECTILES = 20;
 /** Most projectiles a weapon's own "Shots" setting may ask for. */
 const MAX_SETTING_SHOTS = 50;
+/** Longest the volley's chat card waits for its animations (ms); they may play on after it. */
+const ANIMATION_LIMIT = 10000;
 /** Pause between one weapon's animation and the next in a volley (ms). */
 const WEAPON_STAGGER = 250;
 
@@ -47,7 +49,10 @@ export function shotProjectiles(weapon, shot) {
   if (weapon?.streak && !shot.hit) return null;
   const hr = shot.hitResult;
   const ci = hr?.clusterInfo;
-  if (ci) return { count: Math.min(MAX_PROJECTILES, num(ci.size) || 1), hits: Math.min(MAX_PROJECTILES, num(ci.missiles)) };
+  if (ci) {
+    const count = Math.min(MAX_PROJECTILES, num(ci.size) || 1);
+    return { count, hits: Math.min(count, num(ci.missiles)) };
+  }
   if (hr?.baFire) {
     const b = hr.baFire;
     const count = num(b.kind === 'missile' ? b.missiles : b.troopers) || 1;
@@ -126,6 +131,16 @@ export function animationSize(weapon) {
   return Number.isFinite(v) && v > 0 ? v : 1;
 }
 
+/** Which of `count` projectiles hit: `hits` different indices at random (all of them if hits ≥ count). */
+export function pickHits(count, hits, rand = Math.random) {
+  const order = Array.from({ length: Math.max(0, count) }, (_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return new Set(order.slice(0, Math.max(0, hits)));
+}
+
 /**
  * One weapon's Sequencer animation: each projectile flies (hits to the target,
  * misses just past its edge), and on a hit the impact effect plays on the
@@ -136,8 +151,7 @@ async function playSequencer(source, target, weapon, shot, proj, startDelay, ppm
   const gap = weapon.animationDelay === undefined || weapon.animationDelay === '' ? 50 : num(weapon.animationDelay);
   const size = animationSize(weapon);
   const impact = String(weapon.animationImpact ?? '').trim();
-  const hitSet = new Set();
-  while (hitSet.size < proj.hits) hitSet.add(Math.floor(Math.random() * proj.count));
+  const hitSet = pickHits(proj.count, proj.hits);
   const to = target.center ?? target;
   const radius = targetRadius(target, ppm);
   const runs = [];
@@ -161,9 +175,10 @@ async function playSequencer(source, target, weapon, shot, proj, startDelay, ppm
 
 /**
  * Animate a resolved volley. `fired`: [{ weapon, shot }] in firing order
- * (shot = the resolveWeaponShot context). Never throws.
+ * (shot = the resolveWeaponShot context). Never throws, and never holds up the
+ * caller for more than `limit` ms, even if a module's animation never ends.
  */
-export async function animateVolley(attackerToken, target, fired = []) {
+export async function animateVolley(attackerToken, target, fired = [], { limit = ANIMATION_LIMIT } = {}) {
   if (!attackerToken?.center || !(target?.center ?? (target?.x !== undefined ? target : null))) return;
   const seq = sequencerActive();
   const aa = automatedAnimationsActive();
@@ -190,5 +205,7 @@ export async function animateVolley(attackerToken, target, fired = []) {
       console.warn('mech-foundry | weapon animation failed', e);
     }
   }
-  await Promise.all(jobs);
+  let timer;
+  await Promise.race([Promise.all(jobs), new Promise(res => { timer = setTimeout(res, limit); })]);
+  clearTimeout(timer);
 }

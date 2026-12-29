@@ -14,6 +14,8 @@ import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { knockOff, ridersOf, swarmersOf } from "./tw-infantry.mjs";
 import { rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { pilotingMods, skillSource } from "./tw-skills.mjs";
+import { facingRotation, tokenFacing } from "./tw-facing.mjs";
+import { unitNow, writeUnit } from "./tw-shield.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -69,12 +71,12 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
 
   const groups = fiveGroups(damage);
   const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true }) : null;
-  await writeDoc(actor, { 'system.conditions': { ...(actor.system.conditions || {}), prone: true } });
+  await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
 
-  // Turn the token to its new facing (hex maps; clockwise = right).
-  if (f.turn && canvas?.grid?.isHexagonal) {
+  // Turn the token to its new facing (clockwise = right).
+  if (f.turn) {
     for (const t of actor.getActiveTokens?.() ?? []) {
-      if (t.document?.isOwner) await t.document.update({ rotation: (num(t.document.rotation) + 60 * f.turn + 360) % 360 }, { mfSystem: true });
+      if (t.document?.isOwner) await t.document.update({ rotation: facingRotation((tokenFacing(t.document) + f.turn + 6) % 6) }, { mfSystem: true });
     }
   }
 
@@ -96,10 +98,10 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
 
   let warriorLines = [];
   if (!warrior.success) {
-    const crew = foundry.utils.deepClone(actor.system.pilot || {});
+    const crew = foundry.utils.deepClone(unitNow(actor).system.pilot || {});
     const linked = linkedCrew(actor);
     warriorLines = await warriorDamage(crew, 1, { linked: !!linked, rolls, source: 'fall' });
-    await writeDoc(actor, { 'system.pilot': crew });
+    await writeUnit(actor, { 'system.pilot': crew });
     if (linked) await applyCrewDamage(linked, CREW_DAMAGE.falling);
   }
 

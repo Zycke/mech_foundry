@@ -5,6 +5,8 @@ import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs"
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
 import { isAero } from "../helpers/tw-aero.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
+import { currentTurnKey } from "../helpers/tw-turn.mjs";
+import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
 const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
@@ -20,10 +22,10 @@ export function initiativeActor(actor) {
   return (crew.actorId && game.actors?.get(crew.actorId)) || actor;
 }
 
-/** Does this actor (or a unit's linked warrior) have the Combat Sense trait? */
+/** Does this actor (or a unit's linked warrior) have the Combat Sense trait? One still being paid for (4 TP, 400 XP) doesn't work yet. */
 export function hasCombatSense(actor) {
   const a = initiativeActor(actor);
-  return !!a?.items?.some(i => i.type === 'trait' && i.name.toLowerCase().includes('combat sense'));
+  return !!a?.items?.some(i => i.type === 'trait' && i.name.toLowerCase().includes('combat sense') && !(i.system?.xp > 0 && i.system.xp < 400));
 }
 
 /**
@@ -44,14 +46,47 @@ export class MechFoundryCombat extends Combat {
   get phaseIndex() { return this.getFlag('mech-foundry', 'phase') ?? 0; }
   get phaseName() { return MechFoundryCombat.TW_PHASES[this.phaseIndex] || 'Initiative'; }
 
+  /** Do combat units take part? (A characters-only fight has turns and rounds, but no phases to step through.) */
+  get hasUnits() { return this.combatants.some(c => UNIT_TYPES.has(c.actor?.type)); }
+
+  /** Is no combatant left to act after the current one? */
+  get isLastTurn() {
+    const skip = this.settings?.skipDefeated;
+    return !this.turns.slice((this.turn ?? -1) + 1).some(c => !(skip && c.isDefeated));
+  }
+
+  /**
+   * With combat units, every combatant acts once per phase: ending the last
+   * turn moves on to the next phase (and from the End Phase to the next round).
+   * That writes to units and combatants a player may not own, so a player's
+   * client has the GM's do it.
+   * @override
+   */
+  async nextTurn() {
+    if (!this.started || !this.hasUnits || !this.isLastTurn) return super.nextTurn();
+    if (game.user.isGM) await this.nextPhase();
+    else if (!await relayRequest('combatNextPhase', { combatId: this.id, round: this.round, turn: this.turn, phase: this.phaseIndex })) {
+      ui.notifications.warn(`That was the last turn of the ${this.phaseName} Phase. The GM needs to start the next phase.`);
+    }
+    return this;
+  }
+
   /** Advance to the next Total Warfare phase, rolling into the next round after End. */
   async nextPhase() {
+    if (this._changingPhase) return; // a second click while the first is still resolving
+    this._changingPhase = true;
+    try { return await this._nextPhase(); } finally { this._changingPhase = false; }
+  }
+
+  async _nextPhase() {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') await this._queueMovementPSRs();
     const i = this.phaseIndex + 1;
     if (i >= MechFoundryCombat.TW_PHASES.length) return this.nextRound();
-    await this.setFlag('mech-foundry', 'phase', i);
+    // The phase starts with the first combatant.
+    const first = this.settings?.skipDefeated ? Math.max(0, this.turns.findIndex(c => !c.isDefeated)) : 0;
+    await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
     if (this.phaseName === 'Heat') await this._resolveHeat();
@@ -74,16 +109,17 @@ export class MechFoundryCombat extends Combat {
 
   /**
    * A new round starts in the Initiative Phase with initiative cleared, so every
-   * combatant rolls again (Total Warfare rolls initiative every turn). Also used
-   * by the tracker's own Next Round button.
+   * combatant rolls again (Total Warfare rolls initiative every turn). Core calls
+   * this on one GM's client however the round was advanced, so a player ending
+   * the last turn works too.
    * @override
    */
-  async nextRound() {
-    const out = await super.nextRound();
+  async _onStartRound(context) {
+    await super._onStartRound(context);
+    if ((context?.round ?? this.round) <= 1) return; // starting the combat keeps the initiative rolled for it
     if (this.phaseIndex !== 0) await this.setFlag('mech-foundry', 'phase', 0);
-    if (typeof this.resetAll === 'function') await this.resetAll();
+    await this.resetAll();
     await this._announcePhase();
-    return out;
   }
 
   /** Heat Phase: resolve heat for each 'Mech / aerospace unit that hasn't yet (GM client). */
@@ -99,14 +135,17 @@ export class MechFoundryCombat extends Combat {
     }
   }
 
+  /** End-of-movement Piloting Skill Rolls, once per unit and turn even if the GM steps back into the Movement Phase. */
   async _queueMovementPSRs() {
+    const key = currentTurnKey();
     const seen = new Set();
     for (const c of this.combatants) {
       const a = c.actor;
       if (!a || seen.has(a.uuid)) continue;
       seen.add(a.uuid);
+      if (key && a.flags?.['mech-foundry']?.moveEndPSR === key) continue;
       const reasons = movementPSRReasons(a);
-      if (reasons.length && (a.isOwner || game.user.isGM)) await a.update({ 'flags.mech-foundry.psr': queuePSR(a, reasons) });
+      if (reasons.length && (a.isOwner || game.user.isGM)) await a.update({ 'flags.mech-foundry.psr': queuePSR(a, reasons), 'flags.mech-foundry.moveEndPSR': key });
     }
   }
 
@@ -155,3 +194,15 @@ export class MechFoundryCombatant extends Combatant {
     return hasCombatSense(this.actor) ? "3d6kh2" : super._getInitiativeFormula();
   }
 }
+
+/** GM side: a player ended the last turn of a phase (only the current combatant's owner may, and only once). */
+registerRelayHandler('combatNextPhase', async (payload, userId) => {
+  const combat = game.combats?.get(payload?.combatId);
+  const user = game.users?.get(userId);
+  if (!combat?.started || !combat.hasUnits || !combat.isLastTurn) throw new Error("Not the last turn of a phase");
+  if (combat.round !== payload.round || combat.turn !== payload.turn || combat.phaseIndex !== payload.phase) throw new Error("The combat has already moved on");
+  if (!user || !combat.combatant?.actor?.testUserPermission(user, "OWNER")) throw new Error("Not this user's turn");
+  // Not awaited: heat and End Phase rolls can outlast the relay's reply time.
+  combat.nextPhase().catch(err => console.error("mech-foundry | next phase", err));
+  return true;
+});

@@ -100,7 +100,7 @@
           <button type="button" class="shop-clear" data-action="clearCart" {{#unless hasCart}}disabled{{/unless}}>Clear</button>
           {{#if needsApproval}}
           <button type="button" class="shop-approve-btn" data-action="requestApproval" {{#unless canRequest}}disabled{{/unless}}>
-            {{#if approvalPending}}Requested…{{else}}Request Approval{{/if}}
+            {{#if approvalPending}}Ask Again{{else}}Request Approval{{/if}}
           </button>
           {{/if}}
           <button type="button" class="shop-checkout" data-action="checkout" {{#unless canBuy}}disabled{{/unless}}>

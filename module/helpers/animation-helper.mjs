@@ -116,7 +116,7 @@ export class AnimationHelper {
     if (!this.isSequencerAvailable()) return;
     if (!options.file) return;
 
-    const { totalBullets, hitsCount, attackHit, marginOfSuccess } = burstInfo;
+    const { totalBullets, hitsCount, attackHit } = burstInfo;
     const bulletDelay = options.bulletDelay ?? 50;
 
     // If attack missed entirely, all bullets miss
@@ -148,8 +148,6 @@ export class AnimationHelper {
       if (options.duration && options.duration > 0) {
         effect = effect.duration(options.duration);
       }
-
-      effect.waitUntilFinished(-500);
     }
 
     await sequence.play();
@@ -199,8 +197,6 @@ export class AnimationHelper {
       if (options.duration && options.duration > 0) {
         effect = effect.duration(options.duration);
       }
-
-      effect.waitUntilFinished(-500);
     }
 
     await sequence.play();

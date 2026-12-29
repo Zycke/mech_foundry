@@ -14,7 +14,7 @@
   {{/if}}
 
   <div class="roll-formula">
-    [{{diceResults.[0]}}]+[{{diceResults.[1]}}] + ({{skillMod}}){{#if inputMod}}{{#if (gte inputMod 0)}} + {{inputMod}}{{else}} - {{abs inputMod}}{{/if}}{{/if}}{{#if injuryMod}}{{#if (gte injuryMod 0)}} + {{injuryMod}}{{else}} - {{abs injuryMod}}{{/if}}{{/if}}{{#if fatigueMod}}{{#if (gte fatigueMod 0)}} + {{fatigueMod}}{{else}} - {{abs fatigueMod}}{{/if}}{{/if}}{{#if specialRoll.bonusTotal}} + {{specialRoll.bonusTotal}} bonus{{/if}} = {{total}}
+    [{{diceResults.[0]}}]+[{{diceResults.[1]}}] + ({{skillMod}}){{#if inputMod}}{{#if (gte inputMod 0)}} + {{inputMod}}{{else}} - {{abs inputMod}}{{/if}}{{/if}}{{#if injuryMod}}{{#if (gte injuryMod 0)}} + {{injuryMod}}{{else}} - {{abs injuryMod}}{{/if}}{{/if}}{{#if fatigueMod}}{{#if (gte fatigueMod 0)}} + {{fatigueMod}}{{else}} - {{abs fatigueMod}}{{/if}}{{/if}}{{#if effectMod}} {{signed effectMod}} equipment/effects{{/if}}{{#if specialRoll.bonusTotal}} + {{specialRoll.bonusTotal}} bonus{{/if}} = {{total}}
   </div>
   {{#if (ne total rawTotal)}}
   <div class="roll-raw">(Base roll: {{rawTotal}})</div>

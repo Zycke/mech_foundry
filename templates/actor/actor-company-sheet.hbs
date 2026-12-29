@@ -105,9 +105,9 @@
                 <input type="number" class="dept-xp xp-input" min="0" data-loc-id="{{../id}}" data-dept-id="{{this.id}}" value="{{this.xp}}" title="Total XP" {{#unless ../../editable}}disabled{{/unless}} />
 
                 <span class="staff-badge {{#if this.staffWarn}}warn{{/if}}" title="{{this.penaltyLabel}}">{{this.staffPct}}%{{this.staffSuffix}}</span>
-                <button type="button" class="dept-roll" data-loc-id="{{../id}}" data-dept-id="{{this.id}}"
+                {{#if ../../editable}}<button type="button" class="dept-roll" data-loc-id="{{../id}}" data-dept-id="{{this.id}}"
                         title="{{#if this.canRoll}}Roll a department task{{else}}Below 50% staffing — cannot roll{{/if}}"
-                        {{#unless this.canRoll}}disabled{{/unless}}><i class="fas fa-dice"></i></button>
+                        {{#unless this.canRoll}}disabled{{/unless}}><i class="fas fa-dice"></i></button>{{/if}}
               </div>
 
               <div class="dept-crew-grid">
@@ -186,6 +186,7 @@
 
           {{#if this.expanded}}
           <div class="logi-card-body">
+            {{#if ../editable}}{{#unless this.canEdit}}<p class="logi-note">You need ownership of {{this.name}} to change its supplies.</p>{{/unless}}{{/if}}
             {{#if this.full}}<p class="logi-note warn">Cargo full — free space or add cargo bays on the vessel to store more.</p>{{/if}}
 
             <h4 class="category-title">Ship Supplies</h4>
@@ -193,7 +194,7 @@
               {{#each this.ship}}
               <div class="supply-cell">
                 <label>{{this.label}}</label>
-                <input type="number" min="0" class="cargo-ship" data-actor-id="{{../actorId}}" data-group="ship" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../../editable}}disabled{{/unless}} />
+                <input type="number" min="0" class="cargo-ship" data-actor-id="{{../actorId}}" data-group="ship" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../canEdit}}disabled{{/unless}} />
               </div>
               {{/each}}
             </div>
@@ -201,13 +202,13 @@
             <div class="ammo-block">
               <div class="ammo-block-head">
                 <span><i class="fas fa-box"></i> Ship Ammo</span>
-                {{#if ../editable}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
+                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
               </div>
               {{#each this.shipAmmo}}
               <div class="ammo-row">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../../editable}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../../editable}}disabled{{/unless}} />
-                {{#if ../../editable}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
+                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
+                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
+                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
               </div>
               {{/each}}
             </div>
@@ -220,7 +221,7 @@
                 {{#each this.fields}}
                 <div class="supply-cell">
                   <label>{{this.label}}</label>
-                  <input type="number" min="0" class="cargo-ground" data-actor-id="{{../../actorId}}" data-group="ground" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../../../editable}}disabled{{/unless}} />
+                  <input type="number" min="0" class="cargo-ground" data-actor-id="{{../../actorId}}" data-group="ground" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../../canEdit}}disabled{{/unless}} />
                 </div>
                 {{/each}}
               </div>
@@ -230,14 +231,14 @@
             <div class="ammo-block">
               <div class="ammo-block-head">
                 <span><i class="fas fa-box"></i> Ground Ammo</span>
-                {{#if ../editable}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
+                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
               </div>
               {{#each this.groundAmmo}}
               <div class="ammo-row wide">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../../editable}}disabled{{/unless}} />
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="usedBy" value="{{this.usedBy}}" placeholder="Used by (unit)" {{#unless ../../editable}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../../editable}}disabled{{/unless}} />
-                {{#if ../../editable}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
+                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
+                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="usedBy" value="{{this.usedBy}}" placeholder="Used by (unit)" {{#unless ../canEdit}}disabled{{/unless}} />
+                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
+                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
               </div>
               {{/each}}
             </div>
@@ -410,6 +411,7 @@
                 <label class="ctl">Location
                   <select class="mtoe-location" data-box-id="{{this.id}}">
                     <option value="">— Unassigned —</option>
+                    {{#if this.detail.formerLocation}}<option value="{{this.detail.locationId}}" selected>{{this.detail.formerLocation}} (not a company location)</option>{{/if}}
                     {{#each ../mtoeLocationOptions}}<option value="{{this.actorId}}" {{#if (eq this.actorId ../detail.locationId)}}selected{{/if}}>{{this.name}}</option>{{/each}}
                   </select>
                 </label>
@@ -421,7 +423,7 @@
                 <span class="vet-badge vet-{{this.detail.veterancy}}">{{this.detail.veterancy}} ({{#if (gte this.detail.vetMod 0)}}+{{/if}}{{this.detail.vetMod}})</span>
                 <div class="xp-track" title="{{this.detail.xpInto}}/100 XP"><div class="xp-fill" style="width:{{this.detail.xpPct}}%"></div></div>
                 <input type="number" class="mtoe-xp xp-input" min="0" data-box-id="{{this.id}}" value="{{this.detail.xp}}" title="Total XP" {{#unless ../editable}}disabled{{/unless}} />
-                <button type="button" class="mtoe-roll" data-box-id="{{this.id}}" title="Roll a unit task"><i class="fas fa-dice"></i></button>
+                {{#if ../editable}}<button type="button" class="mtoe-roll" data-box-id="{{this.id}}" title="Roll a unit task"><i class="fas fa-dice"></i></button>{{/if}}
               </div>
 
               {{!-- Roster: crew paired with its matching vehicle --}}
@@ -499,7 +501,7 @@
         </div>
 
         {{#unless hasMtoe}}
-        <p class="empty-notice">No units. Use "Add top-level unit" to create one, then expand it to add crew, vehicles, and sub-units.</p>
+        <p class="empty-notice">No units. Use "Add Unit" to create one, then expand it to add crew, vehicles, and sub-units.</p>
         {{/unless}}
       </div>
     </div>
@@ -522,7 +524,7 @@
             <div>{{this.system.ap}}{{this.system.apFactor}}</div>
             <div>{{this.system.bd}}{{this.system.bdFactor}}</div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -541,7 +543,7 @@
             <div>{{this.system.bar.m}}/{{this.system.bar.b}}/{{this.system.bar.e}}/{{this.system.bar.x}}</div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -551,7 +553,7 @@
         <div class="asset-category">
           <h4 class="category-title">Ammunition</h4>
           <div class="asset-grid asset-header">
-            <div class="ac-name">Name</div><div>Category</div><div>Qty</div><div></div><div class="ac-qty">Qty</div><div class="ac-cost">Cost</div><div class="ac-ctrl">Controls</div>
+            <div class="ac-name">Name</div><div>Category</div><div>Rounds / PP</div><div></div><div class="ac-qty">Qty</div><div class="ac-cost">Cost</div><div class="ac-ctrl">Controls</div>
           </div>
           {{#each companyAssets.ammo}}
           <div class="asset-grid asset-row" data-item-id="{{this._id}}">
@@ -560,7 +562,7 @@
             <div>{{this.system.quantity.value}}/{{this.system.quantity.max}}</div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -579,7 +581,7 @@
             <div>{{this.system.powerUse}}</div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -598,7 +600,7 @@
             <div></div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -617,7 +619,7 @@
             <div>{{this.system.mass}}</div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">—</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -636,7 +638,7 @@
             <div></div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -655,7 +657,45 @@
             <div></div>
             <div></div>
             <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.basePrice}}</div>
-            <div class="ac-ctrl"><a class="item-edit" title="Edit"><i class="fas fa-edit"></i></a><a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a></div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
+          </div>
+          {{/each}}
+        </div>
+        {{/if}}
+
+        {{#if companyAssets.supplies.length}}
+        <div class="asset-category">
+          <h4 class="category-title">Field Gear</h4>
+          <div class="asset-grid asset-header">
+            <div class="ac-name">Name</div><div>Type</div><div>Mass</div><div></div><div class="ac-qty">Qty</div><div class="ac-cost">Cost</div><div class="ac-ctrl">Controls</div>
+          </div>
+          {{#each companyAssets.supplies}}
+          <div class="asset-grid asset-row" data-item-id="{{this._id}}">
+            <div class="ac-name">{{this.name}}</div>
+            <div>{{this.system.supplyType}}</div>
+            <div>{{this.system.mass}}</div>
+            <div></div>
+            <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
+          </div>
+          {{/each}}
+        </div>
+        {{/if}}
+
+        {{#if companyAssets.vehicle.length}}
+        <div class="asset-category">
+          <h4 class="category-title">Vehicles</h4>
+          <div class="asset-grid asset-header">
+            <div class="ac-name">Name</div><div>Type</div><div>Speed</div><div>Range</div><div class="ac-qty">Qty</div><div class="ac-cost">Cost</div><div class="ac-ctrl">Controls</div>
+          </div>
+          {{#each companyAssets.vehicle}}
+          <div class="asset-grid asset-row" data-item-id="{{this._id}}">
+            <div class="ac-name">{{this.name}}</div>
+            <div>{{this.system.vehicleType}}</div>
+            <div>{{this.system.speed}}</div>
+            <div>{{this.system.range}}</div>
+            <div class="ac-qty">{{this.qty}}</div><div class="ac-cost">{{numberFormat this.system.cost}}</div>
+            <div class="ac-ctrl"><a class="item-edit" title="Open"><i class="fas fa-edit"></i></a>{{#if ../editable}}<a class="item-delete" title="Delete"><i class="fas fa-trash"></i></a>{{/if}}</div>
           </div>
           {{/each}}
         </div>
@@ -670,11 +710,13 @@
     {{!-- ==================== FINANCES TAB ==================== --}}
     <div class="tab" data-tab="finances" data-group="primary">
       <div class="tab-content">
+        {{#if editable}}
         <div class="finance-controls">
           <button type="button" class="pay-monthly-expenses">
             <i class="fas fa-money-bill-wave"></i> Pay Monthly Salaries ({{numberFormat monthlyExpenses}} C-Bills)
           </button>
         </div>
+        {{/if}}
 
         <h3>Transaction History</h3>
         <div class="items-header finance-header flexrow">
@@ -696,9 +738,9 @@
             <div class="item-field flex1 transaction-type">
               {{#if (eq this.type "add")}}<span class="funds-add">+ Deposit</span>{{else}}<span class="funds-remove">- Withdrawal</span>{{/if}}
             </div>
-            <div class="item-field flex1">{{this.amount}}</div>
+            <div class="item-field flex1">{{numberFormat this.amount}}</div>
             <div class="item-field flex2">{{this.reason}}</div>
-            <div class="item-field flex1">{{this.balance}}</div>
+            <div class="item-field flex1">{{numberFormat this.balance}}</div>
             {{#if ../isGM}}
             <div class="item-controls ledger-controls">
               <a class="ledger-delete" data-ledger-id="{{this.id}}" title="Delete Entry"><i class="fas fa-trash"></i></a>

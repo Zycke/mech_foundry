@@ -166,9 +166,9 @@ ok(XP.getTraitTP(200) === 2 && XP.getTraitTP(50) === 0.5, 'trait TP = XP / 100')
   ] } }, { id: 's', name: 'Farm' });
   ok(su.subskillPending.length === 1, '/Any grant is queued as a pending subskill');
   ok(su.skills['Protocol/Capellan'] === 10, '/Affiliation subskill auto-resolves to the affiliation');
-  ok(!CB.subskillsResolved(su), 'subskills unresolved until chosen');
+  ok(!su.subskillPending[0].resolved, 'subskills unresolved until chosen');
   CB.resolveSubskill(su, su.subskillPending[0].sourceKey, 'Wilderness');
-  ok(su.skills['Survival/Wilderness'] === 20 && CB.subskillsResolved(su), 'resolving a subskill adds its XP');
+  ok(su.skills['Survival/Wilderness'] === 20 && su.subskillPending.every(p => p.resolved), 'resolving a subskill adds its XP');
 }
 
 /* ---- Lump flexible pools + full Stage 1/2 catalogue -------------------- */
@@ -720,14 +720,6 @@ ok(applyOk, 'all seed modules apply through the engine without error');
   ok(s.skills['Survival/Urban'] === 20 && (s.skills['Survival/Wilderness'] || 0) === 0,
     'changing the subskill reverses the previous grant');
 
-  // removeModule clears the module's pending subskill grants.
-  const s2 = CB.createState();
-  CB.applyModule(s2, { stage: 1, xpCost: 0, fixedXP: { skills: [{ name: 'Career', subskill: 'Any', xp: 10 }] } },
-    { id: 'mod-b' });
-  ok(s2.subskillPending.length === 1, 'a Skill/Any grant queues a pending subskill');
-  CB.removeModule(s2, 'mod-b');
-  ok(s2.subskillPending.length === 0, 'removeModule also clears orphaned subskillPending entries');
-
   // spendPool guards: unknown attribute key and empty key both return false.
   const s3 = CB.createState();
   ok(CB.spendPool(s3, { kind: 'attribute', key: 'zzz', xp: 100 }) === false, 'spendPool rejects an unknown attribute key');
@@ -750,6 +742,149 @@ ok(applyOk, 'all seed modules apply through the engine without error');
   ok(['Vehicle', 'Custom Vehicle', 'Bloodname', 'Prosthetic', 'Design Quirk'].every(n => traitNames.has(n)),
     'previously-missing granted Traits are now defined in ATOW_TRAITS');
 }
+
+/* ---- Every module grants the XP it costs ---------------------------------- */
+const part = async (fn) => { try { await fn(); } catch (e) { ok(false, `runs to the end (${e.message})`); } };
+const { LIFE_MODULE_SEED: SEED, ...LM } = await import('../module/data/life-modules.mjs');
+const LISTS = await import('../module/data/atow-lists.mjs');
+await part(() => {
+  // Grants minus cost that don't cancel out, and why. Anything new here is a data error.
+  const KNOWN = {
+    'Homeworld Clan/Fire Mandrill': 20,              // its note's "-20 XP to any one other Attribute" is not modelled
+    'ComStar / Word of Blake/Word of Blake': -10, // needs the rulebook
+    'Clan Warrior Washout': 60, 'Scientist Caste Service': 75, 'To Serve and Protect': 50, 'Solaris VII Games': 50, // needs the rulebook
+    'Covert Operations/Free Worlds League': 100, // needs the rulebook
+    Merchant: -380                    // its Diamond Shark sub-module is not modelled
+  };
+  /** Everything the engine granted or queued, less what it charged. */
+  const surplus = (...bundles) => {
+    const st = CB.createState();
+    st.affiliationKey = 'davion';
+    for (const b of bundles) CB.applyModule(st, b, { id: 'x' });
+    const sum = (list) => list.reduce((a, n) => a + n, 0);
+    return sum(Object.values(st.attributes)) + sum(Object.values(st.skills)) + sum(Object.values(st.traits))
+      + sum(st.subskillPending.map(p => p.xp)) + sum(st.flexiblePending.map(p => p.lump ? p.amount : p.amount * p.count)) - st.spent;
+  };
+  const wrong = [];
+  for (const { name, system } of SEED) {
+    // Clan castes complete the affiliation's cost; everything else balances alone.
+    const caste = system.stage === 0 ? (system.variants || []).slice(0, 1) : [];
+    const options = system.subAffiliations?.length ? system.subAffiliations
+      : system.stage > 0 && system.variants?.length ? system.variants : [null];
+    for (const o of options) {
+      if (system.moduleType === 'affiliation' && system.affiliationKey === 'universal') continue;
+      const cost = o && system.costByCategory?.[o.key] != null ? { ...system, xpCost: system.costByCategory[o.key] } : system;
+      const off = surplus(cost, ...(o ? [{ ...o, stage: system.stage }] : []), ...caste);
+      if (off !== (KNOWN[`${name}/${o?.name}`] ?? KNOWN[name] ?? 0)) wrong.push(`${name}${o ? `/${o.name}` : ''}: ${off}`);
+    }
+  }
+  ok(wrong.length === 0, `every life module grants exactly the XP it costs (${wrong.join('; ') || 'known exceptions listed'})`);
+});
+
+/* ---- Correcting an already-seeded compendium ------------------------------ */
+await part(async () => {
+  const copy = (name) => { const m = SEED.find(x => x.name === name); return { name, system: JSON.parse(JSON.stringify(m.system)) }; };
+  const old = copy('Lyran Alliance (House Steiner)');
+  const pool = old.system.flexibleXP.find(p => p.choices.includes('Glass Jaw'));
+  ok(pool.amount === -100, 'Steiner: Combat Paralysis or Glass Jaw is a penalty');
+  pool.amount = 100; // as shipped before
+  const fix = LM.lifeModuleCorrection(old.name, old.system);
+  ok(fix?.['system.flexibleXP'].find(p => p.choices.includes('Glass Jaw')).amount === -100, 'an old compendium entry gets the penalty back');
+  pool.amount = 50;  // a GM's own number
+  ok(LM.lifeModuleCorrection(old.name, old.system) === null, 'an edited one is left alone');
+  const clan = copy('Homeworld Clan');
+  const adder = clan.system.subAffiliations.find(s => s.key === 'star-adder');
+  adder.flexibleXP.find(p => p.choices.includes('Compulsion/Adder Arrogance')).amount = 60;
+  const subs = LM.lifeModuleCorrection(clan.name, clan.system)?.['system.subAffiliations'];
+  ok(subs?.length === clan.system.subAffiliations.length && subs.find(s => s.key === 'star-adder').flexibleXP.some(p => p.amount === -60),
+    'so does a pool inside a sub-affiliation, with the others kept');
+  ok(SEED.every(m => LM.lifeModuleCorrection(m.name, m.system) === null), 'the shipped data needs no correction');
+
+  // The pack helper: unlock, update only what is wrong, lock again.
+  pool.amount = 100;
+  const calls = [];
+  globalThis.Item = { updateDocuments: async (u, o) => calls.push([u.map(x => x._id), o.pack]) };
+  const done = await LM.correctSeededLifeModules({
+    locked: true, collection: 'mech-foundry.life-modules', configure: async (c) => calls.push(c.locked),
+    getDocuments: async () => [{ id: 'a', type: 'lifeModule', ...old }, { id: 'b', type: 'lifeModule', ...copy('Farm') }]
+  });
+  ok(JSON.stringify([done, calls]) === JSON.stringify([[old.name], [false, [['a'], 'mech-foundry.life-modules'], true]]), 'the compendium helper updates just that entry and relocks');
+
+  // Data added since the pack was seeded is read from the shipped entry.
+  const sibko = copy('Trueborn Sibko');
+  sibko.system.grantsFields = [];
+  delete sibko.system.prerequisites.phenotypes;
+  for (const v of sibko.system.variants) delete v.grantsFields;
+  const read = LM.withSeedDefaults(sibko.name, sibko.system);
+  ok(read.grantsFields[0] === 'Clan Basic Training' && read.variants.every(v => v.grantsFields.length === 1) && read.prerequisites.phenotypes.length === 3,
+    'an old Sibko entry still trains its Fields');
+  ok(sibko.system.grantsFields.length === 0, 'without touching the stored one');
+});
+
+/* ---- Rules the engine enforces -------------------------------------------- */
+await part(() => {
+  const st = CB.createState();
+  st.traits = { 'Exceptional Attribute/DEX': 100 };
+  ok(!CB.exceptionalAttributeBonuses(st).dex, 'a half-paid Exceptional Attribute raises nothing');
+  st.traits['Exceptional Attribute/DEX'] = 200;
+  ok(CB.exceptionalAttributeBonuses(st).dex === 1, 'a paid one does');
+});
+await part(() => {
+  ok(LISTS.computeStartingWealth({ Wealth: 50 }).cbills === LISTS.computeStartingWealth({}).cbills
+    && LISTS.computeStartingWealth({ Wealth: 150 }).cbills === LISTS.computeStartingWealth({ Wealth: 100 }).cbills, 'a partly paid Wealth level is worth nothing');
+});
+await part(() => {
+  const st = CB.createState();
+  st.affiliationKey = 'periphery-major';
+  ok(CB.startingWealth(st).rating === LISTS.computeStartingWealth({}, { isPeriphery: true }).rating, 'Periphery characters use the Periphery gear rating');
+});
+await part(() => {
+  const st = CB.createState();
+  const limitOf = (n) => n === 'Toughness' ? { min: 0, max: 3, level: 3 } : null;
+  st.traits = { Toughness: 500 };
+  st.attributes.str = 950;
+  CB.optimize(st, { attributes: true, traits: true }, { limitOf, attributeCaps: { str: 8 } });
+  ok(st.traits.Toughness === 300 && st.attributes.str === 800 && st.poolBonus === 350, 'optimizing returns XP above a maximum to the pool');
+  st.traits.Toughness = 500;
+  CB.clampTraits(st, limitOf);
+  ok(CB.validate(st, { limitOf }).some(i => i.code === 'trait-over-max' && /200 XP/.test(i.message)), 'without it the loss is reported');
+});
+await part(() => {
+  const st = CB.createState();
+  CB.addSkillXP(st, 'Piloting', 10, 'BattleMech');
+  CB.addSkillXP(st, "Piloting/'Mech", 10);
+  ok(st.skills["Piloting/'Mech"] === 20, 'an old spelling of a Skill is the same Skill');
+  const names = new Set(Object.entries(LISTS.ATOW_SUBSKILLS).flatMap(([root, subs]) => subs.map(x => `${root}/${x}`)));
+  ok(Object.values(LISTS.SKILL_ALIASES).every(k => names.has(k)), 'every alias leads to a listed subskill');
+});
+await part(() => {
+  const st = CB.createState();
+  CB.applyModule(st, { flexibleXP: [{ amount: 20, count: 2, targets: 'skills', choices: [], note: 'two' }] }, { id: 'm' });
+  const pool = st.flexiblePending[0];
+  CB.assignFlexible(st, pool.id, { kind: 'skill', key: 'Climbing' });
+  let threw = false;
+  try { CB.assignFlexible(st, pool.id, { kind: 'skill', key: 'Climbing' }); } catch (_e) { threw = true; }
+  ok(threw && st.skills.Climbing === 20, 'one pool cannot give twice to the same Skill');
+
+  const two = CB.createState();
+  CB.applyModule(two, { flexibleXP: [{ amount: 20, count: 2, targets: 'skills', choices: [], note: 'two' }] }, { id: 'm' });
+  for (const slot of [0, 1]) CB.assignFlexible(two, two.flexiblePending[0].id, { kind: 'skill', key: 'Interest/Any', slot });
+  for (const p of two.subskillPending) CB.resolveSubskill(two, p.sourceKey, 'Chess');
+  ok(CB.validate(two).some(i => i.code === 'duplicate-pick'), 'nor through two open picks given one name');
+});
+await part(() => {
+  // Detective: INT 4+ by itself, or INT 3 / WIL 4 with the Police Officer Field.
+  const def = SKILL_FIELDS.Detective, st = CB.createState();
+  Object.assign(st.attributes, { int: 300, wil: 400 });
+  const unmet = () => CB.unmetFieldPrereqs(st, { req: { ...def.req, fields: [] } }, CB.derive(st));
+  const alone = unmet().length;
+  CB.registerField(st, 'Police Officer', SKILL_FIELDS['Police Officer']);
+  ok(alone > 0 && unmet().length === 0, 'the Police Officer Field lowers what Detective asks for');
+});
+await part(async () => {
+  const { VEHICLE_GUNNERY_SKILLS } = await import('../module/helpers/atow-conversion.mjs');
+  ok(VEHICLE_GUNNERY_SKILLS.includes('Gunnery/Vehicle'), 'characters built with the old "Gunnery/Vehicle" Skill still use it');
+});
 
 /* ---- Result ------------------------------------------------------------- */
 if (failed) { console.error(`\n${failed} check(s) FAILED`); process.exit(1); }

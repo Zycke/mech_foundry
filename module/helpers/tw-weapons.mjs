@@ -37,6 +37,8 @@
  * The cluster roll is clamped to 2–12 after modifiers.
  */
 
+import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
+
 const num = (v) => Number(v) || 0;
 
 /** Rules family of a weapon, by name. */
@@ -58,11 +60,11 @@ export function guidable(w) {
   return num(w?.clusterSize) > 0 && !w?.streak && /\b(LRM|SRM|MML)\b|\bLR[MT]\s*\d|\bSR[MT]\s*\d/i.test(n) && !/streak/i.test(n);
 }
 
-/** Missile attacks an anti-missile system can engage (cluster missiles, incl. Streak; not LB-X or mortars). */
+/** Missile attacks an anti-missile system can engage (cluster missiles, incl. Streak; not LB-X, Hyper-Assault Gauss or mortars). */
 export function isMissileAttack(w) {
   const kind = weaponKind(w);
-  if (['lbx', 'ultra', 'rotary', 'narc', 'tag', 'ams', 'flamer'].includes(kind)) return false;
-  return num(w?.clusterSize) > 0 && !/mortar|rocket launcher|\bRL\b/i.test(String(w?.name ?? ''));
+  if (['lbx', 'ultra', 'rotary', 'narc', 'tag', 'ams', 'flamer'].includes(kind) || w?.infClass === 'clusterBallistic') return false;
+  return num(w?.clusterSize) > 0 && !/mortar|rocket launcher|\bRL\b|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? ''));
 }
 
 /** LB-X size (its cluster column): "LB 10-X AC" → 10. */
@@ -79,7 +81,12 @@ export function fireModes(w, targetActor = null) {
   switch (weaponKind(w)) {
     case 'ultra': return [{ value: '1', label: 'Single' }, { value: '2', label: 'Double rate (2 shots)' }];
     case 'rotary': return [1, 2, 3, 4, 5, 6].map(n => ({ value: String(n), label: `${n} shot${n === 1 ? '' : 's'}` }));
-    case 'lbx': return [{ value: 'slug', label: 'Slug' }, { value: 'cluster', label: 'Cluster (−1)' }];
+    case 'lbx': {
+      // Only the ammunition it has left (both when it doesn't track any).
+      const modes = [{ value: 'slug', label: 'Slug' }, { value: 'cluster', label: 'Cluster (−1)' }];
+      const left = modes.filter(m => shotsLeft(w, m.value) > 0);
+      return String(w?.ammoType ?? '').trim() && left.length ? left : modes;
+    }
     case 'flamer': return tracksHeat(targetActor) || !targetActor ? [{ value: 'damage', label: 'Damage' }, { value: 'heat', label: 'Heat' }] : [];
     default: return munitionModes(w);
   }
@@ -130,11 +137,32 @@ function munitionModes(w) {
   return num(w?.ammo) > 0 ? [{ value: 'std', label: `Standard (${num(w.ammo)})` }, ...special] : special;
 }
 
+/** Are an LB-X autocannon's cluster rounds counted apart from its slugs? */
+const clusterCounted = (w) => weaponKind(w) === 'lbx' && String(w?.clusterAmmo ?? '').trim() !== '';
+
+/** The weapon field a fire mode draws its shots from ('ammo', 'clusterAmmo', 'infernoAmmo' …). */
+export function ammoField(w, mode) {
+  const m = munitionOf(w, mode);
+  if (m) return MUNITIONS[m].field;
+  return mode === 'cluster' && clusterCounted(w) ? 'clusterAmmo' : 'ammo';
+}
+
+/** Shots left of the ammunition a fire mode uses. */
+export const shotsLeft = (w, mode) => Math.max(0, num(w?.[ammoField(w, mode)]));
+
+/**
+ * Every count of ammunition a weapon carries: [{ field, key, shots }] — standard
+ * rounds first (key null), LB-X cluster rounds ('cluster') and special munitions.
+ */
+export function ammoPools(w) {
+  return [{ field: 'ammo', key: null, shots: Math.max(0, num(w?.ammo)) },
+    ...(clusterCounted(w) ? [{ field: 'clusterAmmo', key: 'cluster', shots: Math.max(0, num(w.clusterAmmo)) }] : []),
+    ...munitionKeys(w).filter(k => munitionShots(w, k) !== null).map(k => ({ field: MUNITIONS[k].field, key: k, shots: Math.max(0, munitionShots(w, k)) }))];
+}
+
 /** Any ammunition left for the weapon (standard, LB-X cluster or a special munition)? */
 export function hasAnyAmmo(w) {
-  if (num(w?.ammo) > 0) return true;
-  if (weaponKind(w) === 'lbx' && num(w?.clusterAmmo) > 0) return true;
-  return munitionKeys(w).some(k => num(munitionShots(w, k)) > 0);
+  return ammoPools(w).some(p => p.shots > 0);
 }
 
 /** Armor-piercing critical roll modifier by autocannon size (−4 AC/2 … −1 AC/20). */
@@ -181,11 +209,6 @@ export function racJamThreshold(shots) {
   return shots >= 6 ? 4 : shots >= 4 ? 3 : shots >= 2 ? 2 : 0;
 }
 
-/** Target number to unjam a Rotary AC (MegaMek: Gunnery + 3). */
-export function unjamTarget(gunnery) {
-  return num(gunnery) + 3;
-}
-
 /** The weapon's to-hit modifier from its mode / ammunition (LB-X cluster −1). */
 export function modeToHit(w, mode) {
   return weaponKind(w) === 'lbx' && mode === 'cluster' ? -1 : 0;
@@ -207,11 +230,12 @@ export const EXTERNAL_HEAT_CAP = 15;
 /**
  * Cluster-roll modifiers for a missile launcher: Artemis IV +2 / V +3 and
  * Narc-capable +2 against a Narc-tagged target — unless enemy ECM stops them
- * (`ew`: { artemisECM, narcECM } from the fire dialog; tw-ecm.mjs).
+ * (`ew`: { artemisECM, narcECM } from the fire dialog; tw-ecm.mjs). Special
+ * munitions (`munition`) aren't Artemis- or Narc-capable missiles: no bonus.
  * @returns {Array<{label, value}>}
  */
-export function guidanceMods(w, targetActor, ew = null) {
-  if (!guidable(w)) return [];
+export function guidanceMods(w, targetActor, ew = null, munition = null) {
+  if (!guidable(w) || munition) return [];
   const g = w?.guidance || '';
   if (g === 'artemis4' && !ew?.artemisECM) return [{ label: 'Artemis IV', value: 2 }];
   if (g === 'artemis5' && !ew?.artemisECM) return [{ label: 'Artemis V', value: 3 }];
@@ -220,8 +244,8 @@ export function guidanceMods(w, targetActor, ew = null) {
 }
 
 /** The card note when enemy ECM cancels a launcher's guidance bonus, or ''. */
-export function guidanceLost(w, targetActor, ew = null) {
-  if (!guidable(w)) return '';
+export function guidanceLost(w, targetActor, ew = null, munition = null) {
+  if (!guidable(w) || munition) return '';
   const g = w?.guidance || '';
   if (/^artemis/.test(g) && ew?.artemisECM) return `Enemy ECM on the line of fire: no ${g === 'artemis5' ? 'Artemis V' : 'Artemis IV'} bonus.`;
   if (g === 'narc' && narcPods(targetActor).length && ew?.narcECM) return 'Enemy ECM covers the target: no Narc bonus.';
@@ -258,6 +282,7 @@ export function readyAMS(targetActor, turnKey) {
   if (!targetActor || targetActor.system?.conditions?.shutdown) return null;
   const used = amsUsedThisTurn(targetActor, turnKey);
   return (targetActor.system?.weapons || []).find(w => weaponKind(w) === 'ams' && !w.destroyed && !used.includes(w.id)
+    && !(targetActor.type === 'mech' && locationGone(targetActor, mechWeaponLocation(w)))
     && (/laser/i.test(w.name || '') || !String(w.ammoType || '').trim() || num(w.ammo) > 0)) || null;
 }
 
