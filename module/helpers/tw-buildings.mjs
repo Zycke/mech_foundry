@@ -231,7 +231,7 @@ export async function collapseBuilding(uuid, { cfBefore = 0, scene = globalThis.
   try {
     for (const doc of scene?.tokens ?? []) {
       const actor = doc.actor;
-      if (!actor || !["mech", "ground_vehicle", "battle_armor", "infantry"].includes(actor.type)) continue;
+      if (!actor || !["mech", "protomech", "ground_vehicle", "battle_armor", "infantry"].includes(actor.type)) continue;
       if (!regionHas(region, doc.center ?? tokenCenter(doc))) continue;
       const elev = unitElevation(actor, doc);
       if (elev > floors) continue; // above the roof

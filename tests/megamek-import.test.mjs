@@ -465,6 +465,62 @@ ok(eq([ws.kfDrive.max, ws.sail.max, ws.dockingCollars, ws.gravDecks], [Math.ceil
 ok(eq(ws.weapons.map(w => [...row(w).slice(0, 6), w.capital]), [['nose', '2× AR10 Launcher', '40', '4–8', '4–8', '4–8', true], ['rwRear', 'Naval Laser 55', '85', '5.5', '5.5', '5.5', true], ['leftBroadside', 'NAC/40', '135', '40', '40', '', true]]), 'capital bays, broadside arcs, and an AR10 as strong as the missile it fires');
 ok(parseUnitFile(WARSHIP.replace('Warship', 'Jumpship').replace('<sail>\n1', '<sail>\n0'), 'J.blk').system.sail.max === 0 && parseUnitFile(WARSHIP.replace('Warship', 'SpaceStation'), 'S.blk').system.kfDrive.max === 0, 'no sail when the file says so; stations have no drive');
 
+/* ---- ProtoMechs -------------------------------------------------------- */
+const PROTO = `<UnitType>
+ProtoMek
+</UnitType>
+<Name>
+Testling
+</Name>
+<Model>
+2
+</Model>
+<type>
+Clan Level 2
+</type>
+<motion_type>
+Biped
+</motion_type>
+<cruiseMP>
+5
+</cruiseMP>
+<jumpingMP>
+4
+</jumpingMP>
+<armor>
+3
+8
+2
+1
+6
+4
+</armor>
+<Body Equipment>
+ProtoMechJumpJet
+EIInterface
+CLMyomerBooster
+Clan Ammo SRM-2 (10)
+</Body Equipment>
+<Torso Equipment>
+CLSRM2
+CLECMSuite
+ProtoMagneticClamp
+</Torso Equipment>
+<Main Gun Equipment>
+CLERMediumLaser
+</Main Gun Equipment>
+<tonnage>
+7.0
+</tonnage>
+`;
+const pm = parseUnitFile(PROTO, 'Testling 2.blk');
+ok(pm.type === 'protomech' && pm.name === 'Testling 2' && !pm.warnings.length && eq([pm.system.tonnage, pm.system.chassis, pm.system.movement], [7, 'biped', { walk: 5, jump: 4 }]), 'a ProtoMech');
+ok(eq(['head', 'torso', 'ra', 'la', 'legs', 'mainGun'].map(k => [pm.system.armor[k].max, pm.system.structure[k].value]), [[3, 2], [8, 7], [2, 2], [1, 2], [6, 4], [4, 1]]), 'armor from the file, structure from the table');
+ok(eq(pm.system.weapons.map(w => [w.name, w.location, w.ammo]), [['SRM 2', 'Torso', 10], ['ER Medium Laser', 'Main Gun', 0]]), 'weapons, with ammunition counted in shots');
+ok(eq([pm.system.gear.ecm, pm.system.gear.booster, pm.system.gear.magneticClamp, pm.system.gear.probe], ['clan', true, true, '']), 'ECM, myomer booster, magnetic clamp');
+const glider = parseUnitFile(PROTO.replace('Biped', 'WiGE').replace('6\n4\n</armor>', '6\n</armor>').replace('ProtoMagneticClamp', 'ProtoMechPartialWing'), 'G.blk').system;
+ok(eq([glider.chassis, glider.structure.mainGun.max, glider.movement.jump], ['glider', 0, 6]), 'a glider without a main gun; a partial wing adds 2 Jumping MP');
+
 /* ---- Unsupported ------------------------------------------------------- */
 let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }

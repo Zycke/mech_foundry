@@ -41,7 +41,7 @@ export class MechFoundryActor extends Actor {
 
     // Combat units (mech / ground vehicle / aerospace fighter): derive the
     // Total Armor / Total Structure sums used by the token bars and MTOE status.
-    if (["mech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type)) {
+    if (["mech", "protomech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type)) {
       this._prepareUnitDerived(systemData);
       return;
     }
@@ -133,7 +133,7 @@ export class MechFoundryActor extends Actor {
     if (allowed === false) return false;
     const hasBars = foundry.utils.getProperty(data, "prototypeToken.bar1.attribute")
       || foundry.utils.getProperty(data, "prototypeToken.bar2.attribute");
-    if (["mech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type) && !hasBars) {
+    if (["mech", "protomech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type) && !hasBars) {
       this.updateSource({
         "prototypeToken.bar1.attribute": "derived.armorTotal",
         "prototypeToken.bar2.attribute": "derived.structureTotal",

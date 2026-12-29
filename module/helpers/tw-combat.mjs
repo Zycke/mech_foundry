@@ -26,6 +26,8 @@ import { animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
+import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
 import { damagePSRUpdate, queuePSR, standsThisTurn, warriorDamage } from "./tw-psr.mjs";
 import {
@@ -1274,6 +1276,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   const tt = targetActor?.type;
   // A unit inside a building: the building takes its share of each hit first (tw-buildings.mjs).
   if (!areaEffect && tt !== 'infantry') groupSizes = shieldGroups(targetActor, groupSizes);
+  if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls);
   if (tt === 'battle_armor') return await resolveBattleArmorDamage(targetActor, groupSizes, rolls, { areaEffect });
   // Conventional infantry: troopers eliminated per the Non-Infantry Weapon Damage table
   // (callers that know the weapon pass `platoonHit`; otherwise direct fire / physical).
@@ -1595,6 +1598,10 @@ export function weaponBlock(actor, weapon) {
     const side = vehicleWeaponLocation(weapon);
     if (side && side !== 'turret' && riderLocations(actor).has(side)) return `A battle armor trooper is riding on that side: ${wName} can't fire.`;
   }
+  if (isProto(actor)) {
+    const why = protoWeaponBlock(actor, weapon, Object.keys(firedThisTurn(actor)));
+    if (why) return why;
+  }
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey()) {
     return `${actor.name} made an anti-'Mech attack this turn instead of weapon attacks.`;
   }
@@ -1643,7 +1650,7 @@ const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'non
 
 /** The weapons a unit attacks with (a conventional platoon has a single platoon attack). */
 export function unitWeapons(actor) {
-  return actor?.type === 'infantry' ? [platoonWeapon(actor)] : (actor?.system?.weapons || []);
+  return actor?.type === 'infantry' ? [platoonWeapon(actor)] : isProto(actor) ? protoWeapons(actor) : (actor?.system?.weapons || []);
 }
 
 /** Does firing this weapon spend ammunition? (Battle armor: missile launchers only.) */
@@ -1826,7 +1833,7 @@ export function facingContext(actor, attackerToken, target, targetActor) {
   const targetFacing = tokenFacing(target.document ?? target);
   return {
     from, to, attackerFacing: tokenFacing(attackerToken.document ?? attackerToken),
-    twist: actor?.type === 'mech' ? torsoTwist(actor, currentTurnKey()) : 0,
+    twist: actor?.type === 'mech' || isProto(actor) ? torsoTwist(actor, currentTurnKey()) : 0,
     side: attackSide(targetActor, targetFacing, to, from)
   };
 }
@@ -2081,6 +2088,10 @@ export async function fireWeapons(actor, preselect = []) {
   if (!result || result === "cancel") return;
   const ids = result.ids ?? preselect;
   if (!ids.length) { ui.notifications.info("No weapons checked."); return; }
+  if (isProto(actor) && protoVolleyConflict(all.filter(w => ids.includes(w.id)))) {
+    ui.notifications.warn(`${actor.name} can't fire its main gun and its arm weapons in the same turn.`);
+    return;
+  }
 
   const rolls = [];
   const shots = [];
@@ -2386,7 +2397,7 @@ function munitionMods(weapon, fmode, result, targetActor) {
  * Inferno SRMs hit (MegaMek deliverInfernoMissiles): the cluster roll gives the
  * missiles (all of them against conventional infantry or an automatic hit), a
  * battle armor unit's troopers all firing theirs; no damage — heat to a 'Mech or fighter, critical rolls at −2 on a vehicle,
- * 1 damage per 3 missiles to battle armor, 3 troopers per missile, 2 damage per
+ * 1 damage per 3 missiles to battle armor, a location of a ProtoMech per 3 missiles, 3 troopers per missile, 2 damage per
  * missile to a building.
  */
 async function infernoHit(actor, weapon, target, result, rolls, notes) {
@@ -2446,6 +2457,12 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
     notes.push(`Infernos: ${missiles} critical roll${missiles === 1 ? '' : 's'} at −2 against ${targetName}.`);
     const frag = await resolveDamageAgainst(targetActor, result.direction, Array(missiles).fill(0), rolls, targetName, { noIntercept: true, specialCrit: { mod: -2, always: true, label: 'Inferno' } });
     return { ...base, ...frag, total: 0 };
+  }
+  if (tt === 'protomech') {
+    const burn = Math.floor(missiles / 3);
+    notes.push(`Infernos: ${missiles} missile${missiles === 1 ? '' : 's'} — ${burn} location${burn === 1 ? '' : 's'} burned away (1 per 3 missiles).`);
+    if (!burn) return base;
+    return { ...base, ...await resolveProtoDamage(targetActor, [], rolls, { burn }), total: 0 };
   }
   if (tt === 'battle_armor') {
     const pts = Math.floor(missiles / 3);

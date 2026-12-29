@@ -298,4 +298,25 @@ await section('Weapons against infantry', async () => {
   eq(I.burstDice({ name: 'Machine Gun', burst: '3d6' }, ba), '3d6', "the weapon's own setting wins");
 });
 
+await section('ProtoMechs', async () => {
+  inCombat();
+  const st = { head: L(2), torso: L(7), ra: L(2), la: L(2), legs: L(4), mainGun: L(1) };
+  const proto = (weapons) => unit('protomech', { tonnage: 7, armor: { head: L(3), torso: L(8), ra: L(3), la: L(3), legs: L(6), mainGun: L(3) }, structure: structuredClone(st), weapons }, { name: 'Roc' });
+  const laser = { ...LASER, id: 'g', location: 'Main Gun' };
+  const p = proto([laser, { ...LASER, id: 't', location: 'Torso' }]), target = mech();
+  const r = await fire(p, target, { form: { w_t: { checked: true } }, rolls: [12, 7, 2] }); // main gun hits the center torso; the torso laser (out of arc, ticked anyway) misses
+  eq([r.card?.lines?.length, target.system.armor.ct.value, p.flags['mech-foundry']?.fired?.list?.length], [2, 25, 2], 'one fires at a \'Mech');
+  const both = proto([laser, { ...LASER, id: 'r', location: 'Right Arm' }]);
+  eq((await fire(both, mech())).card, null, 'not its main gun together with an arm weapon');
+  const foe = proto([]);
+  const back = await fire(mech({ weapons: [LASER] }), foe, { rolls: [12, 7] });
+  eq([foe.system.armor.torso.value, back.shots[0]?.hitResult?.proto], [3, true], 'and is hit in its own locations');
+  await undoCard({ ...back.message, id: 'proto', update: async () => {} });
+  eq(foe.system.armor.torso.value, 8, 'which Undo takes back');
+  const inferno = proto([]);
+  const srm = { id: 's', name: 'SRM 6', location: 'RA', damage: 2, clusterSize: 6, heat: 4, ammoType: 'SRM 6', ammo: 0, infernoAmmo: 5, ...RANGES };
+  const burnt = await fire(mech({ weapons: [srm] }), inferno, { form: { m_s: { value: 'inferno' } }, rolls: [12, 7, 5, 12] }); // hits; 4 of 6 missiles: one location, the legs
+  eq([burnt.shots[0]?.hitResult?.clusterInfo?.missiles, inferno.system.structure.legs.value], [4, 0], 'infernos burn away a location per 3 missiles');
+});
+
 done('weapons fire');

@@ -121,11 +121,11 @@ export function fragAlerts(frag, unitName = frag?.targetName || '') {
   }
   for (const l of frag.explosionLines || []) out.push(alert(/EXPLOSION/.test(l) ? 'AMMO' : 'DAMAGE', l, true));
   for (const m of frag.motives || []) if (!/no effect/i.test(m.text)) out.push(alert('MOTIVE', m.text));
-  if (frag.vehicle || frag.aero) {
+  if (frag.vehicle || frag.aero || frag.proto) {
     for (const c of frag.critResults || []) {
       const text = frag.aero ? c.system : c.effect;
       if (!text || /no critical/i.test(text)) continue;
-      out.push(alert('CRIT', `${c.facingLabel}: ${text}${c.note ? ` (${c.note})` : ''}`, /destroy|killed|explo/i.test(text)));
+      out.push(alert('CRIT', `${frag.proto ? '' : `${c.facingLabel}: `}${text}${c.note ? ` (${c.note})` : ''}`, /destroy|killed|explo/i.test(text)));
     }
   }
   for (const w of frag.warriorLines || []) out.push(alert('PILOT', w, true));

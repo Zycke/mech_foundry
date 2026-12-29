@@ -15,7 +15,7 @@ game.user.targets = new Set();
 game.combat = { id: 'c', started: true, round: 2, combatants: [] };
 
 const sheets = {};
-for (const f of ['mech', 'ground-vehicle', 'aerospace-fighter', 'battle-armor', 'infantry']) Object.assign(sheets, await import(`../module/sheets/${f}-sheet.mjs`));
+for (const f of ['mech', 'ground-vehicle', 'aerospace-fighter', 'battle-armor', 'infantry', 'protomech']) Object.assign(sheets, await import(`../module/sheets/${f}-sheet.mjs`));
 const T = await import('../module/helpers/tw-combat.mjs');
 const R = await import('../module/helpers/tw-repair.mjs');
 const { mechEffectiveMP, vehicleEffectiveCruise } = await import('../module/helpers/tw-movement.mjs');

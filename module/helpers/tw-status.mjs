@@ -14,10 +14,11 @@ import { pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR } from "./tw-psr.mjs";
 import { crewStunnedNow } from "./tw-combat.mjs";
 import { liveTroopers } from "./tw-infantry.mjs";
+import { isProto, protoDestroyed } from "./tw-proto.mjs";
 import { buildingAround } from "./tw-buildings.mjs";
 import { TERRAIN_BEHAVIOR } from "./tw-terrain.mjs";
 
-const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
+const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
 /** Status effects added to CONFIG.statusEffects. */
 export const UNIT_STATUSES = [
@@ -32,7 +33,7 @@ export const UNIT_STATUSES = [
 ];
 
 /** Units that can be inside a building (ground units; aerospace units can't). */
-const BUILDING_UNITS = new Set(['mech', 'ground_vehicle', 'battle_armor', 'infantry']);
+const BUILDING_UNITS = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
 
 const n = (v) => Number(v) || 0;
 const gone = (loc) => !!loc && n(loc.max) > 0 && n(loc.value) <= 0;
@@ -40,7 +41,7 @@ const gone = (loc) => !!loc && n(loc.max) > 0 && n(loc.value) <= 0;
 /**
  * Is the unit destroyed (TW "Destroying a Unit")? 'Mech: head or center torso
  * destroyed, three engine hits, cockpit destroyed, or its (sheet-only) warrior
- * killed. Vehicle: internal structure gone. Aerospace: Structural Integrity 0.
+ * killed. ProtoMech: see protoDestroyed. Vehicle: internal structure gone. Aerospace: Structural Integrity 0.
  * Battle armor / conventional infantry: every trooper gone.
  */
 export function unitDestroyed(actor) {
@@ -52,6 +53,7 @@ export function unitDestroyed(actor) {
     if ((sys.critSlots?.head || []).some(x => x?.type === 'cockpit' && x.hit)) return true;
     return !sys.pilot?.actorId && n(sys.pilot?.hits) >= 6;
   }
+  if (isProto(actor)) return protoDestroyed(sys);
   if (actor?.type === 'ground_vehicle') return gone(sys.structure) || !!sys.conditions?.crewKilled;
   if (actor?.type === 'aerospace_fighter' || actor?.type === 'small_craft') return gone(sys.structuralIntegrity);
   if (actor?.type === 'battle_armor' || actor?.type === 'infantry') return liveTroopers(actor) <= 0;
@@ -64,7 +66,7 @@ export function desiredStatuses(actor) {
   return {
     mfProne: actor.type === 'mech' && !!c.prone,
     mfShutdown: !!c.shutdown,
-    mfPilotOut: ['mech', 'aerospace_fighter', 'small_craft'].includes(actor.type) && pilotUnconscious(actor),
+    mfPilotOut: ['mech', 'protomech', 'aerospace_fighter', 'small_craft'].includes(actor.type) && pilotUnconscious(actor),
     mfImmobile: actor.type === 'ground_vehicle' && !!c.immobile,
     mfOutOfControl: !!c.outOfControl,
     mfPSR: !!pendingPSR(actor),

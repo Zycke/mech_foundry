@@ -301,6 +301,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       pooled per weapon), per-location vehicle structure, re-importing over an existing actor, a
       compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
+- [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
+- [ ] ProtoMechs: frenzy attack, points of five, magnetic clamps, glider altitude; an armor-piercing
+      critical check from AP ammunition.
+- [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.
+      Journals and tables were styled without Foundry's own stylesheet: check them in the app.
 
 ---
 

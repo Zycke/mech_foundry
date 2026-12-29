@@ -22,6 +22,7 @@ import { MechFoundryNavalShipSheet } from "./sheets/naval-ship-sheet.mjs";
 import { MechFoundryMechSheet } from "./sheets/mech-sheet.mjs";
 import { MechFoundryGroundVehicleSheet } from "./sheets/ground-vehicle-sheet.mjs";
 import { MechFoundryAerospaceFighterSheet } from "./sheets/aerospace-fighter-sheet.mjs";
+import { MechFoundryProtoMechSheet } from "./sheets/protomech-sheet.mjs";
 import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
@@ -187,6 +188,11 @@ Hooks.once('init', function() {
     types: ["aerospace_fighter", "small_craft"],
     makeDefault: true,
     label: "MECHFOUNDRY.SheetAerospaceFighter"
+  });
+  ActorsCollection.registerSheet("mech-foundry", MechFoundryProtoMechSheet, {
+    types: ["protomech"],
+    makeDefault: true,
+    label: "MECHFOUNDRY.SheetProtoMech"
   });
   ActorsCollection.registerSheet("mech-foundry", MechFoundryBattleArmorSheet, {
     types: ["battle_armor"],
@@ -784,7 +790,7 @@ Hooks.on('updateActor', async (actor, changes, options, userId) => {
 
 /** Data a unit's status is made of (see unitDestroyed): a change to it shows on open company and ship sheets. */
 const UNIT_STATUS_FIELDS = ['armor', 'structure', 'structuralIntegrity', 'systemHits', 'critSlots', 'pilot', 'conditions', 'crits', 'crew', 'troopers'];
-const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry'];
+const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry'];
 
 /**
  * Keep open company and ship sheets current with the units, ships and

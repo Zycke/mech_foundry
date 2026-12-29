@@ -9,6 +9,7 @@
       "ground_vehicle",
       "aerospace_fighter",
       "small_craft",
+      "protomech",
       "battle_armor",
       "infantry",
       "installation"
@@ -754,6 +755,103 @@
       "weapons": [],
       "omni": false,
       "hasCASE": false
+    },
+    "protomech": {
+      "biography": "",
+      "tonnage": 5,
+      "techBase": "Clan",
+      "era": "",
+      "chassis": "biped",
+      "movement": {
+        "walk": 0,
+        "jump": 0
+      },
+      "armor": {
+        "head": {
+          "value": 0,
+          "max": 0
+        },
+        "torso": {
+          "value": 0,
+          "max": 0
+        },
+        "ra": {
+          "value": 0,
+          "max": 0
+        },
+        "la": {
+          "value": 0,
+          "max": 0
+        },
+        "legs": {
+          "value": 0,
+          "max": 0
+        },
+        "mainGun": {
+          "value": 0,
+          "max": 0
+        }
+      },
+      "structure": {
+        "head": {
+          "value": 0,
+          "max": 0
+        },
+        "torso": {
+          "value": 0,
+          "max": 0
+        },
+        "ra": {
+          "value": 0,
+          "max": 0
+        },
+        "la": {
+          "value": 0,
+          "max": 0
+        },
+        "legs": {
+          "value": 0,
+          "max": 0
+        },
+        "mainGun": {
+          "value": 0,
+          "max": 0
+        }
+      },
+      "crits": {
+        "head": 0,
+        "torso": 0,
+        "ra": 0,
+        "la": 0,
+        "legs": 0
+      },
+      "pilotDamage": {
+        "head": 0,
+        "torso": 0,
+        "ra": 0,
+        "la": 0,
+        "legs": 0
+      },
+      "wingHits": 0,
+      "pilot": {
+        "name": "",
+        "gunnery": 4,
+        "piloting": 5,
+        "hits": 0,
+        "actorId": "",
+        "unconscious": false,
+        "unconsciousKey": ""
+      },
+      "gear": {
+        "ecm": "",
+        "probe": "",
+        "booster": false,
+        "magneticClamp": false,
+        "destroyed": {}
+      },
+      "weapons": [],
+      "cost": 0,
+      "bv": 0
     },
     "battle_armor": {
       "biography": "",

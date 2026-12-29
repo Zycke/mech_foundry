@@ -34,7 +34,7 @@ export async function importMegaMekDialog() {
     content: `
       <div class="tw-attack-dialog mf-import-dialog">
         <p>Choose MegaMek unit files — <strong>.mtf</strong> for 'Mechs, <strong>.blk</strong> for combat vehicles and VTOLs,
-        aerospace fighters, small craft, DropShips, JumpShips, WarShips, space stations, battle armor and conventional infantry — or paste one file's contents.</p>
+        aerospace fighters, small craft, DropShips, JumpShips, WarShips, space stations, ProtoMechs, battle armor and conventional infantry — or paste one file's contents.</p>
         <div class="form-group"><label>Files</label><input type="file" name="files" multiple accept=".mtf,.blk" /></div>
         <div class="form-group stacked"><label>…or paste a file</label><textarea name="text" rows="6"></textarea></div>
         <div class="form-group"><label>Folder</label><select name="folder"><option value="">— none —</option>${folders}</select></div>

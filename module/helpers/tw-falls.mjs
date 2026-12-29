@@ -235,7 +235,7 @@ export async function endPhaseRecovery(combat) {
   const seen = new Set();
   for (const c of combat?.combatants ?? []) {
     const a = c.actor;
-    if (!a || seen.has(a.uuid) || !['mech', 'aerospace_fighter', 'small_craft'].includes(a.type)) continue;
+    if (!a || seen.has(a.uuid) || !['mech', 'protomech', 'aerospace_fighter', 'small_craft'].includes(a.type)) continue;
     seen.add(a.uuid);
     await wakeRoll(a, { auto: true });
   }

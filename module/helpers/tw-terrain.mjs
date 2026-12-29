@@ -333,10 +333,11 @@ export function terrainRowBlock(map, actor, weapon) {
 /*  Movement: terrain costs along a path        */
 /* -------------------------------------------- */
 
-/** How a unit moves over terrain: mech, tracked, wheeled, hover, vtol, wige, naval, hydrofoil, submarine, infantry, umu, aero. */
+/** How a unit moves over terrain: mech, proto, tracked, wheeled, hover, vtol, wige, naval, hydrofoil, submarine, infantry, umu, aero. */
 export function motiveOf(actor) {
   const t = actor?.type;
   if (t === "mech") return "mech";
+  if (t === "protomech") return actor.system?.chassis === "glider" ? "wige" : "proto";
   if (t === "ground_vehicle") return actor.system?.movementType || "tracked";
   if (t === "infantry" || t === "battle_armor") return num(actor.system?.movement?.umu) > 0 ? "umu" : "infantry";
   return "aero";
@@ -375,13 +376,14 @@ export function hexCost(motive, hex, { mechanized = false } = {}) {
     add("rubble", 1);
     if (motive === "wheeled") ban("wheeled vehicles can't enter rubble");
   }
-  if (hex.swamp && motive !== "hover") add("swamp", motive === "mech" ? 1 : 2);
-  // Entering a building: 'Mechs and vehicles pay by its class (light 1 … hardened 4); infantry don't (mechanized 1).
-  if (hex.building && !["infantry", "umu"].includes(motive)) add(`${hex.buildingRec?.buildingClass ?? "medium"} building`, BUILDING_MP[hex.buildingRec?.buildingClass] ?? 2);
+  if (hex.swamp && motive !== "hover") add("swamp", ["mech", "proto"].includes(motive) ? 1 : 2);
+  // Entering a building: 'Mechs and vehicles pay by its class (light 1 … hardened 4); ProtoMechs pay 1, infantry nothing (mechanized 1).
+  if (hex.building && motive === "proto") add("building", 1);
+  else if (hex.building && !["infantry", "umu"].includes(motive)) add(`${hex.buildingRec?.buildingClass ?? "medium"} building`, BUILDING_MP[hex.buildingRec?.buildingClass] ?? 2);
   else if (hex.building && mechanized) add("building (mechanized)", 1);
   if (hex.ice && motive !== "hover") add("ice", 1);
   if (water) {
-    if (motive === "mech") add(`depth ${hex.depth} water`, hex.depth >= 2 ? 3 : 1);
+    if (["mech", "proto"].includes(motive)) add(`depth ${hex.depth} water`, hex.depth >= 2 ? 3 : 1);
     else if (motive === "tracked" || motive === "wheeled") ban(`${motive} vehicles can't enter water`);
     else if (motive === "infantry") ban("infantry can't enter water (without UMU)");
   }
@@ -446,7 +448,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
     const hex = k === H1 ? end : hexAt(pointAlong(points, k * pxPerHex - before), regions);
     if (k > H0) out.open = { parts: {}, psr: [] };
     // Passing a building wall: entering one, leaving one ('Mechs and vehicles; MegaMek passBuildingWall).
-    if (!jumped && !AIRBORNE.has(motive) && !["infantry", "umu"].includes(motive) && !NAVAL.has(motive)) {
+    if (!jumped && !AIRBORNE.has(motive) && !["infantry", "umu", "proto"].includes(motive) && !NAVAL.has(motive)) {
       // (plain data: this rides in the token update's options)
       const w = (rec, entering) => out.walls.push({ uuid: rec.behavior?.uuid ?? "", name: rec.region?.name ?? "building", entering, distance: k - 1 });
       if (hex.buildingRec && hex.buildingRec.behavior !== prev.buildingRec?.behavior) w(hex.buildingRec, true);
@@ -467,11 +469,11 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
     ban(c.prohibited);
     const delta = Math.abs(hex.level - prev.level);
     if (delta && !NAVAL.has(motive)) {
-      const per = mech ? 1 : 2, max = mech ? 2 : 1;
+      const per = mech || motive === "proto" ? 1 : 2, max = mech ? 2 : 1;
       out.levels += delta * per;
       out.mp += delta * per;
       out.parts["level changes"] = (out.parts["level changes"] ?? 0) + delta * per;
-      if (delta > max) ban(`${mech ? "'Mechs" : "vehicles and infantry"} can't climb or drop more than ${max} level${max === 1 ? "" : "s"} in one hex (${delta} here)`);
+      if (delta > max) ban(`${mech ? "'Mechs" : "vehicles, ProtoMechs and infantry"} can't climb or drop more than ${max} level${max === 1 ? "" : "s"} in one hex (${delta} here)`);
     }
     const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); } };
     if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: "Entered rubble", mod: 0 });

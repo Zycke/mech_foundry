@@ -12,6 +12,7 @@
 import {
   actorSkillRating, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS, BATTLESUIT_ANTIMECH_SKILLS, BATTLESUIT_GUNNERY_SKILLS,
   INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN, MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS, MECH_SKILL_BASE_TN,
+  PROTO_GUNNERY_SKILLS, PROTO_PILOTING_SKILLS,
   VEHICLE_DRIVING_SKILLS, VEHICLE_GUNNERY_SKILLS
 } from "./atow-conversion.mjs";
 
@@ -33,13 +34,13 @@ function skillSpec(actor, kind) {
   const t = actor?.type;
   if (kind === 'gunnery') {
     if (t === 'infantry') return { names: INFANTRY_GUNNERY_SKILLS, base: INFANTRY_SKILL_BASE_TN, field: 'gunnery', label: 'Gunnery' };
-    const names = t === 'mech' ? MECH_GUNNERY_SKILLS : t === 'ground_vehicle' ? VEHICLE_GUNNERY_SKILLS
+    const names = t === 'mech' ? MECH_GUNNERY_SKILLS : t === 'protomech' ? PROTO_GUNNERY_SKILLS : t === 'ground_vehicle' ? VEHICLE_GUNNERY_SKILLS
       : t === 'battle_armor' ? BATTLESUIT_GUNNERY_SKILLS : AERO_GUNNERY_SKILLS;
     return { names, base: MECH_SKILL_BASE_TN, field: 'gunnery', label: 'Gunnery' };
   }
   if (kind === 'antiMech') return { names: t === 'battle_armor' ? BATTLESUIT_ANTIMECH_SKILLS : [], base: MECH_SKILL_BASE_TN, field: 'antiMech', label: "Anti-'Mech", fallback: 5 };
   if (t === 'ground_vehicle') return { names: VEHICLE_DRIVING_SKILLS, base: MECH_SKILL_BASE_TN, field: 'driving', label: 'Driving' };
-  return { names: t === 'mech' ? MECH_PILOTING_SKILLS : AERO_PILOTING_SKILLS, base: MECH_SKILL_BASE_TN, field: 'piloting', label: 'Piloting' };
+  return { names: t === 'mech' ? MECH_PILOTING_SKILLS : t === 'protomech' ? PROTO_PILOTING_SKILLS : AERO_PILOTING_SKILLS, base: MECH_SKILL_BASE_TN, field: 'piloting', label: 'Piloting' };
 }
 
 /**

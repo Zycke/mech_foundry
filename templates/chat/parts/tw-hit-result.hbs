@@ -52,6 +52,19 @@
     {{#if hr.psrReasons.length}}<div class="tw-hl-event tw-psr-line"><i class="fas fa-plane"></i> Control Roll required: {{#each hr.psrReasons}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</div>{{/if}}
     {{#if hr.destroyed}}<div class="tw-hl-destroyed">UNIT DESTROYED</div>{{/if}}
     {{#unless hr.applied}}<div class="tw-atk-dmg"><em>Couldn't apply automatically (no permission and no GM available) — apply the above to {{hr.targetName}} manually.</em></div>{{/unless}}
+  {{else if hr.proto}}
+    {{#each hr.groups}}
+    <div class="tw-hit-loc">
+      <span class="tw-hl-dice">{{#each this.dice}}<span class="tw-die">{{this}}</span>{{/each}}</span>
+      <span class="tw-hl-loc">{{this.facingLabel}}</span>
+      <span class="tw-hl-dmg">{{this.damage}}</span>
+      {{#if this.structureHit}}<span class="tw-hl-crit">STRUCTURE</span>{{/if}}
+    </div>
+    {{/each}}
+    {{#each hr.critResults}}<div class="tw-hl-event tw-crit-line">▸ Crit check {{this.facingLabel}} ({{this.roll}}): <strong>{{this.effect}}</strong></div>{{/each}}
+    {{#each hr.warriorLines}}<div class="tw-hl-event tw-crit-line">▸ {{this}}</div>{{/each}}
+    {{#if hr.destroyed}}<div class="tw-hl-destroyed">PROTOMECH DESTROYED</div>{{/if}}
+    {{#unless hr.applied}}<div class="tw-atk-dmg"><em>Couldn't apply automatically (no permission and no GM available) — apply the above to {{hr.targetName}} manually.</em></div>{{/unless}}
   {{else if hr.vehicle}}
     {{#each hr.groups}}
     <div class="tw-hit-loc">

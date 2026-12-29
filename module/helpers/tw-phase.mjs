@@ -17,13 +17,14 @@ import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
+import { isProto, protoEffectiveMP } from "./tw-proto.mjs";
 import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation, waterPSR } from "./tw-terrain.mjs";
 
 const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Unit types that follow the Total Warfare turn phases. */
-export const PHASED_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
+export const PHASED_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
 /**
  * What a unit may move this turn, in hexes:
@@ -42,6 +43,8 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
     const gear = unitGear(actor);
     run = boostedRun(walk, gear.masc.working && boostArmed(actor, 'masc'), gear.supercharger.working && boostArmed(actor, 'supercharger')) ?? Math.ceil(walk * 1.5);
     walkLabel = 'Cruising'; runLabel = 'Flanking';
+  } else if (isProto(actor)) {
+    ({ walk, run, jump } = protoEffectiveMP(actor));
   } else if (actor?.type === 'infantry' || actor?.type === 'battle_armor') {
     walk = run = Math.max(num(mv.ground), num(mv.vtol), num(mv.umu));
     jump = num(mv.jump);
@@ -94,7 +97,7 @@ export function moveBlockReason(doc, user = game.user) {
   if (!PHASED_TYPES.has(actor?.type) || !inCombat(doc)) return null;
   const phase = game.combat.phaseName;
   if (phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
-  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it${actor.type === 'mech' ? ', or twist its torso with Shift+Q / Shift+E' : ''}.`;
+  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it${['mech', 'protomech'].includes(actor.type) ? ', or twist its torso with Shift+Q / Shift+E' : ''}.`;
 }
 
 /* ------------------------------------------------------------------ */

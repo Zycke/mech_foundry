@@ -22,12 +22,13 @@ import { facingRotation, hexsideTurns, pathFacing, tokenFacing, turnsCostMP } fr
 import { pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
+import { isProto, protoAttackMods, protoEffectiveMP } from "./tw-proto.mjs";
 import { boostArmed, boostedRun, tsmActive, unitGear } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 
 /** Actor types whose movement is tracked (ground units). */
-const TRACKED_TYPES = new Set(['mech', 'ground_vehicle', 'battle_armor', 'infantry']);
+const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
 
 export const MOVE_MODES = [
   { key: 'stationary', label: 'Stationary', vlabel: 'Stationary', mod: 0 },
@@ -101,6 +102,7 @@ function walkMP(actor) {
   const mv = actor?.system?.movement || {};
   if (actor?.type === 'ground_vehicle') return vehicleEffectiveCruise(actor);
   if (actor?.type === 'mech') return mechEffectiveMP(actor).walk;
+  if (isProto(actor)) return protoEffectiveMP(actor).walk;
   if (isInfantry(actor)) return num(mv.ground);
   return num(mv.walk);
 }
@@ -495,7 +497,7 @@ async function terrainAftermath(actor, t, { backward = false } = {}) {
 }
 
 /** Unit types whose tokens face (and auto-face) on the map. */
-const FACING_TYPES = new Set(['mech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
+const FACING_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
 
 /** World setting: turn unit tokens to face their direction of travel. */
 function autoFacing() {
@@ -591,7 +593,7 @@ export function isImmobile(actor) {
   if (!actor) return false;
   const c = actor.system?.conditions || {};
   if (c.shutdown || c.immobile) return true;
-  if (['mech', 'ground_vehicle'].includes(actor.type) && pilotUnconscious(actor)) return true;
+  if (['mech', 'protomech', 'ground_vehicle'].includes(actor.type) && pilotUnconscious(actor)) return true;
   return false;
 }
 
@@ -635,6 +637,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
       else if (a.upperArm + a.lowerArm) add('actuators', 'Arm actuators', a.upperArm + a.lowerArm, `weapon in ${arm.toUpperCase()}`);
     }
   }
+  if (isProto(attacker)) for (const m of protoAttackMods(attacker, weapon)) add(m.key, m.label, m.value, '');
   if (attacker?.type === 'ground_vehicle') {
     const crits = attacker.system?.crits || {};
     if (num(crits.sensorHits) > 0) add('sensors', 'Sensor hits', num(crits.sensorHits), 'vehicle crits');

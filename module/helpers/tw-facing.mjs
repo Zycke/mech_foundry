@@ -56,7 +56,7 @@ export function hexsideTurns(from, to) {
 
 /** Do facing changes cost this unit MP? ('Mechs and ground vehicles; not when jumping.) */
 export function turnsCostMP(actor, mode = '') {
-  return ['mech', 'ground_vehicle'].includes(actor?.type) && mode !== 'jumped';
+  return ['mech', 'protomech', 'ground_vehicle'].includes(actor?.type) && mode !== 'jumped';
 }
 
 /**
@@ -96,12 +96,14 @@ const ARC_TEST = {
   leftWing: (fa) => fa > 300 || fa <= 0,
   rightWing: (fa) => fa >= 0 && fa < 60,
   // A push: only the hex directly ahead of the feet (±30° gridless).
-  ahead: (fa) => fa >= 330 || fa <= 30
+  ahead: (fa) => fa >= 330 || fa <= 30,
+  // A ProtoMech's main gun: everything but the rear.
+  mainGun: (fa) => fa >= 240 || fa <= 120
 };
 const ARC_LABEL = {
   all: 'all round', forward: 'forward arc', leftArm: 'left-arm arc', rightArm: 'right-arm arc', rear: 'rear arc',
   leftSide: 'left-side arc', rightSide: 'right-side arc', nose: 'nose arc', leftWing: 'left-wing arc', rightWing: 'right-wing arc',
-  ahead: 'hex directly ahead of its feet'
+  ahead: 'hex directly ahead of its feet', mainGun: 'main-gun arc'
 };
 
 /** Is an angle (relativeAngle) inside a firing arc? */
@@ -123,6 +125,12 @@ export function weaponArc(actor, weapon) {
     if (rear) return { arc: 'rear', twists: true };
     if (/^(la|left arm)\b/.test(loc)) return { arc: 'leftArm', twists: true };
     if (/^(ra|right arm)\b/.test(loc)) return { arc: 'rightArm', twists: true };
+    return { arc: 'forward', twists: true };
+  }
+  if (t === 'protomech') {
+    if (/^(la|left arm)$/.test(loc)) return { arc: 'leftArm', twists: true };
+    if (/^(ra|right arm)$/.test(loc)) return { arc: 'rightArm', twists: true };
+    if (/^(mg|main gun)$/.test(loc)) return { arc: 'mainGun', twists: true };
     return { arc: 'forward', twists: true };
   }
   if (t === 'ground_vehicle') {
@@ -187,10 +195,10 @@ export function attackSideFromAngle(fa, mech = true) {
 
 /**
  * Attack direction against a target: which side of it the attacker is on,
- * from the target's facing. Infantry have no sides (front).
+ * from the target's facing. Infantry and ProtoMechs have no sides (front).
  */
 export function attackSide(targetActor, targetFacing, targetPos, attackerPos) {
-  if (!targetActor || ['infantry', 'battle_armor'].includes(targetActor.type)) return 'front';
+  if (!targetActor || ['infantry', 'battle_armor', 'protomech'].includes(targetActor.type)) return 'front';
   const fa = relativeAngle(targetPos, targetFacing, attackerPos);
   return attackSideFromAngle(fa, targetActor.type === 'mech');
 }
@@ -198,7 +206,7 @@ export function attackSide(targetActor, targetFacing, targetPos, attackerPos) {
 /** Arc sectors to draw for a unit: [{ from, to, kind }] in degrees relative to facing (clockwise). */
 export function arcSectors(actor) {
   switch (actor?.type) {
-    case 'mech': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
+    case 'mech': case 'protomech': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
     case 'ground_vehicle': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
     case 'aerospace_fighter': case 'small_craft': return [{ from: 300, to: 420, kind: 'forward' }, { from: 120, to: 240, kind: 'rear' }];
     default: return [];

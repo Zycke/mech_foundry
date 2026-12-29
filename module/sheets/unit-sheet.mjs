@@ -15,6 +15,7 @@ import {
   antiMechAttack, attachedSummary, dismountCarrier, dropProneShakeOff, jumpShakeOff, mountCarrier, releaseSwarm, removeSwarmers,
   riderBuildingCheck, swarmAttack, takeOffShakeOff, vehicleShakeOff
 } from "../helpers/tw-antimech.mjs";
+import { actorSkillRating, applyCrewDamage, CREW_DAMAGE } from "../helpers/atow-conversion.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -23,8 +24,11 @@ const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
 /** Weight classes offered on unit sheets (free-form fallback allowed). */
 const WEIGHT_CLASSES = ['Light', 'Medium', 'Heavy', 'Assault'];
 
+/** Pilot hit ladder length (0 undamaged … 6 dead). */
+const PILOT_HIT_MAX = 6;
+
 /** Partials every unit sheet's template uses (Foundry loads a part's `templates` before rendering it). */
-const PARTIALS = ['unit-gear', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
+const PARTIALS = ['unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
   .map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /**
@@ -94,7 +98,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     context.animStatus = { sequencer: sequencerActive(), aa: automatedAnimationsActive() };
     // This turn's movement (ground units, during combat): hexes accumulate from
     // token moves; the mode is inferred unless picked here (jumping must be picked).
-    if (currentTurnKey() && ['mech', 'ground_vehicle', 'battle_armor', 'infantry'].includes(this.actor.type)) {
+    if (currentTurnKey() && ['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry'].includes(this.actor.type)) {
       const mv = movedThisTurn(this.actor);
       const vehicle = this.actor.type === 'ground_vehicle';
       const label = (m) => vehicle ? m.vlabel : m.label;
@@ -102,7 +106,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
         hexes: mv.hexes,
         meters: Math.round(mv.meters),
         mpNote: mv.mp > mv.hexes ? mpBreakdown(mv) : '',
-        twist: this.actor.type === 'mech' ? (() => { const dir = torsoTwist(this.actor, currentTurnKey()); return { dir, left: dir < 0, right: dir > 0, text: twistText(this.actor) || 'straight' }; })() : null,
+        twist: ['mech', 'protomech'].includes(this.actor.type) ? (() => { const dir = torsoTwist(this.actor, currentTurnKey()); return { dir, left: dir < 0, right: dir > 0, text: twistText(this.actor) || 'straight' }; })() : null,
         modes: [
           { key: 'auto', label: `Auto (${label(MOVE_MODES.find(m => m.key === mv.mode))})`, selected: !mv.modeSet },
           ...MOVE_MODES.map(m => ({ key: m.key, label: `${label(m)} (+${m.mod})`, selected: mv.modeSet && mv.mode === m.key }))
@@ -114,6 +118,58 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     // Infantry swarming or riding this unit.
     if (['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft'].includes(this.actor.type)) context.attachedInfantry = attachedSummary(this.actor);
     return context;
+  }
+
+  /**
+   * The warrior block of a unit with a `pilot` record (parts/pilot-block.hbs):
+   * { pilot, pilotLinked }. A linked character's skills give Gunnery and
+   * Piloting (TW rating = Base TN − skill level; A Time of War pp. 42-43), and
+   * its own condition says whether it's conscious.
+   */
+  _pilotContext(gunnerySkills, pilotingSkills) {
+    const rec = this.actor.system.pilot || {};
+    const linked = rec.actorId ? game.actors.get(rec.actorId) : null;
+    const hits = Math.max(0, Math.min(PILOT_HIT_MAX, Number(rec.hits) || 0));
+    const pilot = {
+      name: rec.name ?? '', gunnery: rec.gunnery ?? 4, piloting: rec.piloting ?? 5, hits,
+      pips: Array.from({ length: PILOT_HIT_MAX }, (_, i) => i < hits),
+      gunneryDerived: false, pilotingDerived: false,
+      unconscious: linked ? !!linked.system?.unconscious : !!rec.unconscious, dead: hits >= PILOT_HIT_MAX
+    };
+    for (const [key, skills] of linked ? [['gunnery', gunnerySkills], ['piloting', pilotingSkills]] : []) {
+      const r = actorSkillRating(linked, skills);
+      if (r) Object.assign(pilot, { [key]: r.rating, [`${key}Derived`]: true, [`${key}Source`]: `${linked.name}: ${r.skillName} Lvl ${r.level}` });
+    }
+    return { pilot, pilotLinked: linked ? { id: linked.id, uuid: linked.uuid, name: linked.name, img: linked.img } : null };
+  }
+
+  /**
+   * Click a consciousness pip: set pilot hits, or clear if already at that level.
+   * When hits increase and a character is linked, apply the AToW pilot-hit damage
+   * (1B/3 per hit, MechWarrior/Pilot/Crew Damage Table) to that character.
+   */
+  async _onPilotHitPip(event) {
+    event.preventDefault();
+    const lvl = parseInt(event.currentTarget.dataset.level);
+    const current = Number(this.actor.system.pilot?.hits) || 0;
+    const next = Math.max(0, current === lvl ? lvl - 1 : lvl);
+    await this.actor.update({ 'system.pilot.hits': next });
+    const delta = next - current;
+    if (delta > 0) await this._applyPilotHits(delta);
+  }
+
+  /** Apply `count` pilot-hit damage events to the linked character. */
+  async _applyPilotHits(count) {
+    const linked = game.actors.get(this.actor.system.pilot?.actorId);
+    if (!linked) return;
+    let applied = 0;
+    for (let i = 0; i < count; i++) {
+      if (!(await applyCrewDamage(linked, CREW_DAMAGE.pilotHit))) break;
+      applied++;
+    }
+    if (applied) {
+      ui.notifications.info(`${this.actor.name}: applied ${applied} pilot hit(s) to ${linked.name} (${CREW_DAMAGE.pilotHit.bd} damage each).`);
+    }
   }
 
   /** @override */
@@ -165,6 +221,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.weapon-more', this._onToggleWeaponMore.bind(this));
     if (!this.isEditable) return;
     html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
+    if (this.actor.system.pilot) html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
     html.on('click', '.repair-unit', this._onRepair.bind(this));
     html.on('click', '.pilot-link, .crew-link', this._onCrewLink.bind(this));
     html.on('click', '.pilot-unlink, .crew-unlink', this._onCrewUnlink.bind(this));

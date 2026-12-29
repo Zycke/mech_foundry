@@ -4835,18 +4835,33 @@
 .mech-foundry .weapon-modes th { font-family: var(--mf-font-head); }
 .mech-foundry .weapon-modes tr.active { background: rgba(210, 160, 60, 0.16); font-weight: 600; }
 
-/* ---- Item sheets: the same palette as the actor sheets ----
-   Shared tables and chips written for the old teal theme take their colors
-   from the variables redefined here. */
-.mech-foundry.item-sheet {
+/* ---- One palette on every sheet ----
+   Older rules (tables, buttons, chips) take their colors from the variables of
+   the first, teal theme; here those become the dark steel-and-amber ones.
+   Chat cards and dialogs keep the originals. */
+.mech-foundry.sheet {
   --mf-primary: var(--mf-panel-2);
   --mf-secondary: var(--mf-steel);
   --mf-accent: var(--mf-amber);
-  --mf-dark: var(--mf-ink-dim);
+  --mf-dark: var(--mf-panel-2);
   --mf-light: var(--mf-ink);
   --mf-border: var(--mf-line);
+  background-color: var(--mf-bg);
+  color: var(--mf-ink);
   color-scheme: dark;
 }
+/* … where such a color was used for text. */
+.mech-foundry.sheet :is(.movement-value, .score-display, .effects-category .section-title, .active-modifiers-summary h4, .subsection-title, .always-active) { color: var(--mf-amber); }
+.mech-foundry.sheet :is(.condition-track label, .movement-item label, .effect-controls a, .add-wound, .heal-wound, .weapon-reload, .ammo-load-into-weapon, .armor-toggle,
+  .ammo-type, .ammo-type-cell, .loaded-indicator, .stance-toggle.active, .wound-severeStrain .wound-type, .carry-status-toggle[data-status="carried"]) { color: #aab6bf; }
+.mech-foundry.sheet :is(.add-wound, .heal-wound, .weapon-reload, .ammo-load-into-weapon, .effect-controls a):hover { color: var(--mf-amber-2); }
+.mech-foundry.sheet table th { background: var(--mf-panel-2); color: var(--mf-ink-dim); }
+/* (:where keeps this below the tables that set their own lines) */
+.mech-foundry:where(.sheet) table td { border-bottom-color: var(--mf-line); }
+.mech-foundry.sheet :is(.inventory-empty, .no-equipped-items, .no-effects, .no-wounds, .no-ammo-warning) { color: var(--mf-ink-dim); }
+.mech-foundry.sheet a.item-create { background: var(--mf-panel-2); border: 1px solid var(--mf-steel); color: var(--mf-ink); }
+.mech-foundry.sheet a.item-create:hover { border-color: var(--mf-amber); color: var(--mf-amber-2); }
+
 .mech-foundry.item-sheet .item-sheet-content label { color: #aab6bf; }
 .mech-foundry.item-sheet .item-sheet-content input:disabled,
 .mech-foundry.item-sheet .item-sheet-content select:disabled { color: var(--mf-ink-dim); opacity: 0.8; }
@@ -5958,6 +5973,12 @@
 .mech-foundry.mech-sheet .skillpair .sk.derived .skv { color: var(--mf-ok); cursor: help; }
 
 /* ---- Vehicle / aero facing armor bars (horizontal) ---- */
+/* ProtoMech: one line per location — name, armor, structure, critical hits. */
+.mech-foundry.mech-sheet .protorow { display: grid; grid-template-columns: 130px 1fr 1fr 58px; gap: 12px; align-items: center; margin-bottom: 6px; }
+.mech-foundry.mech-sheet .protorow .pl { font-size: 0.78rem; color: var(--mf-ink); }
+.mech-foundry.mech-sheet .protorow .facingrow { margin-bottom: 0; }
+.mech-foundry.mech-sheet .protorow .pips { display: flex; gap: 3px; }
+.mech-foundry.mech-sheet .protorow.gone { opacity: 0.6; }
 .mech-foundry.mech-sheet .facingrow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .mech-foundry.mech-sheet .facingrow .fl { flex: 0 0 88px; font-size: 0.74rem; color: var(--mf-ink-dim); }
 .mech-foundry.mech-sheet .facingrow .fv { flex: 0 0 auto; display: inline-flex; align-items: baseline; font-family: var(--mf-font-mono); font-size: 0.76rem; }

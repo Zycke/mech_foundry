@@ -1,7 +1,7 @@
 /**
  * Record-sheet importer: reads MegaMek unit files — `.mtf` ('Mechs) and `.blk`
- * (combat vehicles and VTOLs, aerospace fighters, small craft, battle armor,
- * conventional infantry, and the ships in megamek-import-ships.mjs) — into this system's unit actor data.
+ * (combat vehicles and VTOLs, aerospace fighters, small craft, ProtoMechs, battle
+ * armor, conventional infantry, and the ships in megamek-import-ships.mjs) — into this system's unit actor data.
  *
  * Pure parsing (no Foundry document calls), so it runs under plain Node for
  * tests: `parseUnitFile(text, fileName)` → { type, name, system, warnings }.
@@ -15,7 +15,8 @@ import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpe
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { MUNITIONS, guidable } from "./tw-weapons.mjs";
-import { gearFromNames } from "./tw-gear.mjs";
+import { protoStructure } from "./tw-proto.mjs";
+import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 export const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
@@ -630,6 +631,47 @@ function parseBattleArmor(b, warnings) {
   };
 }
 
+const PROTO_SECTIONS = [['Head Equipment', 'Head'], ['Torso Equipment', 'Torso'], ['Right Arm Equipment', 'Right Arm'], ['Left Arm Equipment', 'Left Arm'],
+  ['Legs Equipment', 'Legs'], ['Main Gun Equipment', 'Main Gun'], ['Body Equipment', 'Body']];
+
+function parseProtoMech(b, warnings) {
+  const clan = blkClan(b);
+  const tons = num(first(b, 'tonnage'));
+  const motion = first(b, 'motion_type').toLowerCase();
+  const chassis = motion === 'quad' ? 'quad' : motion === 'wige' ? 'glider' : 'biped';
+  // Head, torso, right arm, left arm, legs and, with six values, the main gun.
+  const armorVals = (b.armor || []).flatMap(l => l.split(/\s+/)).map(num);
+  const armor = Object.fromEntries(['head', 'torso', 'ra', 'la', 'legs', 'mainGun'].map((k, i) => [k, { value: armorVals[i] ?? 0, max: armorVals[i] ?? 0 }]));
+  const structure = Object.fromEntries(Object.entries(protoStructure(tons, { quad: chassis === 'quad', mainGun: armorVals.length > 5 })).map(([k, n]) => [k, { value: n, max: n }]));
+  const weapons = [], catalogOf = new Map(), bins = [], other = [];
+  for (const [tag, location] of PROTO_SECTIONS) {
+    // Ammunition is counted in shots: "Clan Ammo SRM-2 (10)".
+    const lines = (b[tag] || []).map(l => l.replace(/:SIZE:[\d.]+/i, '').replace(/^\(R\)\s*/, ''));
+    const n = bins.length;
+    loadEquipment(lines.map(l => l.replace(/\s*\((\d+)\)$/, '')), location, { clan }, weapons, catalogOf, bins, other);
+    const counts = lines.filter(l => /ammo/i.test(l) && findAmmo(cleanEquipmentName(l.replace(/\s*\((\d+)\)$/, '')).name, { clan })).map(l => num(l.match(/\((\d+)\)$/)?.[1]) || null);
+    bins.slice(n).forEach((bin, i) => { if (counts[i]) bin.shots = counts[i]; });
+  }
+  assignAmmo(weapons, bins, catalogOf, warnings);
+  const has = (re) => other.some(n => re.test(n));
+  const gear = {
+    ecm: has(/ECM/i) ? ecmKind(other.find(n => /ECM/i.test(n))) : '', probe: has(/probe/i) ? probeKind(other.find(n => /probe/i.test(n))) : '',
+    booster: has(/myomer\s*booster/i), magneticClamp: has(/magnetic\s*clamp/i), destroyed: {}
+  };
+  const wing = has(/partial\s*wing/i);
+  const extras = other.filter(n => !/jump\s*jet|EI\s*Interface|ECM|probe|myomer\s*booster|magnetic\s*clamp|partial\s*wing/i.test(n));
+  if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
+  if (wing) warnings.push('Partial wing: +2 Jumping MP (standard atmosphere) included.');
+  return {
+    type: 'protomech', name: blkName(b), warnings,
+    system: {
+      tonnage: tons, techBase: clan ? 'Clan' : 'Inner Sphere', era: first(b, 'year'), chassis,
+      movement: { walk: num(first(b, 'cruiseMP')), jump: num(first(b, 'jumpingMP')) + (wing ? 2 : 0) },
+      armor, structure, gear, weapons, biography: blkBio(b)
+    }
+  };
+}
+
 /** Classify a platoon's weapon for the generic tables. */
 function platoonWeaponType(name) {
   const n = String(name || '').toLowerCase();
@@ -679,10 +721,12 @@ export function parseBlk(text) {
       return parseBattleArmor(b, warnings);
     case 'Infantry':
       return parseInfantry(b, warnings);
+    case 'ProtoMek': case 'ProtoMech':
+      return parseProtoMech(b, warnings);
     case 'Dropship': case 'Jumpship': case 'Warship': case 'SpaceStation':
       return parseShip(b, warnings);
     default:
-      throw new Error(`Unsupported unit type "${unitType || 'unknown'}" (ProtoMechs, gun emplacements, buildings and handheld weapons aren't supported).`);
+      throw new Error(`Unsupported unit type "${unitType || 'unknown'}" (gun emplacements, buildings and handheld weapons aren't supported).`);
   }
 }
 

@@ -44,7 +44,10 @@ export function repairOptions(actor) {
     return out;
   }
   add(Object.values(sys.armor ?? {}).some(down), 'armor', 'Armor');
-  if (actor?.type === 'ground_vehicle') {
+  if (actor?.type === 'protomech') {
+    add(Object.values(sys.structure ?? {}).some(down), 'structure', 'Internal structure');
+    add(Object.values(c).some(Boolean) || num(sys.wingHits) || gear, 'crits', 'Critical hits, wings and equipment');
+  } else if (actor?.type === 'ground_vehicle') {
     add(down(sys.structure), 'structure', 'Internal structure');
     add(num(c.motiveHits) || num(c.motiveHalvings) || num(c.motiveDriving) || c.motiveMinor || c.motiveModerate || c.motiveHeavy || cond.immobile, 'motive', 'Motive system (speed, driving modifier, immobile)');
     add(c.engineHit || num(c.sensorHits) || c.turretLocked || num(c.turretJams) || cond.turretJammed || STABILIZERS.some(k => c[k]) || gear, 'crits', 'Engine, sensors, turret, stabilizers and equipment');
@@ -102,7 +105,13 @@ export function repairUpdate(actor, keys, { heatSinks } = {}) {
   if (actor.type === 'mech') return update;
   if (has('armor')) update['system.armor'] = armorFull(sys.armor);
   if (has('weapons')) { const weapons = clone(sys.weapons ?? []); weapons.forEach(restoreWeapon); update['system.weapons'] = weapons; }
-  if (actor.type === 'ground_vehicle') {
+  if (actor.type === 'protomech') {
+    if (has('structure')) update['system.structure'] = armorFull(sys.structure);
+    if (has('crits')) {
+      for (const k of Object.keys(sys.crits ?? {})) Object.assign(update, { [`system.crits.${k}`]: 0, [`system.pilotDamage.${k}`]: 0 });
+      update['system.wingHits'] = 0;
+    }
+  } else if (actor.type === 'ground_vehicle') {
     if (has('structure')) update['system.structure.value'] = num(sys.structure?.max);
     if (has('motive')) {
       for (const k of ['motiveHits', 'motiveHalvings', 'motiveDriving']) update[`system.crits.${k}`] = 0;

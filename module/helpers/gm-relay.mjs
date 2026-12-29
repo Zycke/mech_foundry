@@ -40,6 +40,7 @@ const UPDATE_WHITELIST = {
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   small_craft: ['system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
+  protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', ...WEAPON_EFFECT_FLAGS],
   infantry: ['system.troopers', 'system.attached', ...WEAPON_EFFECT_FLAGS],
   character: ['system.unconscious'],
@@ -251,7 +252,7 @@ async function handleUpdate(payload) {
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
 const CARD_FIELDS = new Set(['armor', 'structure', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
-  'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation']);
+  'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**
  * May a GM's click on a chat card write this? The changes come from the
