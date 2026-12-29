@@ -39,6 +39,7 @@ globalThis.Combat = class {
   }
   async _onStartRound() {}
   async resetAll() { if (!game.user.isGM) throw new Error('User lacks permission to update Combatant'); this.resets++; }
+  async rollInitiative(ids) { this.rolled = ids; for (const c of this.combatants) if (ids.includes(c.id)) c.initiative = 7; }
   async nextRound() { await this.update({ round: this.round + 1, turn: 0 }); return this; }
   async previousRound() { this.round--; }
   async nextTurn() { if (this.turn + 1 >= this.turns.length) return this.nextRound(); await this.update({ turn: this.turn + 1 }); return this; }
@@ -84,10 +85,16 @@ console.log('Next Turn');
   eq(state(c), [1, 'Weapon Attack', 1], 'and the phase starts with the first one still standing');
   c = new MechFoundryCombat([{ actor: unit('mech') }], { phase: 5 });
   await c.nextTurn();
-  eq([...state(c), c.resets], [2, 'Initiative', 0, 1], 'after the End Phase: the next round, initiative cleared once');
+  eq([...state(c), c.resets], [2, 'Movement', 0, 0], 'after the End Phase: the next round starts with Movement, initiative kept');
   c = new MechFoundryCombat([{ actor: new MockDocument({ type: 'character', system: {} }) }], { phase: 0 });
   await c.nextTurn();
   eq(state(c), [2, 'Initiative', 0], 'a characters-only fight goes to the next round as before');
+  c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: unit('mech'), initiative: null }], { phase: 0, turn: 1 });
+  await c.nextPhase();
+  eq([state(c), c.rolled], [[1, 'Movement', 0], ['c1']], 'leaving the Initiative Phase rolls for whoever has none');
+  c = new MechFoundryCombat([{ actor: unit('mech') }], { round: 2, phase: 1 });
+  await c.previousPhase();
+  eq(state(c), [1, 'End', 0], 'stepping back from round 2 goes to the End Phase of round 1');
   c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: unit('mech') }], { phase: 1 });
   await Promise.all([c.nextPhase(), c.nextPhase()]);
   eq(state(c)[1], 'Weapon Attack', 'a double click on Next Phase moves one phase');
@@ -101,7 +108,7 @@ console.log('A player ends the last turn');
   const asPlayer = async (fn) => { game.user = player; let err = null; try { await fn(); } catch (e) { err = e.message; } await wait(); game.user = gm; return err; };
   eq([await asPlayer(() => c.nextTurn()), state(c)], [null, [1, 'Weapon Attack', 0]], "the GM's client moves to the next phase");
   c = theirs(5);
-  eq([await asPlayer(() => c.nextTurn()), state(c), c.resets], [null, [2, 'Initiative', 0], 1], 'and to the next round after the End Phase');
+  eq([await asPlayer(() => c.nextTurn()), state(c), c.resets], [null, [2, 'Movement', 0], 0], 'and to the next round after the End Phase');
   c = theirs(1, unit('mech'));
   await asPlayer(() => c.nextTurn());
   eq([state(c), warnings.length], [[1, 'Movement', 1], 1], "not on someone else's turn");

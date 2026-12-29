@@ -95,7 +95,7 @@ let recorder = null;
  * and units that now have a Piloting Skill Roll pending (for Roll PSR).
  */
 export function beginRecording() {
-  recorder = { undo: new Map(), failed: [], psr: new Set() };
+  recorder = { undo: new Map(), failed: [], psr: new Map() };
   return recorder;
 }
 
@@ -108,7 +108,8 @@ export function endRecording() {
   const flags = {};
   if (undo.length) flags.undo = undo;
   if (r.failed.length) flags.failed = r.failed;
-  if (r.psr.size) flags.psr = [...r.psr];
+  // psrRound: how often each had rolled by then, so its button knows when it is spent (tw-chat.mjs).
+  if (r.psr.size) Object.assign(flags, { psr: [...r.psr.keys()], psrRound: [...r.psr.values()] });
   return flags;
 }
 
@@ -137,7 +138,7 @@ function recordPrior(doc, data, priorValues, applied) {
   const prior = recorder.undo.get(doc.uuid) ?? {};
   for (const [k, v] of Object.entries(priorValues)) if (!(k in prior)) prior[k] = v; // keep the earliest
   recorder.undo.set(doc.uuid, prior);
-  if (data['flags.mech-foundry.psr']?.reasons?.length) recorder.psr.add(doc.uuid);
+  if (data['flags.mech-foundry.psr']?.reasons?.length) recorder.psr.set(doc.uuid, Number(foundry.utils.getProperty(doc, 'flags.mech-foundry.psr.round')) || 0);
 }
 
 /** Socket listener — call once from the ready hook. */

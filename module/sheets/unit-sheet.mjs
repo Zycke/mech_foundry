@@ -4,8 +4,7 @@ import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } f
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
-import { torsoTwist } from "../helpers/tw-facing.mjs";
-import { setTorsoTwist, twistText } from "../helpers/tw-facing-ui.mjs";
+import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear.mjs";
@@ -127,7 +126,6 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
         hexes: mv.hexes,
         meters: Math.round(mv.meters),
         mpNote: mv.mp > mv.hexes ? mpBreakdown(mv) : '',
-        twist: ['mech', 'protomech'].includes(this.actor.type) ? (() => { const dir = torsoTwist(this.actor, currentTurnKey()); return { dir, left: dir < 0, right: dir > 0, text: twistText(this.actor) || 'straight' }; })() : null,
         modes: [
           { key: 'auto', label: `Auto (${label(MOVE_MODES.find(m => m.key === mv.mode))})`, selected: !mv.modeSet },
           ...MOVE_MODES.map(m => ({ key: m.key, label: `${label(m)} (+${m.mod})`, selected: mv.modeSet && mv.mode === m.key }))
@@ -202,6 +200,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       this.#boundElement = this.element;
     }
     this._applyActiveTab();
+    holdToPhases(this.element, this.actor);
   }
 
   /** Show the active tab (sheets without tabs: nothing to do). */
@@ -259,7 +258,6 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       this._updateWeapons(w => { const x = w.find(y => y.id === id); if (!x) return false; x.jammed = false; x.spent = false; });
     });
     html.on('click', '.clear-narc', (ev) => { ev.preventDefault(); this.actor.update({ 'flags.mech-foundry.narc': [] }); });
-    html.on('click', '.twist-set', (ev) => { ev.preventDefault(); setTorsoTwist(this.actor, Number(ev.currentTarget.dataset.dir)); });
     html.on('click', '.boost-arm', (ev) => { ev.preventDefault(); engageBoost(this.actor, ev.currentTarget.dataset.which); });
     html.on('change', '.turn-move-field', this._onTurnMoveChange.bind(this));
     html.on('change', '.weapon-flag', this._onWeaponFlagChange.bind(this));
@@ -511,10 +509,10 @@ function weaponNotes(w) {
   return notes;
 }
 
-/** Sheet data for a weapon's details line (see tw-weapons.mjs). */
 /** Kinds of damage a weapon can be set to (tw-armor.mjs), for special armor. */
 const DAMAGE_TYPES = { energy: 'Energy', ballistic: 'Ballistic', missile: 'Missile', flame: 'Flamer', plasma: 'Plasma' };
 
+/** Sheet data for a weapon's details line (see tw-weapons.mjs). */
 function weaponSpecialContext(w, actor) {
   const kind = weaponKind(w);
   const auto = weaponOwnToHit({ ...w, toHit: undefined }, actor);

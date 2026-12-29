@@ -201,7 +201,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 **Map / movement**
 - [x] Elevation and level differences (physical attacks by level, LOS, falls into lower
       hexes when displaced) — from the map's terrain regions.
-- [x] Facing (auto-facing, Q/E, torso twist), facing MP costs, firing arcs, attack direction
+- [x] Facing (Q/E; auto-facing and torso twist removed in 0.10.34), facing MP costs, firing arcs, attack direction
       from facing, physical-attack arcs (punch / kick / club / push). Deferred (by decision):
       quad 'Mechs, mule kicks. Open: lateral shifts, rear-facing arm flips, turret facing for locked turrets (assumed forward),
       facing costs for aerospace (thrust, via the Maneuver helper today).
@@ -305,6 +305,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: no torso twist (torso, head and
+      leg weapons cover the front 180°, rear-mounted the rear 180°, each arm's half circle is turned 30° to its
+      side); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing
+      as it moves (turns by hand only, moving sideways costs nothing extra). Also: actions held to their phase
+      (`tw-phase-lock.mjs`), critical slots ticked by hand take effect (`tw-crits.mjs`), Gauss rifles explode,
+      water cooling.
 - [x] Special armor in combat (0.10.33, `helpers/tw-armor.mjs`): damage, criticals, heat, stealth; 42,120 hits compared
       with MegaMek. Not automated: ProtoMech electric discharge armor, naval ships' armor.
 - [x] Armor types and weights for 'Mechs, vehicles, fighters, small craft, ProtoMechs and battle armor (0.10.32,

@@ -316,7 +316,7 @@ export async function physicalAttack(actor) {
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   // Facing: which attacks can reach the target (arcs), and the side it's hit on.
   const facing = attackerToken && target?.center ? facingContext(actor, attackerToken, target, targetActor) : null;
-  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing, twist: facing.twist } : null;
+  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing } : null;
   const outOfArc = arcCtx ? ['punchL', 'punchR', 'kick', 'club', 'push']
     .map(t => ({ t, c: physicalArcCheck({ type: t, ...arcCtx }) })).filter(x => !x.c.ok) : [];
   const dirOpts = ATTACK_DIRECTIONS.map(d => `<option value="${d.key}"${d.key === facing?.side ? ' selected' : ''}>${d.label}${d.key === facing?.side ? ' (from facing)' : ''}</option>`).join('');
@@ -327,7 +327,7 @@ export async function physicalAttack(actor) {
       ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${target?.building ? `<p class="tw-fire-map"><i class="fa-solid fa-building"></i> ${esc(target.name)}: ${esc(target.building.cls)} building, CF ${target.building.cf} — adjacent: automatic hit (punch, kick, club or physical weapon)</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-mountain"></i> From the map: ${esc(levelText(levelDiff))} · target in ${esc(map.summary.find(x => x.startsWith('target in'))?.slice(10) ?? 'clear')}</p>` : ''}
-      ${outOfArc.length ? `<p class="tw-fire-twist tw-phys-arc">Out of arc: ${esc(outOfArc.map(x => PHYSICAL_TYPES[x.t].label).join(', '))} — ${esc(outOfArc[0].c.why)}${outOfArc.length > 1 ? ' (and similar)' : ''}.</p>` : ''}
+      ${outOfArc.length ? `<p class="tw-phys-arc">Out of arc: ${esc(outOfArc.map(x => PHYSICAL_TYPES[x.t].label).join(', '))} — ${esc(outOfArc[0].c.why)}${outOfArc.length > 1 ? ' (and similar)' : ''}.</p>` : ''}
       <div class="form-group"><label>Attack</label><select name="type">${typeOpts}</select></div>
       ${actor.type === 'mech' ? `
       <div class="form-group"><label>Physical weapon <span class="tw-hint">if attacking with one</span></label><select name="weaponKey">${wpnOpts}</select></div>

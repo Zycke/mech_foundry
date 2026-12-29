@@ -1,15 +1,17 @@
 /**
  * Action buttons on combat chat cards, from what the card's flow recorded
  * (see beginRecording in gm-relay.mjs):
- *  - Roll PSR — for owners of units the card left with a Piloting Skill Roll pending;
+ *  - Roll PSR — for owners of units the card left with a Piloting Skill Roll pending:
+ *    what it is for and its target number; greyed out once it has been rolled;
  *  - Apply (GM) — writes that couldn't be applied (no permission, no GM online);
  *  - Undo (GM) — restores every field the card changed to its prior value;
  *  - Remove blast area (GM) — deletes the Scene Region an area attack drew.
  * A Time of War damage to linked characters isn't part of Undo.
  */
 import { cardWriteBlock } from "./gm-relay.mjs";
-import { pendingPSR } from "./tw-psr.mjs";
-import { rollPendingPSR } from "./tw-falls.mjs";
+import { pendingPSR, psrLine, psrRound } from "./tw-psr.mjs";
+import { pendingRolls, rollPendingPSR } from "./tw-falls.mjs";
+import { onUnitUpdate } from "./unit-updates.mjs";
 import { rollPendingControl } from "./tw-aero-flight.mjs";
 import { isAero } from "./tw-aero.mjs";
 
@@ -25,10 +27,15 @@ export function cardActionsHTML(message) {
   if (!f || !(f.undo || f.failed || f.psr || f.blast)) return '';
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
   const parts = [];
-  for (const uuid of f.psr || []) {
+  (f.psr || []).forEach((uuid, i) => {
     const a = fromUuidSync(uuid);
-    if (a?.isOwner && pendingPSR(a)) parts.push(button('psr', `${isAero(a) ? 'Roll Control' : 'Roll PSR'} — ${esc(a.name)}`, isAero(a) ? 'fa-plane' : 'fa-person-falling', `data-uuid="${uuid}"`));
-  }
+    if (!a?.isOwner) return;
+    const aero = isAero(a), what = aero ? 'Control Roll' : 'PSR', icon = aero ? 'fa-plane' : 'fa-person-falling';
+    const rolled = f.psrRound && psrRound(a) > (f.psrRound[i] ?? 0);
+    if (rolled || !pendingPSR(a)) { parts.push(button('psr', `${what} ${rolled ? 'rolled' : 'no longer needed'} — ${esc(a.name)}`, 'fa-check', 'disabled class="done"')); return; }
+    const tn = aero ? null : pendingRolls(a).find(r => !r.auto)?.tn;
+    parts.push(button('psr', `Roll ${what}${tn ? ` (${tn}+)` : ''} to ${aero ? 'keep control' : 'avoid falling'} — ${esc(a.name)}`, icon, `data-uuid="${uuid}" title="${esc(psrLine(a)).replace(/"/g, '&quot;')}"`));
+  });
   if (game.user.isGM && f.failed?.length) {
     parts.push(f.applied ? '<span class="tw-card-done">Applied</span>'
       : button('apply', 'Apply damage', 'fa-check', 'title="These changes could not be written when the card was made (no permission / no GM online). Apply them now."'));
@@ -112,6 +119,17 @@ async function onAction(message, btn) {
   }
 }
 
+/** A unit's pending rolls changed: redraw the buttons on the cards on screen that ask for them. */
+function refreshRollButtons(actor) {
+  for (const bar of globalThis.document?.querySelectorAll('.tw-card-actions') ?? []) {
+    const message = game.messages?.get(bar.closest('[data-message-id]')?.dataset.messageId);
+    if (!message?.flags?.['mech-foundry']?.psr?.includes(actor.uuid)) continue;
+    const fresh = document.createElement('div');
+    fresh.innerHTML = cardActionsHTML(message);
+    bar.innerHTML = fresh.firstElementChild?.innerHTML ?? '';
+  }
+}
+
 /** Add the action bar to combat cards as they render. */
 export function registerCombatChat() {
   Hooks.on('renderChatMessageHTML', (message, element) => {
@@ -124,7 +142,9 @@ export function registerCombatChat() {
       if (!btn) return;
       ev.preventDefault();
       btn.disabled = true;
-      onAction(message, btn).finally(() => { btn.disabled = false; });
+      const uuid = btn.dataset.uuid;
+      onAction(message, btn).finally(() => { btn.disabled = false; if (uuid) refreshRollButtons({ uuid }); });
     });
   });
+  onUnitUpdate((actor, changes) => { if (foundry.utils.hasProperty(changes, 'flags.mech-foundry.psr')) refreshRollButtons(actor); });
 }

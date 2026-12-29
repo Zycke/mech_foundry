@@ -10,6 +10,7 @@
  * token moves or changes elevation, and for every token on the scene when a
  * terrain region is drawn, moved, changed (e.g. collapsed to rubble) or deleted.
  */
+import { onUnitUpdate } from "./unit-updates.mjs";
 import { pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR } from "./tw-psr.mjs";
 import { crewStunnedNow } from "./tw-combat.mjs";
@@ -161,7 +162,7 @@ export function registerUnitStatuses() {
   Hooks.on("canvasReady", (canvas) => syncSceneBuildingStatuses(canvas?.scene));
   Hooks.on("updateCombat", (combat, changes) => 'round' in changes || 'active' in changes ? syncStuns(combat) : undefined);
   Hooks.on("deleteCombat", (combat) => syncStuns(combat));
-  Hooks.on("updateActor", (actor, changes, options, userId) => {
+  onUnitUpdate((actor, changes, options, userId) => {
     if (userId !== game.user.id) return;
     if (UNIT_TYPES.has(actor.type)) { syncUnitStatuses(actor); return; }
     // A linked pilot / crew character changed (e.g. knocked unconscious).

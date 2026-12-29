@@ -91,6 +91,23 @@ export function pendingPSR(actor) {
   return p?.reasons?.length ? p : null;
 }
 
+const AERO = new Set(['aerospace_fighter', 'small_craft']);
+
+/** "Atlas: Piloting Skill Roll to avoid falling (20+ damage this phase)": what a unit's pending roll is for. */
+export function psrLine(actor) {
+  const why = (pendingPSR(actor)?.reasons ?? []).map(r => r.label);
+  return why.length ? `${actor.name}: ${psrPurpose(AERO.has(actor.type))} (${why.join(', ')})` : '';
+}
+
+/** What a Piloting Skill Roll (or a Control Roll) is made for. */
+export const psrPurpose = (control = false) => control ? 'Control Roll to avoid going out of control' : 'Piloting Skill Roll to avoid falling';
+
+/** How many times this unit's pending rolls have been made: a chat card's Roll button is spent once this has moved on. */
+export const psrRound = (actor) => num(actor?.flags?.['mech-foundry']?.psr?.round);
+
+/** The flag value once the pending rolls have been made. */
+export const psrRolled = (actor) => ({ reasons: [], plus20: false, round: psrRound(actor) + 1 });
+
 /** Damage taken so far this phase (resets each phase; per attack outside combat). */
 export function phaseDamageSoFar(actor) {
   const rec = actor?.flags?.['mech-foundry']?.phaseDamage;

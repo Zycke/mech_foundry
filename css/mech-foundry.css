@@ -5935,10 +5935,12 @@
 @media (max-width: 620px) { .mech-foundry.mech-sheet .critslot-grid { grid-template-columns: 1fr; } }
 .mech-foundry.mech-sheet .critslot-loc { background: #0e1216; border: 1px solid var(--mf-line); border-radius: 4px; padding: 5px 6px; }
 .mech-foundry.mech-sheet .csl-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; color: var(--mf-amber); border-bottom: 1px solid var(--mf-line); padding-bottom: 3px; margin-bottom: 4px; }
-.mech-foundry.mech-sheet .csl-case { display: inline-flex; align-items: center; gap: 3px; font-size: 0.6rem; color: var(--mf-ink-dim); }
-.mech-foundry.mech-sheet .csl-case input { width: 13px; height: 13px; margin: 0; }
+/* CASE sits in the same column as the slots' "destroyed" boxes. */
+.mech-foundry.mech-sheet .csl-head > span:first-child { flex: 1 1 auto; }
+.mech-foundry.mech-sheet .csl-case { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: flex-end; gap: 6px; margin: 0; line-height: 1; font-size: 0.6rem; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .csl-case input, .mech-foundry.mech-sheet .csl-row .critslot-hit { flex: 0 0 14px; width: 14px; min-width: 14px; height: 14px; margin: 0; }
 .mech-foundry.mech-sheet .csl-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
-.mech-foundry.mech-sheet .csl-row .csl-idx { width: 14px; text-align: right; font-family: var(--mf-font-mono); font-size: 0.62rem; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .csl-row .csl-idx { flex: 0 0 16px; text-align: right; font-family: var(--mf-font-mono); font-size: 0.62rem; color: var(--mf-ink-dim); }
 .mech-foundry.mech-sheet .csl-row .csl-name { flex: 1 1 auto; min-width: 40px; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink); font-size: 0.7rem; padding: 0 4px; height: 18px; }
 .mech-foundry.mech-sheet .csl-row .csl-type { flex: 0 0 84px; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink-dim); font-size: 0.64rem; height: 18px; }
 .mech-foundry.mech-sheet .csl-row .critslot-hit { accent-color: var(--mf-danger); }
@@ -6037,6 +6039,8 @@
 /* Combat chat-card action bar (Roll PSR / Apply / Undo) */
 .mech-foundry.tw-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(128,128,128,.4); }
 .mech-foundry.tw-card-actions button { flex: 0 0 auto; width: auto; height: 24px; line-height: 22px; padding: 0 8px; font-size: 0.74rem; }
+.mech-foundry.tw-card-actions button { max-width: 100%; height: auto; min-height: 24px; padding: 3px 8px; line-height: 1.3; white-space: normal; text-align: left; }
+.mech-foundry.tw-card-actions button.done { background: none; border-style: dashed; color: inherit; opacity: 0.6; cursor: default; }
 .mech-foundry.tw-card-actions .tw-card-done { font-size: 0.74rem; opacity: 0.7; font-style: italic; align-self: center; }
 .mech-foundry .mf-effmp { margin-top: 6px; font-size: 0.76rem; color: var(--mf-amber); }
 .mech-foundry .mf-effmp .hint { color: var(--mf-ink-dim); }
@@ -6143,7 +6147,8 @@
 .tw-phase-checklist li.done .n { opacity: 0.6; }
 .tw-phase-checklist li.done .tw-check-tick { color: var(--mf-ok, #6fbf73); }
 .tw-phase-checklist li.warn .s b { color: var(--mf-danger, #d9483b); font-weight: 600; }
-.tw-phase-checklist li .p { color: var(--mf-amber, #f2a53a); }
+.tw-phase-checklist li .p { grid-column: 2 / -1; color: var(--mf-amber, #f2a53a); }
+.tw-phase-checklist .tw-rs-act { width: auto; height: auto; padding: 0 8px; font-size: 0.9em; line-height: 1.5; }
 .tw-phase-checklist .tw-check-heat { margin-top: 4px; width: auto; padding: 1px 8px; font-size: 0.9em; }
 /* End Phase round summary (combat tracker, GM) */
 .tw-phase-bar .tw-next-round { border-color: var(--mf-amber, #f2a53a); }
@@ -6191,13 +6196,8 @@
 .mf-facing-hud { display: flex; flex-direction: column; gap: 2px; }
 .tw-fire-dialog tr.tw-fw-oa .tw-fw-name { opacity: 0.75; }
 .tw-fire-dialog .tw-fw-arc { display: block; color: var(--mf-hazard, #e8b13a); }
-/* Torso twist row ('Mech sheet) */
-.mech-foundry .mf-twist .mf-twist-state { flex: 1; color: var(--mf-ink-dim); }
-.mech-foundry .mf-twist .mf-twist-state.on { color: #5fd3e6; font-weight: 600; }
-.mech-foundry .mf-twist .twist-set { width: auto; flex: 0 0 auto; padding: 0 6px; height: 22px; line-height: 20px; font-size: 0.72rem; background: var(--mf-panel-2); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
-.mech-foundry .mf-twist .twist-set.active { border-color: #5fd3e6; color: #5fd3e6; }
-.mech-foundry .mf-twist .twist-set:disabled { opacity: 0.4; }
-.tw-fire-dialog .tw-fire-twist { margin: 0 0 4px; font-size: 0.8rem; color: #5fd3e6; }
+.tw-attack-dialog .tw-phys-arc { margin: 0 0 4px; font-size: 0.8rem; color: #5fd3e6; }
+.mech-foundry .mf-off-phase { opacity: 0.45; }
 .tw-fire-dialog .tw-fire-map { margin: 0 0 4px; font-size: 0.8rem; color: #8fc27a; }
 .tw-fire-dialog .tw-fire-map i { margin-right: 3px; }
 

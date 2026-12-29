@@ -8,6 +8,7 @@
  * from resolveDamageAgainst carry `locChanges` (before / after per location).
  */
 
+import { psrPurpose } from "./tw-psr.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -163,8 +164,8 @@ export function unitAlerts(frags, unitName) {
     for (const r of f?.psrReasons || []) (f.controlRoll ? control : psr).add(r);
   }
   out.push(...armorAlerts(frags));
-  if (psr.size) out.push(alert('PSR', `${unitName} must roll Piloting (${[...psr].join(', ')})`, true));
-  if (control.size) out.push(alert('CONTROL', `${unitName} must make a Control Roll (${[...control].join(', ')})`, true));
+  if (psr.size) out.push(alert('PSR', `${unitName}: ${psrPurpose()} (${[...psr].join(', ')})`, true));
+  if (control.size) out.push(alert('CONTROL', `${unitName}: ${psrPurpose(true)} (${[...control].join(', ')})`, true));
   // Crits before everything else, then destruction, pilot, rolls.
   const order = ['DESTROYED', 'AMMO', 'CRIT', 'KILLED', 'PILOT', 'DAMAGE', 'ARMOR', 'MOTIVE', 'INFANTRY', 'PSR', 'CONTROL', 'APPLY'];
   return out.sort((a, b) => order.indexOf(a.tag) - order.indexOf(b.tag));
@@ -374,6 +375,10 @@ function avoidLine(name, check, failText) {
 export function heatCard(ctx, unitName = '') {
   const start = num(ctx.lines?.[0]?.value);
   const change = num(ctx.newHeat) - start;
+  // What was made this turn, and how much of the cooling it took to get rid of it.
+  const made = (ctx.lines ?? []).slice(1).filter(l => num(l.value) > 0).reduce((t, l) => t + num(l.value), 0);
+  const cooling = (ctx.lines ?? []).filter(l => num(l.value) < 0).map(l => ({ label: l.label, value: -num(l.value) }));
+  const capacity = cooling.reduce((t, l) => t + l.value, 0), dissipated = Math.min(capacity, start + made);
   const out = [];
   if (ctx.autoShutdown) out.push(alert('SHUTDOWN', `${unitName} shuts down automatically (heat 30+)`, true));
   else if (ctx.shutdownCheck?.shutsDown) out.push(alert('SHUTDOWN', `${unitName}'s reactor shuts down`, true));
@@ -395,7 +400,7 @@ export function heatCard(ctx, unitName = '') {
   if (ctx.shutdownCheck) rollLines.push(avoidLine('Shutdown avoid', ctx.shutdownCheck, 'shuts down'));
   if (ctx.ammoCheck && !ctx.ammoCheck.none) rollLines.push(avoidLine('Ammunition explosion avoid', ctx.ammoCheck, 'explodes'));
   return {
-    ...ctx, unitName, start, change: `${change >= 0 ? '+' : '−'}${Math.abs(change)}`,
+    ...ctx, unitName, start, made, dissipated, capacity, cooling, change: `${change >= 0 ? '+' : '−'}${Math.abs(change)}`,
     alerts: out, notes, quiet, rows: outcome?.rows || [], rollLines
   };
 }

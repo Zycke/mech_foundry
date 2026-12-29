@@ -1,3 +1,4 @@
+import { mechDamageEffects, slotToggleUpdate } from "../helpers/tw-crits.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn, resolveMechHeat, standardMechSlots, SLOT_TYPES } from "../helpers/tw-combat.mjs";
@@ -152,6 +153,7 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     }));
     context.hasCritSlots = CRIT_LOCATIONS.some(([k]) => (cs[k] || []).length > 0);
     context.slotTypes = SLOT_TYPES;
+    context.damageEffects = mechDamageEffects(this.actor);
 
     return context;
   }
@@ -270,10 +272,9 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
   async _onCritSlotHitToggle(event) {
     const { loc, index } = event.currentTarget.dataset;
     const checked = event.currentTarget.checked;
-    await this._updateCritSlots(cs => {
-      const slot = cs[loc]?.[parseInt(index)];
-      if (!slot) return false;
-      slot.hit = checked;
+    await this._queueWrite(async () => {
+      const update = slotToggleUpdate(this.actor.system, loc, parseInt(index), checked);
+      if (update) await this.actor.update(update);
     });
   }
 

@@ -12,7 +12,6 @@ const hooks = {};
 globalThis.Hooks = { on: (n, f) => (hooks[n] ??= []).push(f), once() {}, callAll: (n, ...a) => (hooks[n] ?? []).forEach(f => f(...a)) };
 const settings = { tokenFacingOffset: 0 };
 game.settings.get = (scope, key) => settings[key] ?? true;
-game.keyboard = { alt: false, isModifierActive() { return this.alt; } };
 const measurePath = (p) => ({ distance: p.slice(1).reduce((t, b, i) => t + Math.hypot(b.x - p[i].x, b.y - p[i].y), 0) / 10 });
 globalThis.canvas = { scene: { grid: { units: 'm' }, regions: [], tokens: [] }, grid: { size: 10, distance: 1, measurePath }, tokens: { controlled: [], placeables: [] } };
 CONST.KEYBINDING_PRECEDENCE = { PRIORITY: 0, NORMAL: 1, DEFERRED: 2 };
@@ -75,7 +74,7 @@ console.log('Several tokens in one move');
   await operation([[ta, { x: 1500 }], [tb, { x: 300 }]]);
   eq([rec(a)[0], rec(b)[0]], [5, 1], 'each token is charged its own distance');
   await operation([[ta, { x: 1500, y: 300 }], [tb, { x: 600 }]]);
-  eq([rec(a)[1], rec(b)[1]], [1, 0], 'and its own facing changes'); // 90° counts as facing 120°; south is the next hexside
+  eq([rec(a).slice(0, 2), rec(b).slice(0, 2)], [[6, 0], [2, 0]], 'and moving never costs a turn');
 }
 
 console.log('Waypoint drags');
@@ -89,17 +88,19 @@ for (const split of [false, true]) {
   eq([rec(b)[0], rec(b)[1]], [5, 0], `forward then straight back is backing up, not turning (${split ? 'split' : 'one move'})`);
   const c = mech(), v = token(c, 0, 0, 0);
   await drag(v, [{ x: 0, y: -600 }, { x: 520, y: -300 }], { split });
-  eq([rec(c)[1], v.rotation], [2, 120], `a corner costs its hexsides once (${split ? 'split' : 'one move'})`);
+  eq([rec(c)[1], v.rotation], [0, 0], `a corner doesn't turn the unit (${split ? 'split' : 'one move'})`);
 }
 {
   combat();
-  const a = mech(), t = token(a, 0, 0, 0);
-  game.keyboard.alt = true;
-  const first = operation([[t, { x: 300, y: 0 }]], { movement: { [t.id]: { waypoints: [{ x: 300, y: 0 }, { x: 600, y: 0 }], passed: [{ x: 300, y: 0 }] } } }, { pending: [{ x: 600, y: 0 }] });
-  const id = await first;
-  game.keyboard.alt = false; // released before the second leg
-  await operation([[t, { x: 600, y: 0 }]], { movement: { [t.id]: { waypoints: [{ x: 600, y: 0 }], passed: [{ x: 600, y: 0 }] } } }, { chain: [id] });
-  eq([t.rotation, rec(a)[1]], [0, 0], 'Alt held at the start keeps the facing for the whole drag');
+  const a = mech(), t = token(a, 0, 0, 60);
+  const move1 = { waypoints: [{ x: 0, y: 600 }], autoRotate: true };
+  await operation([[t, { x: 0, y: 600, rotation: 180 }]], { movement: { [t.id]: move1 } });
+  eq([t.rotation, rec(a)[1], move1.autoRotate], [60, 0, false], "Foundry's own auto-rotation (W A S D) doesn't turn it");
+  await move(t, { rotation: 75 });
+  eq([t.rotation, rec(a)[1]], [120, 1], 'turning a little by hand turns one whole hexside');
+  await move(t, { rotation: 100 });
+  eq([t.rotation, rec(a)[1]], [60, 2], 'and back the other way');
+  eq([ui2.alignedArt({ rotation: 75, lockRotation: true }), ui2.alignedArt({ rotation: 60 })], [{ lockRotation: false, rotation: 60 }, null], "a token's art is unlocked and lined up with its facing");
 }
 
 console.log('Undo');
@@ -108,10 +109,13 @@ for (const withRotation of [false, true]) {
   const how = withRotation ? 'rotation restored too' : 'position only';
   const a = mech(), t = token(a, 0, 0, 120);
   await move(t, { x: 600, y: 350 }); // SE: no turn
-  await move(t, { x: 600, y: -850 }); // north
-  eq(rec(a).slice(0, 2), [7, 2], `two moves charged (${how})`);
-  await undo(t, { x: 600, y: 350, ...(withRotation ? { rotation: 120 } : {}) });
-  eq([...rec(a).slice(0, 2), t.rotation], [3, 0, 120], 'undoing the last one refunds it and turns the token back');
+  await move(t, { rotation: 0 }); // turned north
+  await move(t, { x: 600, y: -850 });
+  eq(rec(a).slice(0, 2), [7, 2], `two moves and a turn charged (${how})`);
+  await undo(t, { x: 600, y: 350, ...(withRotation ? { rotation: 0 } : {}) });
+  eq([...rec(a).slice(0, 2), t.rotation], [3, 2, 0], 'undoing the last move refunds its hexes');
+  await undo(t, { rotation: 120 });
+  eq([...rec(a).slice(0, 2), t.rotation], [3, 0, 120], 'and undoing the turn refunds that');
   await undo(t, { x: 0, y: 0, ...(withRotation ? { rotation: 120 } : {}) });
   eq(rec(a), [0, 0, 0, 0, 'stationary'], 'undoing both leaves nothing charged');
 }
@@ -226,7 +230,7 @@ console.log('Facing keys');
   const doc = (a) => ({ ...token(a), isOwner: true, updated: 0, async update() { this.updated++; } });
   const tk = { actor: unit, document: doc(unit), isDragged: false };
   ok(keys.turnLeft.precedence === CONST.KEYBINDING_PRECEDENCE.PRIORITY, "Q runs before Foundry's own Q");
-  eq(['turnLeft', 'turnRight', 'twistLeft', 'twistRight'].map(k => keys[k].editable[0].key), ['KeyQ', 'KeyE', 'KeyQ', 'KeyE'], 'the default keys are unchanged');
+  eq([keys.turnLeft.editable[0].key, keys.turnRight.editable[0].key, 'twistLeft' in keys], ['KeyQ', 'KeyE', false], 'Q and E turn; torso twist is gone');
   canvas.tokens.controlled = [];
   ok(!keys.turnLeft.onDown(), 'nothing selected: left to Foundry');
   canvas.tokens.controlled = [{ actor: other, document: doc(other) }];

@@ -13,8 +13,8 @@ import {
 } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { AERO_HEX_M, GROUND_HEX_M, measureHexes, pixelsPerMeter } from "./tw-scale.mjs";
-import { arcCheck, attackSide, tokenFacing, torsoTwist } from "./tw-facing.mjs";
-import { mapAttackTerrain, terrainRowBlock, unitElevation } from "./tw-terrain.mjs";
+import { arcCheck, attackSide, tokenFacing } from "./tw-facing.mjs";
+import { hexAt, mapAttackTerrain, terrainRegions, terrainRowBlock, unitElevation } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
 import { MECH_TRANSFER, locationGone, locationHasCase, mechWeaponLocation } from "./tw-mech-locations.mjs";
 import {
@@ -1127,6 +1127,37 @@ function mechHeatEffects(h) {
 }
 
 /**
+ * Extra cooling from standing in water (TW; MegaMek Mek.sinksUnderwater): each
+ * heat sink under water works twice over, up to 6 more. Depth 1 covers the legs
+ * of a standing 'Mech, depth 2 (or lying down) all of it.
+ */
+export function waterCooling(actor) {
+  const token = actor?.getActiveTokens?.()[0];
+  const regions = token?.center ? terrainRegions(token.document?.parent ?? globalThis.canvas?.scene) : [];
+  if (!regions.length || unitElevation(actor, token.document) > 0) return 0;
+  const hex = hexAt(token.center, regions);
+  if (!hex.water || hex.ice || !(hex.depth > 0)) return 0;
+  const sys = actor.system, each = sys.heatSinks?.type === 'double' ? 2 : 1;
+  if (hex.depth >= 2 || sys.conditions?.prone) return Math.min(6, num(sys.heatSinks?.count) * each);
+  const inLegs = ['ll', 'rl'].reduce((t, leg) => locationGone(actor, leg) ? t
+    : t + (sys.critSlots?.[leg] ?? []).filter((s, i, all) => s?.type === 'heatSink' && !s.hit && (!s.name || !/\d/.test(s.name) || all.findIndex(o => o?.name === s.name) === i)).length, 0);
+  return Math.min(6, inLegs * each);
+}
+
+/** Damage a weapon does when a critical hit sets it off (Gauss rifles, improved heavy lasers; MegaMek), or 0. */
+export function weaponExplosion(weapon) {
+  const n = String(weapon?.name ?? '');
+  const hag = /\bHAG\s*\/?\s*(\d+)|hyper-?assault gauss rifle\s*\/?\s*(\d+)/i.exec(n);
+  if (hag) return Math.floor(num(hag[1] ?? hag[2]) / 2);
+  if (/improved heavy .*laser|improved .*heavy laser/i.test(n)) return /large/i.test(n) ? 8 : /medium/i.test(n) ? 5 : 3;
+  if (/magshot/i.test(n)) return 3;
+  if (!/gauss/i.test(n)) return 0;
+  if (/\bAP\b|anti-?personnel/i.test(n)) return 3;
+  if (/heavy/i.test(n)) return /improved/i.test(n) ? 30 : 25;
+  return /light/i.test(n) ? 16 : 20;
+}
+
+/**
  * End-of-turn heat resolution for a mech: prompt for this turn's heat sources,
  * net them against heat-sink dissipation, update system.heat, auto-shutdown at
  * 30+, and post a breakdown card. Heat Point Table (Total Warfare p. 159).
@@ -1136,7 +1167,7 @@ export async function resolveMechHeat(actor, preset = null) {
   const sys = actor.system;
   const current = num(sys.heat?.value);
   const sinks = sys.heatSinks || { count: 0, type: 'single' };
-  const dissipation = num(sinks.count) * (sinks.type === 'double' ? 2 : 1);
+  const dissipation = num(sinks.count) * (sinks.type === 'double' ? 2 : 1), water = waterCooling(actor);
   const engineHits = num(sys.systemHits?.engine);
   // Fusion engine shielding: +5 heat after one hit, +10 after two. ICE and fuel
   // cell engines add no heat (their hits roll for an explosion instead).
@@ -1166,10 +1197,11 @@ export async function resolveMechHeat(actor, preset = null) {
       <div class="form-group"><label>Heat from enemy weapons <span class="tw-hint">flamers in heat mode etc., at most 15</span></label><input type="number" name="external" value="${extHeat}" /></div>
       ${stealthHeat ? `<div class="form-group"><label>Stealth armor</label><input type="number" name="stealth" value="${stealthHeat}" /></div>` : ''}
       <div class="form-group"><label>Heat-sink dissipation</label><input type="number" name="sinks" value="${dissipation}" /></div>
+      <div class="form-group"><label>Other cooling <span class="tw-hint">heat sinks under water, at most 6</span></label><input type="number" name="cooling" value="${water}" /></div>
     </div>`;
 
   // preset === true: resolve with the defaults (the Heat Phase does this for every unit).
-  const defaults = { move: moved.mode, hexes: moved.mode === 'jumped' ? moved.hexes : 0, stand: stands, weapons: weaponsHeatTotal, engine: engineHeat, external: extHeat, stealth: stealthHeat, sinks: dissipation };
+  const defaults = { move: moved.mode, hexes: moved.mode === 'jumped' ? moved.hexes : 0, stand: stands, weapons: weaponsHeatTotal, engine: engineHeat, external: extHeat, stealth: stealthHeat, sinks: dissipation, cooling: water };
   const r = preset === true ? defaults : preset ?? await DialogV2.wait({
     window: { title: `Resolve Heat — ${actor.name}`, icon: "fa-solid fa-fire" },
     content,
@@ -1184,7 +1216,8 @@ export async function resolveMechHeat(actor, preset = null) {
           engine: num(b.form.elements.engine.value),
           external: Math.min(EXTERNAL_HEAT_CAP, Math.max(0, num(b.form.elements.external?.value))),
           stealth: num(b.form.elements.stealth?.value),
-          sinks: num(b.form.elements.sinks.value)
+          sinks: num(b.form.elements.sinks.value),
+          cooling: num(b.form.elements.cooling?.value)
         })
       },
       { action: "cancel", label: "Cancel", icon: "fa-solid fa-times" }
@@ -1196,7 +1229,7 @@ export async function resolveMechHeat(actor, preset = null) {
   const moveHeat = r.move === 'jumped' ? Math.max(3, r.hexes) : (HEAT_MOVE[r.move] || 0);
   const standHeat = Math.max(0, r.stand);
   const gain = moveHeat + standHeat + r.weapons + r.engine + num(r.external) + num(r.stealth);
-  const newHeat = Math.max(0, current + gain - r.sinks);
+  const newHeat = Math.max(0, current + gain - r.sinks - num(r.cooling));
   const effects = mechHeatEffects(newHeat);
 
   beginRecording();
@@ -1296,7 +1329,8 @@ export async function resolveMechHeat(actor, preset = null) {
     { label: 'Engine hits', value: r.engine },
     { label: 'Enemy weapons (flamers …)', value: num(r.external) },
     { label: 'Stealth armor', value: num(r.stealth) },
-    { label: 'Heat sinks', value: -r.sinks }
+    { label: `Heat sinks (${num(sinks.count)} ${sinks.type === 'double' ? 'double' : 'single'})`, value: -r.sinks },
+    { label: r.cooling === water ? 'Water' : 'Other cooling', value: -num(r.cooling) }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
 
   const hc = heatCard({ round: roundLabel(), lines, newHeat, effects, autoShutdown: effects.auto && shutsDown, shutdownCheck, startupCheck, restarts, ammoCheck, ammoFrag, psrNote, pilotDamage, warriorLines }, actor.name);
@@ -1409,6 +1443,9 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
             slot.hit = true;
             if (slot.type === 'actuator') newCrits.push({ loc: cl, name: slot.name });
             if (slot.type === 'ammo') explosions.push({ loc: cl, slot });
+            // A working Gauss rifle blows up when it is hit.
+            const gun = slot.type === 'weapon' ? weapons.find(w => slot.weaponId ? w.id === slot.weaponId : slot.name && w.name === slot.name && !w.destroyed) : null;
+            if (gun && !gun.destroyed && weaponExplosion(gun)) explosions.push({ loc: cl, name: gun.name, damage: weaponExplosion(gun) });
             // A multi-slot heat sink is destroyed by its first hit; more hits do nothing.
             if (slot.type === 'heatSink' && slot.name && slots.some(o => o !== slot && o.hit && o.type === 'heatSink' && o.name === slot.name)) {
               slotResults.push({ index: idx, text: `${slot.name} (already destroyed)` });
@@ -1555,17 +1592,17 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     // Their structure damage can cause further criticals (and further explosions).
     let guard = 0;
     while (explosions.length && guard++ < 20) {
-      const { loc, slot } = explosions.shift();
-      const ex = ammoExplosionDamage(slot, weapons, critSlots);
+      const { loc, slot, name, damage: blast } = explosions.shift();
+      const ex = blast ? { damage: blast } : ammoExplosionDamage(slot, weapons, critSlots);
       const where = MECH_LOC_LABEL[loc] || loc;
       if (!ex) { explosionLines.push(`${slot.name || 'Ammunition'} (${where}): not linked to a weapon — resolve the explosion manually`); continue; }
       if (ex.damage <= 0) { explosionLines.push(`${slot.name || 'Ammunition'} (${where}): bin empty — no explosion`); continue; }
-      ex.weapon[ex.field] = Math.max(0, num(ex.weapon[ex.field]) - ex.shots);
+      if (!blast) ex.weapon[ex.field] = Math.max(0, num(ex.weapon[ex.field]) - ex.shots);
       explosionCount++;
       totalDamage += ex.damage;
       const contain = (l) => locationHasCase({ critSlots, caseLocations: targetActor.system.caseLocations }, l);
       const res = applyMechDamageToState(dmgState, loc, ex.damage, { internal: true, contain });
-      explosionLines.push(`AMMUNITION EXPLOSION — ${slot.name || ex.weapon.ammoType} (${where}): ${ex.shots} shot${ex.shots === 1 ? '' : 's'} × ${ex.perShot} = ${ex.damage} internal damage`);
+      explosionLines.push(blast ? `WEAPON EXPLOSION — ${name} (${where}): ${blast} internal damage` : `AMMUNITION EXPLOSION — ${slot.name || ex.weapon.ammoType} (${where}): ${ex.shots} shot${ex.shots === 1 ? '' : 's'} × ${ex.perShot} = ${ex.damage} internal damage`);
       for (const ev of res.events) explosionLines.push(ev);
       if (res.vented) explosionLines.push(`CASE vents the remaining ${res.vented}`);
       if (res.destroyed) {
@@ -1590,7 +1627,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       if (linkedPilot) crewEvents.push(CREW_DAMAGE.pilotHit);
     }
     for (let i = 0; i < explosionCount; i++) {
-      warriorLines.push(...await warriorDamage(crew, 2, { linked: !!linkedPilot, rolls, source: 'ammo explosion' }));
+      warriorLines.push(...await warriorDamage(crew, 2, { linked: !!linkedPilot, rolls, source: 'explosion' }));
       if (linkedPilot) crewEvents.push(CREW_DAMAGE.ammoExplosion);
     }
 
@@ -1893,7 +1930,7 @@ export function weaponToHitPreview(actor) {
     const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
     const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared }, targetActor)].filter(m => m.value);
     const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
+    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
     const blocked = terrainRowBlock(map, actor, w);
     if (blocked) { out[w.id] = { text: map.line.blocked ? 'LOS' : 'N/A', oor: true, title: `Can't fire at ${target.name}: ${blocked}` }; continue; }
@@ -1914,7 +1951,7 @@ export function weaponToHitPreview(actor) {
 
 /**
  * Facing data for an attack, or null without both tokens:
- * { from, to, attackerFacing, twist, side } — side = attack direction from the
+ * { from, to, attackerFacing, side } — side = attack direction from the
  * target's facing ('Mech or vehicle / aerospace table).
  */
 export function facingContext(actor, attackerToken, target, targetActor) {
@@ -1923,7 +1960,6 @@ export function facingContext(actor, attackerToken, target, targetActor) {
   const targetFacing = tokenFacing(target.document ?? target);
   return {
     from, to, attackerFacing: tokenFacing(attackerToken.document ?? attackerToken),
-    twist: actor?.type === 'mech' || isProto(actor) ? torsoTwist(actor, currentTurnKey()) : 0,
     side: attackSide(targetActor, targetFacing, to, from)
   };
 }
@@ -2055,7 +2091,7 @@ export async function fireWeapons(actor, preselect = []) {
       : map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
+    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
     if (arc && !arc.ok) return `Out of arc: ${arc.why}`;
     const t = terrainRowBlock(map, actor, w);
     return t ? `Can't fire: ${t}` : '';
@@ -2084,7 +2120,6 @@ export async function fireWeapons(actor, preselect = []) {
       <p class="tw-atk-target">${targetName ? `Target: <strong>${esc(targetName)}</strong>` : 'No target selected — enter range manually.'}</p>
       ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-tree"></i> From the map: ${esc(map.summary.join(' · '))}</p>` : ''}
-      ${facing?.twist ? `<p class="tw-fire-twist">Torso twisted ${facing.twist > 0 ? 'right' : 'left'} this turn: torso and arm weapons fire from the torso's facing; leg weapons from the legs.</p>` : ''}
       <table class="tw-fire-weapons"><thead><tr><th></th><th>Weapon</th><th>Mode</th><th>Heat</th><th>To-hit</th></tr></thead><tbody>${weaponRows}</tbody></table>
       <p class="tw-fire-heat">Heat from checked weapons: <strong class="tw-fire-heatsum">${ready.filter(w => preselect.includes(w.id)).reduce((t, w) => t + num(w.heat), 0)}</strong></p>
       <div class="form-group"><label>Gunnery rating <span class="tw-hint">${esc(skillHint(actor, 'gunnery'))}</span></label><input type="number" name="gunnery" value="${gunnery}" /></div>
@@ -2211,7 +2246,7 @@ export async function fireWeapons(actor, preselect = []) {
         ui.notifications.error(`${weapon.name || 'Weapon'} couldn't be resolved: ${e.message}`);
         continue;
       }
-      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to, twist: facing.twist }) : null;
+      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
       if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
       else if (terrainRowBlock(map, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(map, actor, weapon)} — allowed by the firing player / GM.`);
       shots.push(shot);
@@ -2235,7 +2270,7 @@ export async function fireWeapons(actor, preselect = []) {
     title: shots.length === 1 ? `${shots[0].weaponName} Attack` : 'Weapons Fire',
     icon: 'fa-crosshairs',
     attackerName: actor.name, targetName,
-    ctxLine: [result.range != null ? `Range ${result.range}` : '', targetName ? dir : '', facing?.twist ? `twisted ${facing.twist > 0 ? 'R' : 'L'}` : '', result.heat ? `heat +${result.heat}` : ''].filter(Boolean).join(' · '),
+    ctxLine: [result.range != null ? `Range ${result.range}` : '', targetName ? dir : '', result.heat ? `heat +${result.heat}` : ''].filter(Boolean).join(' · '),
     round: roundLabel(),
     baseMods: shots[0].baseMods,
     shots,

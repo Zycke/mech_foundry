@@ -1,4 +1,4 @@
-import { pendingPSR, queuePSR } from "../helpers/tw-psr.mjs";
+import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
 import { endPhaseRecovery } from "../helpers/tw-falls.mjs";
 import { movementPSRReasons } from "../helpers/tw-movement.mjs";
 import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs";
@@ -82,6 +82,8 @@ export class MechFoundryCombat extends Combat {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') await this._queueMovementPSRs();
+    // Initiative is rolled once and kept: nobody leaves its phase without one.
+    if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;
     if (i >= MechFoundryCombat.TW_PHASES.length) return this.nextRound();
     // The phase starts with the first combatant.
@@ -94,10 +96,19 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); }
   }
 
-  /** Step back one phase (after End of the previous round from Initiative). No effects are undone. */
+  /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */
+  get firstPhase() { return this.round > 1 && this.hasUnits ? 1 : 0; }
+
+  /** Roll initiative for every combatant still without one. */
+  async _rollMissingInitiative() {
+    const ids = [...this.combatants].filter(c => !Number.isFinite(c.initiative)).map(c => c.id);
+    if (ids.length) await this.rollInitiative(ids);
+  }
+
+  /** Step back one phase (from a round's first to the End Phase of the round before). No effects are undone. */
   async previousPhase() {
     const i = this.phaseIndex - 1;
-    if (i >= 0) {
+    if (i >= this.firstPhase) {
       await this.setFlag('mech-foundry', 'phase', i);
     } else {
       if (this.round <= 1) return;
@@ -108,8 +119,8 @@ export class MechFoundryCombat extends Combat {
   }
 
   /**
-   * A new round starts in the Initiative Phase with initiative cleared, so every
-   * combatant rolls again (Total Warfare rolls initiative every turn). Core calls
+   * House rule: initiative is rolled once and kept for the whole fight, so with
+   * combat units a new round goes straight to the Movement Phase. Core calls
    * this on one GM's client however the round was advanced, so a player ending
    * the last turn works too.
    * @override
@@ -117,8 +128,7 @@ export class MechFoundryCombat extends Combat {
   async _onStartRound(context) {
     await super._onStartRound(context);
     if ((context?.round ?? this.round) <= 1) return; // starting the combat keeps the initiative rolled for it
-    if (this.phaseIndex !== 0) await this.setFlag('mech-foundry', 'phase', 0);
-    await this.resetAll();
+    if (this.phaseIndex !== this.firstPhase) await this.setFlag('mech-foundry', 'phase', this.firstPhase);
     await this._announcePhase();
   }
 
@@ -153,7 +163,7 @@ export class MechFoundryCombat extends Combat {
     // Remind the table of Piloting Skill Rolls still waiting to be rolled.
     const pending = [...new Set(this.combatants.map(c => c.actor).filter(a => a && pendingPSR(a)))];
     const note = pending.length
-      ? `<div class="tw-phase-psr"><i class="fas fa-person-falling"></i> Piloting / Control Roll pending: ${pending.map(a => foundry.utils.escapeHTML?.(a.name) ?? a.name).join(', ')}</div>`
+      ? `<div class="tw-phase-psr"><i class="fas fa-person-falling"></i> Piloting / Control Roll pending: ${pending.map(a => foundry.utils.escapeHTML?.(psrLine(a)) ?? psrLine(a)).join('; ')}</div>`
       : '';
     await ChatMessage.create({
       content: `<div class="mech-foundry tw-phase-banner"><i class="fas fa-flag"></i> <strong>${this.phaseName}</strong> Phase${suffix} — Round ${this.round}${note}</div>`

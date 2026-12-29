@@ -13,7 +13,7 @@ import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
-import { pendingPSR, queuePSR, warriorDamage } from "./tw-psr.mjs";
+import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
 import { aeroTurnState, isAero } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
@@ -91,7 +91,7 @@ export async function rollPendingControl(actor) {
     results.push(res);
     if (!res.success) { failed = true; break; }
   }
-  const update = { 'flags.mech-foundry.psr': { reasons: [], plus20: false } };
+  const update = { 'flags.mech-foundry.psr': psrRolled(actor) };
   if (failed) update['system.conditions'] = { ...(actor.system.conditions || {}), outOfControl: true };
   await writeDoc(actor, update);
   const notes = failed
