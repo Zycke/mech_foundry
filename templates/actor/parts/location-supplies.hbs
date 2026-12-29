@@ -1,0 +1,55 @@
+{{!-- Supplies stored at a location: edited here, read by the company sheet. Context: s (supplyContext), editable, canTransfer. --}}
+<div class="mf-location">
+  <div class="cargo-readout {{#if s.over}}over{{/if}}">
+    {{#if capacityField}}
+    <label>Storage (t) <input type="number" min="0" name="system.cargoCapacity" value="{{capacityValue}}" placeholder="{{capacityHint}}" {{#unless editable}}disabled{{/unless}} /></label>
+    {{else}}<span>Cargo capacity: <strong>{{s.capacity}}</strong> t</span>{{/if}}
+    <span>Used: <strong>{{s.used}}</strong> t</span>
+    <span>Free: <strong>{{s.free}}</strong> t</span>
+    {{#if canTransfer}}<button type="button" class="open-transfer" data-kind="supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+  </div>
+
+  <h4 class="category-title">Ship Supplies <small>tons</small></h4>
+  <div class="supply-grid">
+    {{#each s.ship}}
+    <div class="supply-cell"><label>{{label}}</label>
+      <input type="number" min="0" class="supply-amount" data-group="ship" data-key="{{key}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /></div>
+    {{/each}}
+  </div>
+  <div class="ammo-block">
+    <div class="ammo-block-head"><span><i class="fas fa-box"></i> Ship Ammo</span>
+      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}</div>
+    {{#each s.shipAmmo}}
+    <div class="ammo-row">
+      <input type="text" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />
+      <input type="number" min="0" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
+      {{#if ../editable}}<a class="supply-ammo-remove" data-group="shipAmmo" data-ammo-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
+    </div>
+    {{/each}}
+  </div>
+
+  <h4 class="category-title">Ground Forces Supplies <small>tons</small></h4>
+  {{#each s.ground}}
+  <div class="ground-group">
+    <span class="ground-group-title">{{label}}</span>
+    <div class="supply-grid">
+      {{#each fields}}
+      <div class="supply-cell"><label>{{label}}</label>
+        <input type="number" min="0" class="supply-amount" data-group="ground" data-key="{{key}}" value="{{value}}" aria-label="{{../label}}: {{label}}" {{#unless ../../editable}}disabled{{/unless}} /></div>
+      {{/each}}
+    </div>
+  </div>
+  {{/each}}
+  <div class="ammo-block">
+    <div class="ammo-block-head"><span><i class="fas fa-box"></i> Ground Ammo</span>
+      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}</div>
+    {{#each s.groundAmmo}}
+    <div class="ammo-row wide">
+      <input type="text" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />
+      <input type="text" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="usedBy" value="{{usedBy}}" placeholder="Used by (unit)" {{#unless ../editable}}disabled{{/unless}} />
+      <input type="number" min="0" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
+      {{#if ../editable}}<a class="supply-ammo-remove" data-group="groundAmmo" data-ammo-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
+    </div>
+    {{/each}}
+  </div>
+</div>

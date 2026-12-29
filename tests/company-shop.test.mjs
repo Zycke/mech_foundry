@@ -9,10 +9,10 @@ class App {
   render() { return this; }
   async close() {}
 }
-const DialogV2 = { answer: null, confirms: true, wait: async () => DialogV2.answer, confirm: async () => DialogV2.confirms };
+const DialogV2 = { answer: null, confirms: true, asked: [], wait: async () => DialogV2.answer, confirm: async (o) => { DialogV2.asked.push(o.content); return DialogV2.confirms; } };
 Object.assign(foundry.applications, {
   api: { ApplicationV2: App, DialogV2, HandlebarsApplicationMixin: (B) => B },
-  sheets: { ActorSheetV2: App }, ux: { DragDrop: { implementation: class {} } }
+  sheets: { ActorSheetV2: App }, apps: {}, ux: { DragDrop: { implementation: class {} } }
 });
 
 /** An actor whose writes take a moment, and are refused to users who don't own it. */
@@ -51,6 +51,9 @@ const as = async (user, fn) => { game.user = user; try { return await fn(); } fi
 
 const { MechFoundryCompanySheet: Sheet } = await import('../module/sheets/company-sheet.mjs');
 const { MechFoundryNavalShipSheet: ShipSheet } = await import('../module/sheets/naval-ship-sheet.mjs');
+const { MechFoundryInstallationSheet: BaseSheet } = await import('../module/sheets/installation-sheet.mjs');
+const { transfer, postPersonnel } = await import('../module/helpers/shared-writes.mjs');
+const L = await import('../module/helpers/locations.mjs');
 const { ShopApplication: Shop } = await import('../module/apps/shop.mjs');
 const relay = await import('../module/helpers/gm-relay.mjs');
 const cargo = await import('../module/helpers/cargo.mjs');
@@ -109,7 +112,7 @@ const b = add('ship-b', 'naval_ship', hold(100, { ship: { fuel: 70 } }));
 const theirs = add('ship-gm', 'naval_ship', hold(100), 'gm');
 co.system.locations = [{ id: 'la', actorId: 'ship-a' }, { id: 'lb', actorId: 'ship-b' }, { id: 'lc', actorId: 'ship-gm' }];
 const fuel = (...s) => s.map(x => Number(x.system.cargoSupplies.ship.fuel) || 0);
-const move = (from, to, amount, cat = '0') => { DialogV2.answer = { from, to, cat, amount: String(amount) }; return sheet._onTransferSupplies(ev({})); };
+const move = (from, to, amount, what = { cargo: [{ group: 'ship', key: 'fuel', amount }] }) => transfer(co, world[from] ?? co, world[to] ?? co, what);
 await check('to a ship the player doesn\'t own: nothing leaves the source', [60, 0], async () => {
   await as(player, () => move('ship-a', 'ship-gm', 40)).catch(() => {});
   return fuel(a, theirs);
@@ -123,7 +126,7 @@ await check('a player\'s own transfer goes through the GM', [55, 75], async () =
   await as(player, () => move('ship-b', 'ship-a', 25));
   return fuel(a, b);
 });
-const plan = (amount) => cargo.cargoTransferPlan(a, b, { group: 'groundAmmo', name: 'SRM' }, amount);
+const plan = (amount) => cargo.cargoTransferPlan(a, b, [{ group: 'groundAmmo', name: 'SRM', amount }]);
 await check('ammunition can be moved too', [4, [6], ['SRM', 'Lance', 4]], async () => {
   const p = plan(4);
   await Actor.updateDocuments(p.updates);
@@ -131,20 +134,92 @@ await check('ammunition can be moved too', [4, [6], ['SRM', 'Lance', 4]], async 
   return [p.moved, a.system.cargoSupplies.groundAmmo.map(x => x.value), [got.name, got.usedBy, got.value]];
 });
 
-console.log('Editing cargo');
+await check('several lines at once share the room at the destination', [[['fuel', 30], ['SRM', 10]], 0], async () => {
+  const from = add('full', 'naval_ship', hold(100, { ship: { fuel: 30 }, groundAmmo: [{ id: 's', name: 'SRM', value: 20 }] })), to = add('small', 'naval_ship', hold(40));
+  const p = cargo.cargoTransferPlan(from, to, [{ group: 'ship', key: 'fuel', amount: 30 }, { group: 'groundAmmo', name: 'SRM', amount: 20 }]);
+  await Actor.updateDocuments(p.updates);
+  return [[['fuel', to.system.cargoSupplies.ship.fuel], ['SRM', to.system.cargoSupplies.groundAmmo[0].value]], 40 - cargo.cargoUsed(to)];
+});
+await check('nothing moves to a place outside the company', [55, 'Both places must belong to the company.'], async () => {
+  add('stray', 'installation');
+  await move('ship-a', 'stray', 5);
+  return [fuel(a)[0], warnings.at(-1)];
+});
+
+console.log('Supplies, on the location\'s own sheet');
+const edit = (doc, key, v, S = ShipSheet) => new S({ document: doc })._onSupplyChange(ev({ group: 'ship', key }, v));
 const over = add('over', 'naval_ship', hold(50, { ship: { fuel: 60, spareParts: 60 } }));
-await check('an overfull ship can be emptied bit by bit', 55, async () => {
-  await sheet._onCargoScalarChange(ev({ actorId: 'over', group: 'ship', key: 'fuel' }, '55'));
-  return over.system.cargoSupplies.ship.fuel;
-});
-await check('but not filled further', 55, async () => {
-  await sheet._onCargoScalarChange(ev({ actorId: 'over', group: 'ship', key: 'fuel' }, '58'));
-  return over.system.cargoSupplies.ship.fuel;
-});
+await check('an overfull ship can be emptied bit by bit', 55, async () => { await edit(over, 'fuel', '55'); return over.system.cargoSupplies.ship.fuel; });
+await check('but not filled further', 55, async () => { await edit(over, 'fuel', '58'); return over.system.cargoSupplies.ship.fuel; });
 await check('two quick edits both stick', [5, 6], async () => {
   const c = add('quick', 'naval_ship', hold(50));
-  await Promise.all([['fuel', '5'], ['consumables', '6']].map(([key, v]) => sheet._onCargoScalarChange(ev({ actorId: 'quick', group: 'ship', key }, v))));
+  await Promise.all([edit(c, 'fuel', '5'), edit(c, 'consumables', '6')]);
   return [c.system.cargoSupplies.ship.fuel, c.system.cargoSupplies.ship.consumables];
+});
+await check('an installation has no limit until one is entered', [900, 900, 100], async () => {
+  const c = add('depot', 'installation');
+  await edit(c, 'fuel', '900', BaseSheet);
+  const first = c.system.cargoSupplies.ship.fuel;
+  c.system.cargoCapacity = 1000;
+  await edit(c, 'consumables', '500', BaseSheet);
+  return [first, c.system.cargoSupplies.ship.fuel, c.system.cargoSupplies.ship.consumables];
+});
+await check('a small craft holds what is entered, else nothing', [0, 20], () => {
+  const c = add('shuttle', 'small_craft');
+  const none = cargo.cargoCapacity(c);
+  c.system.cargoCapacity = 20;
+  return [none, cargo.cargoCapacity(c)];
+});
+await check('ammunition is only removed once confirmed', [1, 0], async () => {
+  const c = add('ammo-ship', 'naval_ship', hold(50, { groundAmmo: [{ id: 'g', name: 'AC/10', value: 3 }] })), s = new ShipSheet({ document: c });
+  const remove = () => s._onSupplyAmmoRemove(ev({ group: 'groundAmmo', ammoId: 'g' }));
+  DialogV2.confirms = false; await remove();
+  const before = c.system.cargoSupplies.groundAmmo.length;
+  DialogV2.confirms = true; await remove();
+  return [before, c.system.cargoSupplies.groundAmmo.length];
+});
+
+console.log('People');
+const dept = { id: 'd', type: 'gunnery', requiredPrimary: 5, requiredOfficers: 1 };
+const crewed = (n, { posts = 0, reserve = {} } = {}) => {
+  const ship = add(`crew-ship-${n}`, 'naval_ship', { departments: [{ ...dept }], bays: [{ id: 'b', components: [{ id: 'c', type: 'mechCubicle' }] }] }), base = add(`crew-base-${n}`, 'installation');
+  const c = add(`crew-co-${n}`, 'company', { personnel: { ...templateData('Actor', 'company').personnel, ...reserve },
+    locations: [{ id: 'l1', actorId: ship.id, deptAssignments: posts ? { d: { primary: posts, officers: 0, xp: 0 } } : {} }, { id: 'l2', actorId: base.id }] });
+  return { c, ship, base, s: new Sheet({ document: c }) };
+};
+await check('those with a post stay behind', [5, 3], async () => {
+  const { c, ship, base } = crewed(1, { posts: 5 });
+  ship.system.personnel.gunners = 8;
+  await transfer(c, ship, base, { personnel: { gunners: 8 } });
+  return [ship.system.personnel.gunners, base.system.personnel.gunners];
+});
+await check('new hires go from the reserve to a location', [2, 4], async () => {
+  const { c, base } = crewed(2, { reserve: { bayTechs: 6 } });
+  await transfer(c, c, base, { personnel: { bayTechs: 4 } });
+  return [c.system.personnel.bayTechs, base.system.personnel.bayTechs];
+});
+await check('an older company: everyone in the reserve is sent to their posts', [7, 5, 0], async () => {
+  const { c, ship } = crewed(3, { posts: 5, reserve: { gunners: 12 } });
+  await postPersonnel(c);
+  return [c.system.personnel.gunners, ship.system.personnel.gunners, L.postingPlan(c).moved];
+});
+await check('a department takes no more than are free there', [4, true], async () => {
+  const { c, ship, s } = crewed(4);
+  ship.system.personnel.gunners = 4;
+  await s._onDeptAssignChange(ev({ locId: 'l1', deptId: 'd', slot: 'primary' }, '9'));
+  return [c.system.locations[0].deptAssignments.d.primary, /capped at 4/.test(warnings.at(-1))];
+});
+await check('one already short of people can still be reduced', 6, async () => {
+  const { c, s } = crewed(5, { posts: 9 });
+  await s._onDeptAssignChange(ev({ locId: 'l1', deptId: 'd', slot: 'primary' }, '6'));
+  return c.system.locations[0].deptAssignments.d.primary;
+});
+await check('the company counts and pays everyone, wherever they are', [15, 15000, 5], async () => {
+  const { ship, s } = crewed(6, { posts: 5, reserve: { gunners: 5 } });
+  ship.system.personnel.gunners = 10;
+  const context = {};
+  s._preparePersonnel(context);
+  return [context.totalPersonnel, s._computeMonthlyExpenses(), context.assignedPersonnel];
 });
 
 console.log('Units and where they are based');
@@ -164,6 +239,21 @@ await check('not on a ship without a cubicle for it', '', async () => {
 });
 Actor.implementation = { fromDropData: async ({ id }) => world[id] };
 const drop = (s, id) => s._onDropActor({ target: { closest: () => ({ dataset: { boxId: 'u1' } }) } }, { id });
+await check('a unit takes its people, vehicles and sub-units along', [['base2', 'base2', ''], [1, 2]], async () => {
+  add('locust', 'mech');
+  const from = add('mech-ship', 'naval_ship', { bays: [{ id: 'b', components: [{ id: '1', type: 'mechCubicle' }, { id: '2', type: 'mechCubicle' }] }] }), to = add('base2', 'installation');
+  from.system.personnel.mechPilots = 3;
+  const [c] = company('c6', { locations: [{ id: 'x', actorId: from.id }, { id: 'y', actorId: to.id }], mtoe: [
+    mtoe([{ actorId: 'atlas' }], { locationId: from.id, personnel: [{ id: 'p' }] }), mtoe([{ actorId: 'locust' }], { id: 'u2', parentId: 'u1', locationId: from.id, personnel: [{ id: 'q' }] }), mtoe([], { id: 'u3' })] });
+  await transfer(c, from, to, { units: L.blockTree(c.system.mtoe, 'u1').map(b => b.id) });
+  return [c.system.mtoe.map(b => b.locationId), [from.system.personnel.mechPilots, to.system.personnel.mechPilots]];
+});
+await check('not when they need more cubicles together than there are', ['base2', true], async () => {
+  const ship = add('one-cubicle', 'naval_ship', { bays: [{ id: 'b', components: [{ id: '1', type: 'mechCubicle' }] }] }), c = world.c6;
+  c.system.locations.push({ id: 'z', actorId: ship.id });
+  await transfer(c, world.base2, ship, { units: ['u1', 'u2'] });
+  return [c.system.mtoe[0].locationId, /needs 2, 1 free/.test(warnings.at(-1))];
+});
 await check('a vehicle can join a unit whose ship was deleted', ['atlas'], async () => {
   const [c, s] = company('c3', { mtoe: [mtoe([], { locationId: 'gone' })] });
   await drop(s, 'atlas');
@@ -200,6 +290,110 @@ await check('and deleted, once confirmed', [undefined, true], async () => {
   const before = item.deleted;
   DialogV2.confirms = true; await sheet._onItemDelete({ preventDefault() {}, currentTarget: row });
   return [before, item.deleted];
+});
+
+console.log('MTOE chart');
+const { blockSummary, findNode, mtoeChart } = await import('../module/helpers/mtoe.mjs');
+const u = (id, name, parentId = '', o = {}) => ({ id, name, type: 'infantry', parentId, personnel: [], units: [], status: 'Combat Ready', locationId: '', ...o });
+const people = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, status: 'Active' }));
+const squads = ['a', 'b', 'c'].flatMap(p => [u(p, 'Platoon', 'hq', { callsign: p.toUpperCase(), status: p === 'b' ? 'Combat Ineffective' : 'Combat Ready' }), u(`${p}1`, 'Squad', p, { personnel: people(8) }), u(`${p}2`, 'Squad', p, { personnel: people(8) })]);
+await check('one unit at the top is the HQ; like units under it are one stack, down the tree', ['HQ', [['Platoon', '×3', 'A · B · C', 'bad'], ['Lance', '', '', 'ok']], [['Squad', '×2', '8 people each', 6]]], async () => {
+  const [c] = company('ch1', { mtoe: [u('hq', 'HQ'), ...squads, u('l', 'Lance', 'hq', { type: 'mech' })] });
+  const { hq, columns } = mtoeChart(c);
+  return [hq.name, columns.map(n => [n.name, n.badge, n.call, n.level]), columns[0].children.map(n => [n.name, n.badge, n.meta, n.total])];
+});
+await check('an uneven stack shows its totals', ['×5 in all', '41 people'], () => {
+  const [c] = company('ch2', { mtoe: [u('hq', 'HQ'), ...squads.slice(0, -1).map(b => b.id === 'a1' ? { ...b, personnel: people(9) } : b)] });
+  const n = mtoeChart(c).columns[0].children[0];
+  return [n.badge, n.meta];
+});
+await check('several units at the top, one whose parent is gone, and hidden sub-units', [null, ['One', 'Two', 'Lost'], [0, 1, true]], () => {
+  const [c] = company('ch3', { mtoe: [u('1', 'One'), u('2', 'Two'), u('3', 'Lost', 'gone'), u('4', 'Sub', '1')] });
+  const { hq, columns } = mtoeChart(c, { collapsed: new Set(['1']) });
+  return [hq, columns.map(n => n.name), [columns[0].children.length, columns[0].inside, columns[0].collapsed]];
+});
+await check('a unit is found in its stack', ['a', 'b', 'c'], () => findNode(mtoeChart(world.ch1), 'b').ids);
+const onChart = (s, id, box) => s._onDropActor({ target: { closest: (sel) => /tab/.test(sel) ? {} : box ? { dataset: box } : null } }, { id });
+await check('an installation joins an installation unit, and becomes a location', [['fort'], ['fort'], 3], async () => {
+  const fort = add('fort', 'installation');
+  const [c, s] = company('ch4', { mtoe: [u('i', 'Fort', '', { type: 'installation', personnel: people(3) })] });
+  await onChart(s, 'fort', { boxId: 'i', boxIds: 'i' });
+  return [c.system.mtoe[0].units.map(x => x.actorId), c.system.locations.map(l => l.actorId), L.personnelAssigned(fort).installationCrew];
+});
+await check('a ship dropped beside the units gets a unit of its own, with the crew of its departments', ['naval', 'Crew 4 / 6', ['Short of crew']], async () => {
+  const ship = add('frigate', 'naval_ship', { departments: [{ ...dept }] });
+  const [c, s] = company('ch5', {});
+  await onChart(s, 'frigate', null);
+  c.system.locations[0].deptAssignments = { d: { primary: 4, officers: 0 } };
+  const [box] = c.system.mtoe, sum = blockSummary(c, box);
+  return [box.type, sum.text, sum.warnings];
+});
+await check('a ship is refused by a Mech unit, and by a second unit', [0, 1], async () => {
+  const c = world.ch5, s = new Sheet({ document: c });
+  c.system.mtoe.push(u('m', 'Lance', '', { type: 'mech' }));
+  add('other-ship', 'naval_ship');
+  await onChart(s, 'other-ship', { boxId: 'm', boxIds: 'm' });
+  await onChart(s, 'frigate', null);
+  return [c.system.mtoe[1].units.length, c.system.mtoe.filter(b => b.units.length).length];
+});
+await check('a box that stands for several units asks which one', [0, true], async () => {
+  const c = world.ch1, s = new Sheet({ document: c });
+  add('grunts', 'infantry');
+  await onChart(s, 'grunts', { boxId: 'a', boxIds: 'a b c' });
+  return [c.system.mtoe.reduce((n, b) => n + b.units.length, 0), /stands for 3 units/.test(warnings.at(-1))];
+});
+await check('outside the MTOE tab a small craft becomes a location', ['shuttle'], async () => {
+  const [c, s] = company('ch6', {});
+  await s._onDropActor({ target: { closest: () => null } }, { id: 'shuttle' });
+  return c.system.locations.map(l => l.actorId);
+});
+await check('a copy has the sub-units but no actors', [4, ['Platoon', 'Squad'], 0, 8], async () => {
+  const [c, s] = company('ch7', { mtoe: [u('a', 'Platoon', '', { units: [{ actorId: 'grunts' }] }), u('b', 'Squad', 'a', { personnel: people(8) })] });
+  await s._onDuplicateBox(ev({ boxId: 'a' }));
+  const copy = c.system.mtoe.slice(2);
+  return [c.system.mtoe.length, copy.map(b => b.name), copy[0].units.length, copy[1].parentId === copy[0].id ? copy[1].personnel.length : 'wrong parent'];
+});
+await check('people are entered as numbers', [5, 2], async () => {
+  const [c, s] = company('ch8', { mtoe: [u('a', 'Platoon', '', { personnel: people(8) })] });
+  await Promise.all([s._onHeadcountChange(ev({ boxId: 'a', status: 'Active' }, '5')), s._onHeadcountChange(ev({ boxId: 'a', status: 'Injured' }, '2'))]);
+  return ['Active', 'Injured'].map(st => c.system.mtoe[0].personnel.filter(p => p.status === st).length);
+});
+await check('new units go under the HQ once it has sub-units', ['', '1', '1'], async () => {
+  const [c, s] = company('ch9', { mtoe: [u('1', 'HQ')] });
+  await s._onAddBlock(ev({ parentId: '1' })); await s._onAddBlock(ev({}));
+  return c.system.mtoe.map(b => b.parentId);
+});
+await check('a unit that stands for a ship isn\'t moved by a transfer', 'Nothing', async () => {
+  await transfer(world.ch5, world.frigate, world.ch5, { units: [world.ch5.system.mtoe[0].id] });
+  return warnings.at(-1).slice(0, 7);
+});
+
+console.log('Every remove button asks first');
+const { MechFoundryUnitSheet: UnitSheet } = await import('../module/sheets/unit-sheet.mjs');
+await check('ship, company and unit sheets', [], async () => {
+  const ship = add('rm-ship', 'naval_ship', { bays: [{ id: 'b', components: [{ id: 'c', type: 'cargo' }] }], weapons: [{ id: 'w', name: 'PPC' }], departments: [{ id: 'd', type: 'medical' }] });
+  const [c, s] = company('rm-co', { locations: [{ id: 'l', actorId: 'rm-ship' }], financialLedger: [{ id: 'e' }],
+    mtoe: [mtoe([{ actorId: 'atlas' }], { personnel: [{ id: 'p' }], loadout: { weapons: [{ id: 'lw', name: 'Rifle' }] } })] });
+  const m = add('rm-mech', 'mech', { weapons: [{ id: 'w', name: 'PPC' }] });
+  const ss = new ShipSheet({ document: ship }), us = new UnitSheet({ document: m });
+  const calls = {
+    bay: () => ss._onRemoveBay(ev({ bayId: 'b' })), component: () => ss._onRemoveComponent(ev({ bayId: 'b', componentId: 'c' })),
+    shipWeapon: () => ss._onRemoveWeapon(ev({ weaponId: 'w' })), department: () => ss._onRemoveDept(ev({ deptId: 'd' })), weapon: () => us._onRemoveWeapon(ev({ weaponId: 'w' })),
+    location: () => s._onLocationRemove(ev({ locId: 'l' })), person: () => s._onRemovePersonnel(ev({ boxId: 'u1', personId: 'p' })), vehicle: () => s._onBoxUnitRemove(ev({ boxId: 'u1', actorId: 'atlas' })),
+    loadout: () => s._onRemoveLoadoutWeapon(ev({ boxId: 'u1', weaponId: 'lw' })), unit: () => s._onRemoveBox(ev({ boxId: 'u1' })), ledger: () => s._onLedgerDelete(ev({ ledgerId: 'e' }))
+  };
+  const state = () => JSON.stringify([ship.system, c.system, m.system]), wrong = [];
+  for (const [name, call] of Object.entries(calls)) {
+    const before = state(), asked = DialogV2.asked.length;
+    DialogV2.confirms = false; await call();
+    if (DialogV2.asked.length !== asked + 1 || state() !== before) wrong.push(`${name}: not asked`);
+  }
+  DialogV2.confirms = true;
+  for (const name of ['component', 'bay', 'shipWeapon', 'department', 'weapon', 'person', 'vehicle', 'loadout', 'unit', 'location', 'ledger']) {
+    const before = state(); await calls[name]();
+    if (state() === before) wrong.push(`${name}: not removed`);
+  }
+  return wrong;
 });
 
 console.log('Shop');

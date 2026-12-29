@@ -9,6 +9,7 @@ class SheetBase {
   async _prepareContext() { return {}; }
 }
 foundry.applications.api.HandlebarsApplicationMixin = (B) => class extends B {};
+foundry.applications.api.ApplicationV2 = class {};
 foundry.applications.sheets = { ActorSheetV2: SheetBase };
 foundry.applications.ux = { TextEditor: { implementation: { enrichHTML: async (t) => t } } };
 game.user.targets = new Set();

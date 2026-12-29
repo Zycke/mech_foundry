@@ -25,6 +25,7 @@ import { MechFoundryAerospaceFighterSheet } from "./sheets/aerospace-fighter-she
 import { MechFoundryProtoMechSheet } from "./sheets/protomech-sheet.mjs";
 import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
+import { isLocation } from "./helpers/locations.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
@@ -793,18 +794,21 @@ const UNIT_STATUS_FIELDS = ['armor', 'structure', 'structuralIntegrity', 'system
 const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry'];
 
 /**
- * Keep open company and ship sheets current with the units, ships and
- * installations they list. Runs on every client (rendering is local).
+ * Redraw the open sheets that show an actor that changed: a company lists its
+ * locations' supplies, people and departments and its units' condition; a ship
+ * shows the units in its bays; a location shows who has a post there. Runs on
+ * every client (rendering is local).
  */
 Hooks.on('updateActor', (actor, changes) => {
-  const sys = changes?.system ?? {};
-  const base = ['naval_ship', 'installation'].includes(actor.type);
-  if (!base && !(UNIT_TYPES.includes(actor.type) && ('name' in changes || UNIT_STATUS_FIELDS.some(k => k in sys)))) return;
+  const sys = changes?.system ?? {}, location = isLocation(actor);
+  const unit = UNIT_TYPES.includes(actor.type) && ('name' in changes || UNIT_STATUS_FIELDS.some(k => k in sys));
+  const posts = actor.type === 'company' && ('locations' in sys || 'mtoe' in sys);
+  if (!location && !unit && !posts) return;
   for (const other of game.actors) {
-    if (other === actor || !['company', 'naval_ship'].includes(other.type) || !other.sheet?.rendered) continue;
-    const lists = other.type === 'naval_ship' ? !base : base
-      ? (other.system.locations || []).some(l => l.actorId === actor.id)
-      : (other.system.mtoe || []).some(box => (box.units || []).some(u => u.actorId === actor.id));
-    if (lists) other.sheet.render(false);
+    if (other === actor || !other.sheet?.rendered) continue;
+    const shows = other.type === 'company'
+      ? (location && (other.system.locations || []).some(l => l.actorId === actor.id)) || (unit && (other.system.mtoe || []).some(box => (box.units || []).some(u => u.actorId === actor.id)))
+      : isLocation(other) && (posts || (unit && other.type === 'naval_ship'));
+    if (shows) other.sheet.render(false);
   }
 });

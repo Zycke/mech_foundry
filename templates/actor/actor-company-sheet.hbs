@@ -40,6 +40,7 @@
   <nav class="sheet-tabs tabs" data-group="primary">
     <a class="item" data-tab="locations">Locations</a>
     <a class="item" data-tab="logistics">Logistics</a>
+    <a class="item" data-tab="personnel">Personnel</a>
     <a class="item" data-tab="status">Status</a>
     <a class="item" data-tab="mtoe">MTOE</a>
     <a class="item" data-tab="assets">Assets</a>
@@ -59,10 +60,10 @@
             <span class="pool-count"><span class="pool-free">{{this.available}}</span> free / <span class="pool-assigned">{{this.assigned}}</span> assigned</span>
           </div>
           {{/each}}
-          <span class="pool-hint">Totals on the Status tab</span>
+          <span class="pool-hint">By location on the Personnel tab</span>
         </div>
 
-        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship or Installation actor here to add it as a location.</p>
+        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship, Small Craft or Installation actor here to add it as a location.</p>
 
         {{#each locations}}
         <div class="location-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
@@ -88,6 +89,14 @@
 
           {{#if this.expanded}}
           <div class="location-body">
+            {{#if this.exists}}
+            <div class="loc-aboard">
+              <span class="loc-aboard-title">People here</span>
+              {{#each this.aboard}}<span class="sum-chip {{#if this.short}}short{{/if}}">{{this.label}} <strong>{{this.here}}</strong> {{#if this.short}}(more assigned){{else}}({{this.free}} free){{/if}}</span>{{/each}}
+              {{#unless this.aboard.length}}<span class="logi-note">Nobody yet. Enter them on its sheet, or transfer them from the reserve.</span>{{/unless}}
+              <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet</button>
+            </div>
+            {{/if}}
             <div class="dept-block-header">
               <span><i class="fas fa-sitemap"></i> Departments</span>
               <span class="dept-block-note">Defined on the vessel sheet · assign crew here</span>
@@ -104,7 +113,7 @@
                 </div>
                 <input type="number" class="dept-xp xp-input" min="0" data-loc-id="{{../id}}" data-dept-id="{{this.id}}" value="{{this.xp}}" title="Total XP" {{#unless ../../editable}}disabled{{/unless}} />
 
-                <span class="staff-badge {{#if this.staffWarn}}warn{{/if}}" title="{{this.penaltyLabel}}">{{this.staffPct}}%{{this.staffSuffix}}</span>
+                <span class="staff-level {{#if this.staffNote}}warn{{/if}}">{{this.staffPct}}% staffed{{#if this.staffNote}} · {{this.staffNote}}{{/if}}</span>
                 {{#if ../../editable}}<button type="button" class="dept-roll" data-loc-id="{{../id}}" data-dept-id="{{this.id}}"
                         title="{{#if this.canRoll}}Roll a department task{{else}}Below 50% staffing — cannot roll{{/if}}"
                         {{#unless this.canRoll}}disabled{{/unless}}><i class="fas fa-dice"></i></button>{{/if}}
@@ -140,7 +149,7 @@
         {{/each}}
 
         {{#unless locations.length}}
-        <p class="empty-notice">No locations. Drag a Naval Ship or Installation actor here.</p>
+        <p class="empty-notice">No locations. Drag a Naval Ship, Small Craft or Installation actor here.</p>
         {{/unless}}
       </div>
     </div>
@@ -152,7 +161,7 @@
         {{!-- Company-wide summary (read-only) --}}
         <div class="items-header logi-summary-head">
           <h3><i class="fas fa-boxes-stacked"></i> Total Supplies — all locations</h3>
-          {{#if editable}}<button type="button" class="transfer-supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+          {{#if editable}}<button type="button" class="open-transfer" data-kind="supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
         </div>
         <div class="logi-summary">
           <div class="logi-sum-group">
@@ -173,7 +182,8 @@
           {{/if}}
         </div>
 
-        {{!-- Per-location cargo (expandable) --}}
+        {{!-- Per-location cargo (expandable; edited on the location's own sheet) --}}
+        <p class="logi-note">Supplies are kept at each location. Open its sheet to change them, or transfer them between locations.</p>
         {{#each logiLocations}}
         <div class="logi-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
           <div class="logi-card-head logi-toggle" data-loc-id="{{this.id}}">
@@ -181,67 +191,34 @@
             <img src="{{this.img}}" width="24" height="24" />
             <span class="location-name">{{this.name}}</span>
             <span class="location-type">{{this.typeLabel}}</span>
-            <span class="logi-cap {{#if this.full}}full{{/if}}"><i class="fas fa-weight-hanging"></i> {{this.used}} / {{this.capacity}} t</span>
+            <span class="logi-cap {{#if this.supplies.full}}full{{/if}}"><i class="fas fa-weight-hanging"></i> {{this.supplies.used}} / {{this.supplies.capacity}} t</span>
+            {{#if this.canEdit}}<button type="button" class="open-transfer" data-kind="supplies" data-actor-id="{{this.actorId}}"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
           </div>
 
           {{#if this.expanded}}
           <div class="logi-card-body">
-            {{#if ../editable}}{{#unless this.canEdit}}<p class="logi-note">You need ownership of {{this.name}} to change its supplies.</p>{{/unless}}{{/if}}
-            {{#if this.full}}<p class="logi-note warn">Cargo full — free space or add cargo bays on the vessel to store more.</p>{{/if}}
-
+            {{#if this.ship.length}}
             <h4 class="category-title">Ship Supplies</h4>
-            <div class="supply-grid">
-              {{#each this.ship}}
-              <div class="supply-cell">
-                <label>{{this.label}}</label>
-                <input type="number" min="0" class="cargo-ship" data-actor-id="{{../actorId}}" data-group="ship" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../canEdit}}disabled{{/unless}} />
-              </div>
-              {{/each}}
+            <div class="ship-manifest">
+              {{#each this.ship}}<div class="manifest-cell"><span class="mf-label">{{this.label}}</span><span class="mf-val">{{this.value}} t</span></div>{{/each}}
             </div>
-
-            <div class="ammo-block">
-              <div class="ammo-block-head">
-                <span><i class="fas fa-box"></i> Ship Ammo</span>
-                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
-              </div>
-              {{#each this.shipAmmo}}
-              <div class="ammo-row">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
-                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="shipAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-              </div>
-              {{/each}}
-            </div>
-
-            <h4 class="category-title">Ground Forces Supplies</h4>
+            {{/if}}
             {{#each this.ground}}
-            <div class="ground-group">
-              <span class="ground-group-title">{{this.label}}</span>
-              <div class="supply-grid">
-                {{#each this.fields}}
-                <div class="supply-cell">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" class="cargo-ground" data-actor-id="{{../../actorId}}" data-group="ground" data-key="{{this.key}}" value="{{this.value}}" {{#unless ../../canEdit}}disabled{{/unless}} />
-                </div>
-                {{/each}}
-              </div>
+            <h4 class="category-title">Ground Forces: {{this.label}}</h4>
+            <div class="ship-manifest">
+              {{#each this.fields}}<div class="manifest-cell"><span class="mf-label">{{this.label}}</span><span class="mf-val">{{this.value}} t</span></div>{{/each}}
             </div>
             {{/each}}
-
-            <div class="ammo-block">
-              <div class="ammo-block-head">
-                <span><i class="fas fa-box"></i> Ground Ammo</span>
-                {{#if this.canEdit}}<button type="button" class="add-cargo-ammo" data-actor-id="{{this.actorId}}" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}
-              </div>
-              {{#each this.groundAmmo}}
-              <div class="ammo-row wide">
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Ammo type" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="text" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="usedBy" value="{{this.usedBy}}" placeholder="Used by (unit)" {{#unless ../canEdit}}disabled{{/unless}} />
-                <input type="number" min="0" class="cargo-ammo-field" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" data-field="value" value="{{this.value}}" placeholder="t" {{#unless ../canEdit}}disabled{{/unless}} />
-                {{#if ../canEdit}}<a class="remove-cargo-ammo" data-actor-id="{{../actorId}}" data-group="groundAmmo" data-ammo-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-              </div>
-              {{/each}}
-            </div>
+            {{#if this.shipAmmo.length}}
+            <h4 class="category-title">Ship Ammo</h4>
+            <div class="manifest-ammo">{{#each this.shipAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
+            {{/if}}
+            {{#if this.groundAmmo.length}}
+            <h4 class="category-title">Ground Ammo</h4>
+            <div class="manifest-ammo">{{#each this.groundAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}}{{#if this.usedBy}} <em>({{this.usedBy}})</em>{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
+            {{/if}}
+            {{#unless this.supplies.used}}<p class="empty-notice small">Nothing in store.</p>{{/unless}}
+            <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet to edit</button>
 
             {{#if this.ammoNeeds.length}}
             <div class="ammo-needs">
@@ -256,9 +233,62 @@
           {{/if}}
         </div>
         {{/each}}
-        {{#unless hasLogiLocations}}
-        <p class="empty-notice">No locations yet. Add ships/installations on the Locations tab — supplies live in their cargo bays.</p>
+        {{#unless logiLocations.length}}
+        <p class="empty-notice">No locations yet. Add ships, small craft or installations on the Locations tab.</p>
         {{/unless}}
+      </div>
+    </div>
+
+    {{!-- ==================== PERSONNEL TAB ==================== --}}
+    <div class="tab" data-tab="personnel" data-group="primary">
+      <div class="tab-content">
+        <div class="items-header logi-summary-head">
+          <h3><i class="fas fa-users"></i> Personnel — {{totalPersonnel}} people, {{assignedPersonnel}} assigned</h3>
+          {{#if editable}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+        </div>
+        <p class="logi-note">People are kept at each location and entered on its sheet. The reserve is everyone who isn't at one, such as new hires: enter them here, then transfer them.</p>
+        {{#if unposted}}
+        <div class="personnel-notice">
+          <span>{{unposted}} people in the reserve are assigned to a department or unit at a location.</span>
+          <button type="button" class="post-personnel">Send them there</button>
+        </div>
+        {{/if}}
+        <div class="personnel-scroll">
+          <table class="personnel-table">
+            <thead>
+              <tr class="p-group"><th></th>{{#each personnelGroups}}<th colspan="{{this.span}}">{{this.label}}</th>{{/each}}<th></th></tr>
+              <tr><th class="p-place">Location</th>{{#each personnelTypes}}<th title="{{this.title}}">{{this.label}}</th>{{/each}}<th>All</th></tr>
+            </thead>
+            <tbody class="p-sums">
+              <tr><td class="p-place">Whole company</td>{{#each crewPools}}<td>{{this.total}}</td>{{/each}}{{#each troopPools}}<td>{{this.total}}</td>{{/each}}<td>{{totalPersonnel}}</td></tr>
+              <tr><td class="p-place">Without a post</td>{{#each crewPools}}<td class="{{#if this.over}}short{{/if}}">{{this.available}}</td>{{/each}}{{#each troopPools}}<td class="{{#if this.over}}short{{/if}}">{{this.available}}</td>{{/each}}<td></td></tr>
+            </tbody>
+            <tbody>
+              {{#each personnelPlaces}}
+              <tr class="{{#if this.reserve}}p-reserve{{/if}}">
+                <td class="p-place"><span>
+                  {{#if this.reserve}}Reserve{{else}}<a class="location-open" data-actor-id="{{this.actorId}}" title="Open {{this.name}}">{{this.name}}</a>{{/if}}
+                  {{#if this.canTransfer}}<button type="button" class="open-transfer icon" data-kind="personnel" data-actor-id="{{this.actorId}}" title="Transfer people from here" aria-label="Transfer people from {{#if this.reserve}}the reserve{{else}}{{this.name}}{{/if}}"><i class="fas fa-right-left"></i></button>{{/if}}
+                </span></td>
+                {{#each this.cells}}
+                <td class="{{#if this.short}}short{{else}}{{#unless this.value}}none{{/unless}}{{/if}}" title="{{this.label}}: {{this.value}} here, {{this.posted}} assigned">
+                  {{~#if ../reserve~}}
+                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.value}}" aria-label="{{this.label}} in reserve" {{#unless ../../editable}}disabled{{/unless}} />
+                  {{~else~}}
+                  {{this.value}}{{#if this.short}}/{{this.posted}}{{/if}}
+                  {{~/if~}}
+                </td>
+                {{/each}}
+                <td>{{this.total}}</td>
+              </tr>
+              {{/each}}
+            </tbody>
+            <tfoot>
+              <tr><td class="p-place">Monthly salary</td>{{#each personnelTypes}}<td>{{numberFormat this.salary}}</td>{{/each}}<td>{{numberFormat monthlyExpenses}}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="logi-note">Point at a number to see how many are assigned. Red means more are assigned there than are present: 28/36 is 28 people for 36 posts. Salaries are C-Bills a month each, with the company's bill at the end.</p>
       </div>
     </div>
 
@@ -273,35 +303,6 @@
             <div class="status-item"><label>MTOE Units</label><span>{{unitBoxCount}}</span></div>
             <div class="status-item"><label>Available Funds</label><span>{{numberFormat system.cbills}} C-Bills</span></div>
             <div class="status-item"><label>Monthly Salaries</label><span>{{numberFormat monthlyExpenses}} C-Bills</span></div>
-          </div>
-
-          {{!-- Personnel pool editor --}}
-          <div class="pool-editor">
-            <h3><i class="fas fa-users"></i> Personnel Pools</h3>
-            <div class="pool-editor-group">
-              <h4 class="category-title">Ship's Company</h4>
-              <div class="pool-grid">
-                {{#each crewPools}}
-                <div class="pool-edit-cell {{#if this.over}}over{{/if}}">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.total}}" {{#unless ../editable}}disabled{{/unless}} />
-                  <span class="pool-sub"><span class="pool-assigned">{{this.assigned}}</span> assigned · <span class="pool-free">{{this.available}}</span> free · {{numberFormat this.salary}} C-Bills ea.</span>
-                </div>
-                {{/each}}
-              </div>
-            </div>
-            <div class="pool-editor-group">
-              <h4 class="category-title">Embarked Personnel</h4>
-              <div class="pool-grid">
-                {{#each troopPools}}
-                <div class="pool-edit-cell {{#if this.over}}over{{/if}}">
-                  <label>{{this.label}}</label>
-                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.total}}" {{#unless ../editable}}disabled{{/unless}} />
-                  <span class="pool-sub"><span class="pool-assigned">{{this.assigned}}</span> assigned · <span class="pool-free">{{this.available}}</span> free · {{numberFormat this.salary}} C-Bills ea.</span>
-                </div>
-                {{/each}}
-              </div>
-            </div>
           </div>
 
           {{!-- Medical status framework --}}
@@ -347,162 +348,39 @@
 
     {{!-- ==================== MTOE TAB ==================== --}}
     <div class="tab" data-tab="mtoe" data-group="primary">
-      <div class="tab-content">
-        <h3>Modified Table of Organization &amp; Equipment</h3>
-
-        <div class="pool-strip">
-          {{#each troopPools}}
-          <div class="pool-chip {{#if this.over}}over{{/if}}">
-            <span class="pool-label">{{this.label}}</span>
-            <span class="pool-count"><span class="pool-free">{{this.available}}</span> free / <span class="pool-assigned">{{this.assigned}}</span> assigned</span>
-          </div>
-          {{/each}}
-          <span class="pool-hint">Totals on the Status tab</span>
+      <div class="tab-content mtoe-tab">
+        <div class="mtoe-top">
+          <h3 title="Modified Table of Organization and Equipment">MTOE</h3>
+          <span class="mtoe-totals">{{mtoe.units}} units · {{mtoe.people}} people · {{mtoe.vehicles}} actors</span>
+          {{#if editable}}
+          <button type="button" class="add-mtoe-unit"><i class="fas fa-plus"></i> Add unit</button>
+          <button type="button" class="open-transfer" data-kind="units"><i class="fas fa-right-left"></i> Transfer</button>
+          {{/if}}
         </div>
-
-        {{#if editable}}
-        <div class="mtoe-controls">
-          <button type="button" class="add-mtoe-unit"><i class="fas fa-plus"></i> Add Unit</button>
+        {{#if mtoe.any}}
+        <div class="mtoe-legend">
+          {{#each mtoe.types}}<span class="mt-key t-{{this.key}}">{{this.label}}</span>{{/each}}
+          <span class="mt-gap"></span>
+          {{#each mtoe.statuses}}<span><span class="mt-dot {{this.level}}"></span> {{this.key}}</span>{{/each}}
         </div>
-        {{/if}}
-
-        <div class="mtoe-tree">
-          {{#each mtoeRows}}
-          {{#if (eq this.kind "stack")}}
-          <div class="mtoe-node mtoe-stack-row" style="--depth:{{this.depth}}">
-            <span class="mtoe-stack-toggle" data-stack-id="{{this.stackId}}"><i class="fas {{#if this.open}}fa-chevron-down{{else}}fa-chevron-right{{/if}}"></i></span>
-            <span class="type-chip">{{this.typeLabel}}</span>
-            <span class="stack-name">{{this.name}}</span>
-            <span class="stack-count">×{{this.count}}</span>
+        <div class="mtoe-chart">
+          <svg class="mtoe-lines" aria-hidden="true"><path d="" /></svg>
+          <div class="mtoe-head">
+            <div class="mtoe-company">{{actor.name}}</div>
+            {{#if mtoe.hq}}<div class="mtoe-hq">{{> "systems/mech-foundry/templates/actor/parts/mtoe-node.hbs" node=mtoe.hq}}</div>{{/if}}
           </div>
-          {{else}}
-          <div class="mtoe-node mtoe-box" data-box-id="{{this.id}}" style="--depth:{{this.depth}}">
-            <div class="mtoe-bar">
-              <span class="mtoe-toggle" data-box-id="{{this.id}}"><i class="fas {{#if this.collapsed}}fa-chevron-right{{else}}fa-chevron-down{{/if}}"></i></span>
-              <span class="type-chip type-{{this.detail.type}}">{{this.detail.typeLabel}}</span>
-              <input type="text" class="mtoe-box-name" data-box-id="{{this.id}}" value="{{this.detail.name}}" placeholder="Unit name" {{#unless ../editable}}disabled{{/unless}} />
-              <span class="mtoe-counts" title="Crew / Vehicles"><i class="fas fa-user"></i>{{this.detail.crewCount}}{{#if this.detail.hasVehicle}} <i class="fas fa-gears"></i>{{this.detail.vehicleCount}}{{/if}}</span>
-              <span class="vet-badge vet-{{this.detail.veterancy}}">{{this.detail.veterancy}}</span>
-              <span class="mtoe-status-pill">{{this.detail.status}}</span>
-              {{#if this.detail.locationName}}<span class="loc-tag" title="Based at"><i class="fas fa-location-dot"></i> {{this.detail.locationName}}</span>{{/if}}
-              {{#if ../editable}}<a class="remove-mtoe-box" data-box-id="{{this.id}}" title="Delete unit"><i class="fas fa-trash"></i></a>{{/if}}
-            </div>
-
-            {{#unless this.collapsed}}
-            <div class="mtoe-detail">
-              {{#if ../editable}}
-              <div class="mtoe-detail-controls">
-                <label class="ctl">Type
-                  <select class="mtoe-block-type" data-box-id="{{this.id}}">
-                    {{#each ../blockTypes}}<option value="{{this.key}}" {{#if (eq this.key ../detail.type)}}selected{{/if}}>{{this.label}}</option>{{/each}}
-                  </select>
-                </label>
-                <label class="ctl">Parent
-                  <select class="mtoe-parent" data-box-id="{{this.id}}">
-                    <option value="">— Top level —</option>
-                    {{#each ../mtoeParentOptions}}{{#unless (eq this.id ../id)}}<option value="{{this.id}}" {{#if (eq this.id ../detail.parentId)}}selected{{/if}}>{{this.name}}</option>{{/unless}}{{/each}}
-                  </select>
-                </label>
-                <label class="ctl">Status
-                  <select class="mtoe-box-status" data-box-id="{{this.id}}">
-                    {{#each ../unitStatuses}}<option value="{{this}}" {{#if (eq this ../detail.status)}}selected{{/if}}>{{this}}</option>{{/each}}
-                  </select>
-                </label>
-                <label class="ctl">Location
-                  <select class="mtoe-location" data-box-id="{{this.id}}">
-                    <option value="">— Unassigned —</option>
-                    {{#if this.detail.formerLocation}}<option value="{{this.detail.locationId}}" selected>{{this.detail.formerLocation}} (not a company location)</option>{{/if}}
-                    {{#each ../mtoeLocationOptions}}<option value="{{this.actorId}}" {{#if (eq this.actorId ../detail.locationId)}}selected{{/if}}>{{this.name}}</option>{{/each}}
-                  </select>
-                </label>
-              </div>
-              {{/if}}
-              {{#if this.detail.locationMissing}}<div class="mtoe-warning small"><i class="fas fa-triangle-exclamation"></i> Assigned location actor is missing.</div>{{/if}}
-
-              <div class="mtoe-box-vet">
-                <span class="vet-badge vet-{{this.detail.veterancy}}">{{this.detail.veterancy}} ({{#if (gte this.detail.vetMod 0)}}+{{/if}}{{this.detail.vetMod}})</span>
-                <div class="xp-track" title="{{this.detail.xpInto}}/100 XP"><div class="xp-fill" style="width:{{this.detail.xpPct}}%"></div></div>
-                <input type="number" class="mtoe-xp xp-input" min="0" data-box-id="{{this.id}}" value="{{this.detail.xp}}" title="Total XP" {{#unless ../editable}}disabled{{/unless}} />
-                {{#if ../editable}}<button type="button" class="mtoe-roll" data-box-id="{{this.id}}" title="Roll a unit task"><i class="fas fa-dice"></i></button>{{/if}}
-              </div>
-
-              {{!-- Roster: crew paired with its matching vehicle --}}
-              <div class="mtoe-roster">
-                <div class="roster-head"><span>{{this.detail.troopLabel}} ({{this.detail.crewCount}})</span><span>{{#if this.detail.hasVehicle}}{{this.detail.vehicleLabel}} ({{this.detail.vehicleCount}}){{else}}—{{/if}}</span></div>
-                {{#if this.detail.mismatch}}<div class="mtoe-warning small"><i class="fas fa-triangle-exclamation"></i> {{this.detail.mismatch}}</div>{{/if}}
-                {{#each this.detail.roster}}
-                <div class="roster-row">
-                  <div class="roster-person">
-                    {{#if this.person}}
-                    <span class="rp-name">{{../detail.troopLabel}}</span>
-                    <select class="person-status" data-box-id="{{../detail.id}}" data-person-id="{{this.person.id}}" {{#unless ../../editable}}disabled{{/unless}}>
-                      {{#each ../../personStatuses}}<option value="{{this}}" {{#if (eq this ../person.status)}}selected{{/if}}>{{this}}</option>{{/each}}
-                    </select>
-                    {{#if ../../editable}}<a class="remove-personnel" data-box-id="{{../detail.id}}" data-person-id="{{this.person.id}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-                    {{else}}<span class="rp-empty">—</span>{{/if}}
-                  </div>
-                  <div class="roster-vehicle">
-                    {{#if this.vehicle}}
-                    <a class="mtoe-unit-open {{#unless this.vehicle.exists}}missing{{/unless}}" data-actor-id="{{this.vehicle.actorId}}" title="Open sheet"><img src="{{this.vehicle.img}}" width="18" height="18" />{{this.vehicle.name}}</a>
-                    {{#if this.vehicle.derivedStatus}}
-                    <span class="vehicle-status-derived status-{{this.vehicle.derivedStatus}}" title="Derived from the unit's armor / structure">{{this.vehicle.derivedStatus}}</span>
-                    {{else}}
-                    <select class="vehicle-status" data-box-id="{{../detail.id}}" data-actor-id="{{this.vehicle.actorId}}" {{#unless ../../editable}}disabled{{/unless}}>
-                      {{#each ../../vehicleStatuses}}<option value="{{this}}" {{#if (eq this ../vehicle.status)}}selected{{/if}}>{{this}}</option>{{/each}}
-                    </select>
-                    {{/if}}
-                    {{#if ../../editable}}<a class="mtoe-unit-remove" data-box-id="{{../detail.id}}" data-actor-id="{{this.vehicle.actorId}}" title="Remove"><i class="fas fa-times"></i></a>{{/if}}
-                    {{else}}<span class="rp-empty">—</span>{{/if}}
-                  </div>
-                </div>
-                {{/each}}
-              </div>
-
-              {{#if ../editable}}
-              <div class="mtoe-box-actions">
-                <button type="button" class="add-personnel" data-box-id="{{this.id}}"><i class="fas fa-user-plus"></i> Add {{this.detail.troopLabel}}</button>
-                {{#if this.detail.hasVehicle}}<span class="drop-zone small">Drag {{this.detail.vehicleLabel}} here</span>{{/if}}
-                <button type="button" class="add-subunit" data-parent-id="{{this.id}}"><i class="fas fa-plus"></i> Add sub-unit</button>
-              </div>
-              {{/if}}
-
-              {{!-- Infantry loadout --}}
-              {{#if this.detail.isInfantry}}
-              <div class="loadout-block">
-                <div class="roster-head"><span><i class="fas fa-person-rifle"></i> Loadout</span></div>
-                <label class="loadout-armor-field">Armor <input type="text" class="loadout-armor" data-box-id="{{this.id}}" value="{{this.detail.loadout.armorType}}" placeholder="Armor type" {{#unless ../editable}}disabled{{/unless}} /></label>
-                <table class="loadout-weapons">
-                  <tbody>
-                    {{#each this.detail.loadout.weapons}}
-                    <tr>
-                      <td><input type="text" class="loadout-weapon-field" data-box-id="{{../detail.id}}" data-weapon-id="{{this.id}}" data-field="name" value="{{this.name}}" placeholder="Weapon" {{#unless ../../editable}}disabled{{/unless}} /></td>
-                      <td><input type="text" class="loadout-weapon-field" data-box-id="{{../detail.id}}" data-weapon-id="{{this.id}}" data-field="ammoType" value="{{this.ammoType}}" placeholder="Ammo type" {{#unless ../../editable}}disabled{{/unless}} /></td>
-                      {{#if ../../editable}}<td><a class="remove-loadout-weapon" data-box-id="{{../detail.id}}" data-weapon-id="{{this.id}}" title="Remove"><i class="fas fa-times"></i></a></td>{{/if}}
-                    </tr>
-                    {{/each}}
-                  </tbody>
-                </table>
-                {{#if ../editable}}<button type="button" class="add-loadout-weapon" data-box-id="{{this.id}}"><i class="fas fa-plus"></i> Add Weapon</button>{{/if}}
-              </div>
-              {{/if}}
-
-              {{!-- Supply usage --}}
-              <div class="supply-usage">
-                <span class="su-label">Supplies:</span>
-                {{#if this.detail.chassisCategory}}<span class="su-chip">Spares/Maint: {{this.detail.chassisCategory}}</span>{{/if}}
-                {{#each this.detail.supplyChips}}<span class="su-chip">{{this}}</span>{{/each}}
-                {{#unless this.detail.supplyChips.length}}{{#unless this.detail.chassisCategory}}<span class="su-none">—</span>{{/unless}}{{/unless}}
-              </div>
-            </div>
-            {{/unless}}
+          {{#if mtoe.columns.length}}
+          <div class="mtoe-columns">
+            {{#each mtoe.columns}}<div class="mtoe-column">{{> "systems/mech-foundry/templates/actor/parts/mtoe-node.hbs" node=this}}</div>{{/each}}
           </div>
           {{/if}}
-          {{/each}}
         </div>
-
-        {{#unless hasMtoe}}
-        <p class="empty-notice">No units. Use "Add Unit" to create one, then expand it to add crew, vehicles, and sub-units.</p>
-        {{/unless}}
+        {{#if mtoe.detail}}
+        {{> "systems/mech-foundry/templates/actor/parts/mtoe-panel.hbs" d=mtoe.detail blockTypes=mtoe.types parents=mtoe.parents locations=mtoe.locations statuses=mtoe.statuses personStatuses=personStatuses vehicleStatuses=vehicleStatuses editable=editable}}
+        {{/if}}
+        {{else}}
+        <p class="empty-notice">No units yet. Add one, or drag a Mech, vehicle, ship or installation here.</p>
+        {{/if}}
       </div>
     </div>
 

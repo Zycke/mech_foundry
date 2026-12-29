@@ -1,6 +1,6 @@
 /**
- * Shared cargo / bay / supply definitions and helpers used by both the company
- * sheet (Logistics tab) and the naval ship sheet (Bay tab).
+ * Shared cargo / bay / supply definitions and helpers: company sheet, the sheets
+ * of its locations (ships, installations, small craft), and transfers.
  *
  * Supplies are stored on the location actor (`system.cargoSupplies`) and each
  * unit of supply weighs 1 ton. A ship's cargo capacity is the summed tonnage of
@@ -15,7 +15,7 @@ export const SHIP_SUPPLY_FIELDS = [
   { key: 'lifeSupport', label: 'Life Support' },
   { key: 'medicalSustainment', label: 'Medical Sustainment' },
   { key: 'emergencyMedical', label: 'Emergency Medical' },
-  { key: 'spareParts', label: 'Spare Parts' }
+  { key: 'spareParts', label: 'Ship Spare Parts' }
 ];
 
 /** Ground-forces supply categories, grouped for display (numeric, tons). */
@@ -83,12 +83,16 @@ export function blankCargoSupplies() {
 
 /**
  * Total cargo tonnage available on an actor. Naval ships derive it from their
- * Cargo bay components; other location actors (e.g. installations) are treated
- * as unlimited for now (their bay model isn't built yet).
+ * Cargo bay components. An installation has the storage entered on its sheet, or
+ * no limit when that is blank; a small craft what is entered, else none.
  */
 export function cargoCapacity(actor) {
   if (!actor) return 0;
-  if (actor.type !== 'naval_ship') return Infinity;
+  if (actor.type !== 'naval_ship') {
+    const max = actor.system?.cargoCapacity;
+    if (actor.type === 'installation' && (max ?? '') === '') return Infinity;
+    return Math.max(0, Number(max) || 0);
+  }
   let cap = 0;
   for (const bay of bayList(actor)) {
     for (const c of (bay.components || [])) {
@@ -120,44 +124,58 @@ export function cargoLimit(actor, current) {
   return Math.max(current, cap - (cargoUsed(actor) - current));
 }
 
-/**
- * What moving up to `amount` tons of a supply between two actors would write.
- * `supply` is { group: 'ship'|'ground', key } or { group: 'shipAmmo'|'groundAmmo', name }.
- * Clamped to what the source holds and what fits at the destination.
- * @returns {{moved, fromBefore, toBefore, label, updates}} updates: for Actor.updateDocuments
- */
-export function cargoTransferPlan(from, to, { group, key, name } = {}, amount) {
-  const isAmmo = group === 'shipAmmo' || group === 'groundAmmo';
-  const field = (group === 'ship' ? SHIP_SUPPLY_FIELDS : group === 'ground' ? GROUND_SUPPLY_FIELDS : []).find(f => f.key === key);
-  const none = { moved: 0, fromBefore: 0, toBefore: 0, label: field?.label ?? name ?? '', updates: [] };
-  if (from === to || (isAmmo ? !name : !field)) return none;
-
-  const stock = (actor) => actor.system.cargoSupplies?.[group];
-  const rows = (actor) => foundry.utils.deepClone(stock(actor) || []);
-  const tons = (v) => Math.max(0, Number(v) || 0);
-  const held = (actor) => isAmmo
-    ? rows(actor).filter(a => a.name === name).reduce((t, a) => t + tons(a.value), 0)
-    : tons(stock(actor)?.[key]);
-
-  const fromBefore = held(from), toBefore = held(to);
-  const free = cargoCapacity(to) - cargoUsed(to);
-  const moved = Math.max(0, Math.min(Math.trunc(Number(amount) || 0), fromBefore, free));
-  if (!moved) return { ...none, fromBefore, toBefore };
-
-  let writes;
-  if (isAmmo) {
-    const left = rows(from), got = rows(to);
-    let take = moved;
-    for (const a of left) if (a.name === name) { const n = Math.min(take, tons(a.value)); a.value = tons(a.value) - n; take -= n; }
-    const row = got.find(a => a.name === name);
-    if (row) row.value = tons(row.value) + moved;
-    else got.push({ ...left.find(a => a.name === name), id: foundry.utils.randomID(), value: moved });
-    writes = [left, got];
-  } else {
-    writes = [fromBefore - moved, toBefore + moved];
+/** Everything in store on an actor: [{ group, key | name, label, tons }]. */
+export function cargoStock(actor) {
+  const cs = actor?.system?.cargoSupplies || {}, tons = (v) => Math.max(0, Number(v) || 0), out = [];
+  for (const f of SHIP_SUPPLY_FIELDS) out.push({ group: 'ship', key: f.key, label: f.label, tons: tons(cs.ship?.[f.key]) });
+  for (const g of GROUND_SUPPLY_GROUPS) for (const f of g.fields) {
+    out.push({ group: 'ground', key: f.key, label: g.fields.length > 1 ? `${g.label}: ${f.label}` : f.label, tons: tons(cs.ground?.[f.key]) });
   }
-  const path = `system.cargoSupplies.${group}${isAmmo ? '' : `.${key}`}`;
-  return { ...none, moved, fromBefore, toBefore, updates: [{ _id: from.id, [path]: writes[0] }, { _id: to.id, [path]: writes[1] }] };
+  for (const group of ['shipAmmo', 'groundAmmo']) {
+    for (const a of cs[group] || []) {
+      if (!a.name) continue;
+      const same = out.find(o => o.group === group && o.name === a.name);
+      if (same) same.tons += tons(a.value);
+      else out.push({ group, name: a.name, label: `${group === 'shipAmmo' ? 'Ship' : 'Ground'} ammo: ${a.name}`, tons: tons(a.value) });
+    }
+  }
+  return out.filter(o => o.tons > 0);
+}
+
+/**
+ * What moving supplies between two actors would write. Each line is
+ * { group: 'ship'|'ground', key, amount } or { group: 'shipAmmo'|'groundAmmo', name, amount },
+ * clamped to what the source holds and what still fits at the destination.
+ * @returns {{moved: number, items: {label, moved}[], updates}} updates: for Actor.updateDocuments
+ */
+export function cargoTransferPlan(from, to, lines) {
+  const stock = cargoStock(from), items = [], writes = [{}, {}];
+  let free = from === to ? 0 : Math.max(0, cargoCapacity(to) - cargoUsed(to));
+  const held = (i, group) => writes[i][`system.cargoSupplies.${group}`]
+    ?? foundry.utils.deepClone([from, to][i].system.cargoSupplies?.[group] || []);
+  for (const { group, key, name, amount } of lines) {
+    const line = stock.find(o => o.group === group && (key ? o.key === key : !!name && o.name === name));
+    let take = Math.max(0, Math.min(Math.trunc(Number(amount) || 0), line?.tons ?? 0, free));
+    if (!take) continue;
+    free -= take; line.tons -= take;
+    items.push({ label: line.label, moved: take });
+    if (key) {
+      const path = `system.cargoSupplies.${group}.${key}`, now = Number(to.system.cargoSupplies?.[group]?.[key]) || 0;
+      writes[0][path] = line.tons;
+      writes[1][path] = (writes[1][path] ?? now) + take;
+      continue;
+    }
+    const left = held(0, group), got = held(1, group), row = got.find(a => a.name === name), moved = take;
+    if (row) row.value = (Number(row.value) || 0) + moved;
+    else got.push({ ...left.find(a => a.name === name), id: foundry.utils.randomID(), value: moved });
+    for (const a of left) if (a.name === name) { const n = Math.min(take, Math.max(0, Number(a.value) || 0)); a.value = (Number(a.value) || 0) - n; take -= n; }
+    writes[0][`system.cargoSupplies.${group}`] = left;
+    writes[1][`system.cargoSupplies.${group}`] = got;
+  }
+  return {
+    moved: items.reduce((t, i) => t + i.moved, 0), items,
+    updates: items.length ? [{ _id: from.id, ...writes[0] }, { _id: to.id, ...writes[1] }] : []
+  };
 }
 
 /* -------------------------------------------- */
@@ -171,7 +189,12 @@ export function cargoTransferPlan(from, to, { group, key, name } = {}, amount) {
  */
 export function unitDamageStatus(actor) {
   if (unitDestroyed(actor)) return 'Destroyed';
-  const ar = actor?.system?.derived?.armorTotal, st = actor?.system?.derived?.structureTotal;
+  let ar = actor?.system?.derived?.armorTotal, st = actor?.system?.derived?.structureTotal;
+  if (actor?.type === 'naval_ship') {
+    const arcs = Object.values(actor.system.armor || {}), sum = (k) => arcs.reduce((t, a) => t + (Number(a?.[k]) || 0), 0);
+    ar = { value: sum('value'), max: sum('max') };
+    st = actor.system.structuralIntegrity;
+  }
   if (!ar || !st) return null;
   if ((ar.max || 0) <= 0 && (st.max || 0) <= 0) return null;
   if ((st.max || 0) > 0 && (st.value || 0) <= 0) return 'Destroyed';
@@ -249,11 +272,12 @@ export function boxVehicleNeeds(box) {
 
 /**
  * Free cubicles of a vehicle type on a ship (total − manual − other MTOE).
- * Unlimited at locations that aren't ships (no bay model yet, see cargoCapacity)
- * and for unit types no cubicle holds (conventional infantry).
+ * Unlimited at installations and for unit types no cubicle holds (conventional
+ * infantry). A small craft carries troops only.
  */
 export function freeCubicles(shipActor, vehicleType, excludeBoxId = null) {
   if (!shipActor) return 0;
+  if (shipActor.type === 'small_craft') return ['battle_armor', 'infantry'].includes(vehicleType) ? Infinity : 0;
   if (shipActor.type !== 'naval_ship' || !VEHICLE_CUBICLE_TYPES[vehicleType]) return Infinity;
   const cubs = shipCubiclesByVehicle(shipActor)[vehicleType] || [];
   const manual = cubs.filter(c => c.manualUnitId).length;

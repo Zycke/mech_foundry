@@ -1,4 +1,5 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
+import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
@@ -29,11 +30,12 @@ const PILOT_HIT_MAX = 6;
  *
  * Status shows facing armor (with threshold) over the Structural Integrity pool,
  * an aerospace heat gauge with live effects, the flight block (thrust/velocity/
- * altitude/fuel), the critical-hit checklist, and the linkable pilot block.
+ * altitude/fuel), the critical-hit checklist, and the linkable pilot block. A
+ * small craft also has its cargo and the people aboard.
  *
  * @extends {MechFoundryUnitSheet}
  */
-export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
+export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFoundryUnitSheet) {
 
   #aeroBound = null;
 
@@ -44,7 +46,7 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
   };
 
   /** @override */
-  static PARTS = MechFoundryUnitSheet.unitParts('aerospace_fighter');
+  static PARTS = MechFoundryUnitSheet.unitParts('aerospace_fighter', LOCATION_PARTIALS);
 
   /** @override */
   static CREW = { path: 'crew', title: 'Link Pilot' };
@@ -127,6 +129,9 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
       if (p) { context.pilot.piloting = p.rating; context.pilot.pilotingDerived = true; context.pilot.pilotingSource = `${linked.name}: ${p.skillName} Lvl ${p.level}`; }
     }
 
+    // A small craft carries cargo and people, like a ship.
+    if (this.actor.type === 'small_craft') this._prepareLocation(context);
+
     return context;
   }
 
@@ -155,6 +160,7 @@ export class MechFoundryAerospaceFighterSheet extends MechFoundryUnitSheet {
   }
 
   _activateAeroListeners(html) {
+    if (this.actor.type === 'small_craft') this._activateLocationListeners(html);
     if (!this.isEditable) return;
     html.on('click', '.crit-pip', this._onCritPip.bind(this));
     html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));

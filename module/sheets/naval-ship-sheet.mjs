@@ -1,11 +1,10 @@
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
-import { DEPARTMENT_TYPES } from "./company-sheet.mjs";
-import {
-  BAY_COMPONENT_TYPES, bayComponentDef, bayList, cargoCapacity, cargoUsed,
-  shipCubiclesByVehicle, mtoeVehiclesAtShip,
-  SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies
-} from "../helpers/cargo.mjs";
+import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
+import { applyTabs } from "./tabs.mjs";
+import { BAY_COMPONENT_TYPES, bayComponentDef, bayList, shipCubiclesByVehicle, mtoeVehiclesAtShip } from "../helpers/cargo.mjs";
+import { DEPARTMENT_TYPES, departmentType } from "../helpers/locations.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
+import { confirmRemove } from "../helpers/confirm.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -119,9 +118,8 @@ const CRIT_TABLE = [
  *
  * @extends {ActorSheetV2}
  */
-export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsApplicationMixin(ActorSheetV2)) {
+export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMixin(HandlebarsApplicationMixin(ActorSheetV2))) {
 
-  #activeTab = null;
   #boundElement = null;
 
   /** @override */
@@ -140,6 +138,7 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   static PARTS = {
     form: {
       template: "systems/mech-foundry/templates/actor/actor-naval_ship-sheet.hbs",
+      templates: LOCATION_PARTIALS,
       scrollable: [".sheet-body"]
     }
   };
@@ -187,7 +186,7 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
 
     let totalPrimary = 0, totalOfficers = 0;
     context.departments = (system.departments || []).map(d => {
-      const typeDef = DEPARTMENT_TYPES.find(t => t.key === d.type) || DEPARTMENT_TYPES[0];
+      const typeDef = departmentType(d.type);
       const primaryLabel = { gunners: 'Gunners', bayTechs: 'Bay Techs', officers: 'Officers' }[typeDef.primary] || 'Enlisted';
       const reqPrimary = Number(d.requiredPrimary) || 0;
       const reqOfficers = Number(d.requiredOfficers) || 0;
@@ -250,21 +249,7 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
         return comp;
       })
     }));
-    const cap = cargoCapacity(this.actor);
-    const used = cargoUsed(this.actor);
-    context.cargoCapacity = cap === Infinity ? '∞' : cap;
-    context.cargoUsed = used;
-    context.cargoFree = cap === Infinity ? '∞' : Math.max(0, cap - used);
-
-    // Read-only supply manifest (managed from the company Logistics tab).
-    const cs = system.cargoSupplies || blankCargoSupplies();
-    context.logiShip = SHIP_SUPPLY_FIELDS.map(f => ({ label: f.label, value: Number(cs.ship?.[f.key]) || 0 }));
-    context.logiGround = GROUND_SUPPLY_GROUPS.map(g => ({
-      label: g.label,
-      fields: g.fields.map(f => ({ label: f.label, value: Number(cs.ground?.[f.key]) || 0 }))
-    }));
-    context.logiShipAmmo = (cs.shipAmmo || []).map(a => ({ name: a.name || '—', value: Number(a.value) || 0 }));
-    context.logiGroundAmmo = (cs.groundAmmo || []).map(a => ({ name: a.name || '—', usedBy: a.usedBy || '', value: Number(a.value) || 0 }));
+    this._prepareLocation(context);
 
     context.enrichedBiography = await foundry.applications.ux.TextEditor.implementation.enrichHTML(
       system.biography ?? "",
@@ -295,27 +280,12 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
       this._activateListeners($(this.element));
       this.#boundElement = this.element;
     }
-    this._applyActiveTab();
+    applyTabs(this);
   }
-
-  _applyActiveTab() {
-    const navs = this.element.querySelectorAll(".sheet-tabs .item[data-tab]");
-    const bodies = this.element.querySelectorAll(".sheet-body .tab[data-tab]");
-    if (!navs.length || !bodies.length) return;
-    if (!this.#activeTab || ![...bodies].some(b => b.dataset.tab === this.#activeTab)) {
-      this.#activeTab = bodies[0].dataset.tab;
-    }
-    for (const n of navs) {
-      n.classList.toggle("active", n.dataset.tab === this.#activeTab);
-      n.onclick = (ev) => { ev.preventDefault(); this.#activeTab = n.dataset.tab; this._applyActiveTab(); };
-    }
-    for (const b of bodies) b.classList.toggle("active", b.dataset.tab === this.#activeTab);
-  }
-
-  /* -------------------------------------------- */
 
   _activateListeners(html) {
     html.on('click', '.component-open', this._onComponentOpen.bind(this)); // viewers too
+    this._activateLocationListeners(html);
     if (!this.isEditable) return;
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
@@ -380,6 +350,8 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onRemoveBay(event) {
     event.preventDefault();
     const bayId = event.currentTarget.dataset.bayId;
+    const bay = bayList(this.actor).find(b => b.id === bayId), slots = bay?.components?.length || 0;
+    if (!bay || !await confirmRemove(bay.name || 'this bay', slots ? `Its ${slots} slot${slots === 1 ? '' : 's'} go${slots === 1 ? 'es' : ''} with it.` : '')) return;
     await this._updateBays(bays => {
       const i = bays.findIndex(b => b.id === bayId);
       if (i >= 0) bays.splice(i, 1);
@@ -424,6 +396,8 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onRemoveComponent(event) {
     event.preventDefault();
     const { bayId, componentId } = event.currentTarget.dataset;
+    const bay = bayList(this.actor).find(b => b.id === bayId), slot = bay?.components?.find(c => c.id === componentId);
+    if (!slot || !await confirmRemove(`this ${bayComponentDef(slot.type)?.label ?? 'slot'} from ${bay.name || 'the bay'}`)) return;
     await this._updateBays(bays => {
       const bay = bays.find(b => b.id === bayId);
       if (bay) bay.components = (bay.components || []).filter(c => c.id !== componentId);
@@ -470,6 +444,8 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onRemoveWeapon(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.weaponId;
+    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
+    if (!weapon || !await confirmRemove(weapon.name || 'this weapon')) return;
     await this._updateList('weapons', weapons => {
       const i = weapons.findIndex(w => w.id === id);
       if (i < 0) return false;
@@ -549,6 +525,8 @@ export class MechFoundryNavalShipSheet extends ScrollKeeperMixin(HandlebarsAppli
   async _onRemoveDept(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.deptId;
+    const dept = (this.actor.system.departments || []).find(d => d.id === id);
+    if (!dept || !await confirmRemove(`the ${departmentType(dept.type).label} department`, 'Its crew become free.')) return;
     await this._updateList('departments', departments => {
       const i = departments.findIndex(d => d.id === id);
       if (i < 0) return false;

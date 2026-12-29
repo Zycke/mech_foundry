@@ -556,10 +556,14 @@ function parseAero(b, warnings, type) {
       // The file lists nose, right wing, left wing, aft.
       armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
-      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b)
+      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b),
+      ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
     }
   };
 }
+
+/** Tons of cargo space in the <transporters> block (whole tons: supplies are counted in them). */
+const cargoBays = (b) => Math.floor((b.transporters ?? []).map(l => l.toLowerCase().split(':')).reduce((t, [kind, size]) => t + (kind === 'cargobay' ? num(size) : 0), 0));
 
 const BA_WEIGHT = { 0: 'pal', 1: 'light', 2: 'medium', 3: 'heavy', 4: 'assault' };
 const BA_ARMOR = { 31: 'basic', 32: 'standard', 33: 'improved', 34: 'prototype' };

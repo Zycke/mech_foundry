@@ -16,6 +16,7 @@ import {
   riderBuildingCheck, swarmAttack, takeOffShakeOff, vehicleShakeOff
 } from "../helpers/tw-antimech.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE } from "../helpers/atow-conversion.mjs";
+import { confirmRemove } from "../helpers/confirm.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -53,9 +54,9 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     position: { width: 640, height: 560 }
   };
 
-  /** PARTS for a unit sheet's template. */
-  static unitParts(name) {
-    return { form: { template: `systems/mech-foundry/templates/actor/actor-${name}-sheet.hbs`, templates: PARTIALS, scrollable: [".sheet-body"] } };
+  /** PARTS for a unit sheet's template, which may use more partials. */
+  static unitParts(name, partials = []) {
+    return { form: { template: `systems/mech-foundry/templates/actor/actor-${name}-sheet.hbs`, templates: [...PARTIALS, ...partials], scrollable: [".sheet-body"] } };
   }
 
   /** Where the linked character is stored (system.crew, or system.pilot on a 'Mech) and the link dialog's title. */
@@ -362,6 +363,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   async _onRemoveWeapon(event) {
     event.preventDefault();
     const id = event.currentTarget.dataset.weaponId;
+    const weapon = (this.actor.system.weapons || []).find(w => w.id === id);
+    if (!weapon || !await confirmRemove(weapon.name || 'this weapon')) return;
     await this._updateWeapons(w => {
       const i = w.findIndex(x => x.id === id);
       if (i >= 0) w.splice(i, 1);

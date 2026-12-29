@@ -1,0 +1,10 @@
+{{!-- People at a location: edited here, read by the company sheet. Context: l (context.location), editable. --}}
+<div class="mf-location">
+  <div class="cargo-readout">
+    <span>People here: <strong>{{l.total}}</strong></span>
+    <span class="logi-note">{{#if l.companies}}Location of {{l.companies}}.{{else}}Not a company location yet: drop it on a company's Locations tab.{{/if}}</span>
+    {{#if l.canTransfer}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+  </div>
+  {{> "systems/mech-foundry/templates/actor/parts/location-people.hbs" title="Ship's Company" rows=l.crew editable=editable}}
+  {{> "systems/mech-foundry/templates/actor/parts/location-people.hbs" title="Embarked Personnel" rows=l.troops editable=editable}}
+</div>

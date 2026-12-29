@@ -69,7 +69,7 @@ crit checklist + pilot) · **Combat** (arc weapons + bombs) · **Details/Notes**
 - The weapons model (name/location/heat/damage/ranges/**ammoType**) feeds the Logistics ammo
   roll-up (replaces the placeholder `system.weapons`).
 - MTOE unit **status** (Undamaged/Damaged/Destroyed) will derive from armor/structure state.
-- Pilot/crew link to characters/NPCs; company still tracks bulk crew as numeric pools.
+- Pilot/crew link to characters/NPCs; the company counts bulk crew as numbers at each location.
 
 ## Combat automation (later phase)
 Foundry-native, incremental: weapon **Attack** button → GATOR to-hit dialog (gunnery + attacker
