@@ -14,7 +14,7 @@
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
-import { MUNITIONS, guidable } from "./tw-weapons.mjs";
+import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
@@ -134,6 +134,9 @@ function weaponEntry(w, location, extra = {}) {
   if (w.oneShot) entry.oneShot = true;
   if (w.aeroRange) entry.aeroRange = w.aeroRange;
   if (w.toHit) entry.toHit = w.toHit;
+  // Damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers).
+  const byRange = damageByRange(entry);
+  if (byRange) [entry.damage, entry.damageM, entry.damageL] = byRange;
   // Capital-scale weapons do ten standard points for each of theirs.
   if (w.capital) { entry.capital = true; entry.damage = Math.round((w.av[0] || entry.damage) * 10); }
   // One large missile (Thunderbolt) puts all its damage in one location, not in 5-point groups.
@@ -603,7 +606,8 @@ function parseAero(b, warnings, type) {
     loadEquipment(b[tag], where, { clan }, weapons, catalogOf, bins, other);
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n));
+  const { gear } = gearFromNames(other);
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
   const system = {
@@ -616,7 +620,7 @@ function parseAero(b, warnings, type) {
       // The file lists nose, right wing, left wing, aft.
       armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
-      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, biography: blkBio(b),
+      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, gear: { tc: gear.tc }, biography: blkBio(b),
       ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
   };
   const names = type === 'small_craft' ? ['Nose', 'Right Side', 'Left Side', 'Aft'] : ['Nose', 'Right Wing', 'Left Wing', 'Aft'];

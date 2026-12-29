@@ -351,4 +351,76 @@ await section('Special armor through the fire dialog', async () => {
   eq((await fire(mech({ weapons: [LASER] }), ghost, { form: { secondary: { value: 'front' } } })).card, null, 'and it can\'t be a secondary target');
 });
 
+await section('Damage that falls with range', async () => {
+  const FRONT = { direction: { value: 'front' } };
+  const at = (name, bracket) => { const w = W.weaponAtRange({ name, damage: 0 }, bracket); return [w.damage, w.toHit]; };
+  eq(['Short', 'Medium', 'Long', 'Extreme'].map(b => at('Heavy Gauss Rifle', b)[0]), [25, 20, 10, 10], 'Heavy Gauss, even on a unit imported with 0');
+  eq(['Short', 'Medium', 'Long'].map(b => at('Large VSP Laser', b)), [[11, -3], [9, -2], [7, -1]], 'variable-speed pulse lasers: damage and to-hit');
+  eq([at('Snub-Nose PPC', 'Medium')[0], W.damageByRange({ name: 'Improved Heavy Gauss Rifle', damage: 22 }), W.damageByRange({ name: 'Homebrew', damage: 12, damageM: 9, damageL: '' })], [8, null, [12, 9, 9]], 'by weapon, or as entered on the sheet');
+  const vsp = { id: 'v', name: 'Medium VSP Laser', location: 'RA', damage: 0, heat: 7, rangeS: 2, rangeM: 5, rangeL: 9 };
+  const foe = mech();
+  const r = await fire(mech({ weapons: [vsp] }), foe, { form: FRONT, distance: 240, rolls: [12, 7] }); // range 8: long
+  eq([foe.system.armor.ct.value, r.shots[0].tn], [25, 7], 'fired at long range: 5 damage, needing 4 + 4 − 1');
+  ok(/data-wid="v">7\+/.test(r.html), 'as the dialog said');
+});
+
+await section('Heavy Gauss recoil and Gauss ammunition', async () => {
+  const hgr = { id: 'h', name: 'Heavy Gauss Rifle', location: 'RA', damage: 25, damageM: 20, damageL: 10, heat: 2, ammoType: 'Heavy Gauss', ammo: 4, ...RANGES };
+  inCombat();
+  const me = mech({ weapons: [hgr] });
+  me.flags = { 'mech-foundry': { moved: { key: 'c1:3', meters: 60, hexes: 2 } } };
+  await fire(me, mech(), { form: { direction: { value: 'front' } }, rolls: [2] }); // a miss; walked: needs more than 2
+  eq(me.flags['mech-foundry'].psr?.reasons?.[0], { key: 'recoil', label: 'Heavy Gauss recoil after moving', mod: 0 }, 'firing after moving calls for a Piloting roll');
+  const still = mech({ weapons: [hgr] });
+  await fire(still, mech(), { form: { direction: { value: 'front' } }, rolls: [2] });
+  eq(still.flags['mech-foundry']?.psr, undefined, 'not from a standstill');
+  game.combat = null;
+  const loaded = mech({ weapons: [hgr], armor: { ...mech().system.armor, lt: L(0, 20) } });
+  loaded.system.critSlots.lt = Array.from({ length: 12 }, () => slot('ammo', 'Heavy Gauss Ammo', { weaponId: 'h' }));
+  const f = await hit(loaded, 1, [8, 8, 1, 1]);
+  ok(f.explosionLines.some(l => /doesn't explode/.test(l)) && loaded.system.structure.lt.value === 15, 'Gauss ammunition hit by a critical does nothing', f.explosionLines.join('|'));
+});
+
+await section('Plasma weapons', async () => {
+  const FRONT = { direction: { value: 'front' } };
+  const rifle = { id: 'p', name: 'Plasma Rifle', location: 'RA', damage: 10, heat: 10, ammoType: 'Plasma Rifle', ammo: 10, ...RANGES };
+  const cannon = { ...rifle, name: 'Plasma Cannon', damage: 0 };
+  inCombat();
+  const foe = mech();
+  await fire(mech({ weapons: [rifle] }), foe, { form: FRONT, rolls: [12, 7, 4] });
+  eq([foe.system.armor.ct.value, foe.flags['mech-foundry'].externalHeat.value], [20, 4], 'a rifle does 10 and 1D6 heat to a \'Mech');
+  const foe2 = mech();
+  await fire(mech({ weapons: [cannon] }), foe2, { form: FRONT, rolls: [12, 9] });
+  eq([foe2.system.armor.ct.value, foe2.flags['mech-foundry'].externalHeat.value], [30, 9], 'a cannon only 2D6 heat');
+  const v = tank();
+  const r = await fire(mech({ weapons: [cannon] }), v, { form: FRONT, rolls: [12, 11, 7, 7, 7] });
+  eq([v.system.armor.front.value, r.shots[0].hitResult.groups.map(g => g.damage)], [9, [5, 5, 1]], 'and 3D6 damage in 5-point groups to a tank');
+  game.combat = null;
+});
+
+await section('Targeting computers and aimed shots', async () => {
+  const tc = { gear: { ...templateData('Actor', 'mech').gear, tc: true } };
+  const PULSE = { ...LASER, id: 'p', name: 'Medium Pulse Laser' };
+  const mg = { ...LASER, id: 'm', name: 'Machine Gun', heat: 0 };
+  eq([LASER, mg, { name: 'LRM 20', clusterSize: 20 }, { name: 'Flamer' }, { name: 'Gauss Rifle' }].map(w => W.targetingMods(w, '', { computer: true })[0]?.value ?? 0), [-1, 0, 0, 0, -1], '−1 with direct-fire weapons');
+  eq([W.targetingMods({ name: 'LB 10-X AC', damage: 10 }, 'cluster', { computer: true }), W.targetingMods({ name: 'LB 10-X AC', damage: 10 }, 'slug', { computer: true }).length], [[], 1], 'not with cluster rounds');
+  const plain = await fire(mech({ weapons: [LASER], ...tc }), mech(), { form: { direction: { value: 'front' } }, rolls: [2] });
+  eq(plain.shots[0].tn, 3, 'on the shot');
+  ok(/data-wid="ml">3\+/.test(plain.html) && /name="aim"/.test(plain.html) && !/value="head"/.test(plain.html.split('name="aim"')[1].split('</select>')[0]), 'and in the dialog, which offers an aimed shot (never the head)');
+  const foe = mech();
+  const aimed = await fire(mech({ weapons: [LASER, PULSE], ...tc }), foe, { form: { direction: { value: 'front' }, aim: { value: 'll' }, w_ml: { checked: true }, w_p: { checked: true } }, rolls: [12, 7, 12, 7] });
+  eq([aimed.shots[0].tn, foe.system.armor.ll.value, foe.system.armor.ct.value], [7, 15, 25], 'aimed: +3, and a 7 strikes the leg; a pulse laser fires as usual');
+  ok(aimed.shots[1].notes.some(n => /can't make an aimed shot/.test(n)), 'and says so');
+  const off = mech();
+  await fire(mech({ weapons: [LASER], ...tc }), off, { form: { direction: { value: 'front' }, aim: { value: 'll' } }, rolls: [12, 10, 7] });
+  eq([off.system.armor.ll.value, off.system.armor.ct.value], [20, 25], 'a 10 misses the mark: the usual hit location');
+  const down = mech({ conditions: { shutdown: true, prone: false } });
+  const head = await fire(mech({ weapons: [LASER] }), down, { form: { direction: { value: 'front' }, aim: { value: 'head' } }, rolls: [12, 6, 12] });
+  eq([head.shots[0].tn, down.system.armor.head.value], [7, 4], 'at an immobile \'Mech anyone may aim, even at the head (+3 instead of −4)');
+  const v = tank();
+  v.system.conditions.immobile = true;
+  await fire(mech({ weapons: [LASER] }), v, { form: { direction: { value: 'front' }, aim: { value: 'turret' } }, rolls: [12, 8] });
+  eq(v.system.armor.turret.value, v.system.hasTurret ? 15 : 20, 'and at a vehicle');
+});
+
 done('weapons fire');

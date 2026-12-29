@@ -243,16 +243,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       with its own count on the weapon (tw-weapons.mjs MUNITIONS).
 - [ ] More munitions: swarm LRMs (with the other swarm rules), thunder LRMs (with minefield
       regions), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
-      separate munitions; AP against hardened / reactive / ferro-lamellor armor.
+      separate munitions.
 - [ ] Removing Narc pods by physical action / when the location is destroyed; iNarc pod types
       (ECM, haywire, nemesis, homing).
-- [ ] Explosive components (Gauss rifles) and vehicle "Weapon Destroyed" explosions.
+- [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
       extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech
       C3, probes spotting hidden units, network size limits (reported, not enforced), boosted C3.
 - [ ] Indirect fire / artillery / spotting.
-- [ ] Aimed shots against immobile targets.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
 - [ ] Ammo bins in crit slots vs. the weapon's pooled ammo count (bin size from Shots/Ton).
 
@@ -294,17 +293,18 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
       self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
       jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (targeting computers,
-      A-Pods, PPC capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
-      tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
-      VSP, Snub-nose PPC import with 0 damage), one-shot launchers, per-bin ammunition (bins are
-      pooled per weapon), per-location vehicle structure, re-importing over an existing actor, a
-      compendium of common designs.
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), physical weapons
+      (hatchets, swords) into the physical-attack dialog, quad / tripod / LAM 'Mechs, field guns and custom infantry
+      weapons, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
+      structure, re-importing over an existing actor, a compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
 - [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
+      heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
+      damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).
 - [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: no torso twist (torso, head and
       leg weapons cover the front 180°, rear-mounted the rear 180°, each arm's half circle is turned 30° to its
       side); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing

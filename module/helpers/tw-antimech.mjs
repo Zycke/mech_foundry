@@ -11,6 +11,7 @@
  * friendly mechanized battle armor. A swarming unit sets `system.attached`
  * (mode 'swarm') and damages the unit from the next turn on.
  */
+import { weaponAtRange } from "./tw-weapons.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import {
@@ -278,7 +279,7 @@ export async function resolveAntiMech(actor, target, { type = 'leg', targetWoods
 export function baSwarmDamage(actor) {
   const n = liveTroopers(actor);
   const arm = (actor.system?.weapons || []).filter(w => !w.destroyed && (w.location || 'arm') === 'arm' && baWeaponKind(w) === 'direct');
-  const base = arm.reduce((t, w) => t + num(w.damage), 0) * n;
+  const base = arm.reduce((t, w) => t + num(weaponAtRange(w, 'Short').damage), 0) * n;
   return { damage: base + vibroBonus(actor), weapons: arm.map(w => w.name || 'Weapon'), troopers: n };
 }
 
