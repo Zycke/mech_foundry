@@ -3,7 +3,8 @@ import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { applyTabs } from "./tabs.mjs";
 import { bayList, bayPlan, cargoUsed, mtoeVehiclesAtShip, shipCubiclesByVehicle } from "../helpers/cargo.mjs";
 import { BAY_COMPONENT_TYPES, PLATOON_TYPES, baSquad, bayComponentDef, componentTons, isClanShip, openLargestHold } from "../helpers/ship-tonnage.mjs";
-import { DEPARTMENT_TYPES, departmentType } from "../helpers/locations.mjs";
+import { DEPARTMENT_TYPES, STAFF_TYPES, departmentType, staffPosted } from "../helpers/locations.mjs";
+import { veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 
@@ -114,8 +115,7 @@ const CRIT_TABLE = [
  * Modelled on the BattleSpace Dropship Record Sheet: armor arcs, movement, a
  * per-turn thrust/velocity track, a weapons bay table, bay contents, and a
  * critical-hit reference. The "Crew & Departments" tab defines departments and
- * their crew requirements; the company Locations tab reads those and handles
- * the actual crew assignment.
+ * who of the crew works in them; the company Locations tab reads those.
  *
  * @extends {ActorSheetV2}
  */
@@ -185,21 +185,17 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.weaponOrphans = orphans;
     context.allArcs = arcs;
 
-    let totalPrimary = 0, totalOfficers = 0;
+    const n = (v) => Math.max(0, Number(v) || 0);
     context.departments = (system.departments || []).map(d => {
-      const typeDef = departmentType(d.type);
-      const primaryLabel = { gunners: 'Gunners', bayTechs: 'Bay Techs', officers: 'Officers' }[typeDef.primary] || 'Enlisted';
-      const reqPrimary = Number(d.requiredPrimary) || 0;
-      const reqOfficers = Number(d.requiredOfficers) || 0;
-      totalPrimary += reqPrimary;
-      totalOfficers += reqOfficers;
+      const typeDef = departmentType(d.type), primaryLabel = STAFF_TYPES.find(t => t.key === typeDef.primary)?.label ?? '';
+      const slot = (label, assignField, requireField) => ({ label, assignField, requireField, assigned: n(d[assignField]), required: n(d[requireField]), short: n(d[assignField]) < n(d[requireField]) });
       return {
-        id: d.id, type: typeDef.key, typeLabel: typeDef.label,
-        primaryLabel, requiredPrimary: reqPrimary, requiredOfficers: reqOfficers
+        id: d.id, type: typeDef.key, typeLabel: typeDef.label, primaryLabel, xp: n(d.xp), veterancy: veterancy(d.xp).label,
+        slots: [slot(primaryLabel, 'assignedPrimary', 'requiredPrimary'), slot('Officers', 'assignedOfficers', 'requiredOfficers')]
       };
     });
-    context.totalReqPrimary = totalPrimary;
-    context.totalReqOfficers = totalOfficers;
+    context.deptTotals = Object.fromEntries(['assignedPrimary', 'requiredPrimary', 'assignedOfficers', 'requiredOfficers']
+      .map(k => [k, (system.departments || []).reduce((t, d) => t + n(d[k]), 0)]));
 
     // Bays + components. Free cubicles are auto-filled by MTOE units based here.
     const clan = isClanShip(system), plan = bayPlan(this.actor), loaded = cargoUsed(this.actor);
@@ -313,6 +309,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('click', '.remove-ship-dept', this._onRemoveDept.bind(this));
     html.on('change', '.ship-dept-type', this._onDeptTypeChange.bind(this));
     html.on('change', '.ship-dept-req', this._onDeptReqChange.bind(this));
+    html.on('change', '.ship-dept-assign', this._onDeptAssignChange.bind(this));
     // Bays
     html.on('click', '.add-bay', this._onAddBay.bind(this));
     html.on('click', '.remove-bay', this._onRemoveBay.bind(this));
@@ -568,7 +565,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   async _onAddDept(event) {
     event.preventDefault();
     await this._updateList('departments', departments => {
-      departments.push({ id: foundry.utils.randomID(), type: 'gunnery', requiredPrimary: 0, requiredOfficers: 0 });
+      departments.push({ id: foundry.utils.randomID(), type: 'gunnery', requiredPrimary: 0, requiredOfficers: 0, assignedPrimary: 0, assignedOfficers: 0, xp: 0 });
     });
   }
 
@@ -590,8 +587,25 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     await this._updateList('departments', departments => {
       const d = departments.find(x => x.id === id);
       if (!d) return false;
+      if (departmentType(d.type).primary !== departmentType(value).primary) d.assignedPrimary = 0; // another kind of crew
       d.type = value;
     });
+  }
+
+  /** Put crew to work in a department: no more than are aboard and not in another. */
+  async _onDeptAssignChange(event) {
+    const { deptId, field } = event.currentTarget.dataset, typed = Math.max(0, parseInt(event.currentTarget.value) || 0);
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === deptId);
+      if (!d) return false;
+      const key = field === 'assignedOfficers' ? 'officers' : departmentType(d.type).primary, now = Math.max(0, Number(d[field]) || 0);
+      const aboard = Math.max(0, Number(this.actor.system.personnel?.[key]) || 0);
+      // Never less than now: a department already short of people can still be reduced one by one.
+      const max = Math.max(now, aboard - (staffPosted(this.actor)[key] - now));
+      if (typed > max) ui.notifications.warn(`Only ${max} ${STAFF_TYPES.find(t => t.key === key).label} aboard are free for this department.`);
+      d[field] = Math.min(typed, max);
+    });
+    this.render(false); // show the stored number when the typed one was capped
   }
 
   async _onDeptReqChange(event) {

@@ -53,16 +53,6 @@
     <div class="tab" data-tab="locations" data-group="primary">
       <div class="tab-content">
 
-        <div class="pool-strip">
-          {{#each crewPools}}
-          <div class="pool-chip {{#if this.over}}over{{/if}}">
-            <span class="pool-label">{{this.label}}</span>
-            <span class="pool-count"><span class="pool-free">{{this.available}}</span> free / <span class="pool-assigned">{{this.assigned}}</span> assigned</span>
-          </div>
-          {{/each}}
-          <span class="pool-hint">By location on the Personnel tab</span>
-        </div>
-
         <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship, Small Craft or Installation actor here to add it as a location.</p>
 
         {{#each locations}}
@@ -76,7 +66,8 @@
               <span class="location-name">{{this.name}}</span>
               <span class="location-type">{{this.typeLabel}}{{#unless this.exists}} — actor deleted{{/unless}}</span>
             </div>
-            <span class="loc-sum" title="Assigned crew / required"><i class="fas fa-users"></i> {{this.crewAssignedTotal}}/{{this.crewRequiredTotal}}</span>
+            {{#if this.departments.length}}<span class="loc-sum" title="Crew in departments / required"><i class="fas fa-users-gear"></i> {{this.crewAssignedTotal}}/{{this.crewRequiredTotal}}</span>{{/if}}
+            <span class="loc-sum" title="People here"><i class="fas fa-users"></i> {{this.peopleTotal}}</span>
             <span class="loc-sum" title="Current armor / max armor"><i class="fas fa-shield-halved"></i> {{this.armorValue}}/{{this.armorMax}}</span>
             <div class="location-status-field">
               <label>Status</label>
@@ -92,14 +83,14 @@
             {{#if this.exists}}
             <div class="loc-aboard">
               <span class="loc-aboard-title">People here</span>
-              {{#each this.aboard}}<span class="sum-chip {{#if this.short}}short{{/if}}">{{this.label}} <strong>{{this.here}}</strong> {{#if this.short}}(more assigned){{else}}({{this.free}} free){{/if}}</span>{{/each}}
-              {{#unless this.aboard.length}}<span class="logi-note">Nobody yet. Enter them on its sheet, or transfer them from the reserve.</span>{{/unless}}
+              {{#each this.aboard}}<span class="sum-chip {{#if this.short}}short{{/if}}">{{this.label}} <strong>{{this.here}}</strong> {{#if this.short}}(more in departments){{else}}{{#if this.isStaff}}({{this.free}} free){{/if}}{{/if}}</span>{{/each}}
+              {{#unless this.aboard.length}}<span class="logi-note">Nobody yet. Enter crew on its sheet or transfer them from the reserves, and base units there on the MTOE tab.</span>{{/unless}}
               <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet</button>
             </div>
             {{/if}}
             <div class="dept-block-header">
               <span><i class="fas fa-sitemap"></i> Departments</span>
-              <span class="dept-block-note">Defined on the vessel sheet · assign crew here</span>
+              <span class="dept-block-note">Crew, requirements and XP are set on its own sheet</span>
             </div>
 
             {{#each this.departments}}
@@ -111,7 +102,7 @@
                 <div class="xp-track" title="{{this.xpInto}}/100 XP to next tier">
                   <div class="xp-fill" style="width:{{this.xpPct}}%"></div>
                 </div>
-                <input type="number" class="dept-xp xp-input" min="0" data-loc-id="{{../id}}" data-dept-id="{{this.id}}" value="{{this.xp}}" title="Total XP" {{#unless ../../editable}}disabled{{/unless}} />
+                <span class="dept-xp-val" title="Total XP">{{this.xp}} XP</span>
 
                 <span class="staff-level {{#if this.staffNote}}warn{{/if}}">{{this.staffPct}}% staffed{{#if this.staffNote}} · {{this.staffNote}}{{/if}}</span>
                 {{#if ../../editable}}<button type="button" class="dept-roll" data-loc-id="{{../id}}" data-dept-id="{{this.id}}"
@@ -124,11 +115,9 @@
                 <div class="dept-crew-cell">
                   <span class="dept-crew-label">{{this.label}}</span>
                   <span class="dept-crew-inputs">
-                    <input type="number" class="dept-assign" min="0"
-                           data-loc-id="{{../../id}}" data-dept-id="{{../id}}" data-slot="{{this.slot}}"
-                           value="{{this.assigned}}" title="Assigned" {{#unless ../../../editable}}disabled{{/unless}} />
+                    <span class="dept-req-val" title="Working in this department">{{this.assigned}}</span>
                     <span class="dept-crew-sep">/</span>
-                    <span class="dept-req-val" title="Required (set on vessel)">{{this.required}}</span>
+                    <span class="dept-req-val" title="Required">{{this.required}}</span>
                   </span>
                 </div>
                 {{/each}}
@@ -140,7 +129,7 @@
             {{#if this.deptSupported}}
             <p class="empty-notice small">No departments defined on this vessel yet — add them on its actor sheet.</p>
             {{else}}
-            <p class="empty-notice small">This location type doesn't define departments yet.</p>
+            <p class="empty-notice small">It has no departments.</p>
             {{/if}}
             {{/unless}}
           </div>
@@ -243,52 +232,39 @@
     <div class="tab" data-tab="personnel" data-group="primary">
       <div class="tab-content">
         <div class="items-header logi-summary-head">
-          <h3><i class="fas fa-users"></i> Personnel — {{totalPersonnel}} people, {{assignedPersonnel}} assigned</h3>
-          {{#if editable}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+          <h3><i class="fas fa-users"></i> Personnel — {{personnel.total}} people, {{personnel.assigned}} assigned</h3>
+          {{#if editable}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer crew</button>{{/if}}
         </div>
-        <p class="logi-note">People are kept at each location and entered on its sheet. The reserve is everyone who isn't at one, such as new hires: enter them here, then transfer them.</p>
-        {{#if unposted}}
-        <div class="personnel-notice">
-          <span>{{unposted}} people in the reserve are assigned to a department or unit at a location.</span>
-          <button type="button" class="post-personnel">Send them there</button>
-        </div>
-        {{/if}}
+        <p class="logi-note">Crew are assigned to a ship or installation, on its sheet or by transfer. Infantry, vehicle crews and pilots are assigned to units on the MTOE tab, and are wherever their unit is. Everyone else is in the reserves: enter new hires there.</p>
         <div class="personnel-scroll">
           <table class="personnel-table">
             <thead>
-              <tr class="p-group"><th></th>{{#each personnelGroups}}<th colspan="{{this.span}}">{{this.label}}</th>{{/each}}<th></th></tr>
-              <tr><th class="p-place">Location</th>{{#each personnelTypes}}<th title="{{this.title}}">{{this.label}}</th>{{/each}}<th>All</th></tr>
+              <tr class="p-group"><th></th>{{#each personnel.groups}}<th colspan="{{this.span}}">{{this.label}}</th>{{/each}}<th></th></tr>
+              <tr><th class="p-place"></th>{{#each personnel.columns}}<th title="{{this.title}}">{{this.label}}</th>{{/each}}<th>All</th></tr>
             </thead>
             <tbody class="p-sums">
-              <tr><td class="p-place">Whole company</td>{{#each crewPools}}<td>{{this.total}}</td>{{/each}}{{#each troopPools}}<td>{{this.total}}</td>{{/each}}<td>{{totalPersonnel}}</td></tr>
-              <tr><td class="p-place">Without a post</td>{{#each crewPools}}<td class="{{#if this.over}}short{{/if}}">{{this.available}}</td>{{/each}}{{#each troopPools}}<td class="{{#if this.over}}short{{/if}}">{{this.available}}</td>{{/each}}<td></td></tr>
+              <tr><td class="p-place">Whole Company</td>{{#each personnel.columns}}<td>{{this.total}}</td>{{/each}}<td>{{personnel.total}}</td></tr>
+              <tr><td class="p-place">Assigned Personnel</td>{{#each personnel.columns}}<td>{{this.assigned}}</td>{{/each}}<td>{{personnel.assigned}}</td></tr>
+              <tr><td class="p-place">Reserves</td>{{#each personnel.columns}}<td><input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.reserve}}" aria-label="{{this.title}} in the reserves" {{#unless ../editable}}disabled{{/unless}} /></td>{{/each}}<td>{{personnel.reserve}}</td></tr>
             </tbody>
             <tbody>
-              {{#each personnelPlaces}}
-              <tr class="{{#if this.reserve}}p-reserve{{/if}}">
+              {{#each personnel.lines}}
+              <tr>
                 <td class="p-place"><span>
-                  {{#if this.reserve}}Reserve{{else}}<a class="location-open" data-actor-id="{{this.actorId}}" title="Open {{this.name}}">{{this.name}}</a>{{/if}}
-                  {{#if this.canTransfer}}<button type="button" class="open-transfer icon" data-kind="personnel" data-actor-id="{{this.actorId}}" title="Transfer people from here" aria-label="Transfer people from {{#if this.reserve}}the reserve{{else}}{{this.name}}{{/if}}"><i class="fas fa-right-left"></i></button>{{/if}}
+                  {{#if this.actorId}}<a class="location-open" data-actor-id="{{this.actorId}}" title="Open {{this.name}}">{{this.name}}</a>{{else}}{{this.name}}{{/if}}
+                  {{#if this.canTransfer}}<button type="button" class="open-transfer icon" data-kind="personnel" data-actor-id="{{this.actorId}}" title="Transfer crew from here" aria-label="Transfer crew from {{this.name}}"><i class="fas fa-right-left"></i></button>{{/if}}
                 </span></td>
-                {{#each this.cells}}
-                <td class="{{#if this.short}}short{{else}}{{#unless this.value}}none{{/unless}}{{/if}}" title="{{this.label}}: {{this.value}} here, {{this.posted}} assigned">
-                  {{~#if ../reserve~}}
-                  <input type="number" min="0" name="system.personnel.{{this.key}}" value="{{this.value}}" aria-label="{{this.label}} in reserve" {{#unless ../../editable}}disabled{{/unless}} />
-                  {{~else~}}
-                  {{this.value}}{{#if this.short}}/{{this.posted}}{{/if}}
-                  {{~/if~}}
-                </td>
-                {{/each}}
+                {{#each this.cells}}<td class="{{#if this.short}}short{{else}}{{#unless this.value}}none{{/unless}}{{/if}}" title="{{this.title}}">{{this.value}}</td>{{/each}}
                 <td>{{this.total}}</td>
               </tr>
               {{/each}}
             </tbody>
             <tfoot>
-              <tr><td class="p-place">Monthly salary</td>{{#each personnelTypes}}<td>{{numberFormat this.salary}}</td>{{/each}}<td>{{numberFormat monthlyExpenses}}</td></tr>
+              <tr><td class="p-place">Monthly salary</td>{{#each personnel.columns}}<td>{{numberFormat this.salary}}</td>{{/each}}<td>{{numberFormat personnel.salaries}}</td></tr>
             </tfoot>
           </table>
         </div>
-        <p class="logi-note">Point at a number to see how many are assigned. Red means more are assigned there than are present: 28/36 is 28 people for 36 posts. Salaries are C-Bills a month each, with the company's bill at the end.</p>
+        <p class="logi-note">Point at a number for details. Red means more crew are working in a ship's departments than are aboard. People who were killed are no longer counted. Salaries are C-Bills a month each, with the company's bill at the end.</p>
       </div>
     </div>
 
@@ -320,7 +296,7 @@
                 <tr>
                   <td class="med-type-col">{{this.label}}</td>
                   {{#each this.cells}}
-                  <td><input type="number" min="0" name="system.medical.{{../key}}.{{this.key}}" value="{{this.value}}" {{#unless ../../editable}}disabled{{/unless}} /></td>
+                  <td>{{#if ../derived}}<span title="From the MTOE units and the reserves">{{this.value}}</span>{{else}}<input type="number" min="0" name="system.medical.{{../key}}.{{this.key}}" value="{{this.value}}" {{#unless ../../editable}}disabled{{/unless}} />{{/if}}</td>
                   {{/each}}
                 </tr>
                 {{/each}}
@@ -376,7 +352,7 @@
           {{/if}}
         </div>
         {{#if mtoe.detail}}
-        {{> "systems/mech-foundry/templates/actor/parts/mtoe-panel.hbs" d=mtoe.detail blockTypes=mtoe.types parents=mtoe.parents locations=mtoe.locations statuses=mtoe.statuses personStatuses=personStatuses vehicleStatuses=vehicleStatuses editable=editable}}
+        {{> "systems/mech-foundry/templates/actor/parts/mtoe-panel.hbs" d=mtoe.detail blockTypes=mtoe.types parents=mtoe.parents locations=mtoe.locations statuses=mtoe.statuses medicalConditions=medicalConditions vehicleStatuses=vehicleStatuses isGM=isGM editable=editable}}
         {{/if}}
         {{else}}
         <p class="empty-notice">No units yet. Add one, or drag a Mech, vehicle, ship or installation here.</p>

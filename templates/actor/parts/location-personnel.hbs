@@ -1,10 +1,16 @@
-{{!-- People at a location: edited here, read by the company sheet. Context: l (context.location), editable. --}}
+{{!-- People at a location: its crew are edited here and read by the company sheet; troops come with their units. Context: l (context.location), editable. --}}
 <div class="mf-location">
   <div class="cargo-readout">
     <span>People here: <strong>{{l.total}}</strong></span>
     <span class="logi-note">{{#if l.companies}}Location of {{l.companies}}.{{else}}Not a company location yet: drop it on a company's Locations tab.{{/if}}</span>
     {{#if l.canTransfer}}<button type="button" class="open-transfer" data-kind="personnel"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
   </div>
-  {{> "systems/mech-foundry/templates/actor/parts/location-people.hbs" title="Ship's Company" rows=l.crew editable=editable}}
-  {{> "systems/mech-foundry/templates/actor/parts/location-people.hbs" title="Embarked Personnel" rows=l.troops editable=editable}}
+  <h4 class="category-title">Crew</h4>
+  <div class="supply-grid">
+    {{#each l.crew}}
+    <div class="supply-cell {{#if short}}short{{/if}}"><label>{{label}}</label>
+      <input type="number" min="0" name="system.personnel.{{key}}" value="{{here}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} />
+      {{#if ../l.departments}}<span class="pool-sub">{{#if short}}{{posted}} in departments, only {{here}} here{{else}}{{posted}} in departments · {{free}} free{{/if}}</span>{{/if}}</div>
+    {{/each}}
+  </div>
 </div>

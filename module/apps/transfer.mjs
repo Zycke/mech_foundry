@@ -1,6 +1,6 @@
 import { cargoCapacity, cargoStock, cargoUsed } from "../helpers/cargo.mjs";
 import {
-  PERSONNEL_TYPES, blockTree, blockType, boxAnchor, boxBase, companiesOf, companyLocations, isLocation, personnelAssigned, personnelAt
+  STAFF_TYPES, blockTree, blockType, boxAnchor, boxBase, companiesOf, companyLocations, isLocation, living, staffPosted
 } from "../helpers/locations.mjs";
 import { transfer } from "../helpers/shared-writes.mjs";
 
@@ -8,7 +8,7 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 const TABS = [
   { id: 'supplies', label: 'Supplies', icon: 'fa-boxes-stacked' },
-  { id: 'personnel', label: 'Personnel', icon: 'fa-users' },
+  { id: 'personnel', label: 'Crew', icon: 'fa-users' },
   { id: 'units', label: 'Units', icon: 'fa-sitemap' }
 ];
 
@@ -16,7 +16,7 @@ const TABS = [
  * Open the transfer window for a company, or for one of its locations.
  * @param {object} o
  * @param {Actor} [o.company]  default: the company `from` belongs to
- * @param {Actor} [o.from]     the place to move from: a location, or the company (its reserve)
+ * @param {Actor} [o.from]     the place to move from: a location, or the company (its reserves)
  * @param {string} [o.tab]     'supplies' | 'personnel' | 'units'
  * @param {string[]} [o.units] MTOE units picked to begin with
  */
@@ -32,7 +32,7 @@ export function openTransfer({ company, from, tab = 'supplies', units = [] } = {
 }
 
 /**
- * Move supplies, people and MTOE units from one place of a company to another.
+ * Move supplies, staff and MTOE units from one place of a company to another.
  * Everything picked, on all three tabs, moves together.
  */
 export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -41,7 +41,7 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
   #from;
   #to = null;
   #tab;
-  /** What is picked: supply line key / personnel type → amount, and unit ids. */
+  /** What is picked: supply line key / staff type → amount, and unit ids. */
   #cargo = new Map();
   #people = new Map();
   #units = new Set();
@@ -72,7 +72,7 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
 
   static PARTS = { body: { template: 'systems/mech-foundry/templates/apps/transfer.hbs', scrollable: ['.tr-list'] } };
 
-  /** The places this user can move things between. The company itself stands for its reserve. */
+  /** The places this user can move things between. The company itself stands for its reserves. */
   #places() {
     return [...companyLocations(this.#company).filter(a => a.isOwner), this.#company];
   }
@@ -103,7 +103,7 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
       done.add(box.id);
       rows.push({
         id: box.id, name: box.name || 'Unit', type: blockType(box).label, depth,
-        crew: (box.personnel || []).length, vehicles: (box.units || []).length, picked: this.#units.has(box.id)
+        crew: living(box).length, vehicles: (box.units || []).length, picked: this.#units.has(box.id)
       });
       for (const c of here) if (c.parentId === box.id) add(c, depth + 1);
     };
@@ -114,8 +114,8 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
 
   /** @override */
   async _prepareContext() {
-    const here = personnelAt(this.#from), posted = personnelAssigned(this.#from);
-    const option = (a, chosen) => ({ id: a.id, name: a === this.#company ? `${a.name} — reserve (no location)` : a.name, selected: a === chosen });
+    const here = (key) => Math.max(0, Number(this.#from.system.personnel?.[key]) || 0), posted = staffPosted(this.#from);
+    const option = (a, chosen) => ({ id: a.id, name: a === this.#company ? `${a.name} — reserves (no location)` : a.name, selected: a === chosen });
     const cargoHere = isLocation(this.#from), cargoThere = !!this.#to && isLocation(this.#to);
     return {
       companies: this.#companies.length > 1 ? this.#companies.map(c => ({ id: c.id, name: c.name, selected: c === this.#company })) : null,
@@ -124,10 +124,10 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
       tabs: TABS.map(t => ({ ...t, active: t.id === this.#tab, picked: { supplies: this.#cargo.size, personnel: this.#people.size, units: this.#units.size }[t.id] })),
       tab: this.#tab,
       supplies: this.#stock().map(o => ({ ...o, picked: this.#cargo.get(o.id) || '' })),
-      suppliesNote: !cargoHere || !cargoThere ? 'Supplies move between two locations. The reserve holds people and units only.' : '',
+      suppliesNote: !cargoHere || !cargoThere ? 'Supplies move between two locations. The reserves hold people and units only.' : '',
       room: this.#room() === Infinity ? 'no limit' : `${this.#room()} t free`,
-      personnel: PERSONNEL_TYPES.map(t => ({
-        key: t.key, label: t.label, here: here[t.key], posted: posted[t.key], free: Math.max(0, here[t.key] - posted[t.key]), picked: this.#people.get(t.key) || ''
+      personnel: STAFF_TYPES.map(t => ({
+        key: t.key, label: t.label, here: here(t.key), posted: posted[t.key], free: Math.max(0, here(t.key) - posted[t.key]), picked: this.#people.get(t.key) || ''
       })).filter(t => t.here || t.posted),
       units: this.#unitsHere()
     };

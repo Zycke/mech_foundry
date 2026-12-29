@@ -5,6 +5,7 @@
   <span class="mt-name">{{node.name}}{{#if node.badge}} <em>{{node.badge}}</em>{{/if}}</span>
   {{#if node.call}}<span class="mt-call">{{node.call}}</span>{{/if}}
   <span class="mt-meta">{{#if node.warn}}<i class="fas fa-triangle-exclamation"></i> {{/if}}{{node.meta}}</span>
+  <span class="mt-vet">{{node.veterancy}}</span>
   {{#if node.hasChildren}}<a class="mtoe-toggle" data-box-id="{{node.id}}" title="{{#if node.collapsed}}Show{{else}}Hide{{/if}} sub-units">{{#if node.collapsed}}+{{node.inside}}{{else}}−{{/if}}</a>{{/if}}
 </div>
 {{#if node.children.length}}

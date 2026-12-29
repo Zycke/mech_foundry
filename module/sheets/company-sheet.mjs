@@ -1,26 +1,18 @@
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
-import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, canFitBoxAtShip, freeCubicles, unitDamageStatus } from '../helpers/cargo.mjs';
+import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, spaceLacking, unitDamageStatus } from '../helpers/cargo.mjs';
 import {
-  BLOCK_TYPES, CREW_TYPES, LOCATION_ACTOR_TYPES, PERSONNEL_TYPES, TROOP_TYPES, blockTree, blockType, boxAnchor, boxBase, companyLocations, departmentType,
-  isLocation, personnelAssigned, personnelAt, postingPlan, unitTypeLabel
+  BLOCK_TYPES, LOCATION_ACTOR_TYPES, PERSONNEL_TYPES, STAFF_TYPES, TROOP_TYPES, blockTree, blockType, boxAnchor, boxBase, companyLocations,
+  departmentType, isLocation, lackingText, living, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
 } from '../helpers/locations.mjs';
-import { changeCBills, deleteLedgerEntry, inTurn, postPersonnel, transfer } from '../helpers/shared-writes.mjs';
+import { MEDICAL, addPeople, crewState, crewVehicle, dischargePeople, pairUp, updateRoster } from '../helpers/roster.mjs';
+import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
 import { supplyContext } from './location-sheet.mjs';
-import { applyTabs } from './tabs.mjs';
-import { UNIT_STATUSES, findNode, mtoeChart, shipCrew } from '../helpers/mtoe.mjs';
+import { applyTabs, openTab } from './tabs.mjs';
+import { UNIT_STATUSES, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
-
-/** Veterancy tiers (index 0..3) with roll modifiers. 100 XP per tier. */
-const VETERANCY = [
-  { label: 'Green', mod: -1 },
-  { label: 'Regular', mod: 0 },
-  { label: 'Veteran', mod: 1 },
-  { label: 'Elite', mod: 2 }
-];
-const XP_PER_LEVEL = 100;
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
 const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle'];
@@ -28,10 +20,9 @@ const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'pr
 /** "Crew 12 / 20" of a ship, or who is aboard when it has no departments. */
 const crewText = (c) => c.required ? `${c.assigned} / ${c.required}` : `${c.aboard} aboard`;
 
-const PERSON_STATUSES = ['Active', 'Injured', 'KIA'];
 const VEHICLE_STATUSES = ['Undamaged', 'Damaged', 'Destroyed'];
 const MEDICAL_STATUSES = [
-  { key: 'active', label: 'Active' },
+  { key: 'active', label: 'Healthy' },
   { key: 'wounded', label: 'Wounded' },
   { key: 'kia', label: 'KIA' }
 ];
@@ -65,6 +56,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   #mtoeSelected = null;
   #chartObserver = null;
   #revealUnit = false;
+  /** The GM is editing names and medical conditions in the open unit. */
+  #gmEdit = false;
 
   constructor(options = {}) {
     super(options);
@@ -88,7 +81,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   static PARTS = {
     form: {
       template: "systems/mech-foundry/templates/actor/actor-company-sheet.hbs",
-      templates: ["mtoe-node", "mtoe-panel"].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`),
+      templates: ["mtoe-node", "mtoe-panel", "mtoe-vehicle", "mtoe-condition"].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`),
       scrollable: [".sheet-body"]
     }
   };
@@ -96,24 +89,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /* -------------------------------------------- */
   /*  Derivation helpers                           */
   /* -------------------------------------------- */
-
-  /** Resolve XP into a veterancy tier + progress bar. */
-  static veterancy(xp) {
-    const total = Math.max(0, parseInt(xp) || 0);
-    const index = Math.min(VETERANCY.length - 1, Math.floor(total / XP_PER_LEVEL));
-    const tier = VETERANCY[index];
-    const into = total - index * XP_PER_LEVEL;
-    const atMax = index >= VETERANCY.length - 1;
-    return {
-      xp: total,
-      index,
-      label: tier.label,
-      mod: tier.mod,
-      into: atMax ? XP_PER_LEVEL : into,
-      pct: atMax ? 100 : Math.round((into / XP_PER_LEVEL) * 100),
-      atMax
-    };
-  }
 
   /** Staffing level → roll modifier + whether the unit can act at all. */
   static staffing(assigned, required) {
@@ -141,7 +116,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       isGM: game.user.isGM,
       actor: this.actor,
       system,
-      personStatuses: PERSON_STATUSES,
+      medicalConditions: MEDICAL,
       vehicleStatuses: VEHICLE_STATUSES,
       medicalStatuses: MEDICAL_STATUSES
     };
@@ -174,49 +149,55 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /* -------------------------------------------- */
 
-  /** The places people are: each location, then the company's own reserve. */
-  _personnelPlaces() {
-    return [...companyLocations(this.actor), this.actor].map(actor => ({ actor, here: personnelAt(actor), posted: personnelAssigned(actor) }));
-  }
-
+  /**
+   * The Personnel tab: a line per place, a column per type. Staff are where
+   * they are stored; troops are in units, which are at their base; everyone
+   * else is in the reserves.
+   */
   _preparePersonnel(context) {
-    const places = this._personnelPlaces();
-    const rows = (types) => types.map(t => {
-      const cells = places.map(p => ({
-        reserve: p.actor === this.actor, value: p.here[t.key], posted: p.posted[t.key], short: p.posted[t.key] > p.here[t.key]
-      }));
-      const total = cells.reduce((s, c) => s + c.value, 0), assigned = cells.reduce((s, c) => s + c.posted, 0);
-      return { ...t, cells, total, assigned, available: total - assigned, over: assigned > total, short: cells.some(c => c.short) };
+    const company = this.actor, spare = reserves(company), inUnits = troopsIn(company), places = companyLocations(company);
+    const lines = places.map(actor => {
+      const troops = troopsIn(company, box => boxBase(box) === actor.id), posted = staffPosted(actor);
+      const cells = PERSONNEL_TYPES.map(t => {
+        const staff = STAFF_TYPES.includes(t), value = staff ? Math.max(0, Number(actor.system.personnel?.[t.key]) || 0) : troops[t.key];
+        return { key: t.key, value, title: `${t.label}: ${value}${staff ? ` here, ${posted[t.key]} in departments` : ' in the units based here'}`, short: staff && posted[t.key] > value };
+      });
+      return { actorId: actor.id, name: actor.name, canTransfer: this.isEditable && actor.isOwner, cells, total: cells.reduce((s, c) => s + c.value, 0) };
     });
-    context.crewPools = rows(CREW_TYPES);
-    context.troopPools = rows(TROOP_TYPES);
-    // The Personnel tab: a line per place, a column per type, so more locations only make it longer.
-    context.personnelTypes = PERSONNEL_TYPES.map(t => ({ key: t.key, label: t.short ?? t.label, title: t.label, salary: t.salary }));
-    context.personnelGroups = [{ label: "Ship's Company", span: CREW_TYPES.length }, { label: 'Embarked Personnel', span: TROOP_TYPES.length }];
-    context.personnelPlaces = places.map(p => ({
-      actorId: p.actor.id, name: p.actor.name, reserve: p.actor === this.actor,
-      total: Object.values(p.here).reduce((s, n) => s + n, 0), canTransfer: this.isEditable && p.actor.isOwner,
-      cells: PERSONNEL_TYPES.map(t => ({ key: t.key, label: t.label, value: p.here[t.key], posted: p.posted[t.key], free: p.here[t.key] - p.posted[t.key], short: p.posted[t.key] > p.here[t.key] }))
-    }));
-    context.personnelPlaces.unshift(context.personnelPlaces.pop()); // the reserve first
-    const all = [...context.crewPools, ...context.troopPools];
-    context.totalPersonnel = all.reduce((s, p) => s + p.total, 0);
-    context.assignedPersonnel = all.reduce((s, p) => s + p.assigned, 0);
-    context.monthlyExpenses = all.reduce((s, p) => s + p.total * p.salary, 0);
-    context.unposted = this.isEditable ? postingPlan(this.actor).moved : 0;
+    const ids = new Set(places.map(a => a.id)), adrift = troopsIn(company, box => !ids.has(boxBase(box)));
+    if (Object.values(adrift).some(Boolean)) {
+      const cells = PERSONNEL_TYPES.map(t => ({ key: t.key, value: adrift[t.key] || 0, title: `${t.label} in units without a location` }));
+      lines.push({ name: 'Units without a location', cells, total: cells.reduce((s, c) => s + c.value, 0) });
+    }
+    const columns = PERSONNEL_TYPES.map((t, i) => {
+      const assigned = STAFF_TYPES.includes(t) ? lines.reduce((s, l) => s + l.cells[i].value, 0) : inUnits[t.key];
+      return { key: t.key, label: t.short ?? t.label, title: t.label, salary: t.salary, assigned, reserve: spare[t.key], total: assigned + spare[t.key] };
+    });
+    const sum = (key) => columns.reduce((s, c) => s + c[key], 0);
+    context.personnel = {
+      groups: [{ label: 'Staff: at a location', span: STAFF_TYPES.length }, { label: 'Troops: in units', span: TROOP_TYPES.length }],
+      columns, lines, total: sum('total'), assigned: sum('assigned'), reserve: sum('reserve'), salaries: columns.reduce((s, c) => s + c.total * c.salary, 0)
+    };
+    context.totalPersonnel = context.personnel.total;
+    context.monthlyExpenses = context.personnel.salaries;
   }
 
   _prepareMedical(context) {
     const medical = this.actor.system.medical || {};
     const totals = { active: 0, wounded: 0, kia: 0 };
+    const people = (this.actor.system.mtoe || []).flatMap(b => (b.personnel || []).map(p => ({ troop: blockType(b).troop, status: p.status })));
+    const spare = reserves(this.actor);
     const rows = PERSONNEL_TYPES.map(t => {
-      const entry = medical[t.key] || {};
+      // Troops have names and conditions of their own; staff are entered as numbers.
+      const derived = TROOP_TYPES.includes(t), entry = medical[t.key] || {};
+      const own = people.filter(p => p.troop === t.key), having = (status) => own.filter(p => (p.status || 'Healthy') === status).length;
+      const counted = { active: having('Healthy') + spare[t.key], wounded: having('Wounded'), kia: having('KIA') };
       const cells = MEDICAL_STATUSES.map(s => {
-        const v = Number(entry[s.key]) || 0;
+        const v = derived ? counted[s.key] : Number(entry[s.key]) || 0;
         totals[s.key] += v;
         return { key: s.key, value: v };
       });
-      return { key: t.key, label: t.label, cells };
+      return { key: t.key, label: t.label, derived, cells };
     });
     context.medicalRows = rows;
     context.medicalTotals = MEDICAL_STATUSES.map(s => ({ key: s.key, label: s.label, value: totals[s.key] }));
@@ -228,31 +209,27 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
     for (const loc of stored) {
       const actor = game.actors.get(loc.actorId);
-      // Departments + their crew requirements are defined on the location actor
-      // (e.g. the naval ship). The company stores only the crew assignments
-      // (and per-company veterancy XP) keyed by the actor's department id.
+      // Departments, who works in them and their XP are on the location's own sheet.
       const shipDepts = actor?.system?.departments || [];
-      const assignments = loc.deptAssignments || {};
       const departments = shipDepts.map(sd => {
         const typeDef = departmentType(sd.type);
         const primary = typeDef.primary;
-        const primaryLabel = CREW_TYPES.find(c => c.key === primary)?.label || primary;
-        const a = assignments[sd.id] || {};
+        const primaryLabel = STAFF_TYPES.find(c => c.key === primary)?.label || primary;
         const crew = [
           {
             slot: 'primary', key: primary, label: primaryLabel,
             required: Number(sd.requiredPrimary) || 0,
-            assigned: Number(a.primary) || 0
+            assigned: Number(sd.assignedPrimary) || 0
           },
           {
             slot: 'officers', key: 'officers', label: 'Officers',
             required: Number(sd.requiredOfficers) || 0,
-            assigned: Number(a.officers) || 0
+            assigned: Number(sd.assignedOfficers) || 0
           }
         ];
         const reqTotal = crew.reduce((s, c) => s + c.required, 0);
         const assignedTotal = crew.reduce((s, c) => s + c.assigned, 0);
-        const vet = MechFoundryCompanySheet.veterancy(a.xp);
+        const vet = veterancy(sd.xp);
         const staff = MechFoundryCompanySheet.staffing(assignedTotal, reqTotal);
         const staffNote = !staff.canRoll ? "can't roll" : staff.mod < 0 ? `${staff.mod} to rolls` : '';
         return {
@@ -276,7 +253,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         armorValue += Number(arc?.value) || 0;
       }
 
-      const here = personnelAt(actor), posted = actor ? personnelAssigned(actor) : {};
+      const here = personnelAt(actor), posted = staffPosted(actor);
       locations.push({
         id: loc.id,
         actorId: loc.actorId,
@@ -286,7 +263,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         typeLabel: actor ? (LOCATION_ACTOR_TYPES[actor.type] || 'Location') : 'Missing',
         status: loc.status || '',
         departments,
-        aboard: actor ? PERSONNEL_TYPES.map(t => ({ label: t.label, here: here[t.key], free: here[t.key] - posted[t.key], short: posted[t.key] > here[t.key] })).filter(a => a.here || a.short) : [],
+        aboard: actor ? PERSONNEL_TYPES.map(t => ({
+          label: t.label, here: here[t.key], isStaff: t.key in posted && !!actor.system.departments, free: here[t.key] - (posted[t.key] ?? 0), short: posted[t.key] > here[t.key]
+        })).filter(a => a.here || a.short) : [],
+        peopleTotal: Object.values(here).reduce((t, n) => t + n, 0),
         deptSupported: hasDeptSupport,
         expanded: this.#locExpanded.has(loc.id),
         armorValue, armorMax,
@@ -360,21 +340,22 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /** Build the detail panel data for one block. */
   _blockDetail(box) {
-    const def = blockType(box);
-    const crew = (box.personnel || []).map(p => ({ id: p.id, status: p.status || 'Active' }));
+    const def = blockType(box), all = this.actor.system.mtoe || [], troop = TROOP_TYPES.find(t => t.key === def.troop);
     const vehicles = (box.units || []).map(u => {
       const a = game.actors.get(u.actorId);
-      const derivedStatus = a ? unitDamageStatus(a) : null;
       return {
-        actorId: u.actorId, exists: !!a,
-        name: a ? a.name : 'Missing', img: a ? a.img : 'icons/svg/hazard.svg',
-        status: u.status || 'Undamaged',
-        derivedStatus, crew: a?.type === 'naval_ship' ? crewText(shipCrew(this.actor, a)) : a?.type === 'small_craft' ? `${shipCrew(this.actor, a).aboard} aboard` : ''
+        actorId: u.actorId, exists: !!a, name: a ? a.name : 'Missing', status: u.status || 'Undamaged',
+        derivedStatus: a ? unitDamageStatus(a) : null,
+        crew: a?.type === 'naval_ship' ? crewText(shipCrew(a)) : isLocation(a) ? `${shipCrew(a).aboard} aboard` : ''
       };
     });
-    const rowCount = def.paired ? Math.max(crew.length, vehicles.length) : vehicles.length;
-    const roster = [];
-    for (let i = 0; i < rowCount; i++) roster.push({ person: crew[i] || null, vehicle: vehicles[i] || null });
+    const people = (box.personnel || []).map(p => ({
+      id: p.id, name: p.name || 'Unnamed', status: p.status || 'Healthy', character: !!crewState(game.actors.get(p.vehicleId))?.linked, vehicle: (def.paired && vehicles.find(v => v.actorId === p.vehicleId)) || null
+    }));
+    // The people with what they crew, then the vehicles nobody crews.
+    const crewed = new Set(people.map(p => p.vehicle?.actorId));
+    const roster = def.paired ? [...people.map(person => ({ person, vehicle: person.vehicle })), ...vehicles.filter(v => !crewed.has(v.actorId)).map(vehicle => ({ vehicle }))]
+      : people.map(person => ({ person }));
 
     // Supply usage: ammo types from assigned vehicles' + infantry loadout weapons.
     const ammo = new Set();
@@ -384,35 +365,23 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     }
     if (def.loadout) for (const w of (box.loadout?.weapons || [])) if (w.ammoType) ammo.add(w.ammoType);
 
-    const vet = MechFoundryCompanySheet.veterancy(box.xp);
     const base = game.actors.get(boxBase(box)), listed = (this.actor.system.locations || []).some(l => l.actorId === box.locationId);
-    const troopLabel = TROOP_TYPES.find(t => t.key === def.troop)?.label ?? '';
-    // Whether the people it lists are there: at its base, or in the reserve.
-    let peopleNote = '', peopleShort = false;
-    if (def.troop) {
-      const at = base ?? this.actor, free = personnelAt(at)[def.troop] - personnelAssigned(at)[def.troop];
-      const where = base ? base.name : 'the reserve';
-      peopleShort = free < 0;
-      peopleNote = peopleShort ? `${-free} more ${troopLabel} are assigned at ${where} than are there.` : `${free} ${troopLabel} free at ${where}.`;
-    }
-
+    const spare = troop ? reserves(this.actor)[troop.key] : 0;
     return {
       id: box.id, name: box.name || 'Unit', callsign: box.callsign || '', type: def.key, typeLabel: def.label,
-      troopLabel, paired: !!def.paired, ships: def.key === 'naval', anchored: !!boxAnchor(box),
+      troopLabel: troop?.label ?? '', paired: !!def.paired, command: !!def.command, ships: def.key === 'naval', anchored: !!boxAnchor(box),
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
-      parentId: box.parentId || '',
-      status: box.status || UNIT_STATUSES[0].key,
-      crewCount: crew.length, vehicleCount: vehicles.length,
-      roster, peopleNote, peopleShort,
-      headcount: def.troop && !def.paired ? PERSON_STATUSES.map(status => ({ status, count: crew.filter(p => p.status === status).length })) : null,
-      departments: def.key === 'naval' && vehicles.length === 1 ? shipCrew(this.actor, game.actors.get(vehicles[0].actorId)).departments : null,
+      parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key,
+      people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
+      strength: living(box).length, killed: people.filter(p => p.status === 'KIA').length,
+      gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
+      departments: def.key === 'naval' && vehicles.length === 1 ? shipCrew(game.actors.get(vehicles[0].actorId)).departments : null,
       loadout: def.loadout ? { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) } : null,
       supplyChips: [...ammo],
-      xp: vet.xp, veterancy: vet.label, vetMod: vet.mod,
+      vet: veterancy(unitXP(all, box)),
       locationId: box.locationId || '',
       // Still based somewhere that is no longer a company location.
-      formerLocation: box.locationId && !(base && listed) ? (base?.name ?? 'Missing Location') : '',
-      mismatch: def.paired && crew.length !== vehicles.length ? (crew.length > vehicles.length ? 'More crew than vehicles' : 'More vehicles than crew') : ''
+      formerLocation: box.locationId && !(base && listed) ? (base?.name ?? 'Missing Location') : ''
     };
   }
 
@@ -433,7 +402,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const chart = mtoeChart(this.actor, { selected: box?.id, collapsed: this.#mtoeCollapsed });
     context.mtoe = {
       columns: chart.columns, hq: chart.hq && { ...chart.hq, children: [] }, any: all.length > 0,
-      units: all.length, people: all.reduce((s, b) => s + (b.personnel || []).length, 0), vehicles: all.reduce((s, b) => s + (b.units || []).length, 0),
+      units: all.length, people: all.reduce((s, b) => s + living(b).length, 0), vehicles: all.reduce((s, b) => s + (b.units || []).length, 0),
       types: BLOCK_TYPES.map(t => ({ key: t.key, label: t.label })), statuses: UNIT_STATUSES
     };
     if (!box) return;
@@ -577,12 +546,12 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /** Make a ship, small craft or installation a company location. `quiet`: say nothing when it already is one. */
   async _addLocation(actor, { quiet = false } = {}) {
-    await this._updateList('locations', locations => {
+    await this._updateLocations(locations => {
       if (locations.some(l => l.actorId === actor.id)) {
         if (!quiet) ui.notifications.warn(`${actor.name} is already a company location.`);
         return false;
       }
-      locations.push({ id: foundry.utils.randomID(), actorId: actor.id, status: '', deptAssignments: {} });
+      locations.push({ id: foundry.utils.randomID(), actorId: actor.id, status: '' });
       ui.notifications.info(`${actor.name} added as a company location.`);
     });
   }
@@ -609,6 +578,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       const box = all.find(b => b.id === ids[0]);
       if (!box) return;
       const want = blockType(box);
+      if (want.command) {
+        ui.notifications.warn(`${box.name || 'That unit'} is a command unit and only holds sub-units. Drop ${actor.name} into one of those, or beside the units for a new one.`);
+        return;
+      }
       if (want !== def) {
         ui.notifications.warn(`${box.name || 'That unit'} is a unit of type ${want.label} and takes ${want.vehicles.map(unitTypeLabel).join(' or ')} actors. Change its type, or drop ${actor.name} beside the units for a new one.`);
         return;
@@ -617,19 +590,17 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         ui.notifications.warn(`${box.name || 'That unit'} already stands for ${boxAnchor(box).name}. Remove that first.`);
         return;
       }
-      // If the unit is based at a location, that needs a free cubicle.
-      const ship = def.anchored ? null : game.actors.get(box.locationId);
-      if (ship) {
-        const already = (box.units || []).filter(u => game.actors.get(u.actorId)?.type === actor.type).length;
-        if (already + 1 > freeCubicles(ship, actor.type, box.id)) {
-          ui.notifications.warn(`${ship.name} has no free ${unitTypeLabel(actor.type)} cubicle for ${actor.name}. Free a cubicle or reassign the unit.`);
-          return;
-        }
+      const joined = { ...box, units: [...(box.units || []), { actorId: actor.id, status: 'Undamaged' }] };
+      const place = def.anchored ? null : game.actors.get(box.locationId), lacking = spaceLacking(place, [joined]);
+      if (lacking.length) {
+        ui.notifications.error(`No space for ${actor.name} at ${place.name}: it ${lackingText(lacking)}.`);
+        return;
       }
-      await this._updateBox(box.id, b => {
-        if (!Array.isArray(b.units)) b.units = [];
-        if (b.units.some(u => u.actorId === actor.id)) return false;
-        b.units.push({ actorId: actor.id, status: 'Undamaged' });
+      await updateRoster(this.actor, ({ boxes }) => {
+        const b = boxes.find(x => x.id === box.id);
+        if (!b || (b.units || []).some(u => u.actorId === actor.id)) return false;
+        (b.units ??= []).push({ actorId: actor.id, status: 'Undamaged' });
+        pairUp(b);
       });
     }
     // Its crew and people are read from the location.
@@ -640,30 +611,26 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /*  Array update helpers                         */
   /* -------------------------------------------- */
 
-  /**
-   * Change one of the company's stored lists (`locations` or `mtoe`) through a
-   * mutator (return false to cancel). Changes take turns, so a quick second edit
-   * starts from the result of the first instead of undoing it.
-   */
-  _updateList(field, mutator) {
+  /** Change the company's locations through a mutator (return false to cancel). Edits take turns. */
+  _updateLocations(mutator) {
     return inTurn(this.actor, async () => {
-      const list = foundry.utils.deepClone(this.actor.system[field] || []);
+      const list = foundry.utils.deepClone(this.actor.system.locations || []);
       if (mutator(list) === false) return;
-      await this.actor.update({ [`system.${field}`]: list });
+      await this.actor.update({ 'system.locations': list });
     });
   }
 
   _updateLocation(locId, mutator) {
-    return this._updateList('locations', list => {
+    return this._updateLocations(list => {
       const loc = list.find(l => l.id === locId);
       return loc ? mutator(loc) : false;
     });
   }
 
   _updateBox(boxId, mutator) {
-    return this._updateList('mtoe', list => {
-      const box = list.find(b => b.id === boxId);
-      return box ? mutator(box) : false;
+    return updateRoster(this.actor, roster => {
+      const box = roster.boxes.find(b => b.id === boxId);
+      return box ? mutator(box, roster) : false;
     });
   }
 
@@ -697,13 +664,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     // Locations (departments are defined on the ship actor; here we only assign)
     html.on('click', '.location-remove', this._onLocationRemove.bind(this));
     html.on('change', '.location-status', this._onLocationStatusChange.bind(this));
-    html.on('change', '.dept-assign', this._onDeptAssignChange.bind(this));
-    html.on('change', '.dept-xp', this._onDeptXpChange.bind(this));
     html.on('click', '.dept-roll', this._onDeptRoll.bind(this));
 
     // Moving supplies, people and units (they are stored on the location actors)
     html.on('click', '.open-transfer', this._onOpenTransfer.bind(this));
-    html.on('click', '.post-personnel', this._onPostPersonnel.bind(this));
 
     // MTOE
     html.on('click', '.add-mtoe-unit', this._onAddBlock.bind(this));
@@ -713,7 +677,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('change', '.mtoe-box-name', this._onBoxNameChange.bind(this));
     html.on('change', '.mtoe-callsign', this._onBoxCallsignChange.bind(this));
-    html.on('change', '.mtoe-headcount', this._onHeadcountChange.bind(this));
+    html.on('click', '.mtoe-gm-options', (ev) => { ev.preventDefault(); this.#gmEdit = !this.#gmEdit; this.render(false); });
+    html.on('change', '.person-field', this._onPersonFieldChange.bind(this));
     html.on('change', '.mtoe-block-type', this._onBlockTypeChange.bind(this));
     html.on('change', '.mtoe-parent', this._onBlockParentChange.bind(this));
     html.on('change', '.mtoe-box-status', this._onBoxStatusChange.bind(this));
@@ -722,7 +687,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.mtoe-roll', this._onBoxRoll.bind(this));
     html.on('click', '.add-personnel', this._onAddPersonnel.bind(this));
     html.on('click', '.remove-personnel', this._onRemovePersonnel.bind(this));
-    html.on('change', '.person-status', this._onPersonStatusChange.bind(this));
     html.on('change', '.vehicle-status', this._onVehicleStatusChange.bind(this));
     html.on('click', '.mtoe-unit-remove', this._onBoxUnitRemove.bind(this));
     // Infantry loadout
@@ -751,7 +715,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!loc) return;
     const name = game.actors.get(loc.actorId)?.name || loc.name || 'this location';
     if (!await confirmAction("Remove Location",
-      `Remove ${name} from the company? Its crew assignments and department XP are lost, and units based there become unassigned. The supplies and people there stay on its own sheet.`)) return;
+      `Remove ${name} from the company? Units based there are left without a location. Its supplies, crew and departments stay on its own sheet.`)) return;
     this.#locExpanded.delete(locId);
     await inTurn(this.actor, async () => {
       const { locations = [], mtoe = [] } = this.actor.system;
@@ -770,41 +734,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     await this._updateLocation(locId, loc => { loc.status = value; });
   }
 
-  /** Assign people at a location to one of its departments: no more than are there without another post. */
-  async _onDeptAssignChange(event) {
-    const { locId, deptId, slot } = event.currentTarget.dataset;
-    let value = MechFoundryCompanySheet._int(event.currentTarget.value);
-    const loc = (this.actor.system.locations || []).find(l => l.id === locId);
-    const actor = game.actors.get(loc?.actorId);
-    if (!actor) return;
-    const dept = (actor.system.departments || []).find(d => d.id === deptId);
-    const key = slot === 'officers' ? 'officers' : departmentType(dept?.type).primary;
-    const current = Number(loc.deptAssignments?.[deptId]?.[slot]) || 0;
-    // Never less than now: a department already short of people can still be reduced one by one.
-    const max = Math.max(current, personnelAt(actor)[key] - (personnelAssigned(actor)[key] - current));
-    if (value > max) {
-      value = max;
-      ui.notifications.warn(`Not enough free ${PERSONNEL_TYPES.find(t => t.key === key).label} at ${actor.name} — capped at ${max}. Transfer more there first.`);
-    }
-
-    await this._updateLocation(locId, l => {
-      if (!l.deptAssignments) l.deptAssignments = {};
-      if (!l.deptAssignments[deptId]) l.deptAssignments[deptId] = { primary: 0, officers: 0, xp: 0 };
-      l.deptAssignments[deptId][slot] = value;
-    });
-    this.render(false); // show the stored number when the typed one was capped
-  }
-
-  async _onDeptXpChange(event) {
-    const { locId, deptId } = event.currentTarget.dataset;
-    const value = MechFoundryCompanySheet._int(event.currentTarget.value);
-    await this._updateLocation(locId, loc => {
-      if (!loc.deptAssignments) loc.deptAssignments = {};
-      if (!loc.deptAssignments[deptId]) loc.deptAssignments[deptId] = { primary: 0, officers: 0, xp: 0 };
-      loc.deptAssignments[deptId].xp = value;
-    });
-  }
-
   async _onDeptRoll(event) {
     event.preventDefault();
     const { locId, deptId } = event.currentTarget.dataset;
@@ -814,10 +743,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!sd) return;
 
     const typeDef = departmentType(sd.type);
-    const a = loc.deptAssignments?.[deptId] || {};
     const reqTotal = (Number(sd.requiredPrimary) || 0) + (Number(sd.requiredOfficers) || 0);
-    const assignedTotal = (Number(a.primary) || 0) + (Number(a.officers) || 0);
-    const vet = MechFoundryCompanySheet.veterancy(a.xp);
+    const assignedTotal = (Number(sd.assignedPrimary) || 0) + (Number(sd.assignedOfficers) || 0);
+    const vet = veterancy(sd.xp);
     const staff = MechFoundryCompanySheet.staffing(assignedTotal, reqTotal);
     const locName = game.actors.get(loc.actorId)?.name || 'Location';
 
@@ -848,15 +776,6 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     openTransfer({ company: this.actor, from: game.actors.get(actorId), tab: kind });
   }
 
-  /** Send reserve people to the locations that have a post for them. */
-  async _onPostPersonnel(event) {
-    event.preventDefault();
-    const { moved } = postingPlan(this.actor);
-    if (!moved || !await confirmAction("Send People to Their Posts",
-      `Move ${moved} people from the reserve to the locations where they are assigned to a department or unit?`)) return;
-    if (await postPersonnel(this.actor)) this.render(false);
-  }
-
   /* -------------------------------------------- */
   /*  MTOE handlers                                */
   /* -------------------------------------------- */
@@ -871,8 +790,17 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     this.render(false);
   }
 
+  /** Open the sheet at a unit of the MTOE. */
+  async showUnit(id) {
+    openTab(this, 'mtoe');
+    this.#mtoeSelected = id;
+    this.#revealUnit = true;
+    await this.render(true);
+  }
+
   /** Show a unit's details (null: none). */
   _selectUnit(id) {
+    if (id !== this.#mtoeSelected) this.#gmEdit = false;
     this.#mtoeSelected = id;
     this.#revealUnit = !!id;
     this.render(false);
@@ -890,7 +818,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    */
   async _addBlock({ name, parentId, ...data }) {
     const id = foundry.utils.randomID();
-    await this._updateList('mtoe', boxes => {
+    await updateRoster(this.actor, ({ boxes }) => {
       const ids = new Set(boxes.map(b => b.id)), top = boxes.filter(b => !ids.has(b.parentId));
       if (!parentId && top.length === 1 && boxes.length > 1) parentId = top[0].id;
       // Units with the same name become a stack, so give each a new one.
@@ -909,24 +837,27 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     await this._addBlock({ parentId: event.currentTarget.dataset.parentId || '' });
   }
 
-  /** Copy a unit with its sub-units. An actor can only be in one unit, so the copies have none. */
+  /** Copy a unit with its sub-units. An actor can only be in one unit, so the copies have none. Their people come from the reserves. */
   async _onDuplicateBox(event) {
     event.preventDefault();
     const { boxId } = event.currentTarget.dataset;
-    let copyId = null;
-    await this._updateList('mtoe', boxes => {
-      const tree = blockTree(boxes, boxId);
+    let copyId = null, wanted = 0, found = 0;
+    await updateRoster(this.actor, roster => {
+      const { boxes } = roster, tree = blockTree(boxes, boxId);
       if (!tree.length) return false;
       const ids = new Map(tree.map(b => [b.id, foundry.utils.randomID()]));
       copyId = ids.get(boxId);
       for (const b of tree) {
-        boxes.push({
-          ...foundry.utils.deepClone(b), id: ids.get(b.id), parentId: ids.get(b.parentId) ?? b.parentId, callsign: '', xp: 0, units: [],
-          locationId: boxBase(b) && !boxAnchor(b) ? b.locationId : '',
-          personnel: (b.personnel || []).map(p => ({ ...p, id: foundry.utils.randomID(), status: 'Active' }))
-        });
+        const copy = {
+          ...foundry.utils.deepClone(b), id: ids.get(b.id), parentId: ids.get(b.parentId) ?? b.parentId, callsign: '', xp: 0, units: [], personnel: [],
+          locationId: boxBase(b) && !boxAnchor(b) ? b.locationId : ''
+        };
+        boxes.push(copy);
+        wanted += living(b).length;
+        found += addPeople(roster, copy, living(b).length);
       }
     });
+    if (found < wanted) ui.notifications.warn(`The copy has ${found} of ${wanted} people: there are no more in the reserves.`);
     if (copyId) this._selectUnit(copyId);
   }
 
@@ -944,15 +875,23 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     await this._updateBox(boxId, box => { box.callsign = value; });
   }
 
-  /** Set how many of a unit's people have a status (infantry, installation crew). */
-  async _onHeadcountChange(event) {
-    const { boxId, status } = event.currentTarget.dataset, value = Math.min(9999, MechFoundryCompanySheet._int(event.currentTarget.value));
+  /** The GM edits a person: `name`, `status` (medical condition) or `vehicleId` (what they crew). */
+  async _onPersonFieldChange(event) {
+    if (!game.user.isGM) return;
+    const { boxId, personId, field } = event.currentTarget.dataset, value = String(event.currentTarget.value).trim();
     await this._updateBox(boxId, box => {
-      const people = box.personnel || [], is = (p) => (p.status || 'Active') === status;
-      const kept = people.filter(is).slice(0, value);
-      while (kept.length < value) kept.push({ id: foundry.utils.randomID(), status });
-      box.personnel = [...people.filter(p => !is(p)), ...kept];
+      const person = (box.personnel || []).find(p => p.id === personId);
+      if (!person) return false;
+      if (field === 'name') { if (!value) return false; person.name = value; }
+      else if (field === 'status' && MEDICAL.includes(value)) Object.assign(person, { status: value, hits: value === 'KIA' ? 6 : value === 'Wounded' ? Math.min(5, person.hits || 1) : 0 });
+      else if (field === 'vehicleId') {
+        const other = value && box.personnel.find(p => p.vehicleId === value);
+        if (other) other.vehicleId = person.vehicleId; // they swap
+        person.vehicleId = '';
+        if (value) crewVehicle(person, value);
+      } else return false;
     });
+    this.render(false);
   }
 
   /** Remove a block; its children are promoted to the removed block's parent. */
@@ -961,10 +900,11 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const boxId = event.currentTarget.dataset.boxId;
     const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
     if (!box || !await confirmAction("Delete Unit",
-      `Delete ${box.name || 'this unit'} with its crew list, vehicle links and XP? Its sub-units move up a level.`)) return;
-    await this._updateList('mtoe', boxes => {
-      const i = boxes.findIndex(b => b.id === boxId);
+      `Delete ${box.name || 'this unit'} with its vehicle links and XP? Its people go back to the reserves, and its sub-units move up a level.`)) return;
+    await updateRoster(this.actor, roster => {
+      const { boxes } = roster, i = boxes.findIndex(b => b.id === boxId);
       if (i < 0) return false;
+      dischargePeople(roster, boxes[i]);
       const [{ parentId = '' }] = boxes.splice(i, 1);
       for (const b of boxes) if (b.parentId === boxId) b.parentId = parentId;
     });
@@ -986,13 +926,13 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!old) return;
     const hasContent = old.personnel?.length || old.units?.length || old.loadout?.armorType || old.loadout?.weapons?.length;
     if (hasContent && !await confirmAction("Change Unit Type",
-      `Changing the type of ${old.name || 'this unit'} clears its crew, vehicles and loadout. Continue?`)) {
+      `Changing the type of ${old.name || 'this unit'} takes out its vehicles and loadout, and sends its people back to the reserves. Continue?`)) {
       this.render(false); // revert the select
       return;
     }
-    await this._updateBox(boxId, box => {
+    await this._updateBox(boxId, (box, roster) => {
+      dischargePeople(roster, box);
       box.type = value;
-      box.personnel = [];
       box.units = [];
       box.loadout = def.loadout ? { armorType: '', weapons: [] } : undefined;
     });
@@ -1030,23 +970,34 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     await this._updateBox(boxId, box => { box.xp = value; });
   }
 
-  /** Base a unit somewhere else, if there is room for its equipment. Its people go along. */
+  /** Base a unit somewhere else, with its sub-units if the user wants, as long as there is space for them. Their people are wherever they are. */
   async _onBoxLocationChange(event) {
     const { boxId } = event.currentTarget.dataset;
     const value = event.currentTarget.value; // location actor id or ''
-    const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
-    if (!box) return;
-    const places = companyLocations(this.actor);
-    const from = places.find(l => l.id === boxBase(box)), to = places.find(l => l.id === value);
-    const direct = (value && !to?.isOwner) || (from && !from.isOwner) || (boxBase(box) && !from);
-    if (!direct) {
-      if ((from ?? this.actor) !== (to ?? this.actor)) await transfer(this.actor, from ?? this.actor, to ?? this.actor, { units: [boxId] }, { quiet: true });
-      else if (box.locationId !== value) await this._updateBox(boxId, b => { b.locationId = value; }); // its location was deleted
-    } else {
-      // Someone else's ship, or no longer a location: the people stay where they are counted.
-      const ship = game.actors.get(value), fit = value ? canFitBoxAtShip(ship, box, box.id) : { ok: true };
-      if (fit.ok) await this._updateBox(boxId, b => { b.locationId = value; });
-      else ui.notifications.warn(`${ship?.name || 'That location'} lacks free ${unitTypeLabel(fit.vehicleType)} cubicles (needs ${fit.need}, ${Math.max(0, fit.free)} free).`);
+    const all = this.actor.system.mtoe || [], box = all.find(b => b.id === boxId), place = game.actors.get(value) ?? null;
+    if (!box || (value && !place)) return;
+    const under = blockTree(all, boxId).slice(1).filter(b => !boxAnchor(b) && (b.locationId || '') !== value);
+    let going = [box];
+    if (under.length) {
+      const where = place ? `at ${place.name}` : 'without a location', n = under.length;
+      const choice = await DialogV2.wait({
+        window: { title: "Sub-units", icon: "fa-solid fa-sitemap" },
+        content: `<p>${esc(box.name || 'This unit')} will be ${esc(where)}. Move ${n === 1 ? 'its sub-unit' : `its ${n} sub-units`} there too?</p>`,
+        buttons: [
+          { action: "all", label: "Yes, move them too", icon: "fa-solid fa-check", default: true },
+          { action: "one", label: "Only this unit", icon: "fa-solid fa-xmark" },
+          { action: "cancel", label: "Cancel" }
+        ],
+        rejectClose: false
+      });
+      if (choice === "all") going = [box, ...under];
+      else if (choice !== "one") { this.render(false); return; } // revert the select
+    }
+    const lacking = spaceLacking(place, going);
+    if (lacking.length) ui.notifications.error(`No space for ${going.length > 1 ? 'these units' : box.name || 'the unit'} at ${place.name}: it ${lackingText(lacking)}.`);
+    else {
+      const ids = new Set(going.map(b => b.id));
+      await updateRoster(this.actor, ({ boxes }) => { for (const b of boxes) if (ids.has(b.id)) b.locationId = value; });
     }
     this.render(false); // revert the select when it wasn't moved
   }
@@ -1056,37 +1007,31 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const boxId = event.currentTarget.dataset.boxId;
     const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
     if (!box) return;
-    const vet = MechFoundryCompanySheet.veterancy(box.xp);
+    const vet = veterancy(unitXP(this.actor.system.mtoe, box));
     await this._departmentRoll(box.name || 'Unit', vet, { mod: 0, canRoll: true, pct: 100 });
   }
 
-  /** Add one crew member (the block's single embarked type is implicit). */
+  /** Bring people from the reserves into a unit: as many as entered beside the button. */
   async _onAddPersonnel(event) {
     event.preventDefault();
-    const boxId = event.currentTarget.dataset.boxId;
-    await this._updateBox(boxId, box => {
-      if (!Array.isArray(box.personnel)) box.personnel = [];
-      box.personnel.push({ id: foundry.utils.randomID(), status: 'Active' });
+    const { boxId } = event.currentTarget.dataset;
+    const wanted = Math.max(1, MechFoundryCompanySheet._int(event.currentTarget.parentElement?.querySelector('.people-count')?.value));
+    let found = 0, label = '';
+    await this._updateBox(boxId, (box, roster) => {
+      label = TROOP_TYPES.find(t => t.key === blockType(box).troop)?.label ?? 'people';
+      found = addPeople(roster, box, wanted);
+      return found > 0;
     });
+    if (found < wanted) ui.notifications.warn(found ? `Only ${found} ${label} were left in the reserves.` : `There are no ${label} in the reserves. Add them on the Personnel tab first.`);
   }
 
   async _onRemovePersonnel(event) {
     event.preventDefault();
     const { boxId, personId } = event.currentTarget.dataset;
     const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
-    if (!box || !await confirmRemove(`one of the ${TROOP_TYPES.find(t => t.key === blockType(box).troop).label} from ${box.name || 'this unit'}`, 'They stay at its location, unassigned.')) return;
-    await this._updateBox(boxId, box => {
-      box.personnel = (box.personnel || []).filter(p => p.id !== personId);
-    });
-  }
-
-  async _onPersonStatusChange(event) {
-    const { boxId, personId } = event.currentTarget.dataset;
-    const value = event.currentTarget.value;
-    await this._updateBox(boxId, box => {
-      const p = (box.personnel || []).find(x => x.id === personId);
-      if (p) p.status = value;
-    });
+    const person = box?.personnel?.find(p => p.id === personId);
+    if (!person || !await confirmRemove(`${person.name || 'this person'} from ${box.name || 'this unit'}`, person.status === 'KIA' ? 'They were killed, so they leave the company.' : 'They go back to the reserves.')) return;
+    await this._updateBox(boxId, (b, roster) => dischargePeople(roster, b, [personId]));
   }
 
   async _onVehicleStatusChange(event) {
@@ -1250,8 +1195,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /** Total monthly salary bill of everyone, wherever they are. */
   _computeMonthlyExpenses() {
-    const places = this._personnelPlaces();
-    return PERSONNEL_TYPES.reduce((s, t) => s + t.salary * places.reduce((n, p) => n + p.here[t.key], 0), 0);
+    const context = {};
+    this._preparePersonnel(context);
+    return context.monthlyExpenses;
   }
 
   async _onAddFunds(event) {
@@ -1306,7 +1252,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   async _onPayMonthlyExpenses(event) {
     event.preventDefault();
     const totalExpenses = this._computeMonthlyExpenses();
-    if (totalExpenses <= 0) { ui.notifications.warn("No personnel to pay. People are entered on the sheets of the company's locations."); return; }
+    if (totalExpenses <= 0) { ui.notifications.warn("No personnel to pay. Enter new people in the reserves on the Personnel tab."); return; }
     const confirmed = await DialogV2.confirm({
       window: { title: "Pay Monthly Expenses", icon: "fa-solid fa-coins" },
       content: `<p>Deduct <strong>${totalExpenses.toLocaleString()} C-Bills</strong> for monthly personnel salaries?</p>`,

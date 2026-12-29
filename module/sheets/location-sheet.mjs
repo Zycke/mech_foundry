@@ -1,13 +1,14 @@
 import {
-  SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies, cargoCapacity, cargoLimit, cargoUsed
+  SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies, cargoCapacity, cargoLimit, cargoUsed, spaceLacking
 } from "../helpers/cargo.mjs";
-import { CREW_TYPES, TROOP_TYPES, companiesOf, personnelAssigned, personnelAt } from "../helpers/locations.mjs";
+import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
+import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 
 /** The partials a location sheet's template uses. */
-export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-people'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
+export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-units'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /** Supplies stored on an actor, laid out for a template. */
 export function supplyContext(actor) {
@@ -26,27 +27,48 @@ export function supplyContext(actor) {
 
 /**
  * For the sheet of an actor that can be a company location: its supplies and
- * its people, edited here and read by the company sheet. The template includes
+ * its crew, edited here and read by the company sheet, and the units based there. The template includes
  * the partials above; the sheet calls `_prepareLocation` and
  * `_activateLocationListeners`.
  */
 export const LocationSheetMixin = (Base) => class extends Base {
 
   _prepareLocation(context) {
-    const here = personnelAt(this.actor), posted = personnelAssigned(this.actor);
-    const rows = (types) => types.map(t => ({
-      key: t.key, label: t.label, here: here[t.key], posted: posted[t.key], free: here[t.key] - posted[t.key], short: posted[t.key] > here[t.key]
-    }));
+    const here = personnelAt(this.actor), posted = staffPosted(this.actor);
+    const lacking = spaceLacking(this.actor, unitsAt(this.actor).map(u => u.box));
     context.location = {
       supplies: supplyContext(this.actor),
-      crew: rows(CREW_TYPES), troops: rows(TROOP_TYPES),
+      departments: Array.isArray(this.actor.system.departments),
+      crew: STAFF_TYPES.map(t => ({ key: t.key, label: t.label, here: here[t.key], posted: posted[t.key], free: here[t.key] - posted[t.key], short: posted[t.key] > here[t.key] })),
+      troops: TROOP_TYPES.map(t => ({ label: t.label, here: here[t.key] })).filter(t => t.here),
+      units: this._unitsHere(), problem: lacking.length ? `No space for all of them: it ${lackingText(lacking)}.` : '',
       total: Object.values(here).reduce((s, n) => s + n, 0),
       companies: companiesOf(this.actor).map(c => c.name).join(', '),
       canTransfer: this.isEditable
     };
   }
 
+  /** The MTOE units based here, a line each; those that are alike share one. */
+  _unitsHere() {
+    const rows = new Map();
+    for (const { company, box } of unitsAt(this.actor)) {
+      if (!company.testUserPermission(game.user, "LIMITED")) continue;
+      const row = {
+        id: box.id, companyId: company.id, company: company.name, name: box.name || 'Unit', callsign: box.callsign || '', type: blockType(box).label,
+        strength: blockSummary(company, box).text, veterancy: veterancy(unitXP(company.system.mtoe, box)).label, status: box.status || UNIT_STATUSES[0].key, count: 1
+      };
+      const key = JSON.stringify({ ...row, id: '' });
+      if (rows.has(key)) rows.get(key).count++; else rows.set(key, row);
+    }
+    return [...rows.values()].map(r => ({ ...r, many: r.count > 1 }));
+  }
+
   _activateLocationListeners(html) {
+    html.on('click', '.location-unit-open', (ev) => { // viewers too
+      ev.preventDefault();
+      const { companyId, boxId } = ev.currentTarget.dataset;
+      game.actors.get(companyId)?.sheet.showUnit(boxId);
+    });
     if (!this.isEditable) return;
     html.on('change', '.supply-amount', this._onSupplyChange.bind(this));
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));

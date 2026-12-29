@@ -1,12 +1,13 @@
 /**
  * The places a company operates from (ships, installations, small craft) and
- * what is at them. Supplies (`cargoSupplies`) and people (`personnel`) are
- * stored on the location's own actor and edited on its sheet; the company sheet
- * reads them. People at no location are the company's reserve, stored in the
- * company's own `personnel`. MTOE units and department crews are company data
- * that say where they are based; the people in them count at that place.
+ * who and what is there. Supplies (`cargoSupplies`) and staff (`personnel`:
+ * ship's crew, installation crew) are stored on the location's own actor and
+ * edited on its sheet; a ship's `departments` say how its crew are used.
+ * Troops (infantry, vehicle crews, pilots) are named people in the company's
+ * MTOE units and are wherever their unit is. Everyone else is in the company's
+ * reserves, the numbers in the company's own `personnel`.
  */
-import { boxVehicleNeeds, cargoTransferPlan, freeCubicles } from "./cargo.mjs";
+import { cargoTransferPlan, spaceLacking } from "./cargo.mjs";
 
 /** Actor types that can be a company location. */
 export const LOCATION_ACTOR_TYPES = { naval_ship: 'Naval Ship', installation: 'Installation', small_craft: 'Small Craft' };
@@ -19,13 +20,17 @@ export const CREW_TYPES = [
   { key: 'bayTechs', label: 'Bay Techs', salary: 800 }    // 'Mech/Fighter Technician
 ];
 
-/** Embarked personnel (in MTOE units; do NOT affect ship rolls). */
+const INSTALLATION_CREW = { key: 'installationCrew', label: 'Installation Crew', short: 'Install. Crew', salary: 750 }; // generic garrison crew
+
+/** Everyone who is assigned to a location directly. */
+export const STAFF_TYPES = [...CREW_TYPES, INSTALLATION_CREW];
+
+/** Troops: assigned to MTOE units, which are based at locations. They don't affect ship rolls. */
 export const TROOP_TYPES = [
   { key: 'infantry', label: 'Infantry', salary: 750 },            // Regular Infantry
   { key: 'aeroPilots', label: 'Aerospace Pilots', short: 'Aero Pilots', salary: 1500 }, // Aerospace Pilot
   { key: 'mechPilots', label: 'Mech Pilots', salary: 1500 },      // MechWarrior
-  { key: 'vehicleCrew', label: 'Vehicle Crew', salary: 900 },     // Vehicle/Artillery Crewman
-  { key: 'installationCrew', label: 'Installation Crew', short: 'Install. Crew', salary: 750 } // generic garrison crew
+  { key: 'vehicleCrew', label: 'Vehicle Crew', salary: 900 }      // Vehicle/Artillery Crewman
 ];
 
 /**
@@ -33,7 +38,7 @@ export const TROOP_TYPES = [
  * pool uses the closest table role. Quality/Expertise multipliers are not
  * applied (veterancy is tracked per department/unit).
  */
-export const PERSONNEL_TYPES = [...CREW_TYPES, ...TROOP_TYPES];
+export const PERSONNEL_TYPES = [...STAFF_TYPES, ...TROOP_TYPES];
 
 /** Department types and the crew type each draws. */
 export const DEPARTMENT_TYPES = [
@@ -47,9 +52,9 @@ export const DEPARTMENT_TYPES = [
 /**
  * MTOE unit types. A unit has ONE type, which fixes its crew type (`troop`)
  * and the actors it takes. `noun`: what those are called in a count; `paired`:
- * one crew member per vehicle; `loadout`: it carries weapons of its own;
- * `anchored`: it stands for a ship or installation, and is wherever that is (a
- * ship's crew are in its departments).
+ * its people crew its vehicles; `loadout`: it carries weapons of its own;
+ * `anchored`: it stands for a ship or installation, and is wherever that is,
+ * with the staff there; `command`: it only holds sub-units.
  */
 export const BLOCK_TYPES = [
   { key: 'mech', label: 'Mech', troop: 'mechPilots', vehicles: ['mech', 'protomech'], vehicleLabel: 'Mechs / ProtoMechs', noun: 'Mech', paired: true },
@@ -57,7 +62,8 @@ export const BLOCK_TYPES = [
   { key: 'vehicle', label: 'Vehicle', troop: 'vehicleCrew', vehicles: ['ground_vehicle'], vehicleLabel: 'Vehicles', noun: 'vehicle', paired: true },
   { key: 'infantry', label: 'Infantry', troop: 'infantry', vehicles: ['battle_armor', 'infantry'], vehicleLabel: 'Battle Armor / Infantry', noun: 'token', loadout: true },
   { key: 'naval', label: 'Naval Ship', vehicles: ['naval_ship', 'small_craft'], vehicleLabel: 'Ships / Small Craft', anchored: true },
-  { key: 'installation', label: 'Installation', troop: 'installationCrew', vehicles: ['installation'], vehicleLabel: 'Installation', anchored: true }
+  { key: 'installation', label: 'Installation', vehicles: ['installation'], vehicleLabel: 'Installation', anchored: true },
+  { key: 'command', label: 'Command', vehicles: [], command: true }
 ];
 
 const count = (v) => Math.max(0, Math.trunc(Number(v) || 0));
@@ -83,38 +89,52 @@ export function companiesOf(actor) {
   return game.actors.filter(c => c.type === 'company' && (c.system.locations || []).some(l => l.actorId === actor.id));
 }
 
-/** { type: people } stored on a location, or on a company (its reserve). */
-export function personnelAt(actor) {
-  return Object.fromEntries(PERSONNEL_TYPES.map(t => [t.key, count(actor?.system?.personnel?.[t.key])]));
-}
-
 /** The ship or installation an MTOE block stands for, if it is linked to one. */
 export const boxAnchor = (box) => (blockType(box).anchored && (box.units || []).map(u => game.actors.get(u.actorId)).find(Boolean)) || null;
 
 /** Where an MTOE block is based: a location's actor id, or '' (none, or an actor that no longer exists). */
 export const boxBase = (box) => (boxAnchor(box) ?? game.actors.get(box.locationId))?.id ?? '';
 
-/** { type: people } of a company in departments and MTOE units at a location ('' = units based nowhere). */
-function assignedOf(company, locationId) {
-  const n = Object.fromEntries(PERSONNEL_TYPES.map(t => [t.key, 0]));
-  const loc = locationId && (company.system.locations || []).find(l => l.actorId === locationId);
-  for (const d of (loc && game.actors.get(locationId)?.system.departments) || []) {
-    const a = loc.deptAssignments?.[d.id] || {};
-    n[departmentType(d.type).primary] += count(a.primary);
-    n.officers += count(a.officers);
-  }
+/** The people of an MTOE block who are alive. */
+export const living = (box) => (box.personnel || []).filter(p => p.status !== 'KIA');
+
+const none = (types = PERSONNEL_TYPES) => Object.fromEntries(types.map(t => [t.key, 0]));
+
+/** { type: people } in a company's reserves. */
+export const reserves = (company) => Object.fromEntries(PERSONNEL_TYPES.map(t => [t.key, count(company.system.personnel?.[t.key])]));
+
+/** { type: people } in units: a company's (all, or those that pass `at`). */
+export function troopsIn(company, at = () => true) {
+  const n = none(TROOP_TYPES);
   for (const box of company.system.mtoe || []) {
     const { troop } = blockType(box);
-    if (troop && boxBase(box) === locationId) n[troop] += (box.personnel || []).length;
+    if (troop && at(box)) n[troop] += living(box).length;
   }
   return n;
 }
 
-/** { type: people } with a post at a location (in any company), or in a company's units that are based nowhere. */
-export function personnelAssigned(actor) {
-  if (actor.type === 'company') return assignedOf(actor, '');
-  const all = game.actors.filter(c => c.type === 'company').map(c => assignedOf(c, actor.id));
-  return Object.fromEntries(PERSONNEL_TYPES.map(t => [t.key, all.reduce((s, n) => s + n[t.key], 0)]));
+/** Every company's MTOE blocks based at a location: [{ company, box }]. A block that stands for the location itself isn't. */
+export function unitsAt(actor) {
+  return game.actors.filter(c => c.type === 'company').flatMap(company => (company.system.mtoe || [])
+    .filter(box => !boxAnchor(box) && boxBase(box) === actor.id).map(box => ({ company, box })));
+}
+
+/** { type: people } at a location: its staff, and the troops of the units based there. */
+export function personnelAt(actor) {
+  const n = none();
+  for (const t of STAFF_TYPES) n[t.key] = count(actor?.system?.personnel?.[t.key]);
+  for (const { box } of unitsAt(actor)) { const { troop } = blockType(box); if (troop) n[troop] += living(box).length; }
+  return n;
+}
+
+/** { type: people } of a location's staff who work in its departments. */
+export function staffPosted(actor) {
+  const n = none(STAFF_TYPES);
+  for (const d of actor?.system?.departments || []) {
+    n[departmentType(d.type).primary] += count(d.assignedPrimary);
+    n.officers += count(d.assignedOfficers);
+  }
+  return n;
 }
 
 /** An MTOE block and the blocks under it. */
@@ -131,85 +151,53 @@ export function blockTree(boxes, id) {
   return out;
 }
 
+/** "lacks 2 Mech cubicles (needs 4, has 2)" for what spaceLacking found. */
+export const lackingText = (lacking) => `lacks ${lacking.map(l => `${l.short} ${l.short === 1 ? l.label : l.plural} (needs ${l.need}, has ${l.have})`).join(', ')}`;
+
 /**
  * What moving things between two places of a company would write. A place is a
- * location's actor, or the company itself: its reserve (people and units only).
+ * location's actor, or the company itself: its reserves, and units based nowhere.
  * @param {object} what
  * @param {object[]} [what.cargo]     supply lines (see cargoTransferPlan)
- * @param {object}   [what.personnel] { type: people }; people with a post stay
- * @param {string[]} [what.units]     MTOE block ids; their people go along
+ * @param {object}   [what.personnel] { staff type: people }; those in a department stay
+ * @param {string[]} [what.units]     MTOE block ids; their people are wherever they are
  * @returns {{moved: string[], updates: object[], error: string}} updates: for Actor.updateDocuments
  */
 export function transferPlan(company, from, to, { cargo = [], personnel = {}, units = [] } = {}) {
-  const none = (error) => ({ moved: [], updates: [], error });
-  if (from === to) return none('Pick two different places.');
+  const refuse = (error) => ({ moved: [], updates: [], error });
+  if (from === to) return refuse('Pick two different places.');
   const moved = [], updates = new Map();
   const write = (actor, data) => updates.set(actor.id, { ...(updates.get(actor.id) ?? { _id: actor.id }), ...data });
 
   if (cargo.length) {
-    if (!isLocation(from) || !isLocation(to)) return none('Supplies can only be stored at a location.');
+    if (!isLocation(from) || !isLocation(to)) return refuse('Supplies can only be stored at a location.');
     const plan = cargoTransferPlan(from, to, cargo);
     moved.push(...plan.items.map(i => `${i.moved} t ${i.label}`));
     for (const { _id, ...data } of plan.updates) write(_id === from.id ? from : to, data);
   }
 
-  const left = personnelAt(from), got = personnelAt(to), posted = personnelAssigned(from), people = new Set();
-  const take = (key, n) => {
-    n = Math.min(n, left[key]);
-    if (n <= 0) return 0;
-    left[key] -= n; got[key] += n; people.add(key);
-    return n;
-  };
-  for (const t of PERSONNEL_TYPES) {
-    const n = take(t.key, Math.min(count(personnel[t.key]), left[t.key] - posted[t.key]));
-    if (n) moved.push(`${n} ${t.label}`);
+  const posted = staffPosted(from);
+  for (const t of STAFF_TYPES) {
+    const here = count(from.system.personnel?.[t.key]), n = Math.min(count(personnel[t.key]), here - posted[t.key]);
+    if (n <= 0) continue;
+    moved.push(`${n} ${t.label}`);
+    write(from, { [`system.personnel.${t.key}`]: here - n });
+    write(to, { [`system.personnel.${t.key}`]: count(to.system.personnel?.[t.key]) + n });
   }
 
   const mtoe = foundry.utils.deepClone(company.system.mtoe || []);
   const fromId = from === company ? '' : from.id;
   const going = mtoe.filter(b => units.includes(b.id) && !boxAnchor(b) && boxBase(b) === fromId);
-  if (going.length && to !== company) {
-    const need = {};
-    for (const b of going) for (const [type, n] of Object.entries(boxVehicleNeeds(b))) need[type] = (need[type] || 0) + n;
-    for (const [type, n] of Object.entries(need)) {
-      const free = Math.max(0, freeCubicles(to, type));
-      if (n > free) return none(`${to.name} lacks free ${unitTypeLabel(type)} cubicles (needs ${n}, ${free} free).`);
+  if (going.length) {
+    const lacking = to === company ? [] : spaceLacking(to, going);
+    if (lacking.length) return refuse(`No space at ${to.name}: it ${lackingText(lacking)}.`);
+    for (const b of going) {
+      b.locationId = to === company ? '' : to.id;
+      moved.push(b.name || 'Unit');
     }
-  }
-  for (const b of going) {
-    b.locationId = to === company ? '' : to.id;
-    const { troop } = blockType(b), crew = troop ? take(troop, (b.personnel || []).length) : 0;
-    moved.push(`${b.name || 'Unit'}${crew ? ` (with ${crew} crew)` : ''}`);
-  }
-  if (going.length) write(company, { 'system.mtoe': mtoe });
-  for (const key of people) {
-    write(from, { [`system.personnel.${key}`]: left[key] });
-    write(to, { [`system.personnel.${key}`]: got[key] });
+    write(company, { 'system.mtoe': mtoe });
   }
   return { moved, updates: [...updates.values()], error: moved.length ? '' : 'Nothing transferred (nothing available to move, or the destination is full).' };
-}
-
-/**
- * Send reserve people to the locations where a post of theirs is waiting. A
- * company from before people were kept per location has everyone in reserve.
- */
-export function postingPlan(company, places = companyLocations(company).filter(l => l.isOwner)) {
-  const waiting = personnelAssigned(company), reserve = personnelAt(company);
-  const posts = places.map(actor => ({ actor, here: personnelAt(actor), posts: personnelAssigned(actor), data: {} }));
-  let moved = 0;
-  const own = {};
-  for (const { key } of PERSONNEL_TYPES) {
-    let free = Math.max(0, reserve[key] - waiting[key]);
-    for (const p of posts) {
-      const n = Math.min(free, Math.max(0, p.posts[key] - p.here[key]));
-      if (!n) continue;
-      free -= n; reserve[key] -= n; moved += n;
-      p.data[`system.personnel.${key}`] = p.here[key] + n;
-      own[`system.personnel.${key}`] = reserve[key];
-    }
-  }
-  const updates = posts.filter(p => Object.keys(p.data).length).map(p => ({ _id: p.actor.id, ...p.data }));
-  return { moved, updates: moved ? [{ _id: company.id, ...own }, ...updates] : [] };
 }
 
 const UNIT_LABELS = { mech: 'Mech', protomech: 'ProtoMech', ground_vehicle: 'Ground Vehicle', aerospace_fighter: 'Aerospace Fighter', battle_armor: 'Battle Armor', infantry: 'Infantry' };

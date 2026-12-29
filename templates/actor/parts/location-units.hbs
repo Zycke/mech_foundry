@@ -1,0 +1,16 @@
+{{!-- The MTOE units based at a location. Context: l (context.location). --}}
+{{#if l.problem}}<p class="unit-problem"><i class="fas fa-triangle-exclamation"></i> {{l.problem}}</p>{{/if}}
+{{#if l.units.length}}
+<table class="location-units">
+  <thead><tr><th>Unit</th><th>Type</th><th>Strength</th><th>Veterancy</th><th>Readiness</th></tr></thead>
+  <tbody>
+    {{#each l.units}}
+    <tr>
+      <td><a class="location-unit-open" data-company-id="{{companyId}}" data-box-id="{{id}}" title="Show in {{company}}">{{name}}</a>{{#if many}} ×{{count}}{{/if}}{{#if callsign}} <span class="mt-call">{{callsign}}</span>{{/if}}</td>
+      <td>{{type}}</td><td>{{strength}}</td><td>{{veterancy}}</td><td>{{status}}</td>
+    </tr>
+    {{/each}}
+  </tbody>
+</table>
+<p class="logi-note">Troops here: {{#each l.troops}}{{here}} {{label}}{{#unless @last}} · {{/unless}}{{/each}}. They are managed on the company's MTOE tab.</p>
+{{else}}<p class="empty-notice small">No units are based here. Set a unit's location on the company's MTOE tab.</p>{{/if}}
