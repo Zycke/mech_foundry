@@ -9,6 +9,7 @@
  * Scope is deliberately narrow — the GM client re-validates every request:
  *  - `update`: only combat-unit damage fields, or `system.unconscious: true`
  *    on a character / NPC.
+ *  - `medical`: healing a character / NPC (First Aid, Stabilize, Surgery).
  *  - other ops (e.g. `crewDamage`) are registered by the modules that own them
  *    and must validate their own payloads.
  * A world setting ("gmDamageRelay") lets the GM disable the relay entirely.
@@ -42,7 +43,7 @@ const UPDATE_WHITELIST = {
   npc: ['system.unconscious']
 };
 
-const handlers = { update: handleUpdate };
+const handlers = { update: handleUpdate, medical: handleMedical };
 const pending = new Map();
 
 /** Register a GM-side handler for a relay op. The handler must validate its payload. */
@@ -160,6 +161,44 @@ export async function onMessage(data) {
     console.warn(`mech-foundry | GM relay rejected "${data.op}" from user ${data.userId}: ${error}`);
   }
   game.socket.emit(SOCKET, { eventType: RESULT, requestId: data.requestId, userId: data.userId, ok, error });
+}
+
+/** What medical care may do to a patient: { field: (value, current) => allowed }. Healing only. */
+const MEDICAL_FIELDS = {
+  'system.damage.value': (v, now) => Number.isInteger(v) && v >= 0 && v <= now,
+  'system.fatigue.value': (v, now) => Number.isInteger(v) && v >= 0 && v <= now,
+  'system.firstAidUsedThisCombat': (v) => v === true,
+  'system.bleeding': (v) => v === false,
+  'system.dying': (v) => v === false,
+  'system.unconscious': (v) => v === false,
+  'system.criticallyInjured': (v) => v === false,
+  'system.stabilized': (v) => typeof v === "boolean",
+  // The patient's own wounds, less one or less severe.
+  'system.wounds': (v, now) => {
+    const left = [...(now || [])];
+    return Array.isArray(v) && v.every(w => {
+      const i = left.findIndex(x => x.type === w?.type && Object.keys(w).every(k => k === "severity" || k in x) && Number(w.severity ?? 5) <= Number(x.severity ?? 5));
+      return i >= 0 && left.splice(i, 1).length > 0;
+    });
+  }
+};
+
+/** Update a patient with the result of medical care: directly when this user may, otherwise through the GM. */
+export async function writePatient(patient, data) {
+  if (!patient) return false;
+  if (patient.isOwner || game.user.isGM) { await patient.update(data); return true; }
+  return relayRequest('medical', { uuid: patient.uuid, data });
+}
+
+async function handleMedical(payload) {
+  const doc = await fromUuid(payload?.uuid);
+  if (doc?.documentName !== "Actor" || !["character", "npc"].includes(doc.type)) throw new Error("Patient is not a character");
+  const entries = Object.entries(payload?.data ?? {});
+  if (!entries.length) throw new Error("Empty update");
+  const bad = entries.filter(([k, v]) => !(Object.hasOwn(MEDICAL_FIELDS, k) && MEDICAL_FIELDS[k](v, foundry.utils.getProperty(doc, k)))).map(([k]) => k);
+  if (bad.length) throw new Error(`Not a healing change: ${bad.join(", ")}`);
+  await doc.update(payload.data);
+  return true;
 }
 
 /** Map terrain: damage to a building region (its CF lost) and its collapse into rubble. */

@@ -6,6 +6,7 @@ import { AOEHelper } from '../helpers/aoe-helper.mjs';
 import { AnimationHelper } from '../helpers/animation-helper.mjs';
 import * as XP from '../helpers/xp-math.mjs';
 import { baTroopers } from '../helpers/tw-infantry.mjs';
+import { writePatient } from '../helpers/gm-relay.mjs';
 import { ATTRIBUTE_KEYS } from '../helpers/character-builder.mjs';
 
 /**
@@ -2352,6 +2353,11 @@ export class MechFoundryActor extends Actor {
       return false;
     }
 
+    if (this.getWeaponHolding(ammo)) {
+      ui.notifications.warn(`${ammo.name} is already loaded in ${this.getWeaponHolding(ammo).name}.`);
+      return false;
+    }
+
     // Unload existing ammo first (handles all categories appropriately)
     if (weapon.system.loadedAmmo) {
       await this.unloadAmmoFromWeapon(weaponId);
@@ -2486,68 +2492,70 @@ export class MechFoundryActor extends Actor {
   }
 
   /**
-   * Reload a weapon from its currently loaded ammo type (if available in inventory).
-   * For energy weapons, this is a no-op (swap power packs instead).
+   * Reload a weapon. A spare stack of the ammunition already loaded tops up the
+   * magazine; any other compatible ammunition is swapped in. The loaded ammo
+   * item mirrors the magazine, so it is never a source of rounds itself.
    * @param {string} weaponId The weapon item ID
-   * @param {string} [ammoId] Optional specific ammo ID to reload from
+   * @param {string} [ammoId] The spare to draw from (default: every spare stack of the loaded kind, until full)
+   * @returns {Promise<boolean>} True if any rounds were loaded
    */
   async reloadWeapon(weaponId, ammoId = null) {
     const weapon = this.items.get(weaponId);
-    if (!weapon) return;
+    if (!weapon) return false;
 
-    const currentAmmoId = ammoId || weapon.system.loadedAmmo;
-    if (!currentAmmoId) {
-      ui.notifications.warn('No ammo type selected for reload.');
-      return;
+    const spares = this.getCompatibleAmmo(weaponId);
+    const loaded = this.items.get(weapon.system.loadedAmmo);
+    const sameAsLoaded = (a) => !!loaded && a.name === loaded.name && a.system.ammoCategory === loaded.system.ammoCategory;
+    const chosen = ammoId ? spares.find(a => a.id === ammoId) : null;
+    if (ammoId && !chosen) {
+      ui.notifications.warn('That ammunition is not available to load.');
+      return false;
     }
-
-    const ammo = this.items.get(currentAmmoId);
-    if (!ammo) {
-      ui.notifications.warn('Ammo not found in inventory.');
-      return;
-    }
-
-    const ammoCategory = ammo.system.ammoCategory;
-
-    if (ammoCategory === 'energy') {
-      // Energy packs don't reload - swap instead
+    // Nothing loaded yet, or different ammunition (and power packs, always swapped whole).
+    if (chosen && (!sameAsLoaded(chosen) || chosen.system.ammoCategory === 'energy')) return this.loadAmmoIntoWeapon(weaponId, chosen.id);
+    if (loaded?.system.ammoCategory === 'energy') {
       ui.notifications.info('Swap power packs using Load Ammo.');
-      return;
+      return false;
     }
 
-    const currentInMag = weapon.system.ammo.value;
-    const magazineCapacity = weapon.system.ammo.max;
-    const needed = magazineCapacity - currentInMag;
-    const available = ammo.system.quantity.value;
-
+    const inMagazine = weapon.system.ammo.value;
+    let needed = weapon.system.ammo.max - inMagazine;
     if (needed <= 0) {
       ui.notifications.info('Magazine is already full.');
-      return;
+      return false;
     }
-
-    if (available <= 0) {
+    const sources = chosen ? [chosen] : spares.filter(sameAsLoaded);
+    if (!sources.length) {
       ui.notifications.warn('No ammo available to reload.');
-      return;
+      return false;
     }
 
-    const toLoad = Math.min(needed, available);
-
-    await weapon.update({ 'system.ammo.value': currentInMag + toLoad });
-
-    const remaining = available - toLoad;
-    if (remaining <= 0) {
-      await ammo.delete();
-    } else {
-      await ammo.update({ 'system.quantity.value': remaining });
+    let taken = 0;
+    for (const source of sources) {
+      if (needed <= 0) break;
+      const n = Math.min(needed, source.system.quantity.value);
+      needed -= n;
+      taken += n;
+      if (n >= source.system.quantity.value) await source.delete();
+      else await source.update({ 'system.quantity.value': source.system.quantity.value - n });
     }
+    await weapon.update({ 'system.ammo.value': inMagazine + taken });
+    await loaded.update({ 'system.quantity.value': inMagazine + taken });
+    ui.notifications.info(`Reloaded ${taken} rounds into ${weapon.name}.`);
+    return true;
+  }
 
-    ui.notifications.info(`Reloaded ${toLoad} rounds into ${weapon.name}.`);
+  /** The weapon an ammo item is loaded in, or null (also when that weapon is gone or holds something else now). */
+  getWeaponHolding(ammo) {
+    const weapon = this.items.get(ammo?.system?.loadedInWeapon);
+    return weapon && weapon.system.loadedAmmo === ammo.id ? weapon : null;
   }
 
   /**
-   * Get compatible ammo items from inventory for a weapon.
+   * Ammunition in inventory a weapon could be loaded or reloaded from: compatible,
+   * not empty, and not already loaded in a weapon (this one included).
    * @param {string} weaponId The weapon item ID
-   * @returns {Item[]} Array of compatible ammo items
+   * @returns {Item[]} Array of compatible spare ammo items
    */
   getCompatibleAmmo(weaponId) {
     const weapon = this.items.get(weaponId);
@@ -2556,7 +2564,8 @@ export class MechFoundryActor extends Actor {
     return this.items.filter(item =>
       item.type === 'ammo' &&
       this._isAmmoCompatible(weapon, item) &&
-      item.system.quantity.value > 0
+      item.system.quantity.value > 0 &&
+      !this.getWeaponHolding(item)
     );
   }
 
@@ -2709,7 +2718,7 @@ export class MechFoundryActor extends Actor {
    * @param {number} amount The amount to reduce severity by
    */
   async reduceWoundSeverity(woundIndex, amount) {
-    const wounds = [...(this.system.wounds || [])];
+    const wounds = foundry.utils.deepClone(this.system.wounds || []);
     if (woundIndex < 0 || woundIndex >= wounds.length) {
       console.warn(`Invalid wound index: ${woundIndex}`);
       return;
@@ -2719,12 +2728,13 @@ export class MechFoundryActor extends Actor {
     const currentSeverity = wound.severity ?? 5;
     wound.severity = Math.max(0, currentSeverity - amount);
 
-    await this.update({ "system.wounds": wounds });
+    // The surgeon may not own the patient (gm-relay.mjs).
+    if (!await writePatient(this, { "system.wounds": wounds })) return;
     return wound;
   }
 
   async healWound(woundIndex) {
-    const wounds = [...(this.system.wounds || [])];
+    const wounds = foundry.utils.deepClone(this.system.wounds || []);
     if (woundIndex < 0 || woundIndex >= wounds.length) {
       console.warn(`Invalid wound index: ${woundIndex}`);
       return;
@@ -2742,7 +2752,7 @@ export class MechFoundryActor extends Actor {
       }
     }
 
-    await this.update(updates);
+    if (!await writePatient(this, updates)) return;
 
     ui.notifications.info(`${this.name}'s ${this._getWoundName(removedWound.type)} wound has been healed.`);
     return removedWound;
