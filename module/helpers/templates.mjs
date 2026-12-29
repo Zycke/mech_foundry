@@ -55,6 +55,8 @@ export const preloadHandlebarsTemplates = async function() {
     // Chat partials
     "systems/mech-foundry/templates/chat/skill-roll.hbs",
     "systems/mech-foundry/templates/chat/weapon-attack.hbs",
+    "systems/mech-foundry/templates/chat/parts/personal-damage.hbs",
+    "systems/mech-foundry/templates/chat/parts/personal-hit.hbs",
     "systems/mech-foundry/templates/chat/tw-volley.hbs",
     "systems/mech-foundry/templates/chat/parts/tw-hit-result.hbs",
     "systems/mech-foundry/templates/chat/parts/tw-alerts.hbs",

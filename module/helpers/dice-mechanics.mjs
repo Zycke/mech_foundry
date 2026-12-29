@@ -134,3 +134,10 @@ export class DiceMechanics {
     return bonusDice.map(d => `+${d}`).join(', ');
   }
 }
+
+/** Post a chat message with the chat log's current visibility (public, GM only, blind, self). */
+export function postRoll(data) {
+  let messageMode;
+  try { messageMode = game.settings.get("core", "messageMode"); } catch { /* setting unavailable: public */ }
+  return ChatMessage.create(data, messageMode ? { messageMode } : {});
+}

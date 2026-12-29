@@ -68,7 +68,7 @@
     {{/if}}
 
     <div class="roll-formula">
-      [{{this.diceResults.[0]}}]+[{{this.diceResults.[1]}}]{{#if ../skillMod}} + ({{../skillMod}}){{/if}}{{#if ../inputMod}}{{#if (gte ../inputMod 0)}} + {{../inputMod}}{{else}} - {{abs ../inputMod}}{{/if}}{{/if}}{{#if ../splashMod}} + {{../splashMod}} splash{{/if}}{{#if ../coverMod}} {{../coverMod}} cover{{/if}}{{#if ../proneMod}}{{#if (gte ../proneMod 0)}} + {{../proneMod}}{{else}} {{../proneMod}}{{/if}} prone{{/if}}{{#if ../sizeMod}}{{#if (gte ../sizeMod 0)}} + {{../sizeMod}}{{else}} {{../sizeMod}}{{/if}} size{{/if}}{{#if ../rangeMod}} {{../rangeMod}} range{{/if}}{{#if ../friendlyInLoFMod}} {{../friendlyInLoFMod}} FLoF{{/if}}{{#if ../aimedShotMod}} {{../aimedShotMod}} aimed{{/if}}{{#if ../recoilMod}} - {{../recoilMod}}{{/if}}{{#if ../firingModeMod}} - {{../firingModeMod}}{{/if}}{{#if ../injuryMod}}{{#if (gte ../injuryMod 0)}} + {{../injuryMod}}{{else}} - {{abs ../injuryMod}}{{/if}}{{/if}}{{#if ../fatigueMod}}{{#if (gte ../fatigueMod 0)}} + {{../fatigueMod}}{{else}} - {{abs ../fatigueMod}}{{/if}}{{/if}}{{#if this.specialRoll.bonusTotal}} + {{this.specialRoll.bonusTotal}} bonus{{/if}} = {{this.total}}
+      [{{this.diceResults.[0]}}]+[{{this.diceResults.[1]}}]{{#if ../skillMod}} {{signed ../skillMod}} skill{{/if}}{{#if ../inputMod}} {{signed ../inputMod}} modifier{{/if}}{{#if ../itemEffectMod}} {{signed ../itemEffectMod}} equipment/effects{{/if}}{{#if ../splashMod}} {{signed ../splashMod}} splash{{/if}}{{#if ../rangeMod}} {{signed ../rangeMod}} range{{/if}}{{#if this.mods.coverMod}} {{signed this.mods.coverMod}} cover{{/if}}{{#if this.mods.proneMod}} {{signed this.mods.proneMod}} prone{{/if}}{{#if this.mods.sizeMod}} {{signed this.mods.sizeMod}} size{{/if}}{{#if this.mods.friendlyInLoFMod}} {{signed this.mods.friendlyInLoFMod}} friendly in fire{{/if}}{{#if this.mods.aimedShotMod}} {{signed this.mods.aimedShotMod}} aimed{{/if}}{{#if ../recoilMod}} - {{../recoilMod}} recoil{{/if}}{{#if ../firingModeMod}} {{signed ../firingModeMod negate=true}} {{../attackType}}{{/if}}{{#if ../injuryMod}} {{signed ../injuryMod}} injury{{/if}}{{#if ../fatigueMod}} {{signed ../fatigueMod}} fatigue{{/if}}{{#if this.specialRoll.bonusTotal}} + {{this.specialRoll.bonusTotal}} bonus{{/if}} = {{this.total}}
     </div>
     {{#if (ne this.total this.rawTotal)}}
     <div class="roll-raw">(Base roll: {{this.rawTotal}})</div>
@@ -78,134 +78,27 @@
       MoS: {{this.marginOfSuccess}} [{{#if this.success}}Success{{else}}Failure{{/if}}{{#if this.specialRoll.isFumble}} (Auto){{else if this.specialRoll.isMiraculousFeat}} (Auto){{/if}}]
     </div>
 
-    {{#if this.success}}
+    {{#if this.damage}}
     <div class="damage-section">
-      <div class="damage-header">Damage{{#if ../targetName}} to {{../targetName}}{{/if}}</div>
-
-      {{!-- Hit Location if target exists --}}
-      {{#if this.hitLocation}}
-      <div class="hit-location">
-        <span class="hit-label">Hit Location:</span>
-        <span class="hit-value">{{this.hitLocation.displayLocation}}</span>
-        <span class="hit-roll">[{{this.hitLocation.roll}}{{#if this.hitLocation.subRoll}}, {{this.hitLocation.subRoll}}{{/if}}]</span>
-      </div>
-      {{/if}}
-
+      <div class="damage-header">Damage{{#if this.targetName}} to {{this.targetName}}{{else if ../targetName}} to {{../targetName}}{{/if}}</div>
       <div class="damage-details">
-        {{#if this.isSubduing}}
-        <div class="damage-line subduing">
-          <span class="damage-label">Fatigue:</span>
-          <span class="damage-value">{{this.fatigueDamage}}</span>
-          <span class="damage-breakdown">({{this.baseDamage}} base{{#if this.mosDamage}} + {{this.mosDamage}} MoS{{/if}})</span>
-        </div>
-        {{else}}
-        <div class="damage-line standard">
-          <span class="damage-label">Standard:</span>
-          <span class="damage-value">{{this.standardDamage}}</span>
-          <span class="damage-breakdown">({{this.baseDamage}} base{{#if this.mosDamage}} + {{this.mosDamage}} MoS{{/if}})</span>
-        </div>
-        {{#if this.fatigueDamage}}
-        <div class="damage-line fatigue">
-          <span class="damage-label">Fatigue:</span>
-          <span class="damage-value">{{this.fatigueDamage}}</span>
-        </div>
-        {{/if}}
-        {{/if}}
-        <div class="damage-line ap">
-          <span class="damage-label">AP:</span>
-          <span class="damage-value">{{this.ap}}{{this.apFactor}}</span>
-          {{#if this.damageTypeName}}
-          <span class="damage-type">({{this.damageTypeName}})</span>
-          {{/if}}
-        </div>
+        {{> "systems/mech-foundry/templates/chat/parts/personal-damage.hbs" damage=this.damage}}
+        {{> "systems/mech-foundry/templates/chat/parts/personal-hit.hbs" hit=this.hit}}
       </div>
-
-      {{!-- Armor calculation if target exists --}}
-      {{#if this.armorCalc}}
-      <div class="armor-calc">
-        <div class="armor-line">
-          <span class="armor-label">Target Armor:</span>
-          <span class="armor-value">{{this.armorCalc.armorValue}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Effective Armor:</span>
-          <span class="armor-value">{{this.armorCalc.effectiveArmor}}</span>
-          <span class="armor-breakdown">({{this.armorCalc.armorValue}} - {{this.armorCalc.apValue}} AP)</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Damage After Armor:</span>
-          <span class="armor-value">{{this.armorCalc.damageAfterArmor}}</span>
-        </div>
-        <div class="armor-line">
-          <span class="armor-label">Location Modifier:</span>
-          <span class="armor-value">{{this.armorCalc.locationMultiplierDisplay}}</span>
-          <span class="armor-breakdown">({{this.hitLocation.displayLocation}})</span>
-        </div>
-        {{#if this.armorCalc.woundDamage}}
-        <div class="armor-line wound-damage">
-          <span class="armor-label">Wound Effect Damage:</span>
-          <span class="armor-value">+{{this.armorCalc.woundDamage}}</span>
-        </div>
-        {{/if}}
-        <div class="armor-line final">
-          <span class="armor-label">Final Damage:</span>
-          <span class="armor-value">{{this.armorCalc.finalDamage}}</span>
-          {{#if this.armorCalc.absorbed}}
-          <span class="armor-absorbed">({{this.armorCalc.absorbed}} absorbed)</span>
-          {{/if}}
-        </div>
-      </div>
-      {{/if}}
-
-      {{!-- Wound Effect (doubles on successful attack with damage) --}}
-      {{#if this.woundEffect}}
-      <div class="wound-effect">
-        <div class="wound-header">
-          <span class="wound-label">WOUND EFFECT</span>
-          <span class="wound-roll">[{{this.woundEffect.roll}}]</span>
-          {{#if this.isDoubles}}<span class="doubles-indicator">(Doubles!)</span>{{/if}}
-        </div>
-        <div class="wound-name">{{this.woundEffect.name}}</div>
-        <div class="wound-description">{{this.woundEffect.description}}</div>
-        {{#if this.woundEffect.additionalFatigue}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Fatigue:</span>
-          <span class="wound-damage-value">+{{this.woundEffect.additionalFatigue}}</span>
-          <span class="wound-roll-result">[1d6 = {{this.woundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if this.woundEffect.additionalStandard}}
-        <div class="wound-damage-line">
-          <span class="wound-damage-label">Additional Standard:</span>
-          <span class="wound-damage-value">+{{this.woundEffect.additionalStandard}}</span>
-          <span class="wound-roll-result">[1d6 = {{this.woundEffect.additionalRoll}}]</span>
-        </div>
-        {{/if}}
-        {{#if this.woundEffect.note}}
-        <div class="wound-note">{{this.woundEffect.note}}</div>
-        {{/if}}
-      </div>
-      {{/if}}
-
-      {{!-- Apply Damage button if target exists and user can apply --}}
-      {{#if this.canApplyDamage}}
-      <button class="apply-damage"
-              data-target-id="{{this.targetActorId}}"
-              data-token-id="{{this.targetTokenId}}"
-              data-scene-id="{{this.targetSceneId}}"
-              data-standard="{{#if this.armorCalc}}{{this.armorCalc.finalDamage}}{{else}}{{this.standardDamage}}{{/if}}"
-              data-fatigue="{{this.fatigueDamage}}"
-              data-subduing="{{this.isSubduing}}"
-              data-raw-damage="{{this.standardDamage}}"
-              data-location="{{#if this.hitLocation}}{{this.hitLocation.armorLocation}}{{/if}}"
-              {{#if this.woundEffect}}data-wound-type="{{this.woundEffect.type}}"{{/if}}>
-        Apply Damage
-      </button>
-      {{/if}}
     </div>
     {{/if}}
   </div>
   {{/each}}
+
+  {{#if noTargets}}
+  <div class="aoe-no-targets"><em>No one is in the suppressed area.</em></div>
+  {{/if}}
+  {{#if unitTarget}}
+  <div class="aoe-no-targets"><em>{{targetName}} is a unit: personal weapon damage isn't resolved against it. Any effect is up to the GM.</em></div>
+  {{/if}}
+  {{#if regionId}}
+  <button type="button" class="remove-blast" data-region-id="{{regionId}}" data-scene-id="{{sceneId}}"><i class="fas fa-eraser"></i> Remove area marker</button>
+  {{/if}}
 
   {{#if (ne firingMode "single")}}
   <div class="ammo-info">Ammo Used: {{ammoUsed}} rounds</div>

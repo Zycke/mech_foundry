@@ -1,8 +1,9 @@
 /**
  * Just enough of Foundry's globals to run the system's modules under node.
  * Import this before any module under module/. Dice come from the `dice` queue:
- * each evaluated Roll takes the next total, and an empty queue is an error, so a
- * test states every roll it expects.
+ * each evaluated Roll takes the next entry, and an empty queue is an error, so a
+ * test states every roll it expects. A number is the roll's total; an array is
+ * the dice as rolled, and the formula's modifiers are added to them.
  */
 import { readFileSync } from 'node:fs';
 
@@ -23,6 +24,7 @@ const merge = (a, b) => {
 export const dice = [];
 export const warnings = [];
 export const messages = [];
+export const cards = []; // templates rendered: { path, context }
 export const docs = new Map(); // uuid → document
 let ids = 0;
 
@@ -36,6 +38,7 @@ export class MockDocument {
   prepareData() {}
   prepareBaseData() {}
   prepareDerivedData() {}
+  async _preUpdate() {}
   getActiveTokens() { return []; }
   async update(data) {
     for (const [k, v] of Object.entries(data)) {
@@ -54,7 +57,7 @@ globalThis.foundry = {
   },
   applications: {
     api: { DialogV2: { confirm: async () => true, wait: async () => null } },
-    handlebars: { renderTemplate: async () => '' }
+    handlebars: { renderTemplate: async (path, context) => { cards.push({ path, context }); return ''; } }
   }
 };
 globalThis.Actor = class extends MockDocument {};
@@ -63,15 +66,18 @@ globalThis.Roll = class {
   constructor(formula) { this.formula = formula; }
   async evaluate() {
     if (!dice.length) throw new Error(`No die queued for ${this.formula}`);
-    this.total = dice.shift();
-    this.dice = [{ results: [{ result: this.total }] }];
+    const next = dice.shift();
+    const faces = Array.isArray(next) ? next : [next];
+    this.total = faces.reduce((t, n) => t + n, 0);
+    if (Array.isArray(next)) for (const [, sign, n] of this.formula.matchAll(/([+-])\s*(-?\d+)(?!d)/g)) this.total += sign === '-' ? -n : +n;
+    this.dice = [{ results: faces.map(result => ({ result })) }];
     return this;
   }
 };
 globalThis.ChatMessage = { create: async (m) => { messages.push(m); return m; }, getSpeaker: () => ({}) };
 globalThis.Hooks = { on() {}, once() {}, callAll() {} };
 globalThis.CONFIG = {};
-globalThis.CONST = {};
+globalThis.CONST = { REGION_VISIBILITY: { ALWAYS: 2 } };
 globalThis.canvas = { ready: false, tokens: { placeables: [] }, scene: null };
 globalThis.fromUuid = async (uuid) => docs.get(uuid) ?? null;
 globalThis.fromUuidSync = (uuid) => docs.get(uuid) ?? null;

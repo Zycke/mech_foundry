@@ -1646,6 +1646,7 @@
 .mech-foundry.roll-result {
   padding: 10px;
   background: var(--mf-light);
+  color: var(--mf-dark);
   border-radius: var(--mf-border-radius);
 }
 
@@ -1824,64 +1825,6 @@
   font-size: 0.9em;
   opacity: 0.8;
   margin-left: 5px;
-}
-
-/* Weapon Attack Chat Message */
-.mech-foundry.weapon-attack-result {
-  padding: 8px;
-}
-
-.mech-foundry.weapon-attack-result .attack-header {
-  margin-bottom: 5px;
-  border-bottom: 1px solid var(--mf-border);
-  padding-bottom: 5px;
-}
-
-.mech-foundry.weapon-attack-result .attack-info {
-  font-size: 0.85em;
-  color: var(--mf-secondary);
-  margin-left: 10px;
-}
-
-.mech-foundry.weapon-attack-result .firing-mode {
-  font-style: italic;
-  font-size: 0.9em;
-  margin-bottom: 5px;
-}
-
-.mech-foundry.weapon-attack-result .attack-roll {
-  padding: 4px 8px;
-  margin: 3px 0;
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry.weapon-attack-result .attack-roll.success {
-  background: rgba(74, 157, 74, 0.2);
-}
-
-.mech-foundry.weapon-attack-result .attack-roll.failure {
-  background: rgba(196, 69, 54, 0.2);
-}
-
-.mech-foundry.weapon-attack-result .dice {
-  font-family: monospace;
-}
-
-.mech-foundry.weapon-attack-result .total {
-  font-weight: bold;
-}
-
-.mech-foundry.weapon-attack-result .result i.fa-check {
-  color: var(--mf-success);
-}
-
-.mech-foundry.weapon-attack-result .result i.fa-times {
-  color: var(--mf-danger);
-}
-
-.mech-foundry.weapon-attack-result .target-num {
-  font-weight: bold;
-  margin-right: 5px;
 }
 
 /* ----------------------------------------- */
@@ -2710,7 +2653,8 @@
 
 .mech-foundry.opposed-roll {
   padding: 10px;
-  background: var(--mf-bg-light);
+  background: var(--mf-light);
+  color: var(--mf-dark);
   border-radius: var(--mf-border-radius);
 }
 
@@ -2851,25 +2795,25 @@
   border-bottom: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .hit-location {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-location {
   margin-bottom: 8px;
   padding: 5px 8px;
   background: rgba(0, 0, 0, 0.05);
   border-radius: 3px;
 }
 
-.mech-foundry.opposed-roll .hit-label,
-.mech-foundry.opposed-roll .damage-label,
-.mech-foundry.opposed-roll .armor-label {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-label,
+.mech-foundry:is(.opposed-roll, .weapon-attack) .damage-label,
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-label {
   color: #666;
   font-size: 0.9em;
 }
 
-.mech-foundry.opposed-roll .hit-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-value {
   font-weight: bold;
 }
 
-.mech-foundry.opposed-roll .hit-roll {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .hit-roll {
   color: #999;
   font-size: 0.85em;
 }
@@ -2904,40 +2848,40 @@
   font-size: 0.85em;
 }
 
-.mech-foundry.opposed-roll .armor-calc {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-calc {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .armor-line {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line {
   display: flex;
   gap: 5px;
   margin-bottom: 2px;
   align-items: baseline;
 }
 
-.mech-foundry.opposed-roll .armor-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-value {
   font-weight: bold;
 }
 
-.mech-foundry.opposed-roll .armor-line.final {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line.final {
   margin-top: 5px;
   padding-top: 5px;
   border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.mech-foundry.opposed-roll .armor-line.final .armor-value {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-line.final .armor-value {
   color: var(--mf-danger);
   font-size: 1.1em;
 }
 
-.mech-foundry.opposed-roll .armor-absorbed {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .armor-absorbed {
   color: var(--mf-success);
   font-size: 0.85em;
 }
 
-.mech-foundry.opposed-roll .apply-damage {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage {
   display: block;
   width: 100%;
   margin-top: 10px;
@@ -2951,11 +2895,11 @@
   transition: background 0.2s ease;
 }
 
-.mech-foundry.opposed-roll .apply-damage:hover:not(.disabled) {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage:hover:not(.disabled) {
   background: #a83928;
 }
 
-.mech-foundry.opposed-roll .apply-damage.disabled {
+.mech-foundry:is(.opposed-roll, .weapon-attack) .apply-damage.disabled {
   background: #999;
   cursor: not-allowed;
 }
@@ -3017,6 +2961,17 @@
   text-align: center;
   font-style: italic;
   color: #666;
+}
+
+.mech-foundry .remove-blast {
+  width: 100%;
+  margin-top: 8px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--mf-dark);
+  border: 1px solid var(--mf-border);
+  border-radius: var(--mf-border-radius);
+  cursor: pointer;
 }
 
 /* ----------------------------------------- */

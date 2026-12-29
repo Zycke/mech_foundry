@@ -43,7 +43,7 @@ const UPDATE_WHITELIST = {
   npc: ['system.unconscious']
 };
 
-const handlers = { update: handleUpdate, medical: handleMedical };
+const handlers = { update: handleUpdate, medical: handleMedical, cardState: handleCardState };
 const pending = new Map();
 
 /** Register a GM-side handler for a relay op. The handler must validate its payload. */
@@ -138,8 +138,12 @@ export function initGMRelay() {
   game.socket.on(SOCKET, onMessage);
 }
 
-/** Exposed for tests; the socket listener. */
-export async function onMessage(data) {
+/**
+ * The socket listener (exported for tests). `senderId` is who really sent the
+ * message, where Foundry says so: a request claiming to be from someone else is dropped.
+ */
+export async function onMessage(data, senderId) {
+  if (typeof senderId === "string" && data?.eventType === REQUEST && data.userId !== senderId) return;
   if (data?.eventType === RESULT) {
     if (data.userId !== game.user.id) return;
     const done = pending.get(data.requestId);
@@ -198,6 +202,26 @@ async function handleMedical(payload) {
   const bad = entries.filter(([k, v]) => !(Object.hasOwn(MEDICAL_FIELDS, k) && MEDICAL_FIELDS[k](v, foundry.utils.getProperty(doc, k)))).map(([k]) => k);
   if (bad.length) throw new Error(`Not a healing change: ${bad.join(", ")}`);
   await doc.update(payload.data);
+  return true;
+}
+
+/** What a personal combat card may remember: which Apply Damage buttons were used, and the defender's choice. */
+const CARD_STATE = {
+  damageApplied: (v) => !!v && typeof v === "object" && Object.entries(v).every(([k, x]) => /^\d+$/.test(k) && x === true),
+  defenderChoice: (v) => v === "block" || v === "mutual"
+};
+
+/** Record state on a personal combat card for everyone to see. Only its author and GMs may write it, so others ask the GM. */
+export async function setCardState(message, key, value) {
+  if (message.isOwner || game.user.isGM) { await message.update({ [`flags.mech-foundry.${key}`]: value }); return true; }
+  return relayRequest('cardState', { id: message.id, key, value });
+}
+
+async function handleCardState({ id, key, value } = {}) {
+  const message = game.messages.get(id);
+  if (!message) throw new Error("No such message");
+  if (!Object.hasOwn(CARD_STATE, key) || !CARD_STATE[key](value)) throw new Error(`Not a card state: ${key}`);
+  await message.update({ [`flags.mech-foundry.${key}`]: value });
   return true;
 }
 

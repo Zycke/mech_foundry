@@ -1,4 +1,6 @@
 import { OpposedRollHelper } from "./opposed-rolls.mjs";
+import { postRoll } from "./dice-mechanics.mjs";
+import { pixelsPerMeter } from "./tw-scale.mjs";
 // AnimationHelper is imported lazily inside methods to avoid a load-time
 // circular import (animation-helper.mjs imports AOEHelper at module top level).
 
@@ -41,7 +43,7 @@ export class AOEHelper {
    * @returns {number}
    */
   static _pixelsPerMeter() {
-    return canvas.grid.size / canvas.grid.distance;
+    return pixelsPerMeter();
   }
 
   /**
@@ -50,10 +52,11 @@ export class AOEHelper {
    *
    * @param {Actor} actor The attacking actor
    * @param {Item} weapon The AOE weapon
-   * @param {Object} options Attack options (modifier, etc.)
+   * @param {Object} options Attack options (modifier, etc.), with the weapon's effective
+   *   `stats` (as loaded) and its checked `ammo` ({ spend }) from rollWeaponAttack
    */
   static async initiateAOEAttack(actor, weapon, options = {}) {
-    const bd = weapon.system.bd || 1;
+    const bd = options.stats.bd || 1;
     const blastRadius = bd; // Radius in meters = BD
 
     const placement = await this._placeRegionInteractive({
@@ -139,9 +142,11 @@ export class AOEHelper {
    */
   static async _rollAndResolve(actor, weapon, aimPoint, blastRadius, options = {}) {
     const weaponData = weapon.system;
-    const bd = weaponData.bd || 0;
-    const ap = weaponData.ap || 0;
-    const apFactor = weaponData.apFactor || '';
+    const { stats } = options;
+    const bd = stats.bd || 0;
+    const ap = stats.ap || 0;
+    const apFactor = stats.apFactor || '';
+    const isSubduing = !!weaponData.subduing || String(stats.bdFactor || '').toUpperCase().includes('D');
 
     // Calculate attack modifiers (mirrors rollWeaponAttack logic)
     const inputMod = options.modifier || 0;
@@ -153,34 +158,14 @@ export class AOEHelper {
     const indirectMod = indirectFire ? (spotter ? -2 : -4) : 0;
 
     // Find linked skill
-    const skillName = weaponData.skill;
-    let skill = null;
-    let skillLevel = 0;
-    let linkMod = 0;
-
-    if (skillName) {
-      skill = actor.items.find(i => i.type === 'skill' && i.name === skillName);
-      if (skill) {
-        // Skill level from XP (single source of truth on the actor document)
-        skillLevel = actor.constructor.getSkillLevelFromXP(skill.system.xp);
-
-        if (skill.system.linkedAttribute1) {
-          const attr1 = actor.system.attributes[skill.system.linkedAttribute1];
-          if (attr1) linkMod += attr1.linkMod || 0;
-        }
-        if (skill.system.linkedAttribute2) {
-          const attr2 = actor.system.attributes[skill.system.linkedAttribute2];
-          if (attr2) linkMod += attr2.linkMod || 0;
-        }
-      }
-    }
-
-    const skillMod = skillLevel + linkMod;
+    const skill = weaponData.skill ? actor.items.find(i => i.type === 'skill' && i.name === weaponData.skill) : null;
+    const skillMods = actor.getSkillModifiers(skill);
+    const skillMod = skillMods.level + skillMods.linkMod;
 
     // Get combat modifiers from equipped item effects
     const { ItemEffectsHelper } = await import("./effects-helper.mjs");
     const itemCombatMod = ItemEffectsHelper.getCombatModifier(actor, 'ranged', weapon.id);
-    const itemEffectMod = itemCombatMod.totalBonus;
+    const itemEffectMod = itemCombatMod.totalBonus + skillMods.effectMod;
 
     const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + aoeMod + indirectMod;
     const targetNumber = skill?.system.targetNumber || 7;
@@ -214,14 +199,12 @@ export class AOEHelper {
       impactPoint = this._applyScatter(aimPoint, scatterInfo, attackerPoint);
     }
 
-    // Play AOE projectile animation (if configured)
-    const animationPath = weapon.system.animation;
-    if (animationPath && sourceToken) {
-      const animationDuration = weapon.system.animationDuration ?? 0;
-      await AnimationHelper.playAOEAnimation(sourceToken, impactPoint, {
-        file: animationPath,
-        duration: animationDuration
-      });
+    // Play AOE projectile animation (if configured); the card doesn't wait for it.
+    if (weaponData.animation && sourceToken) {
+      AnimationHelper.playAOEAnimation(sourceToken, impactPoint, {
+        file: weaponData.animation,
+        duration: weaponData.animationDuration ?? 0
+      }).catch(err => console.warn('mech-foundry | Blast animation failed', err));
     }
 
     // Place the final blast Region on the canvas (visual only)
@@ -231,14 +214,21 @@ export class AOEHelper {
     const targets = this._getTokensInRadius(impactPoint, blastRadius);
 
     // Calculate damage for each target
-    const damageTypeMap = { 'M': 'm', 'B': 'b', 'E': 'e', 'X': 'x' };
-    const damageType = damageTypeMap[apFactor] || 'x';
+    const damageType = OpposedRollHelper.damageTypeOf(apFactor, 'x');
     const damageTypeName = OpposedRollHelper.getDamageTypeName(damageType);
 
     const targetResults = [];
+    const unitNames = [];
     for (const { token, distance } of targets) {
       const targetActor = token.actor;
       if (!targetActor) continue;
+      // Hidden tokens are caught in the blast, but the card doesn't name them.
+      const tokenName = token.document?.hidden ? 'Someone unseen' : token.name;
+      // 'Mechs, vehicles and other units don't take personal damage.
+      if (!['character', 'npc'].includes(targetActor.type)) {
+        unitNames.push(tokenName);
+        continue;
+      }
 
       // Calculate falloff damage
       const meterDistance = Math.floor(distance);
@@ -246,28 +236,28 @@ export class AOEHelper {
       const effectiveAP = Math.max(0, ap - meterDistance);
 
       // MoS is always 0 for AOE - damage = effectiveBD
-      const standardDamage = effectiveBD;
-      const fatigueDamage = effectiveBD > 0 ? 1 : 0;
-
       // Skip targets that take 0 damage
-      if (standardDamage <= 0) continue;
+      if (effectiveBD <= 0) continue;
 
       // Roll hit location
       const hitLocation = await OpposedRollHelper.rollHitLocation();
 
       // Calculate armor reduction
       const armorCalc = OpposedRollHelper.calculateDamageAfterArmor(
-        standardDamage,
+        effectiveBD,
         effectiveAP,
         damageType,
         targetActor,
         hitLocation.armorLocation
       );
 
-      const canApplyDamage = targetActor.isOwner || game.user.isGM;
+      // What Apply Damage applies: subduing blasts (stun, gas) all fatigue, others 1 with the damage
+      const through = armorCalc.finalDamage;
+      const standard = isSubduing ? 0 : through;
+      const fatigue = isSubduing ? through : through > 0 ? 1 : 0;
 
       targetResults.push({
-        tokenName: token.name,
+        tokenName,
         tokenId: token.id,
         tokenDocId: token.document?.id || token.id,
         actorId: targetActor.id,
@@ -275,11 +265,12 @@ export class AOEHelper {
         meterDistance,
         effectiveBD,
         effectiveAP,
-        standardDamage,
-        fatigueDamage,
+        raw: effectiveBD,
+        standard,
+        fatigue,
+        isSubduing,
         hitLocation,
         armorCalc,
-        canApplyDamage,
         damageTypeName
       });
     }
@@ -287,11 +278,7 @@ export class AOEHelper {
     // Sort targets by distance from center
     targetResults.sort((a, b) => a.distance - b.distance);
 
-    // Consume ammo
-    const currentAmmo = weaponData.ammo?.value || 0;
-    if (weaponData.ammo?.max > 0) {
-      await weapon.update({ "system.ammo.value": Math.max(0, currentAmmo - 1) });
-    }
+    await options.ammo.spend();
 
     // Render and send the chat message
     const messageContent = await foundry.applications.handlebars.renderTemplate(
@@ -321,7 +308,6 @@ export class AOEHelper {
         injuryMod,
         fatigueMod,
         itemEffectMod,
-        itemCombatModBreakdown: itemCombatMod.breakdown,
         // Indirect fire info
         indirectFire,
         spotter,
@@ -332,13 +318,14 @@ export class AOEHelper {
         // Target results
         targets: targetResults,
         hasTargets: targetResults.length > 0,
+        unitNames: unitNames.join(', '),
         sceneId: canvas.scene?.id || null,
-        // Region info for cleanup
-        templateId: finalRegion?.id || null
+        // The blast marker, for the card's remove button
+        regionId: finalRegion?.id || null
       }
     );
 
-    await ChatMessage.create({
+    await postRoll({
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor: `${weapon.name} Area Effect Attack`,
       content: messageContent,
@@ -511,7 +498,7 @@ export class AOEHelper {
     const rayPlacement = { x: placement.x, y: placement.y, direction: placement.rotation };
 
     // Place the final suppression Region on the canvas (visual only)
-    const finalRegion = await this._placeSuppressionRegion(rayPlacement, length);
+    options.suppressionRegion = await this._placeSuppressionRegion(rayPlacement, length);
 
     // Find all tokens within the strip
     const targets = this._getTokensInRay(rayPlacement, length);
@@ -519,7 +506,6 @@ export class AOEHelper {
     // Delegate back to the standard rollWeaponAttack for each detected target.
     // Pass placement geometry directly so the animation path needs no canvas lookup.
     options.suppressionTargets = targets;
-    options.suppressionRegionId = finalRegion?.id || null;
     options.suppressionPlacement = {
       x: rayPlacement.x,
       y: rayPlacement.y,

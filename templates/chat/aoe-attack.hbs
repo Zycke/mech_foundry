@@ -33,7 +33,7 @@
     {{/if}}
 
     <div class="roll-formula">
-      [{{roll.diceResults.[0]}}]+[{{roll.diceResults.[1]}}]{{#if skillMod}} + ({{skillMod}}){{/if}}{{#if aoeMod}} + {{aoeMod}} AOE{{/if}}{{#if indirectMod}} {{indirectMod}} indirect{{/if}}{{#if inputMod}}{{#if (gte inputMod 0)}} + {{inputMod}}{{else}} - {{abs inputMod}}{{/if}}{{/if}}{{#if injuryMod}}{{#if (gte injuryMod 0)}} + {{injuryMod}}{{else}} - {{abs injuryMod}}{{/if}}{{/if}}{{#if fatigueMod}}{{#if (gte fatigueMod 0)}} + {{fatigueMod}}{{else}} - {{abs fatigueMod}}{{/if}}{{/if}}{{#if roll.specialRoll.bonusTotal}} + {{roll.specialRoll.bonusTotal}} bonus{{/if}} = {{roll.total}}
+      [{{roll.diceResults.[0]}}]+[{{roll.diceResults.[1]}}]{{#if skillMod}} + ({{skillMod}}){{/if}}{{#if aoeMod}} + {{aoeMod}} AOE{{/if}}{{#if itemEffectMod}} {{signed itemEffectMod}} equipment/effects{{/if}}{{#if indirectMod}} {{indirectMod}} indirect{{/if}}{{#if inputMod}}{{#if (gte inputMod 0)}} + {{inputMod}}{{else}} - {{abs inputMod}}{{/if}}{{/if}}{{#if injuryMod}}{{#if (gte injuryMod 0)}} + {{injuryMod}}{{else}} - {{abs injuryMod}}{{/if}}{{/if}}{{#if fatigueMod}}{{#if (gte fatigueMod 0)}} + {{fatigueMod}}{{else}} - {{abs fatigueMod}}{{/if}}{{/if}}{{#if roll.specialRoll.bonusTotal}} + {{roll.specialRoll.bonusTotal}} bonus{{/if}} = {{roll.total}}
     </div>
     {{#if (ne roll.total roll.rawTotal)}}
     <div class="roll-raw">(Base roll: {{roll.rawTotal}})</div>
@@ -49,7 +49,7 @@
   <div class="scatter-section">
     <div class="scatter-header"><i class="fas fa-random"></i> Blast Scattered!</div>
     <div class="scatter-details">
-      Direction: <strong>{{scatterInfo.label}}</strong> (d12: {{scatterInfo.directionRoll}})
+      Direction: <strong>{{scatterInfo.label}}</strong> (1d6: {{scatterInfo.directionRoll}})
       <br/>
       Distance: <strong>{{scatterInfo.distance}}m</strong> from aim point
     </div>
@@ -85,12 +85,8 @@
         <div class="damage-details">
           <div class="damage-line standard">
             <span class="damage-label">Damage:</span>
-            <span class="damage-value">{{this.standardDamage}}</span>
+            <span class="damage-value">{{this.raw}}</span>
             <span class="damage-breakdown">({{../baseBD}} base - {{this.meterDistance}} falloff)</span>
-          </div>
-          <div class="damage-line fatigue">
-            <span class="damage-label">Fatigue:</span>
-            <span class="damage-value">{{this.fatigueDamage}}</span>
           </div>
           <div class="damage-line ap">
             <span class="damage-label">AP:</span>
@@ -115,8 +111,8 @@
             <span class="armor-breakdown">({{this.armorCalc.armorValue}} - {{this.armorCalc.apValue}} AP)</span>
           </div>
           <div class="armor-line final">
-            <span class="armor-label">Final Damage:</span>
-            <span class="armor-value">{{this.armorCalc.finalDamage}}</span>
+            <span class="armor-label">Damage Taken:</span>
+            <span class="armor-value">{{#if this.standard}}{{this.standard}} standard, {{/if}}{{this.fatigue}} fatigue</span>
             {{#if this.armorCalc.absorbed}}
             <span class="armor-absorbed">({{this.armorCalc.absorbed}} absorbed)</span>
             {{/if}}
@@ -125,20 +121,12 @@
         {{/if}}
 
         {{!-- Apply Damage button --}}
-        {{#if this.canApplyDamage}}
-        <button class="apply-damage aoe-apply-damage"
-                data-target-id="{{this.actorId}}"
-                data-token-id="{{this.tokenDocId}}"
-                data-scene-id="{{../sceneId}}"
-                data-standard="{{#if this.armorCalc}}{{this.armorCalc.finalDamage}}{{else}}{{this.standardDamage}}{{/if}}"
-                data-fatigue="{{this.fatigueDamage}}"
-                data-subduing="false"
-                data-explosive="true"
-                data-raw-damage="{{this.standardDamage}}"
-                data-location="{{#if this.hitLocation}}{{this.hitLocation.armorLocation}}{{/if}}">
+        <button type="button" class="apply-damage aoe-apply-damage" data-final="true" data-explosive="true"
+                data-target-id="{{this.actorId}}" data-token-id="{{this.tokenDocId}}" data-scene-id="{{../sceneId}}"
+                data-standard="{{this.standard}}" data-fatigue="{{this.fatigue}}" data-raw-damage="{{this.raw}}"
+                data-location="{{this.hitLocation.armorLocation}}">
           Apply Damage to {{this.tokenName}}
         </button>
-        {{/if}}
       </div>
     </div>
     {{/each}}
@@ -147,5 +135,11 @@
   <div class="aoe-no-targets">
     <em>No targets within blast radius.</em>
   </div>
+  {{/if}}
+  {{#if unitNames}}
+  <div class="aoe-no-targets"><em>Units in the blast, not damaged by personal weapons (GM's call): {{unitNames}}</em></div>
+  {{/if}}
+  {{#if regionId}}
+  <button type="button" class="remove-blast" data-region-id="{{regionId}}" data-scene-id="{{sceneId}}"><i class="fas fa-eraser"></i> Remove blast marker</button>
   {{/if}}
 </div>

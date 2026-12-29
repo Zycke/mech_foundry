@@ -1,0 +1,18 @@
+{{!-- An attack's damage before armor. Context: damage --}}
+{{#with damage}}
+<div class="damage-line {{#if isSubduing}}subduing{{else}}standard{{/if}}">
+  <span class="damage-label">{{#if isSubduing}}Fatigue:{{else}}Standard:{{/if}}</span>
+  <span class="damage-value">{{#if isSubduing}}{{fatigueDamage}}{{else}}{{standardDamage}}{{/if}}</span>
+  <span class="damage-breakdown">({{baseDamage}} base{{#if strDamage}} + {{strDamage}} STR{{/if}}{{#if mosDamage}} + {{mosDamage}} MoS{{/if}}{{#if itemDamage}} {{signed itemDamage}} equipment{{/if}})</span>
+</div>
+{{#unless isSubduing}}{{#if fatigueDamage}}
+<div class="damage-line fatigue">
+  <span class="damage-label">Fatigue:</span>
+  <span class="damage-value">{{fatigueDamage}}</span>
+</div>
+{{/if}}{{/unless}}
+<div class="damage-line ap">
+  <span class="damage-label">AP:</span>
+  <span class="damage-value">{{ap}}{{apFactor}}</span>
+</div>
+{{/with}}
