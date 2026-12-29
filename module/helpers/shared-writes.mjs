@@ -9,7 +9,7 @@
  *
  * Each operation re-checks that the requesting user owns the actors involved.
  */
-import { registerRelayHandler, relayRequest } from "./gm-relay.mjs";
+import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companyLocations, transferPlan } from "./locations.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
@@ -43,8 +43,8 @@ for (const [op, apply] of Object.entries(OPS)) {
 async function perform(op, payload) {
   const gm = game.users?.activeGM;
   if (gm && gm.id !== game.user.id && game.settings.get("mech-foundry", "gmDamageRelay") !== false) {
-    const ok = await relayRequest(op, { ...payload, expires: now() + VALID_MS });
-    if (!ok) ui.notifications.warn("The GM's client did not apply this. Check the current values and try again.");
+    const { ok, error } = await relayAsk(op, { ...payload, expires: now() + VALID_MS });
+    if (!ok) ui.notifications.warn(error || "The GM's client did not apply this. Check the current values and try again.");
     return ok;
   }
   try {

@@ -194,7 +194,7 @@ console.log('Bays and what is left for cargo');
 const bayShip = (id, components = [], o = {}) => add(id, 'naval_ship', { shipType: 'dropship_spheroid', tonnage: 3500, bays: [{ id: 'b', name: 'Bay', components }], ...o });
 const addPart = (doc, type) => new ShipSheet({ document: doc })._onQuickAddComponent(ev({ bayId: 'b', type }));
 const plan3 = (d) => { const p = cargo.bayPlan(d); return [p.space, p.cubicles, p.cargo]; };
-await check('unused tonnage is what the sheet leaves; engine, controls, structure, fuel and weapons come off it', [['Engine', 910], ['Controls', 27], ['Structure', 70], ['Fuel', 34], ['Weapons and ammunition', 30]], () => {
+await check('unused tonnage is what the sheet leaves; engine, controls, structure, fuel and weapons come off it', [['Engine', 910], ['Controls', 27], ['Structure', 70], ['Fuel', 34], ['Heat sinks', 0], ['Weapons and ammunition', 30]], () => {
   const s = bayShip('bs1', [], { movement: { safeThrust: 4, initialFuel: 1000 }, structuralIntegrity: { value: 10, max: 10 }, weapons: [{ id: 'w', name: '2× Gauss Rifle' }] });
   return cargo.bayPlan(s).masses.map(m => [m.label, m.tons]);
 });
@@ -231,6 +231,34 @@ await check('back to the unused tonnage', ['entered', 'estimate'], async () => {
 await check('platoons and squads by size: foot 5 t, jump 6 t, Clan battle armor 10 t', [5, 6, 10, 12], async () => {
   const { componentTons: tons } = await import('../module/helpers/ship-tonnage.mjs');
   return [tons({ type: 'infantryCompartment' }), tons({ type: 'infantryCompartment', platoon: 'jump' }), tons({ type: 'baSquadBay' }, true), tons({ type: 'baSquadBay', squadSize: 6 })];
+});
+
+await check('the armor type sets what armor weighs: MegaMek gives the Gorgon Carrier 51.5 t', [51.5, 58], async () => {
+  const { shipMasses } = await import('../module/helpers/ship-tonnage.mjs');
+  const gorgon = { ...templateData('Actor', 'naval_ship'), shipType: 'dropship_aerodyne', tonnage: 6800, structuralIntegrity: { max: 12 }, armor: { nose: { max: 231 }, left: { max: 211 }, right: { max: 211 }, aft: { max: 202 } } };
+  return ['ferroAluminum', 'standard'].map(armorType => shipMasses({ ...gorgon, armorType }).masses.find(m => m.label === 'Armor').tons);
+});
+await check('heat sinks beyond the engine\'s free ones weigh a ton each, ammunition and extra fire control count', [[6, 6], 6, 20.5], async () => {
+  const { shipMasses, weaponTonnage } = await import('../module/helpers/ship-tonnage.mjs');
+  const m = shipMasses({ ...templateData('Actor', 'naval_ship'), tonnage: 3500, movement: { safeThrust: 4, heatSinks: 84 } }).masses.find(x => x.label === 'Heat sinks');
+  return [[m.tons, 84 - 78], weaponTonnage([{ id: 'a', arc: 'nose', name: 'Anti-Missile System', ammo: 'Anti-Missile System ×72' }], false).tons - 0.5, weaponTonnage([{ id: 'a', arc: 'nose', name: '17× Medium Laser, 17× Large Laser' }], false).control];
+});
+await check('a livestock hold carries 83 t in 100, a repair bay takes what is entered', [83, 150], () => {
+  const s = bayShip('bs8', [{ id: 'c', type: 'cargo', cargoKind: 'livestock' }], { baySpace: { tons: 100, auto: false } }), r = bayShip('bs9', [{ id: 'f', type: 'facility', mass: 150 }]);
+  return [cargo.cargoCapacity(s), cargo.bayPlan(r).cubicles];
+});
+
+console.log('A ship\'s captain');
+await check('an NPC dropped on the ship is its captain; a Mech is refused; removing asks first', ['skipper', 'skipper', true, ''], async () => {
+  const ship = add('cap-ship', 'naval_ship'), ss = new ShipSheet({ document: ship }), npc = add('skipper', 'npc');
+  await ss._onDropActor({}, npc);
+  const first = ship.system.captainId;
+  await ss._onDropActor({}, add('no-captain', 'mech'));
+  const after = ship.system.captainId, refused = /can't captain a ship/.test(warnings.at(-1));
+  DialogV2.confirms = false; await ss._onCaptainRemove(ev({}));
+  const kept = ship.system.captainId === 'skipper';
+  DialogV2.confirms = true; await ss._onCaptainRemove(ev({}));
+  return [first, after, refused && kept, ship.system.captainId];
 });
 
 console.log('Crew');
@@ -312,6 +340,17 @@ await check('space: a heavy tank needs a heavy cubicle, a platoon a compartment;
   const lacks = (place, box) => cargo.spaceLacking(place, [{ id: 'x', personnel: [], ...box }]).map(l => `${l.short} ${l.label}`);
   return [lacks(light, { type: 'vehicle', units: [{ actorId: 'demolisher' }] }), lacks(light, { type: 'vehicle', units: [{ actorId: 'scout' }] }),
     lacks(light, squad(40)), lacks(light, squad(28)), lacks(boat, { type: 'mech', units: [{ actorId: 'atlas' }] })];
+});
+
+await check('a player whose transfer the GM\'s client refuses is told why', ['base2', true], async () => {
+  const c = world.c6;
+  await as(player, () => transfer(c, world.base2, world['one-cubicle'], { units: ['u1', 'u2'] }));
+  return [c.system.mtoe[0].locationId, /No space at one-cubicle: it lacks 1 Mech cubicle/.test(warnings.at(-1))];
+});
+await check('a location lists sub-units under and further in than their unit; one whose unit is elsewhere under the next one up', [['HQ', 0, 1], ['Lance', 1, 1], ['Squad', 2, 2], ['Other', 0, 1]], () => {
+  const hall = add('hall', 'installation'), at = { locationId: 'hall' };
+  company('tree', { mtoe: [lance('Squad', 'far', null, { ...at, id: 's1' }), lance('HQ', '', null, at), lance('far', 'Lance', null), lance('Other', '', null, at), lance('Lance', 'HQ', null, at), lance('Squad', 'Lance', null, { ...at, id: 's2' })] });
+  return new BaseSheet({ document: hall })._unitsHere().map(r => [r.name, r.depth, r.count]);
 });
 
 console.log('Named people');

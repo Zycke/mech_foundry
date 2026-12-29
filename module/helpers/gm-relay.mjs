@@ -65,20 +65,23 @@ function activeGM() {
 }
 
 /**
- * Ask the active GM to perform an op. Resolves true on success, false when the
- * relay is disabled, no GM is online, the GM rejects the request, or it times out.
+ * Ask the active GM to perform an op. Resolves to { ok, error }: `error` says
+ * why not (the GM's client refused it, didn't answer, or there is none).
  */
-export async function relayRequest(op, payload) {
-  if (!relayEnabled()) return false;
+export async function relayAsk(op, payload) {
+  if (!relayEnabled()) return { ok: false, error: "The GM relay is turned off in the system settings." };
   const gm = activeGM();
-  if (!gm) return false;
+  if (!gm) return { ok: false, error: "No GM is online." };
   const requestId = foundry.utils.randomID();
   return new Promise((resolve) => {
-    const timer = setTimeout(() => { pending.delete(requestId); resolve(false); }, TIMEOUT_MS);
-    pending.set(requestId, (ok) => { clearTimeout(timer); resolve(ok); });
+    const timer = setTimeout(() => { pending.delete(requestId); resolve({ ok: false, error: `${gm.name || 'The GM'}'s client did not answer.` }); }, TIMEOUT_MS);
+    pending.set(requestId, (result) => { clearTimeout(timer); resolve(result); });
     game.socket.emit(SOCKET, { eventType: REQUEST, requestId, gmId: gm.id, userId: game.user.id, op, payload });
   });
 }
+
+/** The same, for callers that only need to know whether it was done. */
+export const relayRequest = async (op, payload) => (await relayAsk(op, payload)).ok;
 
 /* ------------------------------------------------------------------ */
 /*  Write recording (chat-card Undo / Apply / Roll PSR)                 */
@@ -151,7 +154,7 @@ export async function onMessage(data, senderId) {
   if (data?.eventType === RESULT) {
     if (data.userId !== game.user.id) return;
     const done = pending.get(data.requestId);
-    if (done) { pending.delete(data.requestId); done(!!data.ok); }
+    if (done) { pending.delete(data.requestId); done({ ok: !!data.ok, error: String(data.error ?? '') }); }
     return;
   }
   if (data?.eventType !== REQUEST) return;

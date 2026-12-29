@@ -7,8 +7,8 @@
  * integrity and fuel use follow MegaMek (WeaponType, Jumpship / Warship,
  * MissileBayWeaponHandler).
  */
-import { componentTons, openLargestHold } from './ship-tonnage.mjs';
-import { blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid } from './megamek-import.mjs';
+import { cargoUse, componentTons, openLargestHold, shipMasses } from './ship-tonnage.mjs';
+import { blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid, shipAmmoName } from './megamek-import.mjs';
 
 const num = (v) => Number(v) || 0;
 const RANGES = ['short', 'medium', 'long', 'ext'];
@@ -59,7 +59,7 @@ function readBays(lines, clan, other) {
       continue;
     }
     const a = findAmmo(name, { clan });
-    if (a) { (bay ?? bays[0])?.ammo.push({ name: a.name.replace(/\s*Ammo\b|\s*\[(IS|Clan)\]/gi, '').trim(), family: a.family, raw: name, shots: num(shots) || a.shots || 1 }); continue; }
+    if (a) { (bay ?? bays[0])?.ammo.push({ name: shipAmmoName(a.name), family: a.family, raw: name, shots: num(shots) || a.shots || 1 }); continue; }
     other.push(name);
   }
   return bays;
@@ -108,22 +108,28 @@ const TRANSPORT = {
   superheavyvehiclebay: { name: 'Superheavy Vehicle Bay', each: 'superVeeCubicle' },
   battlearmorbay: { name: 'Battle Armor Bay', each: 'baSquadBay' }, infantrybay: { name: 'Infantry Bay', each: 'infantryCompartment' },
   protomekbay: { name: 'ProtoMech Bay', each: 'protoCubicle', per: 5 },
-  cargobay: { name: 'Cargo Bay', cargo: true }, liquidcargobay: { name: 'Liquid Cargo Bay', cargo: true },
-  insulatedcargobay: { name: 'Insulated Cargo Bay', cargo: true }, refrigeratedcargobay: { name: 'Refrigerated Cargo Bay', cargo: true },
-  livestockcargobay: { name: 'Livestock Bay', cargo: true }, bay: { name: 'Bay', cargo: true }, troopspace: { name: 'Infantry Compartment', cargo: true },
-  dropshuttlebay: { name: 'DropShuttle Bay' }, navalrepairpressurized: { name: 'Repair Bay (pressurized)', tons: true },
-  navalrepairunpressurized: { name: 'Repair Bay (unpressurized)', tons: true }, reinforcedrepairfacility: { name: 'Reinforced Repair Bay', tons: true }
+  cargobay: { name: 'Cargo Bay', cargo: 'standard' }, liquidcargobay: { name: 'Liquid Cargo Bay', cargo: 'liquid' },
+  insulatedcargobay: { name: 'Insulated Cargo Bay', cargo: 'insulated' }, refrigeratedcargobay: { name: 'Refrigerated Cargo Bay', cargo: 'refrigerated' },
+  livestockcargobay: { name: 'Livestock Bay', cargo: 'livestock' }, bay: { name: 'Bay', cargo: 'standard' }, troopspace: { name: 'Infantry Compartment', cargo: 'standard' },
+  // Bays for ships: `mass` is their own tonnage, for the size of ship they take.
+  dropshuttlebay: { name: 'DropShuttle Bay', mass: () => 11000 }, navalrepairpressurized: { name: 'Repair Bay (pressurized)', mass: (n) => n * 0.075 },
+  navalrepairunpressurized: { name: 'Repair Bay (unpressurized)', mass: (n) => n * 0.025 }, reinforcedrepairfacility: { name: 'Reinforced Repair Bay', mass: (n) => n * 0.1 }
 };
+/** Fighter and small craft cubicles with an automated resupply system weigh more. */
+const ARTS_TONS = { aeroCubicle: 187.5, smallCraftCubicle: 250 };
 /** Quarters → tons per person. */
 const QUARTERS = {
   '1stclassquarters': ['first class', 10], '2ndclassquarters': ['second class', 7], crewquarters: ['crew', 7], steeragequarters: ['steerage', 5]
 };
 
+/** MegaMek's armor type numbers for ships (others: standard). */
+const SHIP_ARMOR_CODES = { 11: 'ferroCarbide', 12: 'lamellor', 13: 'improvedFerro', 19: 'ferroAluminum', 20: 'heavyFerro', 21: 'lightFerro' };
+
 /** The <transporters> block → { bays, fighters, collars, quarters: [text], quarterTons, space, unknown: [text] }. */
 function readTransporters(lines, clan) {
   const out = { bays: [], fighters: 0, collars: 0, quarters: [], quarterTons: 0, unknown: [] };
   for (const raw of lines) {
-    const line = raw.toLowerCase().replace(/:omni$/, '').replace(/^arts/, '');
+    const arts = /^arts/i.test(raw), line = raw.toLowerCase().replace(/:omni$/, '').replace(/^arts/, '');
     const [kind, size = '0', doors = '0', ...rest] = line.split(':');
     const platoon = rest.find(x => /^(foot|jump|motorized|mechanized)$/.test(x)) ?? '', bits = rest[3] ?? '0';
     const n = num(size);
@@ -137,15 +143,19 @@ function readTransporters(lines, clan) {
     if (t.each) {
       // Battle armor bits: 1 = ComStar squads of six, 2 = Clan points of five (MegaMek ParsedBayInfo).
       const squadSize = kind === 'battlearmorbay' ? (num(bits) & 1 ? 6 : num(bits) & 2 || clan ? 5 : 4) : 0;
-      for (let i = 0; i < Math.round(n * (t.per ?? 1)); i++) add(t.each, { ...(squadSize ? { squadSize } : {}), ...(platoon ? { platoon } : {}) });
+      for (let i = 0; i < Math.round(n * (t.per ?? 1)); i++) add(t.each, { ...(squadSize ? { squadSize } : {}), ...(platoon ? { platoon } : {}), ...(arts && ARTS_TONS[t.each] ? { mass: ARTS_TONS[t.each] } : {}) });
       if (t.each === 'aeroCubicle') out.fighters += Math.round(n);
       if (platoon) bay.name += `, ${platoon}`;
-    } else if (t.cargo) add('cargo', { tonnage: n });
-    else if (t.tons) bay.name += `, ${n.toLocaleString('en-US')} t`;
+    } else if (t.cargo) add('cargo', { tonnage: n, ...(t.cargo === 'standard' ? {} : { cargoKind: t.cargo }) });
+    else {
+      if (n > 1) bay.name += `, for ${n.toLocaleString('en-US')} t`;
+      add('facility', { mass: Math.ceil(t.mass(n) * 2 - 1e-6) / 2 });
+    }
     out.bays.push(bay);
   }
   // The bays' tonnage: with cubicles added or taken away, the main cargo hold takes up the difference.
-  out.space = out.bays.flatMap(b => b.components).reduce((t, c) => t + (c.type === 'cargo' ? c.tonnage : componentTons(c, clan)), 0);
+  out.space = out.bays.flatMap(b => b.components).reduce((t, c) => t + (c.type === 'cargo' ? c.tonnage / cargoUse(c) : componentTons(c, clan)), 0);
+  out.space = Math.round(out.space * 100) / 100;
   openLargestHold(out.bays);
   return out;
 }
@@ -154,8 +164,15 @@ function readTransporters(lines, clan) {
 /*  The ship                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Tons of fuel per day at 1 G (MegaMek getStrategicFuelUse; early primitive drives, which burn more, aren't told apart). */
-function burnDay(type, tons, civilian) {
+/** Early primitive DropShip drives burn more: [from this year, factor]. */
+const PRIMITIVE_BURN = [[2500, 1], [2400, 1.1], [2351, 1.3], [2251, 1.4], [2201, 1.6], [2151, 1.8], [0, 2]];
+
+/** Tons of fuel per day at 1 G (MegaMek getStrategicFuelUse). */
+function burnDay(type, tons, civilian, early) {
+  const factor = early && type.startsWith('dropship') ? PRIMITIVE_BURN.find(([from]) => early >= from)[1] : 1;
+  return Math.round(baseBurn(type, tons, civilian || !!early) * factor * 100) / 100;
+}
+function baseBurn(type, tons, civilian) {
   const pick = (rows, base) => rows.find(([min]) => tons >= min)?.[1] ?? base;
   if (type === 'station') return 0;
   if (type === 'jumpship' || type === 'warship') return pick([[200000, 39.52], [100000, 19.75], [50000, 9.77]], 2.82);
@@ -210,21 +227,21 @@ export function parseShip(b, warnings) {
 
   const { drive, sail } = jumpDrive(b, type, tons);
   const si = num(first(b, 'structural_integrity')), safe = num(first(b, 'SafeThrust')), fuel = num(first(b, 'fuel'));
+  const civilian = first(b, 'designtype') === '0', armorCode = num(first(b, 'armor_type')), armorClan = [2, 4, 6, 8, 10].includes(num(first(b, 'armor_tech_level')));
+  const early = armorCode === 40 ? num(first(b, 'originalBuildYear')) || num(first(b, 'year')) : 0;
   const role = [first(b, 'role'), first(b, 'use')].find(r => r && !/^none$/i.test(r)) ?? '';
   const decks = (b.grav_decks ?? []).flatMap(l => l.split(/\s+/)).map(num).filter(Boolean);
   const oldDecks = num(first(b, 'grav_deck')) + num(first(b, 'grav_deck_large')) + num(first(b, 'grav_deck_huge'));
   const bio = blkBio(b) + (transport.quarters.length ? `<h3>Quarters</h3><p>${transport.quarters.join(', ')}.</p>` : '');
   warnings.push('Naval ships have a full record sheet, but their attacks and damage are not automated yet.');
 
-  return {
-    type: 'naval_ship', name: blkName(b), warnings,
-    system: {
+  const system = {
       shipType: type, tonnage: tons, vessel: { class: first(b, 'Name'), role },
       techBase: clan ? 'Clan' : 'Inner Sphere', era: first(b, 'year'),
       armor, structuralIntegrity: { value: si, max: si }, kfDrive: { value: drive, max: drive }, sail: { value: sail, max: sail },
       movement: {
         safeThrust: safe, maxThrust: Math.ceil(safe * 1.5), initialFuel: fuel, currentFuel: fuel,
-        tonsBurnDay: burnDay(type, tons, b.designtype?.[0] === '0'), fighters: transport.fighters, heatSinks: num(first(b, 'heatsinks'))
+        tonsBurnDay: burnDay(type, tons, civilian, early), fighters: transport.fighters, heatSinks: num(first(b, 'heatsinks'))
       },
       heatSinkType: num(first(b, 'sink_type')) === 1 ? 'double' : 'single',
       dockingCollars: transport.collars, gravDecks: decks.length ? decks.map(d => `${d} m`).join(', ') : oldDecks ? String(oldDecks) : '',
@@ -233,7 +250,10 @@ export function parseShip(b, warnings) {
         marines: num(first(b, 'marines')), battleArmor: num(first(b, 'battlearmor')),
         lifeBoats: num(first(b, 'life_boat')), escapePods: num(first(b, 'escape_pod'))
       },
-      weapons, bays: transport.bays, baySpace: { tons: transport.space, auto: false }, quarters: transport.quarterTons || null, departments, biography: bio
-    }
+      weapons, bays: transport.bays, baySpace: { tons: transport.space, auto: false }, quarters: transport.quarterTons, civilian, lfBattery: 'lithium-fusion' in b,
+      armorType: SHIP_ARMOR_CODES[armorCode] ?? 'standard', armorTech: armorClan === clan ? '' : armorClan ? 'clan' : 'is', departments, biography: bio
   };
+  // The file doesn't say what special equipment weighs (a mobile HPG, say): it is what the rest leaves.
+  if (other.length) system.otherTons = Math.max(0, Math.round((tons - transport.space - shipMasses(system).masses.reduce((t, m) => t + m.tons, 0)) * 10) / 10);
+  return { type: 'naval_ship', name: blkName(b), warnings, system };
 }

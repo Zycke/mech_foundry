@@ -6549,7 +6549,7 @@
 .mech-foundry.sheet .bay-sums table tbody tr td { padding: 2px 10px 2px 0; text-align: left; border: none; font-size: 1em; background: none; }
 .mech-foundry.sheet .bay-sums table tbody tr td:last-child { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; color: var(--mf-ink); }
 .mech-foundry.sheet .bay-sums table tbody tr.sum td { color: var(--mf-ink); font-weight: 700; border-top: 1px solid var(--mf-steel); }
-.mech-foundry.sheet .bay-sums input { width: 80px; height: 24px; margin-left: 6px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
+.mech-foundry.sheet .bay-sums input[type="number"] { width: 80px; height: 24px; margin-left: 6px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
 .mech-foundry.naval-ship-sheet .bay-table td.bt-tons { width: 64px; text-align: right; color: var(--mf-ink-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mech-foundry.naval-ship-sheet .bay-quick-add small { color: var(--mf-ink-dim); }
 
@@ -6579,3 +6579,20 @@
 .mech-foundry.naval-ship-sheet .ship-depts .dept-slot input { display: inline-block; width: 64px; }
 .mech-foundry.naval-ship-sheet .ship-depts .dept-slot span { padding: 0 4px; color: var(--mf-ink-dim); }
 .mech-foundry.naval-ship-sheet .ship-depts .dept-slot.short input.ship-dept-assign { border-color: var(--mf-danger); }
+
+/* ---- Ship's captain, sub-units based at a location ----------- */
+.mech-foundry.naval-ship-sheet .ship-captain { position: relative; flex: 0 0 128px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px; background: var(--mf-panel); border: 1px solid var(--mf-line); border-radius: 3px; text-align: center; }
+.mech-foundry.naval-ship-sheet .ship-captain.empty { border: 1px dashed var(--mf-steel); }
+.mech-foundry.naval-ship-sheet .captain-title { color: var(--mf-amber); font-family: var(--mf-font-head); font-size: 0.72em; text-transform: uppercase; letter-spacing: 0.05em; }
+.mech-foundry.naval-ship-sheet .captain-open { display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--mf-amber-2); font-size: 0.86em; line-height: 1.2; cursor: pointer; overflow-wrap: anywhere; }
+.mech-foundry.naval-ship-sheet .captain-open:hover span { text-decoration: underline; }
+.mech-foundry.naval-ship-sheet .captain-open img { width: 44px; height: 44px; object-fit: cover; border: 1px solid var(--mf-steel); border-radius: 2px; }
+.mech-foundry.naval-ship-sheet .ship-captain small, .mech-foundry.naval-ship-sheet .captain-hint { color: #a3b0b9; font-size: 0.76em; }
+.mech-foundry.naval-ship-sheet .captain-remove { position: absolute; top: 4px; right: 6px; color: var(--mf-danger); font-size: 0.76em; cursor: pointer; }
+.mech-foundry.sheet .location-units td.unit-name { padding-left: calc(8px + var(--depth, 0) * 20px); }
+.mech-foundry.sheet .unit-branch { display: inline-block; width: 9px; height: 9px; margin: 0 6px 4px 0; border: solid var(--mf-steel); border-width: 0 0 2px 2px; vertical-align: middle; }
+.mech-foundry.sheet .bay-sums-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.mech-foundry.sheet .bay-sums td small { color: var(--mf-ink-dim); }
+.mech-foundry.naval-ship-sheet .ship-armor-head { display: flex; align-items: center; justify-content: space-between; }
+.mech-foundry.naval-ship-sheet .ship-armor-head label { display: inline-flex; align-items: center; gap: 6px; color: var(--mf-ink-dim); font-size: 0.8em; }
+.mech-foundry.naval-ship-sheet .ship-armor-head select { width: auto; height: 24px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }

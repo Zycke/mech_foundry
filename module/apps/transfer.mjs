@@ -1,6 +1,6 @@
-import { cargoCapacity, cargoStock, cargoUsed } from "../helpers/cargo.mjs";
+import { cargoCapacity, cargoStock, cargoUsed, spaceLacking } from "../helpers/cargo.mjs";
 import {
-  STAFF_TYPES, blockTree, blockType, boxAnchor, boxBase, companiesOf, companyLocations, isLocation, living, staffPosted
+  STAFF_TYPES, blockTree, blockType, boxAnchor, boxBase, companiesOf, companyLocations, isLocation, lackingText, living, staffPosted
 } from "../helpers/locations.mjs";
 import { transfer } from "../helpers/shared-writes.mjs";
 
@@ -177,14 +177,16 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
   /** The line above the button: what will move, and whether it fits. */
   #summarize() {
     const tons = [...this.#cargo.values()].reduce((s, n) => s + n, 0), people = [...this.#people.values()].reduce((s, n) => s + n, 0);
-    const over = tons > this.#room();
+    const units = (this.#company.system.mtoe || []).filter(b => this.#units.has(b.id));
+    const lacking = units.length && this.#to && isLocation(this.#to) ? spaceLacking(this.#to, units) : [];
+    const over = tons > this.#room(), problem = over ? `${tons} t picked, but only ${this.#room()} t fit` : lacking.length ? `No space at ${this.#to.name}: it ${lackingText(lacking)}` : '';
     const parts = [tons && `${tons} t`, people && `${people} people`, this.#units.size && `${this.#units.size} unit${this.#units.size === 1 ? '' : 's'}`].filter(Boolean);
     const line = this.element.querySelector('.tr-summary'), button = this.element.querySelector('[data-action="transfer"]');
     if (line) {
-      line.textContent = over ? `${tons} t picked, but only ${this.#room()} t fit` : parts.length ? `Moving ${parts.join(', ')}` : 'Nothing picked yet';
-      line.classList.toggle('over', over);
+      line.textContent = problem || (parts.length ? `Moving ${parts.join(', ')}` : 'Nothing picked yet');
+      line.classList.toggle('over', !!problem);
     }
-    if (button) button.disabled = !parts.length || over || !this.#to || this.#busy;
+    if (button) button.disabled = !parts.length || !!problem || !this.#to || this.#busy;
   }
 
   static #onSelectTab(_event, target) { this.#tab = target.dataset.tab; this.render(); }
