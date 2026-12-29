@@ -8,6 +8,8 @@
  * only entries this world has never been given, so items a GM deleted or renamed
  * stay that way. The world setting `seededEntries` holds the names given so far.
  *
+ * After a system update, values an earlier version seeded wrongly are corrected.
+ *
  * By hand, `force` adds every entry missing by name, and `refresh` overwrites
  * already-present items with the current seed data (data corrections, discards
  * GM edits). Neither touches the folder arrangement of existing items.
@@ -64,8 +66,8 @@ function folderIdFor(entry, { tops, children }) {
   return tops.get(entry.folder)?.id ?? null;
 }
 
-/** Create and overwrite seed items in a pack, unlocking it meanwhile. Throws on failure. */
-async function writeEntries(pack, packId, toCreate, toUpdate = []) {
+/** Create and overwrite items in a pack, unlocking it meanwhile. Throws on failure. */
+export async function writeEntries(pack, packId, toCreate, toUpdate = []) {
   const wasLocked = pack.locked;
   if (wasLocked) await pack.configure({ locked: false });
   try {
@@ -86,10 +88,15 @@ async function writeEntries(pack, packId, toCreate, toUpdate = []) {
  * @param {string} packId    e.g. 'mech-foundry.electronics'
  * @param {() => Array} getSeed  returns the `{folder, subfolder, item}[]` seed
  * @param {string} label     human label for notifications (e.g. 'Electronics')
+ * @param {object} [options]
+ * @param {(pack) => Promise<string[]>} [options.correct]  fixes values an earlier version
+ *   seeded wrongly (and nothing a GM changed), once per system version; returns the names fixed
+ * @param {string} [options.distinct]  a system field that tells same-named entries apart
  * @returns {(opts?: {force?:boolean, quiet?:boolean, refresh?:boolean}) => Promise<number>} how many items were added / refreshed
  */
-export function makeFolderedSeeder(packId, getSeed, label) {
-  PACKS.push({ packId, getSeed, label });
+export function makeFolderedSeeder(packId, getSeed, label, { correct = null, distinct = null } = {}) {
+  PACKS.push({ packId, getSeed, label, correct });
+  const keyOf = (e) => distinct ? `${e.name}|${e.system?.[distinct] ?? ''}` : e.name;
   return async function seed({ force = false, quiet = false, refresh = false } = {}) {
     if (!game.user?.isGM) return 0;
     const pack = game.packs?.get(packId);
@@ -100,14 +107,14 @@ export function makeFolderedSeeder(packId, getSeed, label) {
     }
     const SEED = getSeed();
 
-    const index = await pack.getIndex();
+    const index = await pack.getIndex(distinct ? { fields: [`system.${distinct}`] } : {});
     if (index.size > 0 && !force && !refresh) return 0;
 
-    const existingByName = new Map(index.map(e => [e.name, e._id]));
-    const toCreate = SEED.filter(e => !existingByName.has(e.item.name));
+    const existing = new Map(index.map(e => [keyOf(e), e._id]));
+    const toCreate = SEED.filter(e => !existing.has(keyOf(e.item)));
     const toUpdate = refresh
-      ? SEED.filter(e => existingByName.has(e.item.name)).map(e => ({
-          _id: existingByName.get(e.item.name),
+      ? SEED.filter(e => existing.has(keyOf(e.item))).map(e => ({
+          _id: existing.get(keyOf(e.item)),
           img: e.item.img,
           system: foundry.utils.deepClone(e.item.system)
         }))
@@ -143,10 +150,12 @@ export async function seedCompendia() {
   let added = 0;
   try {
     const seeded = foundry.utils.deepClone(game.settings.get('mech-foundry', SEEDED) ?? {});
-    const failed = [], skipped = [];
+    const failed = [], skipped = [], corrected = [];
+    const current = game.system.version;
+    const updated = game.settings.get('mech-foundry', VERSION) !== current;
     let changed = false;
 
-    for (const { packId, getSeed, label } of PACKS) {
+    for (const { packId, getSeed, label, correct } of PACKS) {
       try {
         const pack = game.packs?.get(packId);
         if (!pack) { console.warn(`mech-foundry | ${label} pack "${packId}" not found; skipping seed.`); continue; }
@@ -168,6 +177,7 @@ export async function seedCompendia() {
           added += toCreate.length;
           console.log(`mech-foundry | ${label} seed: added ${toCreate.length}.`);
         }
+        if (updated && correct && index.size) corrected.push(...await correct(pack));
         if (!given || names.some(n => !given.has(n))) {
           seeded[packId] = [...new Set([...(given ?? []), ...names])];
           changed = true;
@@ -179,10 +189,10 @@ export async function seedCompendia() {
     }
 
     if (changed) await game.settings.set('mech-foundry', SEEDED, seeded);
-    const current = game.system.version;
-    if (!failed.length && game.settings.get('mech-foundry', VERSION) !== current) await game.settings.set('mech-foundry', VERSION, current);
+    if (!failed.length && updated) await game.settings.set('mech-foundry', VERSION, current);
 
     if (added) ui.notifications?.info(`Mech Foundry: added ${added} item(s) to the compendia.`);
+    if (corrected.length) ui.notifications?.info(`Mech Foundry: corrected built-in compendium items: ${corrected.join(', ')}.`);
     if (failed.length) ui.notifications?.error(`Mech Foundry: failed to seed ${failed.join(', ')} (see console). The pack may be read-only.`);
     if (skipped.length) {
       for (const s of skipped) console.log(`mech-foundry | ${s.label} compendium lacks these built-in items: ${s.missing.join(', ')}`);

@@ -3,10 +3,11 @@
   {{!-- Stepper --}}
   <nav class="wizard-steps">
     {{#each steps}}
-    <div class="wizard-step {{#if this.active}}active{{/if}} {{#if this.done}}done{{/if}}">
+    <button type="button" class="wizard-step {{#if this.active}}active{{/if}} {{#if this.done}}done{{/if}}" data-action="goToStep" data-step="{{this.index}}"
+            {{#if this.active}}aria-current="step"{{else}}{{#unless this.reachable}}disabled{{/unless}}{{/if}}>
       <span class="step-index">{{#if this.done}}<i class="fas fa-check"></i>{{else}}{{this.number}}{{/if}}</span>
       <span class="step-label">{{this.label}}</span>
-    </div>
+    </button>
     {{/each}}
   </nav>
 
@@ -187,6 +188,7 @@
           </span>
           {{> "systems/mech-foundry/templates/apps/parts/wizard-grants.hbs"}}
           {{#if this.prereq}}<span class="choice-prereq"><i class="fas fa-lock"></i> Requires {{this.prereq}}</span>{{/if}}
+          {{#if this.reqNote}}<span class="choice-prereq"><i class="fas fa-circle-info"></i> {{this.reqNote}}</span>{{/if}}
           {{#if this.locked}}<span class="choice-restricted"><i class="fas fa-lock"></i> {{this.lockReason}}</span>{{/if}}
           {{#unless this.legal}}<span class="choice-restricted"><i class="fas fa-ban"></i> {{this.restrictionText}}</span>{{/unless}}
         </button>
@@ -236,7 +238,7 @@
       <h3 class="spend-sub">Choose Subskills</h3>
       {{#each subskills}}
       <div class="flex-slot subskill-row">
-        <span class="subskill-label">{{this.name}} <span class="subskill-hint">({{this.hint}}, +{{this.xp}})</span></span>
+        <span class="subskill-label">{{this.name}} <span class="subskill-hint">({{this.hint}}, {{this.xp}} XP)</span></span>
         {{#if this.hasOptions}}
         <select name="subskill::{{this.sourceKey}}" class="value-select">
           <option value="">— choose —</option>
@@ -294,6 +296,7 @@
           <span class="flex-note">{{this.note}}{{#if this.moduleName}} · {{this.moduleName}}{{/if}}</span>
           <span class="flex-meta {{#if this.over}}over{{/if}}">{{this.allocated}} / {{this.amount}} XP</span>
         </div>
+        {{#if this.over}}<p class="choice-restricted"><i class="fas fa-triangle-exclamation"></i> The rows add up to {{this.requested}} XP. A row that goes past {{this.amount}} is not applied — lower an amount.</p>{{/if}}
         <div class="flex-slots">
           {{#each this.rows}}
           <div class="flex-slot">
@@ -331,7 +334,7 @@
 
       {{!-- 1. Optimize --}}
       <h3 class="spend-sub">Optimize Leftover XP</h3>
-      <p class="hint">Shave XP each stat holds above its highest fully-attained level back into the pool, to reinvest more efficiently (ATOW p.97).</p>
+      <p class="hint">Shave XP each stat holds above its highest fully-attained level (or its maximum) back into the pool, to reinvest more efficiently (ATOW p.97).</p>
       <div class="optimize-row">
         <button type="button" class="opt-toggle {{#if spend.optimize.attributes}}on{{/if}}" data-action="toggleOptimize" data-cat="attributes">
           <i class="fas {{#if spend.optimize.attributes}}fa-toggle-on{{else}}fa-toggle-off{{/if}}"></i> Attributes {{#if spend.reclaimed.attributes}}<span class="opt-amt">+{{spend.reclaimed.attributes}}</span>{{/if}}
@@ -359,8 +362,7 @@
           </select>
           <input type="number" name="buytrait::{{this.idx}}::tp" value="{{this.tp}}" max="0" step="1" placeholder="TP (−)"/>
           {{#if this.xp}}<span class="buy-xp">+{{this.xp}} XP</span>{{/if}}
-          {{#if this.reduced}}<span class="buy-note">reduced from +{{this.requestedXp}} (limit/cap)</span>{{/if}}
-          {{#if this.dropped}}<span class="buy-note">not applied — 10% cap reached</span>{{/if}}
+          {{#if this.note}}<span class="buy-note">{{this.note}}</span>{{/if}}
         </div>
         {{/each}}
       </div>
@@ -412,6 +414,32 @@
         {{/each}}
       </div>
 
+      {{#if hasSubskills}}
+      <h3 class="spend-sub">Choose Subskills</h3>
+      {{#each subskills}}
+      <div class="flex-slot subskill-row">
+        <span class="subskill-label">{{this.name}} <span class="subskill-hint">({{this.hint}}, {{this.xp}} XP)</span></span>
+        {{#if this.hasOptions}}
+        <select name="subskill::{{this.sourceKey}}" class="value-select">
+          <option value="">— choose —</option>
+          {{#each this.options}}
+          <option value="{{this}}" {{#if (eq this ../value)}}selected{{/if}}>{{this}}</option>
+          {{/each}}
+          <option value="__other__" {{#if this.isOther}}selected{{/if}}>Other…</option>
+        </select>
+        {{#if this.isOther}}
+        <input type="text" name="subskillother::{{this.sourceKey}}" value="{{this.otherText}}" placeholder="specify subskill"/>
+        {{/if}}
+        {{else}}
+        <input type="text" name="subskill::{{this.sourceKey}}" value="{{this.value}}" placeholder="e.g. specific {{this.hint}}"/>
+        {{/if}}
+      </div>
+      {{/each}}
+      {{/if}}
+
+      {{#each spend.limited}}
+      <p class="choice-restricted"><i class="fas fa-circle-info"></i> {{this.key}}: only {{this.applied}} of {{this.xp}} XP spent — that reaches the Trait's maximum.</p>
+      {{/each}}
       {{#if spend.hasOverspent}}
       <p class="choice-restricted"><i class="fas fa-triangle-exclamation"></i> Not enough XP for the following — they were <strong>not applied</strong>:
         {{#each spend.overspent}}<span class="over-row">{{this.key}} ({{this.xp}} XP){{#unless @last}}, {{/unless}}</span>{{/each}}
@@ -489,6 +517,7 @@
             {{/each}}
           </ul>
           {{else}}<p class="empty-note">None yet.</p>{{/if}}
+          {{#if preview.phenotypeTraits}}<p class="hint">From the phenotype, at no XP cost: {{preview.phenotypeTraits}}</p>{{/if}}
         </div>
       </div>
 
@@ -506,6 +535,7 @@
     </div>
     <div class="footer-nav">
       {{#unless canAdvance}}<span class="advance-hint" data-tooltip="{{advanceHint}}"><i class="fas fa-circle-exclamation"></i> {{advanceHint}}</span>{{/unless}}
+      {{#if canStartOver}}<button type="button" data-action="startOver" data-tooltip="Clear every choice"><i class="fas fa-rotate-left"></i> Start over</button>{{/if}}
       <button type="button" data-action="back" {{#if isFirst}}disabled{{/if}}><i class="fas fa-arrow-left"></i> Back</button>
       {{#if isLast}}
       <button type="button" data-action="finish" class="finish"><i class="fas fa-flag-checkered"></i> Finish</button>

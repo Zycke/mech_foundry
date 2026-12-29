@@ -7,9 +7,13 @@
  * selects 1-3 Fields per school.
  *
  * Each field lists its Skills (as "Name" or "Name/Subskill" strings) and its
- * prerequisites. Prereqs are advisory in the wizard (surfaced as warnings; the
- * creation "strict" setting decides whether they block a finish), so they only
- * need to be descriptive: `{ attrs, fields, traits, forbidTraits, note }`.
+ * prerequisites. The wizard checks them on Review: unmet ones are warnings, or
+ * errors that block a finish under the "strict" creation setting. Shape:
+ * `{ attrs, fields, traits, forbidTraits, affiliations, alt, note }` — `alt` is
+ * the lower attribute minimum allowed with another Field.
+ *
+ * The "Clan …" Fields come only from the Sibko modules; `as` names the Field they
+ * stand in for where a later module asks for one.
  *
  * In Higher Education a chosen Field grants +30 XP to each of its Skills but is
  * bought at a reduced 24 XP per Skill (see CharacterBuilder.FIELD_SKILL_*).
@@ -26,7 +30,7 @@ export const SKILL_FIELDS = {
   'Doctor': f('civilian', ['Administration', 'Career/Doctor', 'MedTech/Any', 'Protocol/Affiliation', 'Surgery/Any'], { fields: ['Medical Assistant', 'Scientist'], attrs: { dex: 4, int: 5, wil: 3 }, note: 'Requires Medical Assistant OR Scientist Field.' }),
   'Engineer': f('civilian', ['Appraisal', 'Career/Engineer', 'Perception', 'Technician/Nuclear', 'Technician/Any'], { fields: ['Technician – Civilian', 'Technician – Military'], attrs: { int: 4 }, note: 'Requires a Tech (Civilian or Military) Field.' }),
   'General Studies': f('civilian', ['Career/Any', 'Computers', 'Interest/Any', 'Perception', 'Protocol/Affiliation'], { attrs: { int: 3 }, note: 'Also requires at least one other related Skill.' }),
-  'HPG Technician': f('civilian', ['Administration', 'Communications/Conventional EM', 'Communications/Hyperpulse Generator', 'Computers', 'Cryptography'], { fields: ['Communications'], note: 'ComStar, Word of Blake or Clan affiliation only.' }),
+  'HPG Technician': f('civilian', ['Administration', 'Communications/Conventional EM', 'Communications/Hyperpulse Generator', 'Computers', 'Cryptography'], { fields: ['Communications'], affiliations: ['comstar', 'clan'], note: 'ComStar, Word of Blake or Clan affiliation only.' }),
   'Journalist': f('civilian', ['Acting', 'Art/Writing', 'Career/Journalist', 'Computers', 'Investigation', 'Perception'], { attrs: { int: 3, cha: 4, wil: 4 } }),
   'Lawyer': f('civilian', ['Acting', 'Administration', 'Career/Lawyer', 'Interest/Law', 'Negotiation', 'Protocol/Any'], { fields: ['General Studies'], attrs: { int: 4, cha: 4, wil: 5 } }),
   'Manager': f('civilian', ['Administration', 'Career/Management', 'Leadership', 'Negotiation', 'Protocol/Affiliation', 'Training'], { attrs: { int: 5, cha: 5 } }),
@@ -48,10 +52,10 @@ export const SKILL_FIELDS = {
   'Technician – Vehicle': f('civilian', ['Computers', 'Technician/Electronic', 'Technician/Mechanical', 'Technician/Nuclear'], { fields: ['Technician – Civilian', 'Technician – Military'], attrs: { int: 4 } }),
 
   /* ---- Intelligence / Police ------------------------------------------ */
-  'Analysis': f('intelligence', ['Computers', 'Investigation', 'Language/Any one', 'Language/Any one', 'Sensor Operations', 'Strategy', 'Tactics/Any'], { attrs: { int: 4, wil: 4 }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
-  'Covert Operations': f('intelligence', ['Acting', 'Escape Artist', 'Language/Any one', 'Perception', 'Protocol/Any', 'Streetwise/Any', 'Tracking/Any'], { attrs: { int: 4, wil: 4 }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
-  'Detective': f('intelligence', ['Career/Detective', 'Computers', 'Interrogation', 'Investigation', 'Perception', 'Security Systems/Any', 'Streetwise/Affiliation'], { attrs: { int: 4, wil: 4 }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
-  'Intelligence': f('intelligence', ['Communications/Conventional EM', 'Computers', 'Cryptography', 'Language/Any', 'Sensor Operations'], { attrs: { int: 4, wil: 4 }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
+  'Analysis': f('intelligence', ['Computers', 'Investigation', 'Language/Any one', 'Language/Any one', 'Sensor Operations', 'Strategy', 'Tactics/Any'], { attrs: { int: 4, wil: 4 }, alt: { fields: ['Police Officer'], attrs: { int: 3, wil: 4 } }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
+  'Covert Operations': f('intelligence', ['Acting', 'Escape Artist', 'Language/Any one', 'Perception', 'Protocol/Any', 'Streetwise/Any', 'Tracking/Any'], { attrs: { int: 4, wil: 4 }, alt: { fields: ['Police Officer'], attrs: { int: 3, wil: 4 } }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
+  'Detective': f('intelligence', ['Career/Detective', 'Computers', 'Interrogation', 'Investigation', 'Perception', 'Security Systems/Any', 'Streetwise/Affiliation'], { attrs: { int: 4, wil: 4 }, alt: { fields: ['Police Officer'], attrs: { int: 3, wil: 4 } }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
+  'Intelligence': f('intelligence', ['Communications/Conventional EM', 'Computers', 'Cryptography', 'Language/Any', 'Sensor Operations'], { attrs: { int: 4, wil: 4 }, alt: { fields: ['Police Officer'], attrs: { int: 3, wil: 4 } }, note: 'Or INT 3, WIL 4 with the Police Officer Field.' }),
   'Police Officer': f('intelligence', ['Acting', 'Career/Police', 'Driving/Any', 'Martial Arts', 'MedTech/General', 'Small Arms', 'Streetwise/Affiliation'], { attrs: { wil: 3 } }),
   'Police Tactical Officer': f('intelligence', ['Climbing', 'Demolitions', 'Running', 'Support Weapons', 'Tactics/Infantry', 'Thrown Weapons/Any', 'Tracking/Urban'], { fields: ['Police Officer'], attrs: { rfl: 4 } }),
 
@@ -72,10 +76,13 @@ export const SKILL_FIELDS = {
   'Scout': f('military', ['Communications/Conventional EM', 'Disguise', 'Language/Any', 'Security Systems/Any', 'Stealth', 'Streetwise/Any', 'Tracking/Any'], { fields: ['Basic Training'], attrs: { int: 4, wil: 3 }, forbidTraits: ['Illiterate'] }),
   "Ship's Crew": f('military', ["Career/Ship's Crew", 'Computers', 'Gunnery/Spacecraft', 'Technician/Any', 'Zero-G Operations'], { fields: ['Basic Training (Naval)'], attrs: { rfl: 3 }, forbidTraits: ['TDS'] }),
   'Special Forces': f('military', ['Acrobatics/Free-Fall', 'Demolitions', 'Small Arms', 'Stealth', 'Survival/Any', 'Tracking/Any'], { fields: ['Infantry', 'MechWarrior', 'Scout'], attrs: { bod: 4, rfl: 4, wil: 5 } }),
-  'Technician – Military': f('military', ['Appraisal', 'Career/Technician', 'Technician/Electronic', 'Technician/Mechanical', 'Technician/Nuclear', 'Technician/Weapons'], { attrs: { int: 3, dex: 3 } })
-};
+  'Technician – Military': f('military', ['Appraisal', 'Career/Technician', 'Technician/Electronic', 'Technician/Mechanical', 'Technician/Nuclear', 'Technician/Weapons'], { attrs: { int: 3, dex: 3 } }),
 
-/** Number of Skills in a named Field (0 if unknown). */
-export function fieldSkillCount(name) {
-  return SKILL_FIELDS[name] ? SKILL_FIELDS[name].skills.length : 0;
-}
+  /* ---- Clan warrior training (Freeborn / Trueborn Sibko) ---------------- */
+  'Clan Basic Training': f('military', ['Martial Arts', 'MedTech/General', 'Melee Weapons', 'Navigation/Ground', 'Protocol/Affiliation', 'Small Arms']),
+  'Clan Aerospace Warrior': { ...f('military', ['Gunnery/Aerospace', 'Navigation/Space', 'Piloting/Aerospace', 'Sensor Operations', 'Tactics/Space']), as: 'Pilot – Aerospace (Combat)' },
+  'Clan Cavalry': { ...f('military', ['Artillery', 'Driving/Any', 'Gunnery/Ground Vehicle', 'Sensor Operations', 'Tactics/Land']), as: 'Cavalry' },
+  'Clan Elemental': { ...f('military', ['Climbing', 'Gunnery/Battlesuit', 'Melee Weapons', 'Piloting/Battlesuit', 'Sensor Operations', 'Small Arms', 'Tactics/Infantry']), as: 'Pilot – Battle Armor' },
+  'Clan MechWarrior': { ...f('military', ["Gunnery/'Mech", 'Leadership', 'Navigation/Ground', "Piloting/'Mech", 'Sensor Operations', 'Tactics/Land']), as: 'MechWarrior' },
+  'Clan ProtoMech': f('military', ['Gunnery/ProtoMech', 'Navigation/Ground', 'Piloting/ProtoMech', 'Sensor Operations', 'Tactics/Land'])
+};

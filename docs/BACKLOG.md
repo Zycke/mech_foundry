@@ -109,6 +109,18 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
 - [x] **Lump flexible XP**: pools can be `{lump:true, amount}` (distribute a total freely) in
       addition to count-based `{amount,count}`; the wizard renders a distribution UI
       (target + XP-amount rows with a running total) and gates/ validates on full allocation.
+- [x] **Rebuild and checks**: Rebuild reopens the saved choices, keeps XP, C-bills, items and
+      languages gained in play, and warns about modules that no longer exist. Field
+      prerequisites and selection, phenotype, excluded categories and forbidden Traits are errors
+      with the strict setting and warnings without it. Modules state these as data
+      (`grantsFields`, `prerequisites.forbidTraits` / `phenotypes` / `forbidCategories`); fields a
+      world's compendium lacks come from the shipped module (`withSeedDefaults`), and values
+      shipped wrongly are corrected once per version (`correct` in `makeFolderedSeeder`).
+- [ ] Not enforced: requirements given only as prose (Explorer's 150 XP in Connections …),
+      Agitator's +50 per Attribute, Fire Mandrill's −20 to another Attribute.
+- [?] Modules whose XP doesn't match their cost (granted − cost): Word of Blake −10, Covert
+      Operations / Free Worlds League +100, Clan Warrior Washout +60, Scientist Caste Service +75,
+      To Serve and Protect +50, Solaris VII Games +50, Merchant −380. Check against the book.
 - [ ] **M8 (data track)** — transcribe the full A Time of War module/affiliation catalogue
       against the schema. **Done so far:** Capellan Confederation (accurate main + all 5
       Commonality sub-affiliations); **all 11 Stage 1 (Early Childhood) and all 12 Stage 2

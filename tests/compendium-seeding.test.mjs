@@ -72,6 +72,23 @@ gear.broken = false;
 eq([await load('2.5.0'), names(gear).at(-1), store.referenceSeedVersion], [1, 'Map', '2.5.0'], 'and is tried again on the next load');
 console.error = logError;
 
+console.log('Correcting shipped values');
+{
+  const lore = new Pack();
+  game.packs.set('x.lore', lore);
+  const stage = (name, n) => ({ item: { name, type: 'lifeModule', system: { stage: n } } });
+  let runs = 0;
+  const reseedLore = makeFolderedSeeder('x.lore', () => [stage('Farm', 1), stage('Farm', 2)], 'Lore', { distinct: 'stage', correct: async () => { runs++; return ['Farm']; } });
+  await load('2.6.0');
+  eq([lore.items.length, runs], [2, 0], 'a compendium just filled needs none');
+  await load('2.7.0'); await load('2.7.0');
+  eq(runs, 1, 'once for each new version');
+  ok(!infos.length, 'and nothing more is said on the next load');
+  lore.items.pop();
+  await reseedLore({ force: true });
+  eq(lore.items.map(i => i.system.stage), [1, 2], 'reseeding restores one of two modules with the same name');
+}
+
 console.log('Vehicles');
 const options = [...readFileSync(new URL('../templates/item/item-vehicle-sheet.hbs', import.meta.url), 'utf8').split('name="system.vehicleType"')[1].split('</select>')[0].matchAll(/value="(\w+)"/g)].map(m => m[1]);
 eq([...new Set(VEHICLE_SEED.map(e => e.item.system.vehicleType))].filter(t => !options.includes(t)), [], 'have a type the vehicle sheet offers');

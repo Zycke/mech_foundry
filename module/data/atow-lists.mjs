@@ -98,7 +98,7 @@ export const ATOW_TRAITS = [
     longDesc: `<p>A +1 TP trait for keener-than-average eyesight. It grants a +1 modifier to Perception skill checks that depend on vision, with no bearing on combat action rolls. It is opposed by Poor Vision at any level, and the two cancel each other out.</p>` },
   { name: 'Gregarious', type: 'positive', tp: '1', desc: 'Naturally likeable; bonus to social first impressions.',
     longDesc: `<p>A +1 TP trait for a natural people-person whose social ease exceeds what the CHA attribute alone would suggest. It adds a +1 modifier to skill checks where social interaction is a factor, at the GM's discretion. It is opposed by Introvert, and the two cancel each other out.</p>` },
-  { name: 'Implant', type: 'positive', tp: '1 to 6', desc: 'A beneficial cybernetic or bio-implant.',
+  { name: 'Implant', type: 'positive', tp: '1 to 7', desc: 'A beneficial cybernetic or bio-implant.',
     longDesc: `<p>Represents a character who lost a limb or organ before play began and received an artificial replacement, letting them start the game already fitted with the device (implants cannot be bought with XP alone). The trait's rating from +1 to +7 sets the sophistication of the replacement, and it offsets the penalties of a matching Lost Limb, Poor Hearing, or Poor Vision trait only as far as that quality allows. Because the parts are mechanical, damage to them requires both medical and technical repair to heal.</p><p>A character may hold one Implant per limb plus one per replaced eye or ear; a full-body myomer implant covers all limbs but not the eyes or ears. Higher tiers unlock better hardware (bionic eyes/ears, cloned or myomer limbs), and Clan characters can buy some options one TP cheaper while they remain with the Clans.</p>` },
   { name: 'Natural Aptitude', type: 'positive', tp: '3 or 5', desc: 'Exceptional innate talent in one chosen skill.',
     longDesc: `<p>Marks an inborn knack for one specific Skill (or subskill) beyond what training provides. Costs +3 TP for a Basic skill or +5 TP for an Advanced skill. In play, any check with that skill — including at Level 0 or completely untrained — is rolled with the best two of 3D6 instead of a normal 2D6.</p><p>A character can take it multiple times for different skills, but the total number of Natural Aptitude traits cannot exceed their INT attribute.</p>` },
@@ -122,13 +122,13 @@ export const ATOW_TRAITS = [
     longDesc: `<p>The Inner Sphere side of the Title/Bloodname trait, representing hereditary or bestowed noble status, rated +3 to +10 TP (Knight up to Duke; higher ranks only via advanced play). A title carries political standing and, importantly, sets the ceiling on how much Property the character may rule, though many titles are honorary with no land attached. Titles come with a liege to answer to and can be revoked for poor conduct or treason.</p><p>A character may take an "Heir" version for 1 TP less, placing them in line for the title without its full authority yet. Title is identity-based; Inner Sphere characters may hold several across different aliases, and the score cannot be raised with XP after play begins — advancement depends on loyalty and the gamemaster's situations.</p>` },
   { name: 'Toughness', type: 'positive', tp: '3', desc: 'Higher damage capacity; harder to put down.',
     longDesc: `<p>A +3 TP trait for a character far more durable than their BOD suggests. Any personal damage they take is multiplied by 0.75 (rounded up), and any Fatigue from combat is halved (rounding normally). It is opposed by Glass Jaw, and the two cancel each other out if a character ever has both.</p>` },
-  { name: 'Vehicle', type: 'positive', tp: '1 to 10', desc: 'Owns a personal vehicle; the level reflects its size and quality.',
+  { name: 'Vehicle', type: 'positive', tp: '1 to 12', desc: 'Owns a personal vehicle; the level reflects its size and quality.',
     longDesc: `<p>The Vehicle Level trait (+1 to +12 TP) gives a character a personal war machine at the start of play — a BattleMech, IndustrialMech, Combat Vehicle, aerospace or conventional fighter, battlesuit, or ProtoMech. The score sets the weight class of the assigned unit; spending 2 extra TP lets the character actually own the vehicle (as a purchase or heirloom) rather than merely be assigned it, an option unavailable to Clan characters who stay with the Clans since all units belong to the Clan.</p><p>This trait does not fix the exact model — that is left to the Custom Vehicle trait or a Random Unit Assignment roll. Vehicle is identity-based and may be taken multiple times per identity.</p>` },
-  { name: 'Custom Vehicle', type: 'positive', tp: '1 to 10', desc: 'Owns a customised or bespoke vehicle beyond a standard model.',
+  { name: 'Custom Vehicle', type: 'positive', tp: '1 to 6', desc: 'Owns a customised or bespoke vehicle beyond a standard model.',
     longDesc: `<p>A vehicle trait (+1 to +6 TP) that lets a character influence which specific machine they receive rather than rolling it randomly. It applies to a single owned vehicle among battle armor, ProtoMechs, BattleMechs, IndustrialMechs, Combat Vehicles, and fighters, and the TP score sets how much choice and quality is available — from a random stock unit of any affiliation, to free choice of stock, to designing a custom Inner Sphere or Clan-tech vehicle at the top tiers.</p><p>Without this trait a character's starting vehicle is rolled on the Random Assignment tables (a Clan pilot defaults to a Front-Line unit if trueborn, Second-Line if freeborn). It may be taken multiple times to cover more than one vehicle.</p>` },
-  { name: 'Bloodname', type: 'positive', tp: '1 to 10', desc: 'Holds a Clan Bloodname and the standing it confers among the warrior caste.',
+  { name: 'Bloodname', type: 'positive', tp: '3 to 10', desc: 'Holds a Clan Bloodname and the standing it confers among the warrior caste.',
     longDesc: `<p>The Clan counterpart within the Title/Bloodname trait, rated +3 to +10 TP, available only to Clan trueborns; it grants the surname of a Clan founder, earned by winning through the Trials of Bloodright, and a voice in Clan politics. Unlike a Title it cannot be taken as an Heir, does not raise a character's Property allowance (Clans forbid land ownership), and is permanent and irrevocable once gained.</p><p>A Clan character may hold only one Bloodname regardless of aliases, and its TP score can never be raised or lowered after it is received. Higher scores reflect more prestigious and exclusive bloodlines.</p>` },
-  { name: 'Prosthetic', type: 'positive', tp: '1 to 6', desc: 'A prosthetic limb or implant that restores function lost to a Lost Limb.',
+  { name: 'Prosthetic', type: 'positive', tp: '1 to 7', desc: 'A prosthetic limb or implant that restores function lost to a Lost Limb.',
     longDesc: `<p>Shares the Implant/Prosthetic trait entry: a pre-game replacement for a body part lost to injury or defect, taken at +1 to +7 TP to reflect increasing quality (Type 1 through Type 6 cloned or myomer limbs). It reduces the effects of an associated Lost Limb, Poor Hearing, or Poor Vision trait up to the limit its type permits. Unlike a permanent cloned or myomer limb, an ordinary removable prosthetic does not truly cancel a Lost Limb trait, and any damage to it needs technical as well as medical repair.</p><p>Only replacements installed before play count here, not enhanced or later-added gear, and it cannot be acquired through XP. A character may take one per limb, plus one per eye and ear.</p>` },
   // Negative
   { name: 'Animal Antipathy', type: 'negative', tp: '-1', desc: 'Animals distrust the character; penalty to handling them.',
@@ -217,9 +217,39 @@ export const ATOW_SUBSKILLS = {
   'Surgery': ['General', 'Veterinary'],
   'Survival': ['Arctic', 'Desert', 'Forest', 'Jungle', 'Mountain', 'Ocean', 'Plains', 'Urban'],
   'Technician': ['Aeronautics', 'Cybernetics', 'Electronic', 'Jets', 'Mechanical', 'Myomer', 'Nuclear', 'Weapons'],
+  'Tactics': ['Air', 'Infantry', 'Land', 'Sea', 'Space'],
   'Tracking': ['Urban', 'Wilds'],
   'Melee Weapons': ['Blade', 'Blunt']
 };
+
+/** Trait TP ranges that earlier versions seeded wrongly, for correcting the
+ * reference compendium's entries that still carry the old value. */
+export const TRAIT_TP_CORRECTIONS = [
+  { name: 'Implant', from: '1 to 6', to: '1 to 7' },
+  { name: 'Prosthetic', from: '1 to 6', to: '1 to 7' },
+  { name: 'Vehicle', from: '1 to 10', to: '1 to 12' },
+  { name: 'Custom Vehicle', from: '1 to 10', to: '1 to 6' },
+  { name: 'Bloodname', from: '1 to 10', to: '3 to 10' }
+];
+
+/** Skills that are always taken with a subskill (never as the bare root). */
+export const SUBSKILL_ROOTS = new Set([
+  'Acrobatics', 'Animal Handling', 'Art', 'Career', 'Communications', 'Driving', 'Gunnery', 'Interest', 'Language',
+  'MedTech', 'Navigation', 'Piloting', 'Prestidigitation', 'Protocol', 'Science', 'Security Systems', 'Streetwise',
+  'Surgery', 'Survival', 'Tactics', 'Technician', 'Thrown Weapons', 'Tracking'
+]);
+
+/** Life-module spellings that mean a Skill the lists above name differently.
+ * Applied when XP is granted, so already-seeded compendia benefit too. */
+export const SKILL_ALIASES = {
+  'Communications/Conventional': 'Communications/Conventional EM',
+  'Communications/HPG': 'Communications/Hyperpulse Generator',
+  'Driving/Ground Vehicle': 'Driving/Ground Vehicles',
+  'Gunnery/Vehicle': 'Gunnery/Ground Vehicle',
+  'Piloting/BattleMech': "Piloting/'Mech",
+  'Survival/Forests': 'Survival/Forest'
+};
+export const TRAIT_ALIASES = { 'Exceptional Attribute/Strength': 'Exceptional Attribute/STR' };
 
 /* -------------------------------------------------------------------------- */
 /*  Shared parsers + compendium seed builders                                  */
@@ -286,7 +316,8 @@ export const EQUIPPED_RATINGS = {
   '4': 'E/D/D', '5': 'E/D/E', '6': 'E/E/E', '7': 'E/E/F', '8': 'F/F/F'
 };
 
-const clampKey = (tp, lo, hi) => String(Math.max(lo, Math.min(hi, Math.round(Number(tp) || 0))));
+// A partly-paid level doesn't count (Math.trunc; `|| 0` avoids a "-0" key).
+const clampKey = (tp, lo, hi) => String(Math.max(lo, Math.min(hi, Math.trunc(Number(tp) || 0))) || 0);
 
 /** Starting C-bills for a Wealth Trait TP. */
 export function wealthCBills(tp) {

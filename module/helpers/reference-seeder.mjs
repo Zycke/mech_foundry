@@ -1,5 +1,5 @@
-import { skillSeedItems, traitSeedItems, ATOW_SUBSKILLS } from '../data/atow-lists.mjs';
-import { makeFolderedSeeder } from './pack-seeder.mjs';
+import { skillSeedItems, traitSeedItems, ATOW_SUBSKILLS, TRAIT_TP_CORRECTIONS } from '../data/atow-lists.mjs';
+import { makeFolderedSeeder, writeEntries } from './pack-seeder.mjs';
 
 export { registerSeedSettings as registerReferenceSeederSettings } from './pack-seeder.mjs';
 
@@ -22,7 +22,18 @@ const SKILLS_PACK = 'mech-foundry.skills';
 const TRAITS_PACK = 'mech-foundry.traits';
 
 const seedSkills = makeFolderedSeeder(SKILLS_PACK, () => skillSeedItems().map(item => ({ item })), 'Skills');
-const seedTraits = makeFolderedSeeder(TRAITS_PACK, () => traitSeedItems().map(item => ({ item })), 'Traits');
+const seedTraits = makeFolderedSeeder(TRAITS_PACK, () => traitSeedItems().map(item => ({ item })), 'Traits', { correct: correctTraitRanges });
+
+/** Correct Trait TP ranges earlier versions seeded wrongly, where they still hold the old value. */
+async function correctTraitRanges(pack) {
+  const updates = [], names = [];
+  for (const doc of await pack.getDocuments()) {
+    const fix = TRAIT_TP_CORRECTIONS.find(c => c.name === doc.name && c.from === doc.getFlag('mech-foundry', 'tp'));
+    if (fix) { updates.push({ _id: doc.id, 'flags.mech-foundry.tp': fix.to }); names.push(doc.name); }
+  }
+  if (updates.length) await writeEntries(pack, TRAITS_PACK, [], updates);
+  return names;
+}
 
 /** Seed both reference packs (GM only); see makeFolderedSeeder for the options. */
 export async function seedReferenceCompendia(options = {}) {
@@ -69,7 +80,8 @@ export async function rebuildReferenceConfig() {
           name: d.name,
           type: d.getFlag('mech-foundry', 'category') || d.system.traitType || 'positive',
           tp: d.getFlag('mech-foundry', 'tp') || String(d.system.cost ?? ''),
-          desc: d.getFlag('mech-foundry', 'summary') || stripHtml(d.system.description)
+          desc: d.getFlag('mech-foundry', 'summary') || stripHtml(d.system.description),
+          longDesc: d.system.description
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       cfg.traitDescriptions = Object.fromEntries(

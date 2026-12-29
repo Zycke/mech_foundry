@@ -1,7 +1,8 @@
-import { CharacterBuilder, ATTRIBUTE_KEYS, SEVERITY, FIELD_SKILL_COST, affiliationCategory } from '../helpers/character-builder.mjs';
+import { CharacterBuilder, ATTRIBUTE_KEYS, SEVERITY, FIELD_SKILL_COST, PRIMARY_LANGUAGE_KEY, affiliationCategory, isWildcard } from '../helpers/character-builder.mjs';
 import * as XP from '../helpers/xp-math.mjs';
-import { ATOW_SKILLS, ATOW_TRAITS, ATOW_TRAIT_DESCRIPTIONS, ATOW_SUBSKILLS, computeStartingWealth } from '../data/atow-lists.mjs';
+import { ATOW_SKILLS, ATOW_TRAITS, ATOW_TRAIT_DESCRIPTIONS, ATOW_SUBSKILLS, SUBSKILL_ROOTS } from '../data/atow-lists.mjs';
 import { SKILL_FIELDS } from '../data/skill-fields.mjs';
+import { withSeedDefaults } from '../data/life-modules.mjs';
 import { grantCharacter } from '../helpers/character-grant.mjs';
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -42,39 +43,62 @@ function kindForTargets(targets) {
   }
 }
 
+/** The alternatives in a hint like "Land or Sea" or "Choose either FedSuns or Lyran"
+ * ([] when it leaves the choice open, e.g. "Any Interest or Science"). */
+function hintAlternatives(hint) {
+  const list = String(hint || '').replace(/^choose\s+(?:either|one from)?\s*/i, '');
+  if (!/\bor\b/i.test(list) || /\bany\b/i.test(list)) return [];
+  return list.split(/,\s*|\s+or\s+/i).map(x => x.trim()).filter(Boolean);
+}
+
+/** Why a bought negative Trait gave less than its row asks for. */
+const BOUGHT_REASONS = {
+  cap: 'the 10% cap is reached', limit: "the Trait's own maximum",
+  literate: 'a Language Skill at level 4+ rules it out'
+};
+
+/** An empty set of wizard choices. */
+const newChoices = (name = '') => ({
+  name, player: '',
+  affiliationId: '', subAffiliationKey: '',
+  birthAffiliationId: '', birthSubAffiliationKey: '', // ComStar/WoB "birth" affiliation
+  phenotypeKey: '',
+  modules: { 1: '', 2: '', 3: [], 4: [] }, // stage -> id | id[]
+  variants: {},                            // moduleId -> chosen variant key
+  fields: {},                              // stage-3 schoolId -> { basic, advanced[], special[] }
+  flexible: {},                            // sourceKey -> [{ kind, key }]  (count pools)
+  lumpFlexible: {},                        // sourceKey -> [{ id, kind, key, amount }] (lump pools)
+  subskills: {},                           // subskill sourceKey -> chosen text
+  optimize: { attributes: false, traits: false, skills: false }, // reclaim excess XP
+  boughtTraits: [],                        // [{ name, tp }] negative traits bought for XP
+  freeSpend: { attributes: {}, skills: [], traits: [] } // leftover-pool spend: { id, key, xp } rows
+});
+
+/** Subskill choices made on the Finalize step (the rest belong to Flexible XP). */
+const isSpendChoice = (p) => p.sourceKey.startsWith('spend~');
+
 /**
  * character-wizard.mjs
  * --------------------
  * Step-by-step A Time of War character-creation wizard (ApplicationV2).
  *
- * M3 built the frame + Concept/Affiliation/Phenotype/Review. M4 adds the
- * Stage 1-4 module-selection steps and the flexible-XP resolver, so the full
- * life-path flows end-to-end into the live Review preview. Finish is still a
- * preview endpoint — writing to the actor is milestone M5.
+ * The player's choices are kept in #choices; every change rebuilds the builder
+ * state from them. Finish writes the result with grantCharacter(), which also
+ * stores the choices so the wizard reopens with them for a rebuild.
  */
 export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @type {object} CharacterBuilder state (rebuilt from #choices). */
   #state;
   /** @type {number} current step index into STEPS */
   #step = 0;
-  #choices = {
-    name: '', player: '',
-    affiliationId: '', subAffiliationKey: '',
-    birthAffiliationId: '', birthSubAffiliationKey: '', // ComStar/WoB "birth" affiliation
-    phenotypeKey: '',
-    modules: { 1: '', 2: '', 3: [], 4: [] }, // stage -> id | id[]
-    variants: {},                            // moduleId -> chosen variant key
-    fields: {},                              // stage-3 schoolId -> { basic, advanced[], special[] }
-    flexible: {},                            // sourceKey -> [{ kind, key }]  (count pools)
-    lumpFlexible: {},                        // sourceKey -> [{ kind, key, amount }] (lump pools)
-    subskills: {},                           // subskill sourceKey -> chosen text
-    optimize: { attributes: false, traits: false, skills: false }, // reclaim excess XP
-    boughtTraits: [],                        // [{ name, tp }] negative traits bought for XP
-    freeSpend: { attributes: {}, skills: [], traits: [] } // leftover-pool spend
-  };
-  /** @type {Object<number, Item[]>|null} cached modules grouped by stage */
+  #choices = newChoices();
+  /** @type {Object<number, object[]>|null} cached modules ({ id, name, img, uuid, system }) grouped by stage */
   #modulesCache = null;
-  /** @type {Actor|null} optional target actor for the eventual commit (M5). */
+  /** @type {string|null} the choices as opened (JSON), to notice unsaved ones. */
+  #baseline = null;
+  /** @type {boolean} Finish is writing the character, or has done so. */
+  #finishing = false;
+  /** @type {Actor|null} the actor Finish writes to (null = a new one). */
   actor;
 
   constructor(options = {}) {
@@ -86,13 +110,15 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** @override */
   static DEFAULT_OPTIONS = {
-    id: 'mf-character-wizard',
+    id: 'mf-character-wizard-{id}', // one window per actor (see uniqueId below)
     classes: ['mech-foundry', 'character-wizard'],
     tag: 'form',
     position: { width: 780, height: 740 },
     window: { title: 'MECHFOUNDRY.WizardTitle', icon: 'fa-solid fa-hat-wizard', resizable: true },
     form: { handler: CharacterWizard.#onFormChange, submitOnChange: true, closeOnSubmit: false },
     actions: {
+      goToStep: CharacterWizard.#onGoToStep,
+      startOver: CharacterWizard.#onStartOver,
       back: CharacterWizard.#onBack,
       next: CharacterWizard.#onNext,
       selectAffiliation: CharacterWizard.#onSelectAffiliation,
@@ -113,6 +139,40 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       finish: CharacterWizard.#onFinish
     }
   };
+
+  /** @override */
+  _initializeApplicationOptions(options) {
+    options = super._initializeApplicationOptions(options);
+    options.uniqueId = options.actor?.uuid ? options.actor.uuid.replace(/\./g, '-') : 'new';
+    return options;
+  }
+
+  /** @override — a wizard already open for the same character comes to the front
+   * instead of being replaced by an empty one. */
+  async render(options, _options) {
+    const open = this.rendered ? null : foundry.applications.instances?.get(this.id);
+    if (open && open !== this) {
+      if (open.minimized) await open.maximize();
+      open.bringToFront();
+      return open;
+    }
+    return super.render(options, _options);
+  }
+
+  /** @override — closing throws the choices away, so ask first. */
+  async close(options = {}) {
+    if (!this.#finishing && this.#isDirty()) {
+      const discard = await foundry.applications.api.DialogV2.confirm({
+        window: { title: game.i18n.localize('MECHFOUNDRY.WizardTitle') },
+        content: '<p>Close the wizard and discard the choices you have made?</p>',
+        rejectClose: false, modal: true
+      });
+      if (!discard) return this;
+    }
+    return super.close(options);
+  }
+
+  #isDirty() { return this.#baseline !== null && JSON.stringify(this.#choices) !== this.#baseline; }
 
   /** @override — `scrollable` keeps the body's scroll position across re-renders
    * (selecting an option re-renders the part, which would otherwise jump to top). */
@@ -156,12 +216,49 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         if (d.type !== 'lifeModule') continue;
         if (d.system.affiliationKey === 'universal') continue; // engine applies this
         const st = Number(d.system.stage);
-        if (byStage[st]) byStage[st].push(d);
+        if (byStage[st]) byStage[st].push({ id: d.id, name: d.name, img: d.img, uuid: d.uuid, system: withSeedDefaults(d.name, d.system) });
       }
       for (const st of Object.keys(byStage)) byStage[st].sort((a, b) => a.name.localeCompare(b.name));
     }
     this.#modulesCache = byStage;
     return byStage;
+  }
+
+  /** First render: reopen with the choices this character was built from. */
+  async #restoreChoices() {
+    if (this.#baseline !== null) return;
+    this.#baseline = JSON.stringify(this.#choices);
+    const saved = this.actor?.getFlag?.('mech-foundry', 'creation');
+    if (!saved?.choices) return;
+    const byStage = await this.#loadModules();
+    const docs = Object.values(byStage).flat();
+    const known = new Set(docs.map(d => d.id));
+
+    // A reseeded compendium has new ids: follow each module by name and stage.
+    let json = JSON.stringify(saved.choices);
+    for (const ref of this._asArray(saved.moduleRefs)) {
+      const now = known.has(ref.id) ? null : (byStage[ref.stage] || []).find(d => d.name === ref.name);
+      if (now) json = json.replaceAll(ref.id, now.id);
+    }
+    const old = JSON.parse(json), c = newChoices(), blank = newChoices();
+    for (const k of Object.keys(c)) if (old[k] != null) c[k] = old[k];
+    c.modules = { ...blank.modules, ...old.modules };
+    c.optimize = { ...blank.optimize, ...old.optimize };
+    c.freeSpend = { ...blank.freeSpend, ...old.freeSpend };
+    c.name = this.actor.name;
+
+    let lost = 0;
+    const keep = (id) => { if (!id || known.has(id)) return id; lost += 1; return ''; };
+    c.affiliationId = keep(c.affiliationId);
+    c.birthAffiliationId = keep(c.birthAffiliationId);
+    for (const st of [1, 2]) c.modules[st] = keep(c.modules[st]);
+    c.modules[3] = this._asArray(c.modules[3]).filter(keep);
+    c.modules[4] = this._asArray(c.modules[4]).filter(e => keep(e.id));
+    if (lost) ui.notifications?.warn(`${lost} module(s) this character was built from are no longer in the Life Modules compendium. Choose replacements.`);
+
+    this.#choices = c;
+    this.#baseline = JSON.stringify(c);
+    await this.#rebuildState();
   }
 
   async #getAffiliations() {
@@ -194,6 +291,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       if (m) { seen.add(id); docs.push(m); }
     }
     return docs;
+  }
+
+  /** The compendium entries this build uses, to find them again after a reseed. */
+  async #moduleRefs() {
+    const byStage = await this.#loadModules();
+    const birth = byStage[0].filter(d => d.id === this.#choices.birthAffiliationId);
+    return [...await this.#selectedModuleDocs(), ...birth, ...await this.#stageFourDocs()]
+      .map(d => ({ id: d.id, name: d.name, stage: Number(d.system.stage) }));
   }
 
   /** Map every applied module *record id* to its source system data, so
@@ -229,8 +334,12 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     };
     // Module-level minimums (affiliation, Stage 1-4 modules).
     for (const sys of Object.values(await this.#modulesByRecordId())) bump(sys?.prerequisites?.attributes);
-    // Stage-3 Skill Fields carry their own attribute minimums under `req.attrs`.
-    for (const fname of this.#chosenFieldNames()) bump(SKILL_FIELDS[fname]?.req?.attrs);
+    // Stage-3 Skill Fields carry their own attribute minimums under `req.attrs`
+    // (or the lower `req.alt` ones, when the Field those depend on is held).
+    for (const f of this.#state.fields) if (f.validate) {
+      const alt = f.req.alt;
+      bump(alt && CharacterBuilder.hasField(this.#state, alt.fields) ? alt.attrs : f.req.attrs);
+    }
     return req;
   }
 
@@ -241,6 +350,30 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       severity: SEVERITY.ERROR, code: 'stage4-prereq-unmet',
       message: `${u.name}: its prerequisite is no longer met — remove it or restore the requirement.`
     }));
+  }
+
+  /** Everything wrong with the build, as Review lists it and Finish checks it. */
+  async #issues() {
+    const byStage = await this.#loadModules();
+    const schools = this.#choices.modules[3].map(id => byStage[3].find(m => m.id === id)).filter(Boolean)
+      .map(m => ({ name: m.name, type: m.system.schoolType, selection: this.#choices.fields[m.id] }));
+    return [...await this.#stageFourUnmetIssues(), ...CharacterBuilder.validate(this.#state, {
+      phenotype: this.#phenotypeEntry(), phenotypeKey: this.#choices.phenotypeKey,
+      modules: await this.#modulesByRecordId(), strict: this.#isStrict(), schools, limitOf: this.#traitLimitFn()
+    })];
+  }
+
+  #isStrict() {
+    try { return game.settings.get('mech-foundry', 'creationStrictness') === 'strict'; } catch (_e) { return false; /* pre-ready */ }
+  }
+
+  /** Name every "/Any" grant the player has already chosen a subskill for.
+   * '__other__' is the "Other…" placeholder before a value is typed. */
+  #resolveSubskills() {
+    for (const p of this.#state.subskillPending) {
+      const chosen = this.#choices.subskills[p.sourceKey];
+      if (chosen && chosen !== '__other__' && !p.resolved) CharacterBuilder.resolveSubskill(this.#state, p.sourceKey, chosen);
+    }
   }
 
   /** Rebuild the builder state from the current choices. */
@@ -255,7 +388,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     // ComStar / Word of Blake stacks a second "birth" affiliation (ATOW p.74):
     // the character is born elsewhere, then joins the order. The birth affiliation
     // is the cultural origin (drives the primary language and module legality);
-    // ComStar's own grants and 50-XP cost apply on top, at full price.
+    // ComStar's own grants and 50-XP cost apply on top, at full price, and its
+    // own modules stay open to the character.
     const byStage = await this.#loadModules();
     const birthAff = aff.system.requiresBirthAffiliation
       ? (byStage[0] || []).find(a => a.id === this.#choices.birthAffiliationId && !a.system.requiresBirthAffiliation)
@@ -274,6 +408,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const originSub = birthAff ? birthSub : sub;
     this.#state.affiliation = birthAff ? `${aff.name} (${birthAff.name})` : aff.name;
     this.#state.affiliationKey = origin.system.affiliationKey || '';
+    this.#state.affiliationKeys = [...new Set([origin, aff].map(d => d.system.affiliationKey || ''))];
+    this.#state.originSubKey = originSub?.key || '';
     this.#state.isClan = this.#state.affiliationKey === 'clan';
 
     // Resolve languages before the universal grant. A sub-affiliation's own
@@ -290,15 +426,19 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const prim = primaryOf(p);
       return prim && prim !== primaryLang ? [...own, prim] : own; // e.g. ComStar's English
     }).filter(Boolean))];
-    this.#state.affiliationLanguages = { primary: primaryLang, secondary: secondaryLang };
-
     // A clean primary-language label: the resolved language, else the origin
     // key capitalised, else the display name without any "(...)" suffix.
     const langName = primaryLang
       || (origin.system.affiliationKey && origin.system.affiliationKey !== 'universal'
         ? origin.system.affiliationKey.charAt(0).toUpperCase() + origin.system.affiliationKey.slice(1)
         : origin.name.replace(/\s*\(.*\)\s*$/, '').trim());
+    this.#state.affiliationLanguages = { primary: langName, secondary: secondaryLang };
     CharacterBuilder.applyUniversalFixedXP(this.#state, { primaryLanguageName: langName });
+    // An open primary language ("Any") is the player's choice; settle it first so
+    // later "Language/Affiliation" grants land on it.
+    this.#resolveSubskills();
+    const ownLang = this.#state.subskillPending.find(p => p.sourceKey === PRIMARY_LANGUAGE_KEY)?.resolved;
+    if (ownLang) this.#state.affiliationLanguages.primary = ownLang;
 
     // Birth affiliation (ComStar only): full XP and full cost, applied first.
     if (birthAff) {
@@ -308,10 +448,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       if (birthVariant) CharacterBuilder.applyModule(this.#state, {
         stage: 0, xpCost: Number(birthVariant.xpCost) || 0, time: 0,
         fixedXP: birthVariant.fixedXP, flexibleXP: birthVariant.flexibleXP
-      }, { id: `variant:${birthAff.id}:${birthVariant.key}`, name: `${birthAff.name} — ${birthVariant.name}` });
+      }, { id: `variant:${birthAff.id}:${birthVariant.key}`, name: `${birthAff.name} — ${birthVariant.name}`, part: true });
       if (birthSub) CharacterBuilder.applyModule(this.#state, {
         stage: 0, xpCost: 0, time: 0, fixedXP: birthSub.fixedXP, flexibleXP: birthSub.flexibleXP
-      }, { id: `birthsub:${birthSub.key}`, name: `${birthAff.name} — ${birthSub.name}` });
+      }, { id: `birthsub:${birthSub.key}`, name: `${birthAff.name} — ${birthSub.name}`, part: true });
     }
 
     // Main affiliation module.
@@ -324,7 +464,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       CharacterBuilder.applyModule(this.#state, {
         stage: 0, xpCost: Number(affVariant.xpCost) || 0, time: 0,
         fixedXP: affVariant.fixedXP, flexibleXP: affVariant.flexibleXP
-      }, { id: `variant:${aff.id}:${affVariant.key}`, name: `${aff.name} — ${affVariant.name}` });
+      }, { id: `variant:${aff.id}:${affVariant.key}`, name: `${aff.name} — ${affVariant.name}`, part: true });
     }
 
     // Optional sub-affiliation: applied as an extra Stage 0 bundle (resolved above).
@@ -332,7 +472,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#state.subAffiliation = sub.name;
       CharacterBuilder.applyModule(this.#state, {
         stage: 0, xpCost: 0, time: 0, fixedXP: sub.fixedXP, flexibleXP: sub.flexibleXP
-      }, { id: `subaff:${sub.key}`, name: `${aff.name} — ${sub.name}` });
+      }, { id: `subaff:${sub.key}`, name: `${aff.name} — ${sub.name}`, part: true });
     }
 
     // Remaining stage modules (everything except the affiliation doc), each
@@ -340,12 +480,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const d of docs) {
       if (d.id === aff.id) continue;
       CharacterBuilder.applyModule(this.#state, d.system, { id: d.id, name: d.name, uuid: d.uuid });
+      this.#registerModuleFields(d.system.grantsFields, d.id, d.name);
       const variant = this._asArray(d.system.variants).find(v => v.key === this.#choices.variants[d.id]);
       if (variant) {
         CharacterBuilder.applyModule(this.#state, {
           stage: d.system.stage, xpCost: Number(variant.xpCost) || 0, time: 0,
           fixedXP: variant.fixedXP, flexibleXP: variant.flexibleXP
-        }, { id: `variant:${d.id}:${variant.key}`, name: `${d.name} — ${variant.name}` });
+        }, { id: `variant:${d.id}:${variant.key}`, name: `${d.name} — ${variant.name}`, part: true });
+        this.#registerModuleFields(variant.grantsFields, `variant:${d.id}:${variant.key}`, `${d.name} — ${variant.name}`);
       }
       // Stage 3 schools: conditional penalty (if earlier modules were skipped)
       // and the player's chosen Skill Fields (each grants +30/skill at 24/skill).
@@ -355,16 +497,13 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }
 
+    // Name the "/Any" grants so far: pools limited to Field Skills offer the
+    // Skills those ended up as.
+    this.#resolveSubskills();
+
     // Stage 4 (Real Life): apply each instance in order. The 2nd+ instance of
     // the same module is a repeat (Skill + Flexible XP only), still full cost.
     await this.#applyStageFour();
-
-    // Re-apply saved subskill choices (adds the queued XP under the chosen subskill).
-    // '__other__' is the "Other…" placeholder before the player has typed a value.
-    for (const p of this.#state.subskillPending) {
-      const chosen = this.#choices.subskills[p.sourceKey];
-      if (chosen && chosen !== '__other__') CharacterBuilder.resolveSubskill(this.#state, p.sourceKey, chosen);
-    }
 
     // Re-apply saved flexible assignments against the freshly-created pools.
     for (const pool of this.#state.flexiblePending) {
@@ -372,14 +511,15 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         // Lump pool: distribute saved {kind,key,amount} rows, never over the total.
         const allocs = this.#choices.lumpFlexible[pool.sourceKey] || [];
         let total = 0;
-        for (const a of allocs) {
+        pool.requested = 0;
+        for (const [i, a] of allocs.entries()) {
           const amt = Math.max(0, Number(a?.amount) || 0);
-          if (!a?.key || amt <= 0 || total + amt > pool.amount) continue;
+          if (!a?.key || amt <= 0) continue;
+          pool.requested += amt;
+          if (total + amt > pool.amount) continue;
           const kind = a.kind || kindForTargets(pool.targets) || 'attribute';
           try {
-            if (kind === 'attribute') CharacterBuilder.addAttributeXP(this.#state, a.key, amt);
-            else if (kind === 'skill') CharacterBuilder.addSkillXP(this.#state, a.key, amt);
-            else if (kind === 'trait') CharacterBuilder.addTraitXP(this.#state, a.key, amt);
+            CharacterBuilder.addPick(this.#state, { kind, key: a.key, xp: amt, sourceKey: `${pool.sourceKey}~${a.id ?? i}`, moduleId: pool.moduleId });
             total += amt;
           } catch (_e) { /* invalid target */ }
         }
@@ -387,19 +527,23 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         continue;
       }
       const saved = this.#choices.flexible[pool.sourceKey] || [];
-      for (const raw of saved.slice(0, pool.count)) {
+      for (const [slot, raw] of saved.slice(0, pool.count).entries()) {
         if (!raw?.key) continue;
         const kind = raw.kind || kindForTargets(pool.targets);
         if (!kind) continue;
-        try { CharacterBuilder.assignFlexible(this.#state, pool.id, { kind, key: raw.key }); }
+        try { CharacterBuilder.assignFlexible(this.#state, pool.id, { kind, key: raw.key, slot }); }
         catch (_e) { /* choice no longer valid after a module change */ }
       }
     }
 
+    this.#resolveSubskills();
+
     // Finalization post-pass (ATOW pp.96-97), in book order: resolve opposed
     // Traits, optimize (reclaim excess XP), then buy additional XP via negatives.
     CharacterBuilder.resolveOpposedTraits(this.#state);
-    this.#state.optimizeReclaimed = CharacterBuilder.optimize(this.#state, this.#choices.optimize);
+    const pheno = this.#phenotypeEntry();
+    this.#state.optimizeReclaimed = CharacterBuilder.optimize(this.#state, this.#choices.optimize,
+      { limitOf: this.#traitLimitFn(), attributeCaps: this.#attributeCaps(pheno) });
     const boughtDetail = [];
     this.#state.additionalXPGained = CharacterBuilder.applyBoughtTraits(this.#state, this.#choices.boughtTraits, this.#traitLimitFn(), boughtDetail);
     this.#state.boughtDetail = boughtDetail;
@@ -407,43 +551,44 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     // Apply leftover-pool free spend (attributes at 100 XP/point, skills, traits).
     // Rows the pool can't afford are collected so the UI can flag them rather
     // than silently displaying a spend that never happened.
-    const pheno = this.#phenotypeEntry();
-    const excCaps = CharacterBuilder.exceptionalAttributeBonuses(this.#state);
-    const overspent = [];
+    const caps = this.#attributeCaps(pheno);
+    const overspent = [], limited = [];
     for (const [key, count] of Object.entries(this.#choices.freeSpend.attributes || {})) {
       const n = Number(count) || 0;
       if (n <= 0) continue;
-      // Cap includes any Exceptional-Attribute bonus that raised the maximum.
-      const cap = (pheno?.maxValues?.[key] ?? Infinity) + (excCaps[key] || 0);
       const currentScore = XP.getAttributeScoreFromXP(this.#state.attributes[key] || 0);
-      const buyable = Math.max(0, Math.min(n, cap - currentScore));
+      const buyable = Math.max(0, Math.min(n, (caps[key] ?? Infinity) - currentScore));
       if (buyable > 0 && !CharacterBuilder.spendPool(this.#state, { kind: 'attribute', key, xp: buyable * 100 })) {
         overspent.push({ kind: 'attribute', key: key.toUpperCase(), xp: buyable * 100 });
       }
     }
-    for (const s of (this.#choices.freeSpend.skills || [])) {
+    for (const [i, s] of (this.#choices.freeSpend.skills || []).entries()) {
       const xp = Number(s?.xp) || 0;
-      if (s?.key && xp > 0 && !CharacterBuilder.spendPool(this.#state, { kind: 'skill', key: s.key, xp })) {
+      if (s?.key && xp > 0 && !CharacterBuilder.spendPool(this.#state, { kind: 'skill', key: s.key, xp, sourceKey: `spend~skill~${s.id ?? i}` })) {
         overspent.push({ kind: 'skill', key: s.key, xp });
       }
     }
-    for (const t of (this.#choices.freeSpend.traits || [])) {
+    for (const [i, t] of (this.#choices.freeSpend.traits || []).entries()) {
       let xp = Number(t?.xp) || 0;
       if (!t?.key || xp <= 0) continue;
       // Don't let a spend push a Trait past its maximum (positive) level.
       const lim = this.#traitLimit(t.key);
       if (lim && Number.isFinite(lim.max)) {
-        const currentTP = XP.getTraitTP(this.#state.traits[t.key] || 0);
-        const maxAddXP = Math.max(0, (lim.max - currentTP) * 100);
-        if (xp > maxAddXP) xp = maxAddXP;
+        const room = Math.max(0, lim.max * XP.TRAIT_XP_PER_TP - (this.#state.traits[t.key] || 0));
+        if (xp > room) { limited.push({ key: t.key, xp, applied: room }); xp = room; }
       }
-      if (xp > 0 && !CharacterBuilder.spendPool(this.#state, { kind: 'trait', key: t.key, xp })) {
+      if (xp > 0 && !CharacterBuilder.spendPool(this.#state, { kind: 'trait', key: t.key, xp, sourceKey: `spend~trait~${t.id ?? i}` })) {
         overspent.push({ kind: 'trait', key: t.key, xp });
       }
     }
     this.#state.freeSpendOverspent = overspent;
+    this.#state.freeSpendLimited = limited;
+    this.#resolveSubskills();
 
-    // Safety net: cap any Trait that somehow exceeded its allowed level range.
+    // A Trait bought or spent on above can't sit beside its opposite.
+    CharacterBuilder.mergeOpposedTraits(this.#state);
+
+    // A Trait's level can't leave its allowed range; validate() reports the loss.
     CharacterBuilder.clampTraits(this.#state, this.#traitLimitFn());
   }
 
@@ -452,16 +597,31 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return key ? phenotypes[key] || null : null;
   }
 
+  /** Attribute maximums: the phenotype's, plus any Exceptional Attribute. */
+  #attributeCaps(pheno) {
+    const bonus = CharacterBuilder.exceptionalAttributeBonuses(this.#state);
+    return Object.fromEntries(ATTRIBUTE_KEYS.filter(k => pheno?.maxValues?.[k] != null)
+      .map(k => [k, pheno.maxValues[k] + (bonus[k] || 0)]));
+  }
+
+  /** Note the Skill Fields a module trains the character in (the Sibkos'). */
+  #registerModuleFields(names, moduleId, label) {
+    for (const name of this._asArray(names)) {
+      CharacterBuilder.registerField(this.#state, name, SKILL_FIELDS[name], { moduleId, label });
+    }
+  }
+
   /** Apply a Stage-3 school's chosen Skill Fields (Basic + Advanced + Special). */
   #applyChosenFields(school) {
     const fc = this.#choices.fields[school.id];
     if (!fc) return;
     const f = school.system.fields || {};
+    const waivers = this._asArray(school.system.fieldWaivers);
     const apply = (name, tier, kind) => {
       const def = SKILL_FIELDS[name];
       if (!def) return;
       CharacterBuilder.applyField(this.#state, def.skills, tier?.time || 0,
-        { id: `field:${school.id}:${kind}:${name}`, name: `${school.name} — ${name}` });
+        { id: `field:${school.id}:${kind}:${name}`, name: `${school.name} — ${name}`, field: name, def, waived: waivers.includes(name) });
     };
     if (fc.basic) apply(fc.basic, f.basic, 'basic');
     for (const n of this._asArray(fc.advanced)) apply(n, f.advanced, 'advanced');
@@ -504,18 +664,18 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         const v = this.#matchAutoVariant(sys, cat, casteGroup);
         if (v) CharacterBuilder.applyModule(this.#state,
           this.#prepareStage4Module({ stage: 4, xpCost: Number(v.xpCost) || 0, fixedXP: v.fixedXP, flexibleXP: v.flexibleXP }, Number(v.xpCost) || 0),
-          { id: `s4:${iid}:${d.id}:sub`, name: `${d.name} — ${v.name}` }, { repeat });
+          { id: `s4:${iid}:${d.id}:sub`, name: `${d.name} — ${v.name}`, part: true }, { repeat });
       } else if (this._asArray(sys.variants).length) {
         // Player-selected variant (e.g. Clan Warrior Washout's new caste).
         const v = this._asArray(sys.variants).find(x => x.key === this.#choices.variants[id]);
         if (v) CharacterBuilder.applyModule(this.#state,
           this.#prepareStage4Module({ stage: 4, xpCost: Number(v.xpCost) || 0, fixedXP: v.fixedXP, flexibleXP: v.flexibleXP }, Number(v.xpCost) || 0),
-          { id: `s4:${iid}:${d.id}:var`, name: `${d.name} — ${v.name}` }, { repeat });
+          { id: `s4:${iid}:${d.id}:var`, name: `${d.name} — ${v.name}`, part: true }, { repeat });
       }
       // Repeat effect (e.g. Solaris modules' In For Life penalty) — repeats only.
       if (repeat && this.#hasRepeatEffect(sys.repeatEffect)) {
         CharacterBuilder.applyModule(this.#state, { stage: 4, xpCost: 0, fixedXP: sys.repeatEffect },
-          { id: `s4:${iid}:${d.id}:rep`, name: `${d.name} (repeat effect)` });
+          { id: `s4:${iid}:${d.id}:rep`, name: `${d.name} (repeat effect)`, part: true });
       }
     });
     this.#state.stage4Unmet = unmet;
@@ -525,41 +685,32 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return !!re && (Object.keys(re.attributes || {}).length || this._asArray(re.skills).length || this._asArray(re.traits).length);
   }
 
-  /** Skills the character gained from Stage-3 Fields, optionally of given type(s). */
-  #characterFieldSkills(fieldTypes) {
-    const out = new Set();
-    for (const fname of this.#chosenFieldNames()) {
-      const def = SKILL_FIELDS[fname];
-      if (!def) continue;
-      if (this._asArray(fieldTypes).length && !fieldTypes.includes(def.type)) continue;
-      for (const s of def.skills) out.add(s);
-    }
-    return [...out];
-  }
-
   /** Override a Stage-4 module's cost and fill any field-constrained pool's
    * choices with the character's actual Field skills before applying it. */
   #prepareStage4Module(sys, cost) {
     const flexibleXP = this._asArray(sys.flexibleXP).map(pool =>
-      pool.fromFields ? { ...pool, choices: this.#characterFieldSkills(pool.fieldTypes) } : pool);
+      pool.fromFields ? { ...pool, choices: CharacterBuilder.fieldSkillKeys(this.#state, pool.fieldTypes) } : pool);
     return { ...sys, xpCost: cost, flexibleXP };
   }
 
   /** The auto sub-module whose `match` fits this character (or null). */
   #matchAutoVariant(sys, cat, casteGroup) {
     const key = this.#state.affiliationKey;
-    const subKey = this.#choices.subAffiliationKey;
+    const subKeys = [this.#choices.subAffiliationKey, this.#choices.birthSubAffiliationKey];
     const affName = this.#state.affiliation || '';
-    for (const v of this._asArray(sys.variants)) {
-      const m = v.match || {};
-      if (this._asArray(m.categories).length && !m.categories.includes(cat)) continue;
-      if (this._asArray(m.affiliationKeys).length && !m.affiliationKeys.includes(key)) continue;
-      if (this._asArray(m.castes).length && !m.castes.includes(casteGroup)) continue;
-      if (this._asArray(m.subAffiliations).length && !m.subAffiliations.includes(subKey)) continue;
-      if (this._asArray(m.affiliationNames).length && !m.affiliationNames.some(nm => affName.includes(nm))) continue;
-      return v;
-    }
-    return null;
+    const variants = this._asArray(sys.variants);
+    // An order joined after birth (ComStar) has sub-modules of its own.
+    const joined = this.#state.affiliationKeys.filter(k => k !== key);
+    return variants.find(v => this._asArray(v.match?.affiliationKeys).some(k => joined.includes(k)))
+      || variants.find(v => {
+        const m = v.match || {};
+        if (this._asArray(m.categories).length && !m.categories.includes(cat)) return false;
+        if (this._asArray(m.affiliationKeys).length && !m.affiliationKeys.includes(key)) return false;
+        if (this._asArray(m.castes).length && !m.castes.includes(casteGroup)) return false;
+        if (this._asArray(m.subAffiliations).length && !m.subAffiliations.some(k => subKeys.includes(k))) return false;
+        if (this._asArray(m.affiliationNames).length && !m.affiliationNames.some(nm => affName.includes(nm))) return false;
+        return true;
+      }) || null;
   }
 
   /* ---------------------------------------------------------------------- */
@@ -568,13 +719,19 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** @override */
   async _prepareContext(options) {
+    await this.#loadModules();
+    await this.#restoreChoices();
     const step = STEPS[this.#step];
     const stepId = step.id;
     const remaining = CharacterBuilder.remaining(this.#state);
     const derived = CharacterBuilder.derive(this.#state, this.#phenotypeEntry());
     const requiredAttrs = await this.#requiredAttributes();
     const context = {
-      steps: STEPS.map((s, i) => ({ ...s, number: i + 1, active: i === this.#step, done: i < this.#step })),
+      steps: STEPS.map((s, i) => ({
+        ...s, index: i, number: i + 1, active: i === this.#step, done: i < this.#step,
+        reachable: i !== this.#step && this.#canReach(i)
+      })),
+      canStartOver: JSON.stringify(this.#choices) !== JSON.stringify(newChoices(this.#choices.name)),
       stepId,
       stepLabel: step.label,
       isFirst: this.#step === 0,
@@ -596,14 +753,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
           required, hasReq: required > 0, short: required > 0 && a.total < required
         };
       }),
-      moduleCount: this.#state.modules.filter(m => {
-        const id = String(m.id);
-        return !id.startsWith('subaff:') && !id.startsWith('variant:')
-          && !id.startsWith('birthsub:') && !id.startsWith('field:')
-          // Stage-4 auto sub-modules, player variants and repeat effects are not
-          // separate "modules" for the count shown in Review.
-          && !/^s4:[^:]+:[^:]+:(sub|var|rep)$/.test(id);
-      }).length
+      moduleCount: derived.moduleCount
     };
 
     if (stepId === 'affiliation') {
@@ -725,44 +875,35 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       context.hasPools = context.pools.length > 0;
       context.lumpPools = this.#buildLumpContext();
       context.hasLumpPools = context.lumpPools.length > 0;
-      context.subskills = this.#state.subskillPending.map(p => {
-        const value = this.#choices.subskills[p.sourceKey] || '';
-        const options = this.#subskillOptions(p.name);
-        const hasOptions = options.length > 0;
-        const isOther = value === '__other__' || (!!value && hasOptions && !options.includes(value));
-        return {
-          sourceKey: p.sourceKey, name: p.name, hint: p.hint, xp: p.xp,
-          value, options, hasOptions, isOther,
-          otherText: value && value !== '__other__' && !options.includes(value) ? value : ''
-        };
-      });
+      context.subskills = this.#subskillRows(false);
       context.hasSubskills = context.subskills.length > 0;
       context.nothingToResolve = !context.hasPools && !context.hasLumpPools && !context.hasSubskills;
     }
 
     if (stepId === 'spend') {
       context.spend = this.#buildSpendContext(derived);
+      context.subskills = this.#subskillRows(true);
+      context.hasSubskills = context.subskills.length > 0;
     }
 
     if (stepId === 'review') {
       const pheno = this.#phenotypeEntry();
       const preview = CharacterBuilder.derive(this.#state, pheno);
-      const modulesById = await this.#modulesByRecordId();
-      const issues = [...await this.#stageFourUnmetIssues(),
-        ...CharacterBuilder.validate(this.#state, { phenotype: pheno, modules: modulesById })];
+      const issues = await this.#issues();
       context.preview = {
         ...preview,
         // Human-readable phenotype name (preview.phenotype is the raw key).
         phenotypeLabel: pheno?.label || '',
         attributeRows: ATTRIBUTE_KEYS.map(k => ({ key: k.toUpperCase(), ...preview.attributes[k] })),
         skillRows: preview.skills.map(s => ({ ...s, levelLabel: s.level < 0 ? 'Untrained' : `L${s.level}` })),
-        traitRows: preview.traits.map(t => ({ ...t, tooltip: this.#traitTooltip(t.name) }))
+        traitRows: preview.traits.map(t => ({ ...t, tooltip: this.#traitTooltip(t.name) })),
+        phenotypeTraits: this._asArray(pheno?.bonusTraits).join(', ')
       };
       context.issues = issues;
       context.errorCount = issues.filter(i => i.severity === SEVERITY.ERROR).length;
       context.warningCount = issues.filter(i => i.severity === SEVERITY.WARNING).length;
       context.targetName = this.actor?.name || this.#choices.name || 'a new character';
-      context.wealth = computeStartingWealth(this.#state.traits, { isClan: !!this.#state.isClan });
+      context.wealth = CharacterBuilder.startingWealth(this.#state);
       const rec = this.#state.optimizeReclaimed || {};
       context.reclaimTotal = (rec.attributes || 0) + (rec.traits || 0) + (rec.skills || 0);
       context.additionalXP = this.#state.additionalXPGained || 0;
@@ -771,9 +912,25 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return context;
   }
 
+  /** View models of the pending "/Any" choices of one step. */
+  #subskillRows(spend) {
+    return this.#state.subskillPending.filter(p => isSpendChoice(p) === spend).map(p => {
+      const value = this.#choices.subskills[p.sourceKey] || '';
+      const options = this.#subskillOptions(p.name, p);
+      const hasOptions = options.length > 0;
+      const isOther = value === '__other__' || (!!value && hasOptions && !options.includes(value));
+      return {
+        sourceKey: p.sourceKey, name: p.name, hint: p.hint, xp: `${p.xp > 0 ? '+' : ''}${p.xp}`,
+        value, options, hasOptions, isOther,
+        otherText: value && value !== '__other__' && !options.includes(value) ? value : ''
+      };
+    });
+  }
+
   #moduleCard(doc, selected, derived) {
     const sys = doc.system;
-    const legal = CharacterBuilder.isModuleLegal(sys, this.#state.affiliationKey);
+    const allowed = CharacterBuilder.isModuleLegal(sys, CharacterBuilder.affiliationKeys(this.#state));
+    const legal = allowed && !CharacterBuilder.forbiddenCategory(sys, this.#state.affiliationKey);
     const pre = this.#prereqStatus(sys.prerequisites, derived);
     const affNames = this._asArray(sys.restrictedToAffiliations)
       .map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
@@ -782,18 +939,20 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       name: doc.name,
       img: doc.img,
       selected,
-      cost: sys.xpCost || 0,
+      cost: sys.costByCategory?.[affiliationCategory(this.#state.affiliationKey)] ?? sys.xpCost ?? 0,
       time: sys.time || 0,
       grants: this.#moduleGrants(sys),
       flexible: this.#flexibleSummaries(sys),
       prereq: this.#prereqSummary(sys.prerequisites),
       hasPrereq: pre.has,
       prereqMet: pre.met,
+      reqNote: sys.prerequisites?.note || '',
       notes: sys.notes || '',
       hasVariants: this._asArray(sys.variants).length > 0,
       legal,
       // Human-readable reason the module is unavailable to this character.
       restrictionText: legal ? ''
+        : allowed ? `Not available to your affiliation (${this.#state.affiliation}).`
         : `Available only to ${affNames || 'certain'} affiliation(s) — your affiliation (${this.#state.affiliation || 'none'}) cannot take it.${sys.notes ? ' ' + sys.notes : ''}`
     };
   }
@@ -805,16 +964,16 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const count = this.#fieldCount(fc);
     const atMax = count >= 3;
     const hasAdvanced = this._asArray(fc.advanced).length > 0;
-    const chosen = this.#chosenFieldNames();
     const waivers = new Set(this._asArray(sys.fieldWaivers)); // school-specific prereq waivers
     const tierCards = (tierObj, kind) => this._asArray(tierObj?.options).map(name => {
       const selected = kind === 'basic' ? fc.basic === name : this._asArray(fc[kind]).includes(name);
       // A Field prerequisite (needs another Field first) locks the option unless
       // the school waives it (e.g. Solaris MechWarrior needs no Basic Training).
-      const fieldsMet = waivers.has(name) || this.#requiredFieldsMet(SKILL_FIELDS[name]?.req, chosen);
+      const waived = waivers.has(name), needed = this._asArray(SKILL_FIELDS[name]?.req?.fields);
+      const fieldsMet = waived || !needed.length || CharacterBuilder.hasField(this.#state, needed);
       // Can't add once at the cap; Specials need an Advanced first; locked = prereq unmet.
       const disabled = !selected && (atMax || (kind === 'special' && !hasAdvanced) || !fieldsMet);
-      return this.#fieldCard(name, kind, school.id, selected, disabled, derived, fieldsMet);
+      return this.#fieldCard({ name, kind, moduleId: school.id, selected, disabled, fieldsMet, waived }, derived);
     });
     // Does this school's conditional penalty currently apply to the build?
     const cx = sys.conditionalXP;
@@ -838,17 +997,17 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /** One selectable Skill-Field card (skills, cost, prereqs). */
-  #fieldCard(name, kind, moduleId, selected, disabled, derived, fieldsMet = true) {
+  #fieldCard({ name, kind, moduleId, selected, disabled, fieldsMet, waived }, derived) {
     const def = SKILL_FIELDS[name] || { skills: [], req: {} };
-    const pre = this.#fieldPrereqStatus(def.req, derived);
+    const prereq = this.#fieldPrereqText(def.req);
     return {
       name, kind, moduleId, selected, disabled,
       skills: def.skills.join(', '),
       skillCount: def.skills.length,
       cost: FIELD_SKILL_COST * def.skills.length,
-      prereq: this.#fieldPrereqText(def.req),
-      hasPrereq: pre.has,
-      prereqMet: pre.met,
+      prereq,
+      hasPrereq: !!prereq,
+      prereqMet: !CharacterBuilder.unmetFieldPrereqs(this.#state, { req: def.req, waived }, derived, this.#traitLimitFn()).length,
       // A field is "locked" (greyed) when a *Field* prerequisite is unmet — e.g.
       // Doctor needs the Medical Assistant or Scientist Field first. Attribute
       // prereqs never lock (they only warn), per design.
@@ -861,43 +1020,12 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!req) return '';
     const bits = [];
     for (const [k, v] of Object.entries(req.attrs || {})) bits.push(`${k.toUpperCase()} ${v}`);
-    for (const fn of this._asArray(req.fields)) bits.push(`${fn} Field`);
+    if (req.fields?.length) bits.push(`${req.fields.join(' or ')} Field`);
     for (const t of this._asArray(req.traits)) bits.push(`${t} Trait`);
     for (const t of this._asArray(req.forbidTraits)) bits.push(`no ${t}`);
     let s = bits.join(', ');
     if (req.note) s += (s ? ' — ' : '') + req.note;
     return s;
-  }
-
-  /** Every Skill Field currently selected across all schools. */
-  #chosenFieldNames() {
-    const chosen = new Set();
-    for (const fcv of Object.values(this.#choices.fields || {})) {
-      if (fcv.basic) chosen.add(fcv.basic);
-      for (const n of this._asArray(fcv.advanced)) chosen.add(n);
-      for (const n of this._asArray(fcv.special)) chosen.add(n);
-    }
-    return chosen;
-  }
-
-  /** Whether a Field's "requires one of these Fields" prereq is satisfied. */
-  #requiredFieldsMet(req, chosen = this.#chosenFieldNames()) {
-    const reqFields = this._asArray(req?.fields);
-    return !reqFields.length || reqFields.some(f => chosen.has(f));
-  }
-
-  /** Whether a Field's attribute + Field prereqs are currently met (for the badge). */
-  #fieldPrereqStatus(req, derived) {
-    if (!req) return { has: false, met: true };
-    const hasReq = Object.keys(req.attrs || {}).length || this._asArray(req.fields).length
-      || this._asArray(req.traits).length;
-    if (!hasReq) return { has: false, met: true };
-    let met = true;
-    for (const [k, min] of Object.entries(req.attrs || {})) {
-      if ((derived.attributes[k]?.total ?? 0) < min) met = false;
-    }
-    if (!this.#requiredFieldsMet(req)) met = false;
-    return { has: true, met };
   }
 
   /** Short description of a school's conditional penalty allotment. */
@@ -947,10 +1075,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** Whether a module's prerequisites are currently met by the build. */
   #prereqStatus(pre, derived) {
-    const has = !!pre && (Object.keys(pre.attributes || {}).length
-      || Object.keys(pre.skills || {}).length || Object.keys(pre.traits || {}).length);
-    if (!has) return { has: false, met: true };
-    let met = true;
+    if (!this.#prereqSummary(pre)) return { has: false, met: true };
+    let met = !this._asArray(pre.forbidTraits).some(t => CharacterBuilder.hasTrait(this.#state, t, this.#traitLimitFn()));
+    const chosen = this.#choices.phenotypeKey;
+    if (chosen && this._asArray(pre.phenotypes).length && !pre.phenotypes.includes(chosen)) met = false;
     for (const [k, min] of Object.entries(pre.attributes || {})) {
       if ((derived.attributes[k]?.total ?? 0) < min) met = false;
     }
@@ -999,36 +1127,66 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return map[base] || map[String(name)] || '';
   }
 
-  /** Skill dropdown options: master list ∪ skills already in the build. */
+  /**
+   * Skill dropdown options: the master list ∪ Skills already in the build. A Skill
+   * that needs a subskill is offered with each known one, plus "other" (its "/Any"
+   * key), which asks for the name.
+   */
   #skillOptions() {
-    const master = (game.mechfoundry?.config?.skillsList || ATOW_SKILLS).map(s => s.name);
-    const set = new Set([...master, ...Object.keys(this.#state.skills)]);
-    return [...set].sort((a, b) => a.localeCompare(b)).map(n => ({ value: n, label: n }));
+    const out = new Map();
+    for (const { name } of (game.mechfoundry?.config?.skillsList || ATOW_SKILLS)) {
+      if (!SUBSKILL_ROOTS.has(name)) { out.set(name, name); continue; }
+      for (const sub of this.#subskillOptions(name)) out.set(`${name}/${sub}`, `${name}/${sub}`);
+      out.set(`${name}/Any`, `${name}/other…`);
+    }
+    for (const key of Object.keys(this.#state.skills)) if (!out.has(key)) out.set(key, key);
+    return this.#sortedOptions(out);
   }
 
-  /** Known subskills for a root skill (GM-edited compendium first, then master). */
-  #subskillOptions(root) {
+  /** [value → label] as dropdown options, by label. */
+  #sortedOptions(map) {
+    return [...map].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /**
+   * Known subskills for a root skill (GM-edited compendium first, then master).
+   * For a pending choice, `kind` says what `root` is and `hint` may name the alternatives.
+   */
+  #subskillOptions(root, { kind = 'skill', hint = '' } = {}) {
+    const alternatives = hintAlternatives(hint);
+    if (alternatives.length) return alternatives;
+    if (kind === 'trait') {
+      if (root === 'Exceptional Attribute') return ATTRIBUTE_KEYS.map(k => k.toUpperCase());
+      if (root === 'Natural Aptitude') return this.#skillOptions().map(o => o.value).filter(v => !isWildcard(v));
+      return root.startsWith('Natural Aptitude/') ? this.#subskillOptions(root.slice('Natural Aptitude/'.length)) : [];
+    }
     // Language subskills: prefer the affiliation's own languages, then common ones.
     if (root === 'Language') {
       const langs = this.#state.affiliationLanguages || {};
-      const affLangs = [langs.primary, ...(langs.secondary || [])].filter(Boolean);
-      const generic = ATOW_SUBSKILLS['Language'] || [];
-      return [...new Set([...affLangs, ...generic])];
+      const affLangs = [langs.primary, ...(langs.secondary || [])].filter(l => l && !isWildcard(l));
+      return [...new Set([...affLangs, ...ATOW_SUBSKILLS.Language])];
     }
     const entry = (game.mechfoundry?.config?.skillsList || []).find(s => s.name === root);
     if (entry?.subskills?.length) return entry.subskills;
     return ATOW_SUBSKILLS[root] || [];
   }
 
-  /** Trait dropdown options: master list ∪ traits already in the build. */
+  /** Trait dropdown options: master list ∪ traits already in the build. Exceptional
+   * Attribute and Natural Aptitude are offered for the attribute / skill they are for. */
   #traitOptions() {
-    const master = (game.mechfoundry?.config?.traitsList || ATOW_TRAITS).map(t => t.name);
-    const set = new Set([...master, ...Object.keys(this.#state.traits)]);
-    return [...set].sort((a, b) => a.localeCompare(b)).map(n => ({ value: n, label: n }));
+    const out = new Map();
+    for (const { name } of (game.mechfoundry?.config?.traitsList || ATOW_TRAITS)) {
+      if (name === 'Exceptional Attribute') for (const k of ATTRIBUTE_KEYS) out.set(`${name}/${k.toUpperCase()}`, `${name}/${k.toUpperCase()}`);
+      else if (name === 'Natural Aptitude') out.set(`${name}/Any`, `${name}/choose skill…`);
+      else out.set(name, name);
+    }
+    for (const key of Object.keys(this.#state.traits)) if (!out.has(key)) out.set(key, key);
+    return this.#sortedOptions(out);
   }
 
   /**
-   * Parse a Trait's TP spec into its allowed { min, max } level range (in TP).
+   * Parse a Trait's TP spec into its allowed { min, max } level range (in TP),
+   * plus `level`, the size of its lowest level.
    * Handles single ('2', '-1', '0'), range ('1 to 10', '-5 to -1', '-9 to -2'),
    * discrete ('3 or 5') and dual-sign flexible ('-5 to 5') specs. Positive Traits
    * are floored at 0, negative Traits capped at 0; flexible Traits keep both signs.
@@ -1046,10 +1204,11 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const nums = String(def.tp || '').match(/-?\d+/g);
     if (!nums || !nums.length) return null;
     const vals = nums.map(Number);
+    const level = Math.min(...vals.filter(Boolean).map(Math.abs));
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (def.type === 'positive') lo = Math.min(0, lo);
     else if (def.type === 'negative') hi = Math.max(0, hi);
-    return { min: lo, max: hi };
+    return { min: lo, max: hi, level: Number.isFinite(level) ? level : 1 };
   }
 
   /** Bound Trait-limit lookup passed into the builder engine. */
@@ -1073,6 +1232,11 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const [k, v] of Object.entries(pre.attributes || {})) bits.push(`${k.toUpperCase()} ≥ ${v}`);
     for (const [k, v] of Object.entries(pre.skills || {})) bits.push(`${k} ≥ ${v}`);
     for (const [k, v] of Object.entries(pre.traits || {})) bits.push(`${k} ≥ ${v}`);
+    if (this._asArray(pre.phenotypes).length) {
+      const known = game.mechfoundry?.config?.phenotypes || {};
+      bits.push(`${pre.phenotypes.map(k => known[k]?.label || k).join(' or ')} phenotype`);
+    }
+    for (const t of this._asArray(pre.forbidTraits)) bits.push(`no ${t} Trait`);
     return bits.join(', ');
   }
 
@@ -1095,10 +1259,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const constrained = pool.choices.length && baseKind && baseKind !== 'attribute'
         ? pool.choices.map(c => ({ value: c, label: c })) : null;
       const slots = Array.from({ length: pool.count }, (_, i) => {
-        const s = saved[i] || {};
-        const kind = baseKind || s.kind || 'attribute';
-        const options = baseKind === 'attribute' ? attrChoices : (constrained || optionsFor(kind));
-        return { idx: i, isAny: baseKind === null, kind, key: s.key || '', options };
+        const kind = baseKind || saved[i]?.kind || 'attribute';
+        // A saved pick the pool no longer accepts shows as still to choose.
+        const key = pool.assigned.find(a => a.slot === i)?.key || '';
+        // Each pick must differ: leave out what the pool's other slots took.
+        const taken = new Set(pool.assigned.filter(a => a.slot !== i && a.kind === kind).map(a => a.key));
+        const options = (baseKind === 'attribute' ? attrChoices : (constrained || optionsFor(kind)))
+          .filter(o => !taken.has(o.value) || isWildcard(o.value));
+        return { idx: i, isAny: baseKind === null, kind, key, options };
       });
 
       return { sourceKey: pool.sourceKey, note: pool.note || `${pool.amount} XP`, amount: pool.amount, count: pool.count, moduleName, slots };
@@ -1129,7 +1297,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         sourceKey: pool.sourceKey,
         note: pool.note || `Distribute ${pool.amount} XP`,
         amount: pool.amount, allocated, remaining: pool.amount - allocated,
-        over: allocated > pool.amount,
+        over: pool.requested > pool.amount, requested: pool.requested,
         moduleName, rows
       };
     });
@@ -1137,12 +1305,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** Leftover-pool spend step context (attribute steppers + skill rows). */
   #buildSpendContext(derived) {
-    const pheno = this.#phenotypeEntry();
     const remaining = CharacterBuilder.remaining(this.#state);
-    const excCaps = CharacterBuilder.exceptionalAttributeBonuses(this.#state);
+    const caps = this.#attributeCaps(this.#phenotypeEntry());
     const attributes = ATTRIBUTE_KEYS.map(k => {
-      // Effective cap includes any Exceptional-Attribute bonus (matches rebuild).
-      const cap = (pheno?.maxValues?.[k] ?? Infinity) + (excCaps[k] || 0);
+      const cap = caps[k] ?? Infinity;
       const value = derived.attributes[k].value;
       return {
         key: k, label: k.toUpperCase(),
@@ -1171,12 +1337,11 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       .map((b, i) => {
         const requested = Math.abs((Number(b.tp) || 0) * 100);
         const d = detail[i];
-        const xp = d ? d.appliedXP : requested;
+        const xp = d ? d.appliedXP : 0;
+        const why = BOUGHT_REASONS[d?.reason] || '';
         return {
           idx: i, name: b.name || '', tp: b.tp || '', xp,
-          requestedXp: requested,
-          reduced: !!b.name && xp > 0 && xp < requested,     // partially clamped
-          dropped: !!b.name && xp === 0 && requested > 0     // skipped (cap reached)
+          note: !why ? '' : xp ? `reduced from +${requested} — ${why}` : `not applied — ${why}`
         };
       });
 
@@ -1188,8 +1353,20 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       buyCap: cap, buyGained: gained, buyLeft: cap - gained, boughtRows,
       negativeTraitOptions: this.#negativeTraitOptions(),
       overspent: this.#state.freeSpendOverspent || [],
-      hasOverspent: (this.#state.freeSpendOverspent || []).length > 0
+      hasOverspent: (this.#state.freeSpendOverspent || []).length > 0,
+      limited: this.#state.freeSpendLimited || []
     };
+  }
+
+  /** Whether a step can be jumped to: any earlier one, or one with everything
+   * before it complete. */
+  #canReach(index) {
+    return index < this.#step || STEPS.slice(0, index).every(s => this.#canAdvance(s.id, s));
+  }
+
+  /** Whether every "/Any" choice of the Flexible XP (or Finalize) step is made. */
+  #subskillsDone(spend) {
+    return this.#state.subskillPending.every(p => p.resolved || isSpendChoice(p) !== spend);
   }
 
   /** Whether the current step is complete enough to advance / finish. */
@@ -1212,8 +1389,9 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     if (step.stage === 3) return !this.#missingRequiredVariant(3) && !this.#schoolMissingBasic() && !this.#ocsSelectedButUnmet();
     if (step.stage) return !this.#missingRequiredVariant(step.stage);
     if (stepId === 'flexible') {
-      return CharacterBuilder.flexibleResolved(this.#state) && CharacterBuilder.subskillsResolved(this.#state);
+      return CharacterBuilder.flexibleResolved(this.#state) && this.#subskillsDone(false);
     }
+    if (stepId === 'spend') return this.#subskillsDone(true);
     return true;
   }
 
@@ -1243,9 +1421,10 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       if (this.#ocsSelectedButUnmet()) return 'Officer Candidate School needs an Intelligence/Police/Military school with a Basic and an Advanced Field (or deselect OCS).';
     }
     if (stepId === 'flexible') {
-      if (!CharacterBuilder.subskillsResolved(this.#state)) return 'Choose all subskills to continue.';
+      if (!this.#subskillsDone(false)) return 'Choose all subskills to continue.';
       if (!CharacterBuilder.flexibleResolved(this.#state)) return 'Assign all flexible XP to continue.';
     }
+    if (stepId === 'spend' && !this.#subskillsDone(true)) return 'Choose all subskills to continue.';
     return '';
   }
 
@@ -1297,9 +1476,11 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     return ocs && !this.#ocsPrereqMet();
   }
 
-  /** The character's Clan caste family ('warrior'|'scientist'|…), or '' if none. */
+  /** The character's Clan caste family ('warrior'|'scientist'|…), or '' if none.
+   * A ComStar character's caste is that of the birth affiliation. */
   #characterCasteGroup() {
-    const casteKey = this.#choices.variants[this.#choices.affiliationId];
+    const { variants, affiliationId, birthAffiliationId } = this.#choices;
+    const casteKey = variants[affiliationId] || variants[birthAffiliationId];
     if (!casteKey) return '';
     for (const [group, keys] of Object.entries(CASTE_GROUPS)) if (keys.includes(casteKey)) return group;
     return '';
@@ -1330,10 +1511,9 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     // module — any listed satisfies the requirement.
     const reqFields = this._asArray(p.fields), reqTypes = this._asArray(p.fieldTypes), reqModules = this._asArray(p.modules);
     if (reqFields.length || reqTypes.length || reqModules.length) {
-      const chosenFields = this.#chosenFieldNames();
       const names = this.#takenModuleNames();
-      const hasField = reqFields.some(f => chosenFields.has(f));
-      const hasType = reqTypes.some(t => [...chosenFields].some(f => SKILL_FIELDS[f]?.type === t));
+      const hasField = CharacterBuilder.hasField(this.#state, reqFields);
+      const hasType = this.#state.fields.some(f => reqTypes.includes(f.type));
       const hasModule = reqModules.some(r => [...names].some(n => n.includes(r) || r.includes(n)));
       const ok = (reqFields.length && hasField) || (reqTypes.length && hasType) || (reqModules.length && hasModule);
       if (!ok) {
@@ -1380,57 +1560,21 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     if ('name' in data) this.#choices.name = data.name;
     if ('player' in data) this.#choices.player = data.player;
 
-    // Collect flexible-XP inputs: name = "flex::<sourceKey>::<slot>::<field>"
-    let flexChanged = false;
-    const collected = {};
-    for (const [k, v] of Object.entries(data)) {
-      if (!k.startsWith('flex::')) continue;
-      flexChanged = true;
-      const parts = k.split('::');
-      const sourceKey = parts[1], slot = Number(parts[2]), field = parts[3];
-      ((collected[sourceKey] ??= [])[slot] ??= { kind: '', key: '' })[field] = v;
-    }
-    // Lump flexible: name = "lump::<sourceKey>::<slot>::<field>"
-    let lumpChanged = false;
-    const lump = {};
-    for (const [k, v] of Object.entries(data)) {
-      if (!k.startsWith('lump::')) continue;
-      lumpChanged = true;
-      const parts = k.split('::');
-      const sourceKey = parts[1], slot = Number(parts[2]), field = parts[3];
-      ((lump[sourceKey] ??= [])[slot] ??= { kind: '', key: '', amount: '' })[field] = v;
-    }
-
-    // Leftover-pool skill spend: name = "spendskill::<slot>::<field>"
-    let spendChanged = false;
-    const spendSkills = [];
-    for (const [k, v] of Object.entries(data)) {
-      if (!k.startsWith('spendskill::')) continue;
-      spendChanged = true;
-      const parts = k.split('::');
-      const slot = Number(parts[1]), field = parts[2];
-      (spendSkills[slot] ??= { key: '', xp: '' })[field] = v;
-    }
-    // Leftover-pool trait spend: name = "spendtrait::<slot>::<field>"
-    let spendTraitChanged = false;
-    const spendTraits = [];
-    for (const [k, v] of Object.entries(data)) {
-      if (!k.startsWith('spendtrait::')) continue;
-      spendTraitChanged = true;
-      const parts = k.split('::');
-      const slot = Number(parts[1]), field = parts[2];
-      (spendTraits[slot] ??= { key: '', xp: '' })[field] = v;
-    }
-    // Buy Additional XP via negative Traits: name = "buytrait::<slot>::<field>"
-    let buyChanged = false;
-    const buys = [];
-    for (const [k, v] of Object.entries(data)) {
-      if (!k.startsWith('buytrait::')) continue;
-      buyChanged = true;
-      const parts = k.split('::');
-      const slot = Number(parts[1]), field = parts[2];
-      (buys[slot] ??= { name: '', tp: '' })[field] = v;
-    }
+    // Inputs of a list of rows: name = "<prefix>::<slot>::<field>" → rows by slot.
+    const rowsOf = (prefix) => {
+      const rows = [];
+      for (const [k, v] of Object.entries(data)) {
+        if (!k.startsWith(`${prefix}::`)) continue;
+        const [slot, field] = k.slice(prefix.length + 2).split('::');
+        (rows[Number(slot)] ??= {})[field] = v;
+      }
+      return rows;
+    };
+    // Pools have a list each: name = "<prefix>::<sourceKey>::<slot>::<field>".
+    const poolKeys = (prefix) => new Set(Object.keys(data).filter(k => k.startsWith(`${prefix}::`)).map(k => k.split('::')[1]));
+    const has = (prefix) => Object.keys(data).some(k => k.startsWith(`${prefix}::`));
+    // A pick that changed drops the subskill named for the old one.
+    const changed = (prev, key, sourceKey) => { if (prev?.key !== key) delete this.#choices.subskills[sourceKey]; };
 
     // Subskill choices: a "subskill::<key>" select (or text) plus, when the
     // select is on "Other…", a "subskillother::<key>" free-text field.
@@ -1452,59 +1596,56 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       }
     }
 
-    if (flexChanged) {
-      for (const [sk, slots] of Object.entries(collected)) {
-        const prev = this.#choices.flexible[sk] || [];
-        this.#choices.flexible[sk] = slots.map((s, i) => {
-          // Fall back to the previously-stored kind so a re-serialization that
-          // omits the kind field never silently resets it to empty (→ Attribute).
-          const kind = s?.kind || prev[i]?.kind || '';
-          let key = s?.key || '';
-          // If an 'any' pool's kind just changed, the old value no longer fits.
-          if (kind && prev[i]?.kind && prev[i].kind !== kind) key = '';
-          return { kind, key };
-        });
-      }
+    const flexKeys = poolKeys('flex'), lumpKeys = poolKeys('lump');
+    for (const sk of flexKeys) {
+      const prev = this.#choices.flexible[sk] || [];
+      this.#choices.flexible[sk] = rowsOf(`flex::${sk}`).map((s, i) => {
+        // Fall back to the previously-stored kind so a re-serialization that
+        // omits the kind field never silently resets it to empty (→ Attribute).
+        const kind = s?.kind || prev[i]?.kind || '';
+        // If an 'any' pool's kind just changed, the old value no longer fits.
+        const key = kind && prev[i]?.kind && prev[i].kind !== kind ? '' : s?.key || '';
+        changed(prev[i], key, `${sk}~${i}`);
+        return { kind, key };
+      });
     }
-    if (lumpChanged) {
-      for (const [sk, rows] of Object.entries(lump)) {
-        // Keep a row once it has a kind, a target, OR an amount, so any one of
-        // the three dropdowns/fields sticks before the others are filled in.
-        // Including `kind` is what lets the Attribute/Skill/Trait selector hold
-        // its choice while the target is still empty (an 'any' pool renders that
-        // extra select). #rebuildState only actually allocates a row when it has
-        // both a key and amount > 0, so a kind-only row spends nothing.
-        const prev = this.#choices.lumpFlexible[sk] || [];
-        this.#choices.lumpFlexible[sk] = rows
-          .map((r, i) => {
-            const kind = r?.kind || '';
-            let key = r?.key || '';
-            // If an 'any' row's kind just changed, the old target no longer fits.
-            if (kind && prev[i]?.kind && prev[i].kind !== kind) key = '';
-            return { kind, key, amount: Number(r?.amount) || 0 };
-          })
-          .filter(r => r.kind || r.key || r.amount > 0);
-      }
+    for (const sk of lumpKeys) {
+      // Keep a row once it has a kind, a target, OR an amount, so any one of
+      // the three dropdowns/fields sticks before the others are filled in.
+      // Including `kind` is what lets the Attribute/Skill/Trait selector hold
+      // its choice while the target is still empty (an 'any' pool renders that
+      // extra select). #rebuildState only actually allocates a row when it has
+      // both a key and amount > 0, so a kind-only row spends nothing.
+      const prev = this.#choices.lumpFlexible[sk] || [];
+      this.#choices.lumpFlexible[sk] = rowsOf(`lump::${sk}`)
+        .map((r, i) => {
+          const id = prev[i]?.id ?? foundry.utils.randomID(), kind = r?.kind || '';
+          const key = kind && prev[i]?.kind && prev[i].kind !== kind ? '' : r?.key || '';
+          changed(prev[i], key, `${sk}~${id}`);
+          return { id, kind, key, amount: Number(r?.amount) || 0 };
+        })
+        .filter(r => r.kind || r.key || r.amount > 0);
     }
     // Keep a row once it has EITHER a target or an amount, so a dropdown choice
     // sticks before the XP/TP is typed (and vice-versa). #rebuildState only
     // actually spends a row when both the target and a positive amount exist.
-    if (spendChanged) {
-      this.#choices.freeSpend.skills = spendSkills
-        .map(s => ({ key: s?.key || '', xp: Number(s?.xp) || 0 }))
-        .filter(s => s.key || s.xp > 0);
+    for (const [prefix, list, what] of [['spendskill', 'skills', 'skill'], ['spendtrait', 'traits', 'trait']]) {
+      if (!has(prefix)) continue;
+      const prev = this.#choices.freeSpend[list] || [];
+      this.#choices.freeSpend[list] = rowsOf(prefix)
+        .map((r, i) => {
+          const id = prev[i]?.id ?? foundry.utils.randomID(), key = r?.key || '';
+          changed(prev[i], key, `spend~${what}~${id}`);
+          return { id, key, xp: Number(r?.xp) || 0 };
+        })
+        .filter(r => r.key || r.xp > 0);
     }
-    if (spendTraitChanged) {
-      this.#choices.freeSpend.traits = spendTraits
-        .map(t => ({ key: t?.key || '', xp: Number(t?.xp) || 0 }))
-        .filter(t => t.key || t.xp > 0);
-    }
-    if (buyChanged) {
-      this.#choices.boughtTraits = buys
+    if (has('buytrait')) {
+      this.#choices.boughtTraits = rowsOf('buytrait')
         .map(b => ({ name: b?.name || '', tp: Number(b?.tp) || 0 }))
         .filter(b => b.name || b.tp < 0);
     }
-    if (flexChanged || lumpChanged || spendChanged || spendTraitChanged || buyChanged || subChanged) {
+    if (subChanged || flexKeys.size || lumpKeys.size || has('spendskill') || has('spendtrait') || has('buytrait')) {
       await this.#rebuildState();
       this.render();
     }
@@ -1514,6 +1655,26 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   static async #onToggleOptimize(event, target) {
     const cat = target.dataset.cat;
     if (cat in this.#choices.optimize) this.#choices.optimize[cat] = !this.#choices.optimize[cat];
+    await this.#rebuildState();
+    this.render();
+  }
+
+  /** Jump to a step from the bar at the top. */
+  static async #onGoToStep(event, target) {
+    const index = Number(target.dataset.step);
+    if (STEPS[index] && this.#canReach(index)) { this.#step = index; this.render(); }
+  }
+
+  /** Clear every choice but the names. */
+  static async #onStartOver() {
+    const confirmed = await foundry.applications.api.DialogV2.confirm({
+      window: { title: game.i18n.localize('MECHFOUNDRY.WizardTitle') },
+      content: '<p>Clear every choice and start from the first step?</p>',
+      rejectClose: false, modal: true
+    });
+    if (!confirmed) return;
+    this.#choices = { ...newChoices(this.#choices.name), player: this.#choices.player };
+    this.#step = 0;
     await this.#rebuildState();
     this.render();
   }
@@ -1734,17 +1895,12 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static async #onFinish() {
+    if (this.#finishing) return;
     const pheno = this.#phenotypeEntry();
     const derived = CharacterBuilder.derive(this.#state, pheno);
-    const modulesById = await this.#modulesByRecordId();
-    const issues = [...await this.#stageFourUnmetIssues(),
-      ...CharacterBuilder.validate(this.#state, { phenotype: pheno, modules: modulesById })];
-    const errors = issues.filter(i => i.severity === SEVERITY.ERROR);
+    const errors = (await this.#issues()).filter(i => i.severity === SEVERITY.ERROR);
 
-    let strict = false;
-    try { strict = game.settings.get('mech-foundry', 'creationStrictness') === 'strict'; } catch (_e) { /* pre-ready */ }
-
-    if (errors.length && strict) {
+    if (errors.length && this.#isStrict()) {
       ui.notifications?.error(`Cannot finish: ${errors.length} rule error(s) must be resolved (strict mode is on).`);
       this.#step = STEPS.length - 1;
       this.render();
@@ -1758,12 +1914,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     const confirmed = await foundry.applications.api.DialogV2.confirm({
       window: { title: game.i18n.localize('MECHFOUNDRY.WizardTitle') },
       content: `<p>Write this character to <strong>${foundry.utils.escapeHTML?.(targetName) ?? targetName}</strong>?</p>`
-        + `<p>Attributes, XP, affiliation and phenotype will be set, and skill/trait items (re)created. Previously wizard-generated items are replaced; anything you added by hand is left untouched.</p>${warn}`,
+        + `<p>Attributes, XP, affiliation and phenotype will be set, and skill/trait items (re)created. Previously wizard-generated items are replaced; anything you added by hand is left untouched.</p>`
+        + `${this.actor?.getFlag?.('mech-foundry', 'creation') ? '<p>XP and C-bills gained since the last build are kept. XP spent since then on wizard-made attributes, Skills and Traits returns to the pool.</p>' : ''}${warn}`,
       rejectClose: false,
       modal: true
     });
-    if (!confirmed) return;
+    if (!confirmed || this.#finishing) return;
 
+    this.#finishing = true;
     let actor = this.actor;
     try {
       if (!actor) {
@@ -1771,12 +1929,14 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         this.actor = actor;
       }
       await grantCharacter(actor, {
-        state: this.#state, derived, choices: this.#choices, phenotypeKey: this.#choices.phenotypeKey
+        state: this.#state, derived, choices: this.#choices, phenotypeKey: this.#choices.phenotypeKey,
+        phenotype: pheno, moduleRefs: await this.#moduleRefs(), traitLevel: (name) => this.#traitLimit(name)?.level || 0
       });
       ui.notifications?.info(`Character "${actor.name}" generated.`);
       await this.close();
       actor.sheet?.render(true);
     } catch (err) {
+      this.#finishing = false;
       console.error('mech-foundry | character grant failed:', err);
       ui.notifications?.error('Failed to write the character (see console).');
     }

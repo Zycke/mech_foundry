@@ -26,6 +26,7 @@ const flex = (amount, count, targets = 'any', note = '', choices = []) => ({ amo
 /** A branch/caste sub-option bundle applied on top of its parent module. */
 const vr = (key, name, xpCost, s = {}) => ({
   key, name, xpCost,
+  grantsFields: s.fields || [],
   fixedXP: { attributes: s.attrs || {}, skills: s.skills || [], traits: s.traits || [] },
   flexibleXP: s.flex || [],
   notes: s.notes || ''
@@ -147,6 +148,7 @@ const real = (name, xpCost, s = {}) => ({
     prerequisites: {
       attributes: s.reqAttrs || {}, skills: s.reqSkills || {}, traits: s.reqTraits || {},
       affiliationCategories: s.reqCategories || [], forbidCategories: s.forbidCategories || [],
+      forbidTraits: s.forbidTraits || [],
       castes: s.reqCastes || [], fields: s.reqFields || [], fieldTypes: s.reqFieldTypes || [], modules: s.reqModules || [],
       note: s.reqNote || ''
     },
@@ -156,17 +158,19 @@ const real = (name, xpCost, s = {}) => ({
     description: s.desc || ''
   }
 });
+/** `prereq` may also hold `forbidCategories`, `forbidTraits` and `phenotypes`; the
+ * `fields` a module trains are named as in skill-fields.mjs. */
 const mod = (name, stage, moduleType, xpCost, time, s = {}) => ({
   name, img: IMG, type: 'lifeModule',
   system: {
     stage, moduleType, affiliationKey: '', xpCost, time,
     primaryLanguage: '', secondaryLanguages: [], subAffiliations: [],
     restrictedToAffiliations: s.restricted || [],
-    prerequisites: s.prereq || { attributes: {}, skills: {}, traits: {} },
+    prerequisites: { attributes: {}, skills: {}, traits: {}, ...s.prereq },
     variantLabel: s.variantLabel || '', variantRequired: !!s.variantRequired, variants: s.variants || [],
     fixedXP: { attributes: s.attrs || {}, skills: s.skills || [], traits: s.traits || [] },
     flexibleXP: s.flex || [],
-    grantsFields: [], notes: s.notes || '', pageRef: s.pageRef || 'ATOW pp.75-78',
+    grantsFields: s.fields || [], notes: s.notes || '', pageRef: s.pageRef || 'ATOW pp.75-78',
     description: s.desc || ''
   }
 });
@@ -403,7 +407,7 @@ export const LIFE_MODULE_SEED = [
     attrs: { wil: -50, edg: -50 },
     traits: [tr('Equipped', 100), tr('Extra Income', 50), tr('Wealth', 100)],
     skills: [sk('Negotiation', 15), sk('Appraisal', 10), sk('Protocol', 15, 'Lyran')],
-    flex: [flex(100, 1, 'traits', 'choose either Combat Paralysis or Glass Jaw (penalty)', ['Combat Paralysis', 'Glass Jaw'])],
+    flex: [flex(-100, 1, 'traits', 'choose either Combat Paralysis or Glass Jaw (penalty)', ['Combat Paralysis', 'Glass Jaw'])],
     subs: [
       saff('alarion', 'Alarion Province', {
         attrs: { cha: -50 }, traits: [tr('Wealth', 70)],
@@ -544,7 +548,7 @@ export const LIFE_MODULE_SEED = [
         attrs: { str: -45, int: 25, edg: -50 }, traits: [tr('Connections', 25), tr('Equipped', 25), tr('Wealth', 30)],
         skills: [sk('Negotiation', 20), sk('Perception', 10), sk('Protocol', 10, 'Diamond Shark')] }),
       saff('ghost-bear', 'Ghost Bear', {
-        attrs: { str: 25, bod: 25 }, traits: [tr("Compulsion/Hate Hell's Horses", -25), tr('Exceptional Attribute/Strength', 50), tr('Slow Learner', -50)],
+        attrs: { str: 25, bod: 25 }, traits: [tr("Compulsion/Hate Hell's Horses", -25), tr('Exceptional Attribute/STR', 50), tr('Slow Learner', -50)],
         skills: [sk('Art', 10, 'Any'), sk('Protocol', 10, 'Ghost Bear'), sk('Streetwise', 5, 'Rasalhague')],
         notes: 'Cannot choose the Aerospace Phenotype; must select MechWarrior Phenotype (substituting one Fighter Pilot Field Skill).' }),
       saff('hells-horses', "Hell's Horses", {
@@ -552,7 +556,7 @@ export const LIFE_MODULE_SEED = [
         skills: [sk('Melee Weapons', 10), sk('Navigation', 15, 'Ground'), sk('Protocol', 15, "Hell's Horses"), sk('Survival', 15, 'Desert')] }),
       saff('jade-falcon', 'Jade Falcon', {
         attrs: { wil: 25 }, traits: [tr('Compulsion/Falcon Pride', -75), tr('Compulsion/Hate Steel Vipers', -50), tr('Reputation', 100)],
-        skills: [sk('Acting', 10), sk('Martial Arts', 15), sk('Protocol', 15, 'Jade Falcon'), sk('Survival', 10, 'Forests')] }),
+        skills: [sk('Acting', 10), sk('Martial Arts', 15), sk('Protocol', 15, 'Jade Falcon'), sk('Survival', 10, 'Forest')] }),
       saff('nova-cat', 'Nova Cat', {
         attrs: { edg: 120 }, traits: [tr('Enemy/The Clans', -100), tr('Enemy/Draconis Combine', -50), tr('Equipped', 50), tr('Reputation', -100), tr('Sixth Sense', 100)],
         skills: [sk('Interest', 10, 'Nova Cat Vision Quest'), sk('Language', 5, 'Japanese'), sk('Protocol', 5, 'Draconis Combine'), sk('Protocol', 10, 'Nova Cat')] }),
@@ -587,8 +591,9 @@ export const LIFE_MODULE_SEED = [
         skills: [sk('Interest', 15, 'Coyote Rituals'), sk('Protocol', 10, 'Coyote'), sk('Survival', 10, 'Any')],
         flex: [flex(10, 1, 'traits', 'choose one: Custom Vehicle, Natural Aptitude/Computers, Natural Aptitude/Technician/Any or Vehicle', ['Custom Vehicle', 'Natural Aptitude/Computers', 'Natural Aptitude/Technician/Any', 'Vehicle'])] }),
       saff('fire-mandrill', 'Fire Mandrill', {
+        secondary: ['Chinese', 'French', 'German', 'Japanese', 'Russian', 'Spanish'],
         attrs: { wil: 25 }, traits: [tr('Compulsion/Fire Mandrill Fanaticism', -100), tr('Compulsion/Kindraa Fanaticism', -100), tr('Enemy/Rival Kindraa', -25), tr('Reputation', -25)],
-        skills: [sk('Language', 20, 'Secondary'), sk('Martial Arts', 15), sk('Protocol', 15, 'Fire Mandrill'), sk('Protocol', 25, 'Kindraa')],
+        skills: [sk('Language', 20, 'Any Secondary'), sk('Martial Arts', 15), sk('Protocol', 15, 'Fire Mandrill'), sk('Protocol', 25, 'Kindraa')],
         flex: [flex(75, 1, 'attributes', '+75 XP to any one other Attribute'),
           flex(150, 1, 'traits', 'choose one: Combat Sense, Exceptional Attribute/Any, Fast Learner, Natural Aptitude/Any or Sixth Sense', ['Combat Sense', 'Exceptional Attribute/Any', 'Fast Learner', 'Natural Aptitude/Any', 'Sixth Sense']),
           flex(10, 2, 'skills', 'choose two: Leadership, Melee Weapons, Negotiation, Perception or Tactics/Any', ['Leadership', 'Melee Weapons', 'Negotiation', 'Perception', 'Tactics/Any'])],
@@ -604,7 +609,7 @@ export const LIFE_MODULE_SEED = [
       saff('star-adder', 'Star Adder', {
         attrs: { int: 50, wil: 75, cha: -70 }, traits: [tr('Combat Sense', 50), tr('Compulsion/Clan Honor', -50), tr('Equipped', 25), tr('Reputation', 25)],
         skills: [sk('Leadership', 10), sk('Perception', 10), sk('Protocol', 10, 'Star Adder')],
-        flex: [flex(60, 1, 'traits', 'choose one: Compulsion/Adder Arrogance or Compulsion/Burrock Forever! (penalty)', ['Compulsion/Adder Arrogance', 'Compulsion/Burrock Forever!'])] }),
+        flex: [flex(-60, 1, 'traits', 'choose one: Compulsion/Adder Arrogance or Compulsion/Burrock Forever! (penalty)', ['Compulsion/Adder Arrogance', 'Compulsion/Burrock Forever!'])] }),
       saff('steel-viper', 'Steel Viper', {
         attrs: { int: 75, wil: 100, cha: -50 }, traits: [tr('Compulsion/Clan Honor', -100), tr('Compulsion/Hate Jade Falcons', -100), tr('Compulsion/Hate Snow Ravens', -50), tr('Connections', 50), tr('Equipped', 50), tr('Reputation', 50)],
         skills: [sk('Negotiation', 15), sk('Protocol', 15, 'Steel Viper'), sk('Survival', 20, 'Any')] })
@@ -663,7 +668,7 @@ export const LIFE_MODULE_SEED = [
     requiresBirthAffiliation: true,
     primary: 'English', secondary: ['Any from nearest state'],
     traits: [tr('Enemy', -100), tr('Equipped', 100), tr('Rank', 50), tr('Reputation', -50)],
-    skills: [sk('Communications', 10, 'Conventional'), sk('Interest', 10, 'Writings of Jerome Blake'), sk('Negotiation', 10)],
+    skills: [sk('Communications', 10, 'Conventional EM'), sk('Interest', 10, 'Writings of Jerome Blake'), sk('Negotiation', 10)],
     subs: [
       saff('comstar', 'ComStar', {
         attrs: { int: 25, wil: -15 }, traits: [tr('Connections', 50), tr('Enemy/Word of Blake', -100), tr('Reputation', 20)],
@@ -721,6 +726,7 @@ export const LIFE_MODULE_SEED = [
     desc: '<p>A transient childhood on the run from the law or criminal overlords.</p>'
   }),
   mod('Nobility', 1, 'childhood', 215, 10, {
+    prereq: { forbidCategories: ['clan'] },
     attrs: { str: -75, bod: -75, rfl: -50, int: 100, cha: 100 },
     traits: [tr('Equipped', 125), tr('Enemy', -200), tr('Glass Jaw', -100), tr('Reputation', 175), tr('Wealth', 150)],
     skills: [sk('Appraisal', 5), sk('Art', 10, 'Any'), sk('Interest', 10, 'Any'), sk('Language', 10, 'Affiliation'), sk('Protocol', 10, 'Affiliation')],
@@ -751,6 +757,7 @@ export const LIFE_MODULE_SEED = [
   }),
   mod('Trueborn Crèche', 1, 'childhood', 300, 10, {
     restricted: ['clan'],
+    prereq: { phenotypes: ['aerospace', 'elemental', 'mechwarrior'] },
     attrs: { str: 100, bod: 125, rfl: 125, wil: 100, cha: -75 },
     traits: [tr('Compulsion/Clan Honor', -100), tr('Phenotype', 0), tr('Slow Learner', -300), tr('Citizenship/Trueborn', 200)],
     skills: [sk('Interest', 10, 'Clan Remembrance'), sk('Martial Arts', 10), sk('Melee Weapons', 5),
@@ -803,7 +810,7 @@ export const LIFE_MODULE_SEED = [
     variants: [
       vr('laborer', 'Laborer', 140, {
         attrs: { bod: 30 },
-        skills: [sk('Career', 50, 'Any'), sk('Computers', 40), sk('Driving', 20, 'Ground Vehicle')],
+        skills: [sk('Career', 50, 'Any'), sk('Computers', 40), sk('Driving', 20, 'Ground Vehicles')],
         notes: 'Requires BOD 4+. Proceed to a matching Stage 3 civilian trade school.'
       }),
       vr('merchant', 'Merchant', 140, {
@@ -829,13 +836,14 @@ export const LIFE_MODULE_SEED = [
     attrs: { bod: 40, cha: -20 },
     traits: [tr('Animal Empathy', 30)],
     skills: [sk('Administration', 35), sk('Animal Handling', 30, 'Any'), sk('Career', 50, 'Agriculture'),
-      sk('Driving', 30, 'Ground Vehicle'), sk('Interest', 40, 'Any'), sk('Interest', 20, 'Any'), sk('Small Arms', 30)],
+      sk('Driving', 30, 'Ground Vehicles'), sk('Interest', 40, 'Any'), sk('Interest', 20, 'Any'), sk('Small Arms', 30)],
     flex: [lump(115)],
     desc: '<p>Teenage years working the land of a vaunted civilian profession.</p>'
   }),
   mod('Freeborn Sibko', 2, 'childhood', 364, 6, {
     restricted: ['clan'],
     prereq: { attributes: { bod: 3, dex: 4, rfl: 3, wil: 4 }, skills: {}, traits: {} },
+    fields: ['Clan Basic Training'],
     attrs: { bod: 50, wil: 50, cha: -30 },
     traits: [tr('Compulsion/Clan Honor', -30), tr('Rank', 100), tr('Reputation', -40)],
     // Clan Basic Training Field (+30 each; pay only 144).
@@ -844,30 +852,35 @@ export const LIFE_MODULE_SEED = [
     variantLabel: 'Branch', variantRequired: true,
     variants: [
       vr('aerospace', 'Aerospace', 586, {
+        fields: ['Clan Aerospace Warrior'],
         traits: [tr('Vehicle', 100)],
         skills: field(50, [['Gunnery', 'Aerospace'], ['Navigation', 'Space'], ['Piloting', 'Aerospace'], 'Sensor Operations', ['Tactics', 'Space']]),
         flex: [lump(200)],
         notes: 'Clan Aerospace Warrior Field. May apply flexible XP to Pilot – DropShip/JumpShip/WarShip Fields (min 20 XP each); if so, +2 years age and begin with +300 XP Rank.'
       }),
       vr('cavalry', 'Cavalry', 586, {
+        fields: ['Clan Cavalry'],
         traits: [tr('Vehicle', 100)],
-        skills: field(50, ['Artillery', ['Driving', 'Any'], ['Gunnery', 'Vehicle'], 'Sensor Operations', ['Tactics', 'Land']]),
+        skills: field(50, ['Artillery', ['Driving', 'Any'], ['Gunnery', 'Ground Vehicle'], 'Sensor Operations', ['Tactics', 'Land']]),
         flex: [lump(200)],
         notes: 'Clan Cavalry Field.'
       }),
       vr('elemental', 'Elemental', 586, {
+        fields: ['Clan Elemental'],
         traits: [tr('Vehicle', 100)],
         skills: field(50, ['Climbing', ['Gunnery', 'Battlesuit'], 'Melee Weapons', ['Piloting', 'Battlesuit'], 'Sensor Operations', 'Small Arms', ['Tactics', 'Infantry']]),
         flex: [lump(100)],
         notes: 'Clan Elemental Field.'
       }),
       vr('infantry', 'Infantry (non-Elemental)', 586, {
+        fields: ['Infantry'],
         traits: [tr('Equipped', 100)],
-        skills: field(50, [['Acrobatics', 'Free-Fall'], 'Artillery', 'Climbing', ['Communications', 'Conventional'], 'Support Weapons', ['Tactics', 'Infantry']]),
+        skills: field(50, [['Acrobatics', 'Free-Fall'], 'Artillery', 'Climbing', ['Communications', 'Conventional EM'], 'Support Weapons', ['Tactics', 'Infantry']]),
         flex: [lump(150)],
         notes: 'Infantry Field.'
       }),
       vr('mechwarrior', 'MechWarrior', 586, {
+        fields: ['Clan MechWarrior'],
         traits: [tr('Vehicle', 100)],
         skills: field(50, [['Gunnery', "'Mech"], 'Leadership', ['Navigation', 'Ground'], ['Piloting', "'Mech"], 'Sensor Operations', ['Tactics', 'Land']]),
         flex: [lump(150)],
@@ -878,6 +891,7 @@ export const LIFE_MODULE_SEED = [
     desc: '<p>Brutal training for Clan warriors born outside the iron wombs.</p>'
   }),
   mod('High School', 2, 'childhood', 400, 6, {
+    prereq: { forbidCategories: ['clan'], forbidTraits: ['Illiterate'] },
     attrs: { cha: 25, int: 25 },
     traits: [tr('Connections', 20)],
     skills: [sk('Computers', 20), sk('Interest', 40, 'Any'), sk('Interest', 35, 'Any'),
@@ -889,7 +903,7 @@ export const LIFE_MODULE_SEED = [
   mod('Mercenary Brat', 2, 'childhood', 600, 6, {
     attrs: { wil: 35, edg: 50, int: -20, cha: -20 },
     traits: [tr('Connections', 40), tr('Tech Empathy', 20)],
-    skills: [sk('Career', 50, 'Soldier'), sk('Driving', 15, 'Ground Vehicle'), sk('Interest', 30, 'Any'), sk('Interest', 20, 'Any'),
+    skills: [sk('Career', 50, 'Soldier'), sk('Driving', 15, 'Ground Vehicles'), sk('Interest', 30, 'Any'), sk('Interest', 20, 'Any'),
       sk('Language', 30, 'Any'), sk('Language', 20, 'Any'), sk('Martial Arts', 30), sk('MedTech', 10, 'General'),
       sk('Negotiation', 50), sk('Perception', 30), sk('Streetwise', 20, 'Any'), sk('Tactics', 10, 'Any'), sk('Technician', 30, 'Any')],
     flex: [lump(150)],
@@ -906,6 +920,7 @@ export const LIFE_MODULE_SEED = [
     desc: '<p>Late childhood spent in military school — discipline and a broad skill set.</p>'
   }),
   mod('Preparatory School', 2, 'childhood', 500, 6, {
+    prereq: { forbidTraits: ['Illiterate'] },
     attrs: { cha: 60 },
     traits: [tr('Connections', 40), tr('Extra Income', 20), tr('Gregarious', 20)],
     skills: [sk('Archery', 20), sk('Computers', 25), sk('Interest', 30, 'Any'), sk('Interest', 20, 'Any'), sk('Interest', 20, 'Any'),
@@ -915,10 +930,10 @@ export const LIFE_MODULE_SEED = [
     desc: '<p>Prep school — the wealthy path toward prestigious colleges.</p>'
   }),
   mod('Spacer Family', 2, 'childhood', 490, 6, {
-    prereq: { attributes: { rfl: 4, dex: 4, int: 4 }, skills: { 'Zero-G Operations': 2 }, traits: {} },
+    prereq: { attributes: { rfl: 4, dex: 4, int: 4 }, skills: { 'Zero-G Operations': 2 }, forbidTraits: ['TDS'] },
     attrs: { rfl: 40, dex: 30, bod: -20, str: -20 },
     traits: [tr('Equipped', 20), tr('G-Tolerance', 40), tr('Natural Aptitude/Zero-G Operations', 20), tr('Introvert', -25)],
-    skills: [sk('Career', 30, "Ship's Crew"), sk('Communications', 20, 'Conventional'), sk('Computers', 20), sk('Gunnery', 10, 'Spacecraft'),
+    skills: [sk('Career', 30, "Ship's Crew"), sk('Communications', 20, 'Conventional EM'), sk('Computers', 20), sk('Gunnery', 10, 'Spacecraft'),
       sk('Interest', 15, 'Any'), sk('Language', 15, 'Any'), sk('Navigation', 20, 'Space'), sk('Perception', 15),
       sk('Piloting', 15, 'Spacecraft'), sk('Sensor Operations', 15), sk('Technician', 20, 'Aeronautics'),
       sk('Technician', 20, 'Electronic'), sk('Zero-G Operations', 15)],
@@ -937,7 +952,8 @@ export const LIFE_MODULE_SEED = [
   }),
   mod('Trueborn Sibko', 2, 'childhood', 710, 6, {
     restricted: ['clan'],
-    prereq: { attributes: { bod: 3, dex: 4, rfl: 3, wil: 3 }, skills: {}, traits: {} },
+    prereq: { attributes: { bod: 3, dex: 4, rfl: 3, wil: 3 }, phenotypes: ['aerospace', 'elemental', 'mechwarrior'] },
+    fields: ['Clan Basic Training'],
     attrs: { bod: 40, dex: 60, rfl: 50, wil: 20, cha: -30 },
     traits: [tr('Compulsion/Clan Honor', -50), tr('Rank', 200)],
     // Clan Basic Training Field (+50 each; pay only 240).
@@ -946,6 +962,7 @@ export const LIFE_MODULE_SEED = [
     variantLabel: 'Branch', variantRequired: true,
     variants: [
       vr('aerospace', 'Aerospace', 890, {
+        fields: ['Clan Aerospace Warrior'],
         traits: [tr('Custom Vehicle', 200)],
         skills: [sk('Gunnery', 20, 'Spacecraft'), sk('Piloting', 20, 'Spacecraft'), sk('Navigation', 40, 'Air'),
           ...field(80, [['Gunnery', 'Aerospace'], ['Navigation', 'Space'], ['Piloting', 'Aerospace'], 'Sensor Operations', ['Tactics', 'Space']])],
@@ -953,19 +970,22 @@ export const LIFE_MODULE_SEED = [
         notes: '1,600 XP total. Requires Aerospace Phenotype. May apply flexible XP to Pilot – DropShip/JumpShip/WarShip Fields (min 20 XP each); if so, +2 years age and begin with +300 XP Rank.'
       }),
       vr('elemental', 'Elemental', 890, {
+        fields: ['Clan Elemental'],
         traits: [tr('Vehicle', 120)],
         skills: field(80, ['Climbing', ['Gunnery', 'Battlesuit'], 'Melee Weapons', ['Piloting', 'Battlesuit'], 'Sensor Operations', 'Small Arms', ['Tactics', 'Infantry']]),
         flex: [lump(150)],
         notes: '1,600 XP total. Requires Elemental Phenotype. Ghost Bear / Hell\'s Horses Elementals may instead take Advanced Training (see ATOW p.78).'
       }),
       vr('mechwarrior', 'MechWarrior', 890, {
+        fields: ['Clan MechWarrior'],
         traits: [tr('Custom Vehicle', 200), tr('Vehicle', 70)],
-        skills: [sk('Gunnery', 15, "'Mech"), sk('Piloting', 15, 'BattleMech'),
+        skills: [sk('Gunnery', 15, "'Mech"), sk('Piloting', 15, "'Mech"),
           ...field(80, [['Gunnery', "'Mech"], 'Leadership', ['Navigation', 'Ground'], ['Piloting', "'Mech"], 'Sensor Operations', ['Tactics', 'Land']])],
         flex: [lump(50)],
         notes: '1,600 XP total. Requires MechWarrior Phenotype.'
       }),
       vr('protomech', 'ProtoMech', 790, {
+        fields: ['Clan ProtoMech'],
         traits: [tr('Compulsion/Chemical Addiction', -100), tr('Implant/EI Neural Implant', 200),
           tr('Reputation', -100), tr('Toughness', 100), tr('Vehicle', 100)],
         skills: [sk('Navigation', 30, 'Ground'), sk('Tactics', 30, 'Infantry'), sk('Tactics', 30, 'Land'),
@@ -1193,11 +1213,12 @@ export const LIFE_MODULE_SEED = [
   }),
 
   real('Combat Correspondent', 700, {
+    forbidTraits: ['Combat Paralysis'],
     time: 4, forbidCategories: ['clan'], reqFields: ['Journalist'],
     reqNote: 'Any non-Clan affiliation. Must not have the Combat Paralysis Trait.',
     attrs: { wil: 50, cha: 75 },
     traits: [tr('Extra Income', 40), tr('Reputation', 30)],
-    skills: [sk('Art', 35, 'Writing'), sk('Career', 50, 'Journalist'), sk('Communications', 30, 'Conventional'), sk('Computers', 20),
+    skills: [sk('Art', 35, 'Writing'), sk('Career', 50, 'Journalist'), sk('Communications', 30, 'Conventional EM'), sk('Computers', 20),
       sk('Investigation', 35), sk('Language', 50, 'Affiliation'), sk('Language', 30, 'Any'), sk('Navigation', 25, 'Any'),
       sk('Negotiation', 40), sk('Perception', 30), sk('Survival', 35, 'Any'), sk('Technician', 35, 'Electronic')],
     flex: [lump(90)],
@@ -1209,14 +1230,14 @@ export const LIFE_MODULE_SEED = [
     reqNote: 'ComStar or Word of Blake only. Cannot have Lost Limb, Poor Hearing, Poor Vision or TDS above the lowest level.',
     attrs: { dex: 50, int: 50 },
     traits: [tr('Combat Sense', 75), tr('In For Life', -100), tr('Tech Empathy', 35)],
-    skills: [sk('Administration', 40), sk('Communications', 55, 'HPG'), sk('Communications', 35, 'Any'), sk('Computers', 35),
+    skills: [sk('Administration', 40), sk('Communications', 55, 'Hyperpulse Generator'), sk('Communications', 35, 'Any'), sk('Computers', 35),
       sk('Language', 25, 'Any'), sk('Martial Arts', 45), sk('Protocol', 35, 'Affiliation'), sk('Protocol', 20, 'Any')],
     flex: [flex(100, 1, 'traits', 'choose one: Equipped, Vehicle or Wealth', ['Equipped', 'Vehicle', 'Wealth']), lump(50)],
     variantAuto: true,
     variants: [
       vsub('comstar', 'ComStar', { subAffiliations: ['comstar'] }, {
         attrs: { wil: 25, edg: -25 }, traits: [tr('Equipped', 80), tr('Rank', 80), tr('Compulsion/Hatred of Word of Blake', -50)],
-        skills: [sk('Communications', 15, 'HPG'), sk('Leadership', 20), sk('Negotiation', 15), sk('Technician', 15, 'Any'), sk('Training', 15)],
+        skills: [sk('Communications', 15, 'Hyperpulse Generator'), sk('Leadership', 20), sk('Negotiation', 15), sk('Technician', 15, 'Any'), sk('Training', 15)],
         flex: [fieldPool(40, 4, [], '+40 XP to any four of your Field Skills')]
       }),
       vsub('word-of-blake', 'Word of Blake', { subAffiliations: ['word-of-blake'] }, {
@@ -1230,6 +1251,7 @@ export const LIFE_MODULE_SEED = [
   }),
 
   real('Covert Operations', 900, {
+    forbidTraits: ['Combat Paralysis'],
     time: 6, reqCategories: ['innerSphere', 'periphery'],
     reqNote: 'Requires prior military or intelligence training (a Stage-3 Field or a Tour of Duty with +150 XP in Connections or Leadership). Cannot have Combat Paralysis.',
     traits: [tr('Alternate ID', 85), tr('Enemy', -25), tr('In For Life', -110), tr('Sixth Sense', 50)],
@@ -1306,6 +1328,7 @@ export const LIFE_MODULE_SEED = [
   }),
 
   real('Explorer', 900, {
+    forbidTraits: ['TDS'],
     time: 6,
     reqNote: 'Inner Sphere characters need 150 XP in Connections; Clan characters must be scientist caste. May not have the TDS Trait.',
     reqCastes: [], // Clan-only constraint handled by note; open to IS/Periphery/Clan-scientist
@@ -1389,7 +1412,7 @@ export const LIFE_MODULE_SEED = [
       sk('Leadership', 25), sk('Martial Arts', 30), sk('Melee Weapons', 45), sk('Negotiation', 35), sk('Perception', 35),
       sk('Prestidigitation', 35, 'Any'), sk('Protocol', 25, 'Affiliation'), sk('Security Systems', 45, 'Any'), sk('Small Arms', 75),
       sk('Stealth', 35), sk('Streetwise', 50, 'Affiliation')],
-    flex: [flex(85, 1, 'traits', 'choose one: Dark Secret or Compulsion/Loyalty to Crime Boss', ['Dark Secret', 'Compulsion/Loyalty to Crime Boss']), lump(100)],
+    flex: [flex(-85, 1, 'traits', 'choose one: Dark Secret or Compulsion/Loyalty to Crime Boss', ['Dark Secret', 'Compulsion/Loyalty to Crime Boss']), lump(100)],
     desc: '<p>The mafia, yakuza, tong or triad — amassing wealth and power by any means.</p>'
   }),
 
@@ -1518,6 +1541,7 @@ export const LIFE_MODULE_SEED = [
   }),
 
   real('Travel', 700, {
+    forbidTraits: ['TDS'],
     time: 6, reqTraits: { Wealth: 2 },
     reqNote: 'Cannot have TDS. Requires +2 TP in Extra Income or Wealth.',
     attrs: { int: 45, edg: 45 },
@@ -1528,3 +1552,78 @@ export const LIFE_MODULE_SEED = [
     desc: '<p>Wanderlust — years and fortunes spent venturing among the stars just to see them.</p>'
   })
 ];
+
+/** The shipped entry a stored module came from, or null. */
+const seedEntry = (name, stage) => LIFE_MODULE_SEED.find(e => e.name === name && e.system.stage === Number(stage)) || null;
+
+/**
+ * A stored module's system data with fields added since the pack was seeded
+ * filled in from the shipped entry: the Fields a module trains, and the limits
+ * Stage 1-3 modules used to state only in their notes. Values the pack already
+ * holds always win, so GM edits stand.
+ */
+export function withSeedDefaults(name, system) {
+  const seed = seedEntry(name, system?.stage)?.system;
+  if (!seed) return system;
+  const out = { ...system, prerequisites: { ...system.prerequisites } };
+  if (!out.grantsFields?.length) out.grantsFields = seed.grantsFields;
+  out.prerequisites.forbidTraits ??= seed.prerequisites.forbidTraits;
+  out.prerequisites.phenotypes ??= seed.prerequisites.phenotypes;
+  if (seed.stage < 4 && !out.prerequisites.forbidCategories?.length) out.prerequisites.forbidCategories = seed.prerequisites.forbidCategories;
+  if (Array.isArray(out.variants)) out.variants = out.variants.map(v => v.grantsFields ? v
+    : { ...v, grantsFields: seed.variants?.find(x => x.key === v.key)?.grantsFields || [] });
+  return out;
+}
+
+/** Flexible pools that earlier versions seeded with the wrong sign: a mandatory
+ * penalty stored as a bonus. `sub` is the sub-affiliation holding the pool. */
+const PENALTY_CORRECTIONS = [
+  { name: 'Lyran Alliance (House Steiner)', stage: 0, choice: 'Glass Jaw', from: 100, to: -100 },
+  { name: 'Homeworld Clan', stage: 0, sub: 'star-adder', choice: 'Compulsion/Adder Arrogance', from: 60, to: -60 },
+  { name: 'Organized Crime', stage: 4, choice: 'Compulsion/Loyalty to Crime Boss', from: 85, to: -85 }
+];
+
+/**
+ * The update that corrects a seeded module still carrying a wrong shipped value,
+ * or null when it needs none (already right, or edited by the GM).
+ * @param {string} name
+ * @param {object} system  the stored module's system data (not modified)
+ * @returns {object|null}  flat update data ({ "system.…": value })
+ */
+export function lifeModuleCorrection(name, system) {
+  const fix = PENALTY_CORRECTIONS.find(c => c.name === name && c.stage === Number(system?.stage));
+  if (!fix) return null;
+  let changed = false;
+  const pools = (list) => (list || []).map(p => {
+    if (p.amount !== fix.from || !p.choices?.includes(fix.choice)) return p;
+    changed = true;
+    return { ...p, amount: fix.to };
+  });
+  const update = fix.sub
+    ? { 'system.subAffiliations': (system.subAffiliations || []).map(s => s.key === fix.sub ? { ...s, flexibleXP: pools(s.flexibleXP) } : s) }
+    : { 'system.flexibleXP': pools(system.flexibleXP) };
+  return changed ? update : null;
+}
+
+/**
+ * Correct the already-seeded entries of the Life Modules compendium. Safe to call
+ * on every load: only a value still equal to the wrong shipped one is changed.
+ * @param {CompendiumCollection} pack
+ * @returns {Promise<string[]>} names of the corrected modules
+ */
+export async function correctSeededLifeModules(pack) {
+  const updates = [], names = [];
+  for (const doc of await pack.getDocuments()) {
+    const update = doc.type === 'lifeModule' ? lifeModuleCorrection(doc.name, doc.system) : null;
+    if (update) { updates.push({ _id: doc.id, ...update }); names.push(doc.name); }
+  }
+  if (!updates.length) return names;
+  const wasLocked = pack.locked;
+  if (wasLocked) await pack.configure({ locked: false });
+  try {
+    await Item.updateDocuments(updates, { pack: pack.collection });
+  } finally {
+    if (wasLocked) await pack.configure({ locked: true });
+  }
+  return names;
+}

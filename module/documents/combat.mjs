@@ -22,10 +22,10 @@ export function initiativeActor(actor) {
   return (crew.actorId && game.actors?.get(crew.actorId)) || actor;
 }
 
-/** Does this actor (or a unit's linked warrior) have the Combat Sense trait? */
+/** Does this actor (or a unit's linked warrior) have the Combat Sense trait? One still being paid for (4 TP, 400 XP) doesn't work yet. */
 export function hasCombatSense(actor) {
   const a = initiativeActor(actor);
-  return !!a?.items?.some(i => i.type === 'trait' && i.name.toLowerCase().includes('combat sense'));
+  return !!a?.items?.some(i => i.type === 'trait' && i.name.toLowerCase().includes('combat sense') && !(i.system?.xp > 0 && i.system.xp < 400));
 }
 
 /**

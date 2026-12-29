@@ -564,6 +564,18 @@ Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
 
+// Actors tab: build a new character with the creation wizard.
+Hooks.on("renderActorDirectory", (app, element) => {
+  const root = element instanceof HTMLElement ? element : element?.[0];
+  if (!root || !game.user.can?.("ACTOR_CREATE") || root.querySelector(".mf-create-character")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mf-create-character";
+  button.innerHTML = '<i class="fas fa-hat-wizard"></i> Create Character';
+  button.addEventListener("click", (ev) => { ev.preventDefault(); new CharacterWizard().render(true); });
+  (root.querySelector(".header-actions") ?? root.querySelector(".directory-header") ?? root).append(button);
+});
+
 // Override initiative formula
 Hooks.once("init", function() {
   CONFIG.Combat.initiative = {

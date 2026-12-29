@@ -369,14 +369,6 @@
   margin: 10px 0;
 }
 
-.mech-foundry .status-checkbox {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: bold;
-  font-size: 0.9em;
-}
-
 .mech-foundry .condition-modifiers {
   display: flex;
   gap: 15px;
@@ -628,48 +620,10 @@
 }
 
 /* Edge Section */
-.mech-foundry .edge-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .edge-display {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
-
 .mech-foundry .edge-current {
   display: flex;
   align-items: baseline;
   font-size: 1.5em;
-}
-
-.mech-foundry .edge-value {
-  font-weight: bold;
-  color: var(--mf-accent);
-}
-
-.mech-foundry .edge-separator {
-  margin: 0 5px;
-  color: var(--mf-border);
-}
-
-.mech-foundry .edge-max {
-  color: var(--mf-dark);
-}
-
-.mech-foundry .edge-burned {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mech-foundry .edge-burned input {
-  width: 50px;
 }
 
 .mech-foundry .burn-edge {
@@ -687,35 +641,6 @@
 }
 
 /* XP Section */
-.mech-foundry .xp-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-}
-
-.mech-foundry .xp-display {
-  display: flex;
-  gap: 20px;
-}
-
-.mech-foundry .xp-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.mech-foundry .xp-field label {
-  font-size: 0.85em;
-  color: var(--mf-dark);
-}
-
-.mech-foundry .xp-field input {
-  width: 80px;
-  text-align: center;
-  font-size: 1.1em;
-}
-
 .mech-foundry .maxed {
   color: var(--mf-accent);
   font-weight: bold;
@@ -733,44 +658,6 @@
   font-weight: bold;
   font-size: 1.2em;
   color: var(--mf-primary);
-}
-
-.mech-foundry .xp-invested {
-  font-size: 0.9em;
-  color: #666;
-}
-
-/* Edge Section Updates */
-.mech-foundry .edge-stats {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.mech-foundry .edge-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.mech-foundry .edge-stat label {
-  font-size: 0.75em;
-  color: #666;
-  margin-bottom: 4px;
-}
-
-.mech-foundry .edge-score,
-.mech-foundry .edge-current-val {
-  font-size: 1.5em;
-  font-weight: bold;
-  color: var(--mf-accent);
-}
-
-.mech-foundry .edge-actions {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-left: auto;
 }
 
 /* ----------------------------------------- */
@@ -1014,26 +901,6 @@
   font-weight: bold;
 }
 
-.mech-foundry .encumbering-badge {
-  display: inline-block;
-  background: var(--mf-warning);
-  color: white;
-  padding: 1px 5px;
-  border-radius: var(--mf-border-radius);
-  font-size: 0.75em;
-  font-weight: bold;
-  margin-left: 5px;
-}
-
-.mech-foundry .equipment-section,
-.mech-foundry .vehicles-section {
-  background: var(--mf-bg-light);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  padding: 10px;
-  margin-bottom: 15px;
-}
-
 /* ----------------------------------------- */
 /* Total Armor Display                        */
 /* ----------------------------------------- */
@@ -1167,20 +1034,6 @@
   white-space: nowrap;
 }
 
-.mech-foundry .weapon-ammo .ammo-controls {
-  display: flex;
-  gap: 4px;
-}
-
-.mech-foundry .weapon-ammo .ammo-controls a {
-  font-size: 0.9em;
-  color: var(--mf-primary);
-}
-
-.mech-foundry .weapon-ammo .ammo-controls a:hover {
-  color: var(--mf-accent);
-}
-
 .mech-foundry .weapon-ammo .no-ammo-warning {
   color: var(--mf-danger);
   font-weight: bold;
@@ -1231,42 +1084,6 @@
   border: 1px solid var(--mf-border);
   border-radius: var(--mf-border-radius);
   margin-bottom: 10px;
-}
-
-.mech-foundry .compatibility-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid var(--mf-border);
-  border-radius: var(--mf-border-radius);
-  min-height: 40px;
-}
-
-.mech-foundry .compatibility-tags .tag-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.mech-foundry .compatibility-tags .tag-item input {
-  width: 120px;
-  padding: 4px 8px;
-  font-size: 0.85em;
-}
-
-.mech-foundry .compatibility-tags .remove-tag,
-.mech-foundry .compatibility-tags .remove-ammo-tag {
-  color: var(--mf-danger);
-  cursor: pointer;
-}
-
-.mech-foundry .compatibility-tags .add-tag,
-.mech-foundry .compatibility-tags .add-ammo-tag {
-  color: var(--mf-success);
-  cursor: pointer;
-  font-size: 0.85em;
 }
 
 .mech-foundry .special-effects-list {
@@ -2042,25 +1859,6 @@
 /* Active Effects / Conditions Tab            */
 /* ----------------------------------------- */
 
-.mech-foundry .conditions-section {
-  padding: 10px;
-}
-
-.mech-foundry .conditions-section .section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 15px;
-}
-
-.mech-foundry .conditions-section .section-title {
-  margin: 0;
-}
-
-.mech-foundry .active-effects-list {
-  margin-bottom: 20px;
-}
-
 .mech-foundry .effects-table {
   width: 100%;
   border-collapse: collapse;
@@ -2110,16 +1908,6 @@
   border-radius: 10px;
   font-size: 0.8em;
   font-weight: bold;
-}
-
-.mech-foundry .damage-tag {
-  background: var(--mf-danger);
-  color: white;
-}
-
-.mech-foundry .persistent-tag {
-  background: var(--mf-secondary);
-  color: white;
 }
 
 .mech-foundry .effect-row .effect-controls,
@@ -2202,20 +1990,6 @@
 /* ----------------------------------------- */
 /* Active Effect Item Sheet                   */
 /* ----------------------------------------- */
-
-.mech-foundry.activeeffect-sheet .active-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-}
-
-.mech-foundry.activeeffect-sheet .active-toggle label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
 
 .mech-foundry.activeeffect-sheet .continuous-damage-section,
 .mech-foundry.activeeffect-sheet .persistent-effect-section {
@@ -3263,22 +3037,6 @@
    Cover Section Styles
    ======================================== */
 
-.mech-foundry .cover-section {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 6px 8px;
-  background: rgba(0, 0, 0, 0.05);
-  border-radius: var(--mf-border-radius);
-}
-
-.mech-foundry .cover-section label {
-  font-weight: 600;
-  font-size: 0.9em;
-  min-width: 45px;
-}
-
 .mech-foundry .cover-select {
   flex: 1;
   padding: 4px 8px;
@@ -3633,16 +3391,6 @@
 }
 
 /* Legacy Status Panel Styles (for backwards compatibility) */
-.mech-foundry .status-panel {
-  margin-bottom: 8px;
-}
-
-.mech-foundry .status-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .mech-foundry .status-field {
   display: flex;
   align-items: center;
@@ -3657,11 +3405,6 @@
 
 .mech-foundry .status-field .cover-select {
   flex: 1;
-}
-
-.mech-foundry .status-toggles {
-  display: flex;
-  gap: 10px;
 }
 
 .mech-foundry .status-toggle {
@@ -3704,18 +3447,6 @@
   background: rgba(87, 131, 123, 0.15);
   color: var(--mf-secondary);
   border: 1px solid rgba(87, 131, 123, 0.3);
-}
-
-/* Bleeding damage chat message */
-.mech-foundry.bleeding-damage {
-  padding: 6px 10px;
-  color: var(--mf-danger);
-  font-size: 0.95em;
-}
-
-.mech-foundry.bleeding-damage i {
-  color: var(--mf-danger);
-  margin-right: 4px;
 }
 
 /* BOD bleeding check chat card */
@@ -4405,8 +4136,7 @@
 .mech-foundry .item-sheet-content button:hover { border-color: var(--mf-amber); color: var(--mf-amber-2); }
 
 /* ---- Attribute cells (readout look) ----------------------- */
-.mech-foundry .attribute-compact,
-.mech-foundry .attribute-box {
+.mech-foundry .attribute-compact {
   background: var(--mf-panel);
   border: 1px solid var(--mf-line);
   border-radius: 2px;
@@ -4472,7 +4202,6 @@
 .mech-foundry .effect-row,
 .mech-foundry .effect-row:hover,
 .mech-foundry.activeeffect-sheet .modifier-row,
-.mech-foundry .compatibility-tags,
 .mech-foundry .special-effects-list {
   background: var(--mf-panel-2);
   border-color: var(--mf-line);
@@ -4510,7 +4239,6 @@
 
 /* Numeric readouts: amber so scores/targets stand out. */
 .mech-foundry .score-display,
-.mech-foundry .skill-target-number,
 .mech-foundry .attribute-score input { color: var(--mf-amber); font-weight: 700; }
 
 /* Link modifiers keep the mono readout but with a touch more life. */
@@ -4532,13 +4260,6 @@
 .mech-foundry .cover-select { color: var(--mf-ink); }
 
 /* "Add Effect" and similar action links were too faint. */
-.mech-foundry .add-effect,
-.mech-foundry .effect-create,
-.mech-foundry .add-effect-btn { color: var(--mf-amber); }
-.mech-foundry .add-effect:hover,
-.mech-foundry .effect-create:hover,
-.mech-foundry .add-effect-btn:hover { color: var(--mf-amber-2); }
-
 /* 4. Row-control vertical alignment: edit/delete/roll icons were
       sitting high relative to the row text (both in flex list rows
       and in inventory table rows). */
@@ -4693,6 +4414,7 @@
 /* ---- Stepper ---------------------------------------------- */
 .mech-foundry .wizard-steps {
   display: flex;
+  flex-wrap: wrap; /* ten steps don't fit one row at the default width */
   gap: 4px;
   padding: 10px 12px;
   background: linear-gradient(180deg, #10151a 0%, #202a33 60%, #171d23 100%);
@@ -4712,6 +4434,12 @@
   letter-spacing: 0.04em;
   font-size: 0.82em;
 }
+/* A step is a button (jump to it): undo the button look. */
+.mech-foundry .wizard-steps button.wizard-step {
+  height: auto; min-height: 0; margin: 0;
+  background: none; box-shadow: none; line-height: inherit; cursor: pointer;
+}
+.mech-foundry .wizard-steps button.wizard-step:disabled { opacity: 1; cursor: default; }
 .mech-foundry .wizard-step .step-index {
   display: inline-flex;
   align-items: center;
@@ -4929,11 +4657,6 @@
 .mech-foundry .creation-summary .cs-launch:hover { color: var(--mf-amber-2); }
 .mech-foundry .creation-summary .cs-meta { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0; color: var(--mf-ink-dim); font-size: 0.82em; }
 .mech-foundry .creation-summary .cs-meta strong { color: var(--mf-ink); }
-.mech-foundry .creation-summary .cs-modules { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.mech-foundry .creation-summary .cs-modules li {
-  font-size: 0.8em; color: var(--mf-ink); background: var(--mf-panel-2);
-  border: 1px solid var(--mf-line); border-radius: 2px; padding: 1px 6px;
-}
 .mech-foundry .creation-summary .cs-stage { color: var(--mf-amber); font-family: var(--mf-font-mono); }
 
 /* Builder summary — selected life-path cards, grouped by stage */
@@ -5020,6 +4743,7 @@
 /* ---- Wizard: card notes + restriction reason + variants --- */
 .mech-foundry .card-meta .card-note { color: var(--mf-ink-dim); font-size: 0.72em; cursor: help; }
 .mech-foundry .choice-card .choice-restricted { color: var(--mf-danger); font-size: 0.74em; }
+.mech-foundry .wizard-panel p.choice-restricted { margin: 4px 0; color: var(--mf-danger); font-size: 0.85em; }
 .mech-foundry .variant-picker {
   border: 1px solid var(--mf-line); border-left: 3px solid var(--mf-amber);
   border-radius: 3px; background: var(--mf-panel); padding: 8px 10px; margin: 8px 0;
@@ -6302,11 +6026,7 @@
 .mech-foundry.tw-attack-card { border: 1px solid var(--mf-steel); border-radius: 4px; background: var(--mf-panel); color: var(--mf-ink); padding: 8px; font-family: var(--mf-font-body); }
 .mech-foundry.tw-attack-card .tw-atk-head { display: flex; align-items: center; gap: 6px; font-family: var(--mf-font-head); text-transform: uppercase; letter-spacing: 0.04em; color: var(--mf-amber-2); border-bottom: 1px solid var(--mf-line); padding-bottom: 4px; margin-bottom: 6px; }
 .mech-foundry.tw-attack-card .tw-atk-head i { color: var(--mf-amber); }
-.mech-foundry.tw-attack-card .tw-atk-loc { margin-left: auto; font-size: 0.72rem; color: var(--mf-ink-dim); }
 .mech-foundry.tw-attack-card .tw-atk-target { font-size: 0.82rem; color: var(--mf-ink-dim); margin-bottom: 4px; }
-.mech-foundry.tw-attack-card .tw-atk-tn { display: flex; justify-content: space-between; align-items: baseline; }
-.mech-foundry.tw-attack-card .tw-atk-tn .tw-atk-label { font-size: 0.72rem; text-transform: uppercase; color: var(--mf-ink-dim); }
-.mech-foundry.tw-attack-card .tw-atk-tnval { font-family: var(--mf-font-mono); font-size: 1.1rem; color: var(--mf-amber-2); }
 .mech-foundry.tw-attack-card .tw-atk-mods { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .mech-foundry.tw-attack-card .tw-mod { font-family: var(--mf-font-mono); font-size: 0.68rem; color: var(--mf-ink-dim); border: 1px solid var(--mf-line); border-radius: 8px; padding: 0 6px; }
 .mech-foundry.tw-attack-card .tw-atk-roll { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--mf-line); }
@@ -6418,10 +6138,6 @@
 .mech-foundry .consc-state { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.72rem; }
 .mech-foundry .consc-state .chk { margin-left: auto; }
 .mech-foundry .tw-psr-line { color: var(--mf-amber); }
-.mech-foundry .tw-psr-roll { margin: 4px 0; }
-.mech-foundry .tw-psr-reason { font-weight: 600; font-size: 0.8rem; margin-top: 4px; }
-.mech-foundry .tw-psr-reason .tw-psr-tn { font-weight: 400; opacity: 0.8; }
-.mech-foundry .tw-psr-fall { margin-top: 6px; border-top: 1px dashed rgba(128,128,128,.4); padding-top: 4px; }
 .mech-foundry .tw-phase-psr { font-size: 0.78rem; margin-top: 4px; color: var(--mf-amber); }
 
 /* Physical attack button (sits beside Add in the Weapons header) */
@@ -6477,7 +6193,7 @@
 .mech-foundry .mf-actions { flex-wrap: wrap; }
 
 /* ---- MegaMek import ---- */
-.mf-import-megamek { flex: 0 0 100%; margin-top: 4px; }
+.mf-import-megamek, .mf-create-character { flex: 0 0 100%; margin-top: 4px; }
 .mech-foundry.mf-import-report .mf-import-unit { margin: 4px 0; font-size: 0.8rem; }
 .mech-foundry.mf-import-report .mf-import-unit ul { margin: 2px 0 0 1em; padding: 0; font-size: 0.74rem; }
 .mech-foundry.mf-import-report .mf-import-unit.failed { color: var(--mf-danger, #c33); }
@@ -6538,7 +6254,6 @@
 .mech-foundry.tw-v .tw-v-wd .tw-atk-roll, .mech-foundry.tw-v .tw-v-wd .tw-hit-loc, .mech-foundry.tw-v .tw-v-wd .tw-cluster { margin-top: 4px; padding-top: 4px; }
 .mech-foundry.tw-v .tw-v-wd .tw-die { width: 20px; height: 20px; font-size: 0.78rem; }
 .mech-foundry.tw-v .tw-v-foot { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--mf-line); font-size: 0.7rem; color: var(--mf-ink-dim); font-family: var(--mf-font-mono); line-height: 1.5; }
-.mech-foundry.tw-v .tw-v-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .mech-foundry.tw-v .tw-v-effects { margin-top: 6px; }
 .mech-foundry.tw-v .tw-v-more { margin-top: 8px; }
 .mech-foundry.tw-v .tw-v-wd .tw-hl-event { font-size: 0.74rem; }
