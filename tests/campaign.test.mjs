@@ -142,8 +142,9 @@ async function campaign(n) {
     for (const a of unarmed(ship)) { const needs = ammoNeeds(a), stock = ammoStock(ship).filter(x => x.tons > 0), lines = needs.map(x => ({ x, from: stockFor(x.name, stock) })).filter(y => y.from).map(({ x, from }) => ({ weaponId: x.weaponId, field: x.field, shots: x.missing, group: from.group, id: from.id })); if (lines.length) await S.rearm(ship, [{ uuid: a.uuid, lines }]); }
     const stuck = !open().some(a => { const r = W.recordOf(a), jobs = W.jobsOf(a); return jobs.some(j => W.teamsAt(ship).some(t => ['repair', 'replace'].some(h => j.ways[h] && !W.hopeless(W.jobNumber(j, h, t, { place: 'basic', quality: r.quality, extra: 3 })) && !W.jobBlock(j, h, t, r, W.placeState(ship).cycle, jobs)))); });
     if (stuck && !sick().length && W.teamsAt(ship).every(t => t.left > 0)) break;
-    const before = new Map(W.teamsAt(ship).map(t => [t.id, t.left])); await S.nextCycle(day % 2 ? depot : ship); await check('next day'); // from either base
-    say(W.teamsAt(ship).every(t => t.left === Math.min(480, (before.get(t.id) ?? 0) + 480)), 'every base has a new day');
+    const booked = W.placeState(ship).used; // (also of a team that is short of people today)
+    await S.nextCycle(day % 2 ? depot : ship); await check('next day'); // from either base
+    say(W.teamsAt(ship).every(t => t.left === 480 - Math.max(0, (booked.get(t.id) ?? 0) - 480)), 'every base has a new day');
     say(W.placeState(depot).cycle === W.placeState(ship).cycle, 'one calendar for the company');
     last = open().map(a => `${a.id}: ${W.jobsOf(a).map(j => j.key)}`);
   }
