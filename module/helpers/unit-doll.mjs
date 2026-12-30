@@ -1,8 +1,11 @@
 /**
- * Paper dolls: a unit's condition by location, as an SVG. How worn a place is
- * shows in its colour; the numbers only go to whoever may see them.
+ * Paper dolls: a unit's condition by location, as an SVG. Around the inside edge
+ * of each location runs a band, its armor, which gets thinner and changes colour
+ * as it is shot away; what the band encloses is the structure. Each location is
+ * clipped to its own outline, so nothing runs into its neighbours. The numbers
+ * only go to whoever may see them; for others the band has three widths.
  *
- * Levels: sound (all its armor), worn, thin (under a third), breached (no armor
+ * Levels (in words): sound (all its armor), worn, thin (under a third), breached (no armor
  * left, or structure damaged) and gone. A 'Mech is drawn from the front, its
  * right on the left; everything else from above.
  */
@@ -22,14 +25,27 @@ export function levelOf(armor, structure = null, gone = false) {
   return a <= 0 ? 'breached' : a / am < 1 / 3 ? 'thin' : a < am ? 'worn' : 'sound';
 }
 
+/** Armor alone: { level: 'full' | 'worn' | 'thin' | 'none', share } or null where there never was any. */
+export function armorOf(armor) {
+  const v = num(armor?.value), max = num(armor?.max);
+  if (max <= 0) return null;
+  const share = Math.max(0, Math.min(1, v / max));
+  return { share, level: share <= 0 ? 'none' : share < 1 / 3 ? 'thin' : share < 1 ? 'worn' : 'full' };
+}
+/** Structure alone: 'sound' | 'damaged' | 'critical' (half or less) | 'gone'. */
+export function structureOf(structure, gone = false) {
+  const v = num(structure?.value), max = num(structure?.max);
+  return gone || (max > 0 && v <= 0) ? 'gone' : max > 0 && v < max ? (v * 2 <= max ? 'critical' : 'damaged') : 'sound';
+}
+
 /* ------------------------------------------------------------------ */
 /*  Shapes                                                              */
 /* ------------------------------------------------------------------ */
 
 const flip = (points, w = 200) => points.split(' ').map(p => { const [x, y] = p.split(','); return `${w - x},${y}`; }).join(' ');
 const MECH = {
-  head: '88,8 112,8 119,23 111,37 89,37 81,23', ct: '85,41 115,41 121,62 114,111 86,111 79,62', rt: '47,34 81,41 75,62 82,106 57,98 43,64',
-  ra: '19,42 40,36 38,66 45,94 40,148 17,148 14,94 10,66', rl: '59,103 96,115 92,155 88,193 95,220 49,220 56,193 49,155'
+  head: '86,5 114,5 121,20 113,36 87,36 79,20', ct: '83,40 117,40 123,62 116,111 84,111 77,62', rt: '43,33 79,40 73,62 80,107 54,99 39,64',
+  ra: '12,41 38,35 35,66 42,94 38,150 10,150 7,94 3,66', rl: '56,104 97,116 95,155 92,193 97,223 43,223 50,193 43,155'
 };
 Object.assign(MECH, { lt: flip(MECH.rt), la: flip(MECH.ra), ll: flip(MECH.rl) });
 const PROTO = {
@@ -64,7 +80,7 @@ export function unitDoll(actor) {
   const s = actor?.system ?? {};
   const make = (kind, shape, keys, st = () => null, gone = () => false) => keys.map(key => {
     const armor = key === 'core' ? null : s.armor?.[key] ?? null, structure = st(key);
-    return { key, label: LABELS[kind][key], points: shape[key], armor, structure, level: levelOf(armor, structure, gone(key)) };
+    return { key, label: LABELS[kind][key], points: shape[key], armor, structure, level: levelOf(armor, structure, gone(key)), band: armorOf(armor), inside: structureOf(structure, gone(key)) };
   });
   switch (actor?.type) {
     case 'mech': {
@@ -72,7 +88,7 @@ export function unitDoll(actor) {
       const rear = ['ct', 'lt', 'rt'].map(k => {
         const armor = s.armor?.[`${k}Rear`] ?? null, front = parts.find(p => p.key === k);
         // Seen from behind its left is on the left.
-        return { key: `${k}Rear`, label: LABELS.mech[`${k}Rear`], points: flip(MECH[k]), armor, structure: null, level: front.level === 'gone' ? 'gone' : levelOf(armor) };
+        return { key: `${k}Rear`, label: LABELS.mech[`${k}Rear`], points: flip(MECH[k]), armor, structure: s.structure?.[k] ?? null, level: front.level === 'gone' ? 'gone' : levelOf(armor), band: armorOf(armor), inside: front.inside };
       });
       return { kind: 'mech', parts, rear, troopers: null };
     }
@@ -86,7 +102,9 @@ export function unitDoll(actor) {
       return { kind: 'aero', parts: make('aero', FIGHTER, ['core', 'nose', 'leftWing', 'rightWing', 'aft'], (k) => k === 'core' ? s.structuralIntegrity : null), rear: null, troopers: null };
     case 'naval_ship':
       return { kind: 'ship', parts: make('ship', SHIP, ['core', 'nose', 'left', 'right', 'aftLeft', 'aftRight', 'aft'].filter(k => k === 'core' || num(s.armor?.[k]?.max) > 0), (k) => k === 'core' ? s.structuralIntegrity : null), rear: null, troopers: null };
-    case 'battle_armor': return { kind: 'troops', parts: [], rear: null, troopers: baTroopers(actor).map(t => !t.alive ? 'gone' : num(t.damage) > 0 ? 'worn' : 'sound') };
+    case 'battle_armor': return { kind: 'troops', parts: [], rear: null, troopers: baTroopers(actor).map(t => !t.alive ? 'gone' : num(t.damage) > 0 ? 'worn' : 'sound'),
+      // (the last point of damage a trooper can take is the trooper)
+      suits: baTroopers(actor).map(t => t.alive ? armorOf({ value: t.armor, max: t.capacity - 1 }) : null) };
     case 'infantry': {
       const max = Math.min(40, num(s.troopers?.max)), left = Math.min(max, num(s.troopers?.value));
       return { kind: 'troops', parts: [], rear: null, troopers: Array.from({ length: max }, (_, i) => i < left ? 'sound' : 'gone') };
@@ -105,22 +123,37 @@ export function worstOf(doll, n = 3) {
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/** Width of a full band, in the drawing's units; narrow places get less. */
+const BAND = { default: 7.5, head: 6.5, mainGun: 3.5, rotor: 2.2, turret: 7 };
+/** How wide a band is drawn: by the exact share for those who may know it, else by its level. */
+const widthOf = (band, full, exact) => !band || band.level === 'none' ? 0 : full * (exact ? 0.3 + 0.7 * band.share : { full: 1, worn: 0.65, thin: 0.35 }[band.level]);
+
+let ids = 0; // clip paths need names of their own on the page
+
 /**
  * The doll as SVG markup. `numbers`: name armor and structure points in the
- * tooltips; without them only how worn each place is.
+ * tooltips and draw the bands to scale; without them only how worn each place
+ * is. `rear`: a 'Mech's three rear torsos, close up.
  */
 export function dollSVG(doll, { numbers = false, rear = false } = {}) {
   if (!doll) return '';
   if (doll.troopers) {
-    const n = doll.troopers.length, cols = n > 12 ? 7 : n > 6 ? 4 : Math.max(2, Math.ceil(n / 2)), gap = 200 / cols, r = Math.min(26, gap * 0.36);
-    const dots = doll.troopers.map((l, i) => `<circle class="mf-d-${l}" cx="${gap * (i % cols + 0.5)}" cy="${40 + Math.floor(i / cols) * gap}" r="${r}"></circle>`).join('');
+    const n = doll.troopers.length, cols = n > 12 ? 7 : n > 6 ? 4 : Math.max(2, Math.ceil(n / 2)), gap = 200 / cols, r = Math.min(26, gap * 0.4);
+    const dots = doll.troopers.map((l, i) => {
+      const x = gap * (i % cols + 0.5), y = 40 + Math.floor(i / cols) * gap, band = doll.suits?.[i], full = r * 0.36, w = widthOf(band, full, numbers);
+      return `<circle class="mf-s-${l === 'gone' ? 'gone' : 'sound'}" cx="${x}" cy="${y}" r="${r}"></circle>${band ? `<circle class="mf-d-track" cx="${x}" cy="${y}" r="${r - full / 2}" stroke-width="${full}"></circle>` : ''}${w ? `<circle class="mf-a-${band.level}" cx="${x}" cy="${y}" r="${r - w / 2}" stroke-width="${w}"></circle>` : ''}`;
+    }).join('');
     return `<svg class="mf-doll" viewBox="0 0 200 ${Math.max(80, 40 + Math.ceil(n / cols) * gap)}" role="img" aria-label="${doll.troopers.filter(l => l !== 'gone').length} of ${n} troopers left">${dots}</svg>`;
   }
   const draw = (p) => {
-    const tip = numbers ? [p.armor ? `armor ${num(p.armor.value)}/${num(p.armor.max)}` : '', p.structure ? `structure ${num(p.structure.value)}/${num(p.structure.max)}` : ''].filter(Boolean).join(', ') : LEVEL_LABEL[p.level];
-    const xy = p.points.split(' '), cross = p.level === 'gone' ? `<path class="mf-d-cross" d="M${xy[0].replace(',', ' ')}L${xy[xy.length >> 1].replace(',', ' ')}"></path>` : '';
-    return `<g><polygon class="mf-d-${p.level}" points="${p.points}"></polygon>${cross}<title>${esc(p.label)}: ${esc(tip)}</title></g>`;
+    const words = { armor: { full: 'armor intact', worn: 'armor worn', thin: 'armor thin', none: 'no armor left' }[p.band?.level], inside: { sound: 'structure intact', damaged: 'structure damaged', critical: 'structure critical', gone: 'destroyed' }[p.inside] };
+    const tip = p.inside === 'gone' ? 'destroyed' : numbers ? [p.armor ? `armor ${num(p.armor.value)}/${num(p.armor.max)}` : '', p.structure ? `structure ${num(p.structure.value)}/${num(p.structure.max)}` : ''].filter(Boolean).join(', ') : [words.armor, words.inside].filter(Boolean).join(', ');
+    const title = `<title>${esc(p.label)}: ${esc(tip)}</title>`, xy = p.points.split(' '), id = `mf-clip-${++ids}`;
+    if (p.inside === 'gone') return `<g><polygon class="mf-s-gone" points="${p.points}"></polygon><path class="mf-d-cross" d="M${xy[0].replace(',', ' ')}L${xy[xy.length >> 1].replace(',', ' ')}"></path>${title}</g>`;
+    // Strokes run along the outline and are cut off at it, so half their width shows: inside.
+    const full = BAND[p.key] ?? BAND.default, w = widthOf(p.band, full, numbers), line = (cls, width) => `<polygon class="${cls}" points="${p.points}" stroke-width="${(width * 2).toFixed(1)}"></polygon>`;
+    return `<g><clipPath id="${id}"><polygon points="${p.points}"></polygon></clipPath><g clip-path="url(#${id})"><polygon class="mf-s-${p.inside}" points="${p.points}"></polygon>${p.band ? line('mf-d-track', full + 1.6) : ''}${w ? line(`mf-a-${p.band.level}`, w) : ''}</g>${title}</g>`;
   };
-  const list = rear ? doll.rear ?? [] : doll.parts, ghost = rear ? doll.parts.filter(p => !['ct', 'lt', 'rt'].includes(p.key)).map(p => `<polygon class="mf-d-ghost" points="${flip(p.points)}"></polygon>`).join('') : '';
-  return `<svg class="mf-doll" viewBox="0 0 200 228" role="img" aria-label="${esc(worstOf(doll, 9).join(', ') || 'Undamaged')}">${ghost}${list.map(draw).join('')}</svg>`;
+  const list = rear ? doll.rear ?? [] : doll.parts;
+  return `<svg class="mf-doll" viewBox="${rear ? '40 30 120 84' : '0 0 200 228'}" role="img" aria-label="${esc(worstOf(doll, 9).join(', ') || 'Undamaged')}">${list.map(draw).join('')}</svg>`;
 }

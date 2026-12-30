@@ -66,7 +66,7 @@ export function weaponRows(actor, chosen = new Set()) {
     const why = isArtillery(w) ? 'Use Artillery… on the sheet' : weaponBlock(actor, w), hit = toHit[w.id];
     const r = [w.rangeS ?? w.short, w.rangeM ?? w.medium, w.rangeL ?? w.long].map(num);
     return { id: w.id, name: w.name || 'Weapon', place: w.location || w.arc || '', range: r.some(Boolean) ? r.join('/') : '', heat: num(w.heat), rounds: usesAmmo(w) ? num(w.ammo) : null,
-      hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: why || hit?.title || 'Target a unit (T) to see what it needs to hit', off: !!why, on: !why && chosen.has(w.id) };
+      hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: `${num(w.heat) ? `Heat ${num(w.heat)}. ` : ''}${why || hit?.title || 'Target a unit (T) to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(w.id) };
   });
 }
 
@@ -165,7 +165,8 @@ class CombatHud {
     let foe = null;
     if (target?.actor && target !== token) {
       const m = measureMeters([token.center, target.center])?.meters;
-      foe = { ...readout(target), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
+      const seen = readout(target);
+      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
     }
     return {
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })), several: units.length > 1,

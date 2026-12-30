@@ -40,7 +40,9 @@ Priority things to test in a real v14 world:
 - [ ] **Command bar and token cards** (0.10.50, `apps/combat-hud.mjs`, `helpers/unit-doll.mjs`): comes with an encounter, in
       place of the hotbar, between the players' list and the sidebar; follows the selected unit unless pinned; Fire opens
       the Fire window with the picked weapons; cards over selected tokens (and enemies pointed at) follow the map;
-      players see no numbers of others' units. Checked in Chromium with imported units, not in Foundry itself: its place
+      players see no numbers of others' units.
+      Since 0.10.51 the dolls show armor (a band inside each outline, thinner and recoloured as it goes) apart from
+      structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well. Checked in Chromium with imported units, not in Foundry itself: its place
       among Foundry's own panels needs a live look. Possible later: thrust for aerospace units.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
       jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;

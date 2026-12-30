@@ -13,7 +13,7 @@
 </header>
 {{#unless folded}}
 <div class="mf-hud-row">
-  <div class="mf-hud-doll">{{{unit.front}}}{{#if unit.rear}}<div class="mf-hud-rear">{{{unit.rear}}}<small>rear</small></div>{{/if}}</div>
+  <div class="mf-hud-doll" title="Around each location: its armor. Inside: its structure">{{{unit.front}}}{{#if unit.rear}}<div class="mf-hud-rear">{{{unit.rear}}}<small>rear</small></div>{{/if}}</div>
   <div class="mf-hud-gauges">
     {{#if move}}{{> "systems/mech-foundry/templates/hud/move-gauge.hbs" m=move}}{{/if}}
     {{#if heat}}{{> "systems/mech-foundry/templates/hud/heat-gauge.hbs" h=heat}}{{/if}}

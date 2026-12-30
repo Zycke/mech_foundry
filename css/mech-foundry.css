@@ -6704,13 +6704,17 @@
 
 /* ---- The command bar and token cards (apps/combat-hud.mjs) ---- */
 .mf-doll { display: block; width: 100%; height: 100%; }
-.mf-doll polygon, .mf-doll circle { stroke-width: 3.2; stroke-linejoin: round; fill-opacity: 0.32; }
-.mf-doll .mf-d-sound { stroke: #59e0d0; fill: #59e0d0; fill-opacity: 0.13; }
-.mf-doll .mf-d-worn { stroke: #f4d35e; fill: #f4d35e; }
-.mf-doll .mf-d-thin { stroke: #ff9f1c; fill: #ff9f1c; fill-opacity: 0.42; }
-.mf-doll .mf-d-breached { stroke: #ff4b3e; fill: #ff4b3e; fill-opacity: 0.6; }
-.mf-doll .mf-d-gone { stroke: #6a7077; fill: #20252b; fill-opacity: 0.6; stroke-dasharray: 5 4; }
-.mf-doll .mf-d-ghost { stroke: #59e0d0; stroke-opacity: 0.25; stroke-width: 2; fill: none; }
+/* Armor: the band around a location, over a dark track that shows what is lost. Structure: what it encloses. */
+.mf-doll polygon, .mf-doll circle, .mf-doll path { stroke-linejoin: miter; vector-effect: none; }
+.mf-doll .mf-d-track, .mf-doll .mf-a-full, .mf-doll .mf-a-worn, .mf-doll .mf-a-thin { fill: none; }
+.mf-doll .mf-d-track { stroke: #05090c; }
+.mf-doll .mf-a-full { stroke: #3fd6c4; }
+.mf-doll .mf-a-worn { stroke: #f4d35e; }
+.mf-doll .mf-a-thin { stroke: #ff8a1c; }
+.mf-doll .mf-s-sound { fill: #5d7480; }
+.mf-doll .mf-s-damaged { fill: #d9822b; }
+.mf-doll .mf-s-critical { fill: #e5352b; }
+.mf-doll .mf-s-gone { fill: #161b20; stroke: #6a7077; stroke-width: 2; stroke-dasharray: 5 4; }
 .mf-doll .mf-d-cross { stroke: #9aa1a8; stroke-width: 3; fill: none; }
 body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud, .mf-token-card { font-family: "Roboto Condensed", Signika, Roboto, sans-serif; color: #e4eeed; line-height: 1.25; }
@@ -6735,8 +6739,8 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud-row > :last-child { border-right: none; }
 .mf-hud-doll, .mf-hud-foe { display: flex; align-items: center; gap: 6px; }
 .mf-hud-doll > .mf-doll, .mf-hud-foe > .mf-doll { width: 116px; height: 134px; }
-.mf-hud-rear { width: 56px; text-align: center; }
-.mf-hud-rear .mf-doll { height: 64px; }
+.mf-hud-rear { width: 74px; text-align: center; }
+.mf-hud-rear .mf-doll { height: 52px; }
 .mf-hud-rear small, .mf-hud-foe-text small { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
 .mf-hud-gauges { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
 .mf-gauge-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; }
@@ -6774,27 +6778,31 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud-foe-text strong { font-size: 14px; color: #ff9a8c; overflow-wrap: anywhere; }
 .mf-hud p { margin: 0; }
 .mf-gauge-head { white-space: nowrap; }
-/* Less room: smaller dolls and no target's back (what is wrong there is in words). */
-.mf-hud.tight .mf-hud-row { grid-template-columns: auto 178px minmax(0, 1fr) auto auto; }
+/* Less room: smaller dolls. */
+.mf-hud.tight .mf-hud-row { grid-template-columns: auto 156px minmax(0, 1fr) auto auto; }
 .mf-hud.tight .mf-hud-row > * { padding-inline: 8px; }
-.mf-hud.tight .mf-hud-doll > .mf-doll, .mf-hud.tight .mf-hud-foe > .mf-doll { width: 88px; }
-.mf-hud.tight .mf-hud-doll .mf-hud-rear { width: 42px; }
-.mf-hud.tight .mf-hud-foe .mf-hud-rear { display: none; }
+.mf-hud.tight .mf-hud-doll > .mf-doll, .mf-hud.tight .mf-hud-foe > .mf-doll { width: 98px; }
+.mf-hud.tight .mf-hud-doll, .mf-hud.tight .mf-hud-foe { gap: 4px; }
+.mf-hud.tight .mf-hud-rear { width: 58px; }
+.mf-hud.tight .mf-hud-rear .mf-doll { height: 41px; }
+.mf-hud.tight .mf-hud-foe-text { width: 108px; }
 .mf-hud.tight .mf-hud-foe { min-width: 0; }
 .mf-hud.tight .mf-hud-weapons { grid-template-columns: 1fr; padding-inline: 4px; }
-.mf-hud.tight .mf-hud-weapons label { grid-template-columns: 18px minmax(0, 1fr) 24px 50px 24px 26px 34px; gap: 4px; }
+.mf-hud.tight:not(.narrow) .mf-hud-weapons label { grid-template-columns: 18px minmax(0, 1fr) 20px 47px 24px 30px; gap: 4px; padding: 0 3px; }
+.mf-hud.tight:not(.narrow) .mf-hud-weapons .h, .mf-hud.tight:not(.narrow) .mf-gauge-head .long { display: none; } /* the heat gauge adds it up; the tooltip has it */
+.mf-hud.tight:not(.narrow) .mf-hud-weapons .n { font-size: 12.5px; letter-spacing: -0.01em; }
 .mf-hud.tight .mf-hud-actions button { padding: 0 9px; }
 /* Hardly any: the weapons get a row of their own. */
 .mf-hud.narrow .mf-hud-row { grid-template: "doll gauges foe" 138px "weapons weapons actions" 112px / auto minmax(130px, 1fr) minmax(0, auto); height: auto; }
 .mf-hud.narrow .mf-hud-doll { grid-area: doll; } .mf-hud.narrow .mf-hud-gauges { grid-area: gauges; } .mf-hud.narrow .mf-hud-foe { grid-area: foe; }
 .mf-hud.narrow .mf-hud-weapons { grid-area: weapons; border-top: 1px solid rgba(255, 255, 255, 0.12); } .mf-hud.narrow .mf-hud-actions { grid-area: actions; border-top: 1px solid rgba(255, 255, 255, 0.12); gap: 3px; }
 .mf-hud.narrow .mf-hud-actions button:not(.plain) { height: 31px; }
-.mf-token-card { position: fixed; top: 0; left: 0; z-index: 55; width: max-content; max-width: 250px; padding: 6px 9px; background: rgba(15, 19, 24, 0.94); border: 1px solid #000; border-top: 2px solid #59e0d0; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55); font-size: 12px; pointer-events: none; }
+.mf-token-card { position: fixed; top: 0; left: 0; z-index: 55; width: max-content; max-width: 280px; padding: 6px 9px; background: rgba(15, 19, 24, 0.94); border: 1px solid #000; border-top: 2px solid #59e0d0; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55); font-size: 12px; pointer-events: none; }
 .mf-token-card:has(> .foe) { border-top-color: #ff4b3e; }
 .mf-token-card > strong { display: block; font-size: 13.5px; }
 .mf-token-card p { margin: 0; }
 .mf-card-row { display: flex; align-items: center; gap: 7px; margin-top: 3px; }
-.mf-card-row > .mf-doll { width: 74px; height: 84px; flex: none; }
-.mf-card-row .mf-hud-rear { width: 38px; flex: none; }
-.mf-card-row .mf-hud-rear .mf-doll { height: 44px; }
+.mf-card-row > .mf-doll { width: 84px; height: 96px; flex: none; }
+.mf-card-row .mf-hud-rear { width: 52px; flex: none; }
+.mf-card-row .mf-hud-rear .mf-doll { height: 37px; }
 .mf-card-text { display: flex; flex-direction: column; }
