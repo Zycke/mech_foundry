@@ -15,7 +15,7 @@ export const ARMED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_
 /** What a weapon's rounds are called: "SRM 6 Inferno". */
 export const roundName = (w, key = null) => `${w.ammoType || w.name}${key === 'cluster' ? ' Cluster' : key ? ` ${MUNITIONS[key].label}` : ''}`;
 /** Shots of a kind of round in a ton (0: not on the sheet). Precision and armor-piercing half, caseless double. */
-const perTon = (w, key) => ['precision', 'ap'].includes(key) ? Math.floor(num(w.shotsPerTon) / 2) : num(w.shotsPerTon) * (key === 'caseless' ? 2 : 1);
+export const perTon = (w, key) => ['precision', 'ap'].includes(key) ? Math.floor(num(w.shotsPerTon) / 2) : num(w.shotsPerTon) * (key === 'caseless' ? 2 : 1);
 export const loadOf = (w) => Object.fromEntries(ammoPools(w).map(p => [p.field, p.shots]));
 /** Remember a weapon's full load before it changes. */
 export function keepLoad(w) { if (tracked(w) && !w.load) w.load = loadOf(w); return w; }

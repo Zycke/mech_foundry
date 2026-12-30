@@ -11,7 +11,7 @@
     {{#if unarmed}}<button type="button" class="open-workshop" data-page="rearm" title="Fill the ammunition bins of the units based here with what is in store for them"><i class="fas fa-box-open"></i> Rearm {{unarmed}} unit{{#if (ne unarmed 1)}}s{{/if}}…</button>{{/if}}
   </div>
 
-  <div class="stack-head"><h4 class="category-title">Equipment</h4>{{#if editable}}<span>Drop items anywhere on this sheet, from the <a class="open-pack" data-pack="unit-supplies">unit ammunition &amp; supplies</a>, <a class="open-pack" data-pack="weapons">weapons</a>, <a class="open-pack" data-pack="ammunition">ammunition</a>, <a class="open-pack" data-pack="armor">armor</a>, <a class="open-pack" data-pack="gear">gear</a> or other compendiums.</span>{{/if}}</div>
+  <div class="stack-head"><h4 class="category-title">Equipment</h4>{{#if editable}}<span>Drop items anywhere on this sheet, from the <a class="open-pack" data-pack="unit-components">unit weapons &amp; components</a>, <a class="open-pack" data-pack="unit-supplies">unit ammunition &amp; supplies</a>, <a class="open-pack" data-pack="weapons">weapons</a>, <a class="open-pack" data-pack="ammunition">ammunition</a>, <a class="open-pack" data-pack="armor">armor</a>, <a class="open-pack" data-pack="gear">gear</a> or other compendiums.</span>{{/if}}</div>
   <div class="stack-list">
     {{#each s.items}}
     <div class="stack-row" data-id="{{id}}" {{#if ../editable}}draggable="true" title="Drag it onto a character, the company or another base"{{/if}}>
@@ -19,7 +19,7 @@
       <label><input type="number" min="0" step="1" class="stack-field" data-id="{{id}}" data-field="qty" value="{{qty}}" aria-label="{{name}}: how many" {{#unless ../editable}}disabled{{/unless}} /></label>
       {{#if given}}<span class="kg">{{kg}} kg</span>{{else}}<label class="kg"><input type="number" min="0" step="any" class="stack-field" data-id="{{id}}" data-field="kg" value="{{kg}}" placeholder="?" title="Its sheet gives no weight: what does one weigh?" aria-label="{{name}}: weight of one in kg" {{#unless ../editable}}disabled{{/unless}} /> kg</label>{{/if}}
       <span class="tons">{{total}}</span>
-      {{#if ../editable}}<a class="stack-remove" data-id="{{id}}" title="Remove" aria-label="Remove {{name}}"><i class="fas fa-trash"></i></a>{{/if}}
+      {{#if ../editable}}{{#if component}}<a class="stack-break" data-id="{{id}}" title="Break one up for spare parts" aria-label="Break up {{name}}"><i class="fas fa-hammer"></i></a>{{else}}<span></span>{{/if}}<a class="stack-remove" data-id="{{id}}" title="Remove" aria-label="Remove {{name}}"><i class="fas fa-trash"></i></a>{{/if}}
     </div>
     {{else}}<p class="empty-notice small">No equipment in store.</p>{{/each}}
   </div>

@@ -10,11 +10,14 @@ import { STORES, jobsOf } from "../helpers/tw-workshop.mjs";
 import { thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 import { dropIntoStores } from "../apps/stores-drop.mjs";
+import { fitDropped, takesComponents } from "../apps/fit-component.mjs";
+import { askForm } from "../helpers/form-dialog.mjs";
+import { KINDS } from "../helpers/tw-components.mjs";
 
 /** The partials a location sheet's template uses. */
 export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-units'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
-const TYPE_NAMES = { weapon: 'Weapon', armor: 'Armor', ammo: 'Ammunition', electronics: 'Electronics', healthcare: 'Medical', prosthetics: 'Prosthetics', drugpoison: 'Drugs', fuel: 'Fuel', supplies: 'Gear', vehicle: 'Vehicle' };
+const TYPE_NAMES = { weapon: 'Weapon', armor: 'Armor', ammo: 'Ammunition', electronics: 'Electronics', healthcare: 'Medical', prosthetics: 'Prosthetics', drugpoison: 'Drugs', fuel: 'Fuel', supplies: 'Gear', vehicle: 'Vehicle', component: 'Component' };
 
 const totalText = (kg) => !kg ? '—' : kg < 100 ? `${Math.round(kg * 100) / 100} kg` : `${Math.round(kg / 10) / 100} t`;
 
@@ -30,7 +33,7 @@ export function supplyContext(actor) {
     ship: cells('ship', SHIP_SUPPLY_FIELDS),
     ground: GROUND_SUPPLY_GROUPS.map(g => ({ label: g.label, fields: cells('ground', g.fields) })),
     shipAmmo: ammo('shipAmmo'), groundAmmo: ammo('groundAmmo'),
-    items: [...(cs.items || [])].sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)).map(e => ({ id: e.id, name: e.name, img: e.img, type: TYPE_NAMES[e.type] ?? e.type, qty: e.qty, kg: e.kg ?? '', given: Number(e.data?.system?.mass) > 0, total: totalText((Number(e.kg) || 0) * e.qty) }))
+    items: [...(cs.items || [])].sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)).map(e => ({ id: e.id, name: e.name, img: e.img, component: e.type === 'component', type: e.type === 'component' ? `${KINDS[e.data?.system?.kind] ?? 'Component'}, ${e.data?.system?.quality ?? 'D'}` : TYPE_NAMES[e.type] ?? e.type, qty: e.qty, kg: e.kg ?? '', given: Number(e.data?.system?.mass) > 0 || e.type === 'component', total: totalText((Number(e.kg) || 0) * e.qty) }))
   };
 }
 
@@ -106,6 +109,8 @@ export const LocationSheetMixin = (Base) => class extends Base {
     const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
     if (data?.type !== 'Item') return super._onDrop(event);
     if (Hooks.call("dropActorSheetData", this.actor, this, data) === false) return null;
+    // On a ship's weapons, or a small craft's sheet outside its stores: onto it.
+    if (!data.mfFitted && !event.target?.closest?.('.tab[data-tab="logistics"]') && takesComponents(this.actor) && (await Item.implementation.fromDropData(data))?.type === 'component') { await fitDropped(this.actor, data); return null; }
     await dropIntoStores(this.actor, data, { group: event.target?.closest?.('[data-ammo-group]')?.dataset.ammoGroup });
     return null;
   }
@@ -130,6 +135,12 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('change', '.stack-field', async (ev) => {
       const { id, field } = ev.currentTarget.dataset;
       if (!await stowItem(this.actor, { do: 'set', id, [field]: Math.max(0, Number(ev.currentTarget.value) || 0) })) this.render(false);
+    });
+    html.on('click', '.stack-break', async (ev) => {
+      ev.preventDefault();
+      const e = this.actor.system.cargoSupplies?.items?.find(x => x.id === ev.currentTarget.dataset.id), fits = Object.entries({ mech: ['ground.sparePartsMech', "'Mechs"], proto: ['ground.sparePartsMech', "'Mechs"], vehicle: ['ground.sparePartsVehicle', 'Vehicles'], aero: ['ground.sparePartsAero', 'Aerospace'], ba: ['ground.sparePartsBA', 'Battle armor'], ship: ['ship.spareParts', 'Ships'] }).filter(([k]) => e?.data?.system?.fits?.[k]).map(([, v]) => v), kinds = [...new Map(fits)];
+      const pick = e && await askForm({ title: `Break up ${e.name}`, label: 'Break it up', icon: 'fa-solid fa-hammer', content: `<div class="tw-attack-dialog"><p>One of them becomes ${(Number(e.kg) || 0) / 1000} t of spare parts.</p><div class="form-group"><label>Spare parts for</label><select name="into">${kinds.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div></div>`, read: (f) => ({ into: f.into.value }) });
+      if (pick) await stowItem(this.actor, { do: 'break', id: e.id, into: pick.into });
     });
     html.on('click', '.stack-remove', async (ev) => {
       ev.preventDefault();

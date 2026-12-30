@@ -411,8 +411,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Items in the stores** (0.10.98, `helpers/stores.mjs`, `apps/stores-drop.mjs`, `data/unit-supplies.mjs`, `tests/stores.test.mjs`): items
       dropped on a ship, installation or the company's Logistics tab are stowed if there is cargo space, the same kind on one line. New
       compendium Unit Ammunition & Supplies: rounds, spare parts and fuel by the ton, which rearming, repairs and refueling take.
-- [ ] Items in the stores: BattleMech weapons and components as items (salvage and spares are plain spare-part tons); weights of A Time of
-      War ammunition, prosthetics and vehicles, which the books' tables here don't give (entered by hand).
+- [x] **Weapons and components as items** (0.10.99, `helpers/tw-components.mjs`, `apps/fit-component.mjs`, `data/unit-components.mjs`,
+      `tests/components.test.mjs`): item type `component` and the compendium Unit Weapons & Components for every type of unit. The workshop's
+      Refit page takes off, moves and puts in by Campaign Operations pp. 211-213 (classes A-D, OmniPods, refit kits), on the clock. Dropped
+      on a unit's sheet they are fitted at once. Salvage gives items, a quality level lower; repairs can use them. Decided: a design
+      has no weight free unless it is entered; an Omni's weapons and equipment all count as pods; which of a Clan or Inner Sphere weapon a mixed
+      unit has is told by its numbers.
+- [ ] Refits: changing armor, engine, gyro, structure or turret (classes A, D-F), weapons split over two locations, refurbishment, what salvage
+      quality does to a component (p. 215), a DropShip's bays with AR10 launchers, taking ships apart.
+- [ ] Items in the stores: weights of A Time of War ammunition, prosthetics and vehicles (entered by hand).
 - [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a

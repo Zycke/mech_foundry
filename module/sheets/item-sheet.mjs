@@ -1,5 +1,7 @@
 /* global _replace */
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
+import { FIT_NAMES, KINDS } from "../helpers/tw-components.mjs";
+import { QUALITY } from "../helpers/tw-workshop.mjs";
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
 
@@ -81,6 +83,15 @@ export class MechFoundryItemSheet extends ScrollKeeperMixin(HandlebarsApplicatio
       flags: item.flags,
       config: game.mechfoundry?.config || {}
     };
+
+    if (item.type === 'component') {
+      const c = context.system, opts = (list, on) => list.map(([value, label]) => ({ value, label, selected: value === on }));
+      context.component = {
+        kinds: opts(Object.entries(KINDS), c.kind), techs: opts([['Inner Sphere', 'Inner Sphere'], ['Clan', 'Clan']], c.techBase), qualities: opts(QUALITY.map(q => [q.key, q.label]), c.quality),
+        fits: Object.entries(FIT_NAMES).map(([key, label]) => ({ key, label, on: !!c.fits?.[key] })), weapon: c.kind === 'weapon', av: (c.weapon?.av ?? []).some(Boolean) ? c.weapon.av.join(' / ') : '',
+        ranges: opts([['', 'By its range'], ['short', 'Short'], ['medium', 'Medium'], ['long', 'Long'], ['extreme', 'Extreme']], c.weapon?.aeroRange ?? '')
+      };
+    }
 
     // Ensure array-valued fields are always arrays for the template
     if (item.type === 'activeEffect') {

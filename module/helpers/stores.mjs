@@ -9,7 +9,7 @@
 import { cargoCapacity, cargoUsed, GROUND_SUPPLY_GROUPS, SHIP_SUPPLY_FIELDS } from "./cargo.mjs";
 import { sameRound } from "./tw-supplies.mjs";
 
-export const STORED_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle'];
+export const STORED_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle', 'component'];
 const num = (v) => Number(v) || 0, cents = (v) => Math.round(v * 100) / 100;
 
 /** Where an item goes, if it is counted by the ton: { group, key? (a supply), tons }; null for a thing of its own. */
@@ -20,13 +20,14 @@ export function bulkOf(item) {
   return item.type === 'supplies' && fields.some(f => f.key === store.key) ? { group: store.group, key: store.key, tons } : null;
 }
 /** What one weighs, in kg; null when its sheet doesn't say. */
-export const kgOf = (item) => num(item.system?.mass) > 0 ? num(item.system.mass) : null;
+export const kgOf = (item) => item.type === 'component' ? num(item.system?.tons) * 1000 : num(item.system?.mass) > 0 ? num(item.system.mass) : null;
 /** Free tons at a place. */
 export const roomAt = (location) => Math.max(0, cargoCapacity(location) - cargoUsed(location));
 /** How many of something fit into so many tons. */
 export const fitting = (kg, tons) => kg > 0 && tons !== Infinity ? Math.floor(tons * 1000 / kg + 1e-6) : Infinity;
 /** Do two entries stack? The same thing, and if it is a box of rounds, as full. */
-const alike = (a, b) => a.type === b.type && a.name === b.name && num(a.data?.system?.quantity?.value) === num(b.data?.system?.quantity?.value);
+const alike = (a, b) => a.type === b.type && a.name === b.name && num(a.data?.system?.quantity?.value) === num(b.data?.system?.quantity?.value)
+  && (a.type !== 'component' || ['techBase', 'quality', 'tons'].every(k => a.data?.system?.[k] === b.data?.system?.[k]) && !!a.data?.system?.pod === !!b.data?.system?.pod);
 
 /** An item as an entry. `count` for things that come with a quantity of their own. */
 export function entryOf(item, { uuid = '', kg = null } = {}) {
@@ -74,6 +75,10 @@ export function setEntry(location, id, { qty, kg }) {
   return { 'system.cargoSupplies.items': list.filter(x => x.qty > 0) };
 }
 
+/** Add an item to a list of entries, on the line of its kind. */
+export function putIn(list, item, uuid = '') { const e = entryOf(item, { uuid }), same = list.find(x => alike(x, e)); if (same) same.qty += e.qty; else list.push(e); return same ?? e; }
+/** Take some out of a list of entries; false when there aren't as many. */
+export function takeOut(list, id, n = 1) { const i = list.findIndex(x => x.id === id); if (i < 0 || list[i].qty < n) return false; list[i].qty -= n; if (!list[i].qty) list.splice(i, 1); return true; }
 /** Move entries to another place's list, as many as asked: { left, got }. */
 export function moveEntry(from, to, id, n) {
   const e = from.find(x => x.id === id), same = to.find(x => alike(x, e));

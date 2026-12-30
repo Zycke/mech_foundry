@@ -5,12 +5,19 @@
 import { stowItem } from "../helpers/shared-writes.mjs";
 import { STORED_TYPES, bulkOf, kgOf } from "../helpers/stores.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
+import { confirmAction } from "../helpers/confirm.mjs";
+import { sized } from "./fit-component.mjs";
 
 /** @returns {Promise<boolean>} whether it is in the stores now */
 export async function dropIntoStores(location, data, { group = null } = {}) {
   if (data?.mfCargo) {
     const from = await fromUuid(data.mfCargo.uuid);
     return !!from && from !== location && stowItem(from, { do: 'move', id: data.mfCargo.id, to: location.uuid });
+  }
+  if (data?.mfFitted) { // a weapon dragged off a unit's sheet
+    const unit = await fromUuid(data.mfFitted.uuid);
+    if (!unit || !await confirmAction('Take it off?', `${data.mfFitted.name} comes off ${unit.name} and into the stores of ${location.name}, at once. As work that takes its time it is a refit: see the workshop.`)) return false;
+    return stowItem(location, { do: 'unfit', unit: unit.uuid, key: data.mfFitted.key });
   }
   const item = await Item.implementation.fromDropData(data);
   if (!item) return false;
@@ -21,6 +28,10 @@ export async function dropIntoStores(location, data, { group = null } = {}) {
     if (!(tons?.tons > 0)) return false;
     kg = tons.tons * 1000;
   }
+  if (item.type === 'component') {
+    const it = await sized(foundry.utils.deepClone(item.toObject()));
+    return !!it && stowItem(location, { do: 'add', item: it, from: item.uuid ?? '', kg });
+  }
   // A company's own item moves in; anything else is copied, as on every sheet.
   const mine = item.parent?.type === 'company';
   return stowItem(location, { do: 'add', item: mine ? null : item.toObject(), asset: mine ? item.uuid : '', from: item.uuid ?? '', kg, group });
@@ -28,6 +39,7 @@ export async function dropIntoStores(location, data, { group = null } = {}) {
 
 /** Something dragged out of the stores onto a sheet: take one out. False when that can't be. */
 export async function takeFromStores(data) {
+  if (data?.mfFitted) { ui.notifications.warn('Drop it into the stores of a ship or installation.'); return false; }
   if (!data?.mfCargo) return true;
   const from = await fromUuid(data.mfCargo.uuid);
   return !!from && stowItem(from, { do: 'take', id: data.mfCargo.id, qty: 1 });

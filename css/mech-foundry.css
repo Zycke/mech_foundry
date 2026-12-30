@@ -6991,7 +6991,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .location-units .unit-service { white-space: nowrap; text-align: right; }
 .location-units .unit-service a { margin-left: 8px; }
 .wk-tabs { grid-column: 1 / -1; display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
-.wk-tabs button { flex: 0 0 auto; width: auto; height: 32px; padding: 0 14px; color: #b9c4c2; background: none; border: none; border-bottom: 3px solid transparent; border-radius: 0; }
+.wk-tabs button { flex: 0 1 auto; width: auto; height: 32px; padding: 0 9px; white-space: nowrap; color: #b9c4c2; background: none; border: none; border-bottom: 3px solid transparent; border-radius: 0; }
 .wk-tabs button.on { color: #fff; border-bottom-color: #ffa62b; }
 .wk-tabs button b { color: #ffcf87; }
 .wk-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 90px 150px 60px; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
@@ -7128,7 +7128,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.sheet .stack-head span { font-size: 0.78em; color: var(--mf-ink-dim); }
 .mech-foundry.sheet .stack-head a, .mech-foundry.sheet .stack-open { color: var(--mf-amber-2); cursor: pointer; }
 .mech-foundry.sheet .stack-list { margin-bottom: 10px; }
-.mech-foundry.sheet .stack-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 84px 64px 92px 72px 18px; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--mf-line); font-size: 0.86em; }
+.mech-foundry.sheet .stack-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 104px 64px 92px 72px 18px 18px; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--mf-line); font-size: 0.86em; }
 .mech-foundry.sheet .stack-row[draggable] { cursor: grab; }
 .mech-foundry.sheet .stack-row:hover { background: var(--mf-panel-2); }
 .mech-foundry.sheet .stack-row img, .mech-foundry.sheet .ammo-name img { border: none; }
@@ -7137,3 +7137,25 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.sheet .stack-row input { width: 100%; min-width: 0; height: 24px; text-align: right; }
 .mech-foundry.sheet .stack-row :is(.kg, .tons) { justify-content: flex-end; text-align: right; font-family: var(--mf-font-mono); }
 .mech-foundry.sheet .ammo-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.86em; }
+.wk-fit { display: grid; grid-template-columns: minmax(0, 1fr) 190px 56px 26px; gap: 8px; align-items: center; padding: 5px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.wk-fit .what { display: flex; flex-direction: column; min-width: 0; }
+.wk-fit small, .wk-fit .time { color: #a9b6b4; font-size: 13px; }
+.wk-fit .time { text-align: right; }
+.wk-fit select { width: 100%; min-width: 0; }
+.wk-fit.off { opacity: 0.55; }
+.wk-fit.chg, .wk-fit.new { background: rgba(255, 166, 43, 0.12); }
+.wk-fit a { color: #f0857a; text-align: center; }
+.wk-fit button.thin { width: 26px; padding: 0; }
+.wk-main footer input[data-wk="spare"] { width: 58px; height: 24px; display: inline-block; }
+.wk-main footer label { display: inline; }
+.wk-jobs h5 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #a9b6b4; border: none; }
+.mech-foundry.sheet table.wt td.w-name { position: relative; }
+.mech-foundry.sheet table.wt td.w-name:has(.w-drag) > input { padding-left: 20px; }
+.w-drag { position: absolute; z-index: 1; left: 8px; top: 10px; padding: 2px 3px; cursor: grab; opacity: 0.5; font-size: 11px; }
+.w-drag:hover { opacity: 1; }
+.mf-fits { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; }
+.mf-fits label { display: flex; align-items: center; gap: 5px; }
+.mech-foundry.item-sheet .mf-comp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
+.mech-foundry.item-sheet .mf-comp .form-group { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 0; }
+.mech-foundry.item-sheet .mf-comp :is(input, select) { width: 100%; max-width: none; min-width: 0; height: 28px; }
+.mech-foundry.item-sheet .mf-comp .mf-row { display: flex; gap: 4px; }

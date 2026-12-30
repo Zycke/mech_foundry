@@ -1,3 +1,4 @@
+import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { applyTabs } from "./tabs.mjs";
@@ -69,35 +70,6 @@ const SHIP_TYPES = [
   { key: 'station', label: 'Space Station' }
 ];
 
-const SHIP_ARCS = {
-  dropship_spheroid: [
-    { key: 'nose', label: 'Nose' }, { key: 'aft', label: 'Aft' },
-    { key: 'leftFront', label: 'Left Front' }, { key: 'rightFront', label: 'Right Front' },
-    { key: 'leftRear', label: 'Left Rear' }, { key: 'rightRear', label: 'Right Rear' }
-  ],
-  dropship_aerodyne: [
-    { key: 'nose', label: 'Nose' }, { key: 'aft', label: 'Aft' },
-    { key: 'lwFront', label: 'Left Wing Front' }, { key: 'rwFront', label: 'Right Wing Front' },
-    { key: 'lwRear', label: 'Left Wing Rear' }, { key: 'rwRear', label: 'Right Wing Rear' }
-  ],
-  warship: [
-    { key: 'nose', label: 'Nose' }, { key: 'aft', label: 'Aft' },
-    { key: 'lwFront', label: 'Left Wing Front' }, { key: 'rwFront', label: 'Right Wing Front' },
-    { key: 'lwRear', label: 'Left Wing Rear' }, { key: 'rwRear', label: 'Right Wing Rear' },
-    { key: 'leftBroadside', label: 'Left Broadside' }, { key: 'rightBroadside', label: 'Right Broadside' }
-  ],
-  jumpship: [
-    { key: 'nose', label: 'Nose' }, { key: 'aft', label: 'Aft' },
-    { key: 'leftFront', label: 'Left Front' }, { key: 'rightFront', label: 'Right Front' },
-    { key: 'leftRear', label: 'Left Rear' }, { key: 'rightRear', label: 'Right Rear' }
-  ]
-};
-
-SHIP_ARCS.station = SHIP_ARCS.jumpship;
-
-function shipArcs(shipType) {
-  return SHIP_ARCS[shipType] || SHIP_ARCS.dropship_spheroid;
-}
 
 const TRACK_TURNS = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'];
 
