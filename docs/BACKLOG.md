@@ -349,6 +349,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       with MegaMek. Not automated: ProtoMech electric discharge armor, naval ships' armor.
 - [x] Armor types and weights for 'Mechs, vehicles, fighters, small craft, ProtoMechs and battle armor (0.10.32,
       `helpers/armor-types.mjs`), all checked against MegaMek.
+- [x] Pictures for imported units (0.10.45, `helpers/unit-sprites.mjs`, `helpers/megamek-sprites.mjs`): MegaMek's
+      top-down picture as image and token art, chosen as MegaMek does (same choice for all 10,043 library units
+      we import). Art by the MegaMek project (github.com/MegaMek/mm-data, CC BY-NC-SA 4.0): not shipped here, but
+      downloaded once into `worlds/<world>/megamek-sprites`. Also for units already in the world (import window, or
+      right-click in the Actors tab); a chosen image is never replaced. New MegaMek art: rerun
+      `tools/extract-unit-sprites.py`. Open: camouflage colours (most pictures are light grey, made to be tinted),
+      wrecks, LAM / QuadVee modes, larger tokens for ships. Try it in the app.
 - [x] Importer checked against MegaMek itself (0.10.31): all 10,000 or so unit files we import were read by
       MegaMek's own loader and compared. Differences left on purpose: partial wings add jump MP, platoons
       with support weapons use Total Warfare's generic MP, beast-mounted and similar infantry import as foot,

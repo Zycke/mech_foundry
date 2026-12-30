@@ -4,7 +4,8 @@
  * armor, conventional infantry, and the ships in megamek-import-ships.mjs) — into this system's unit actor data.
  *
  * Pure parsing (no Foundry document calls), so it runs under plain Node for
- * tests: `parseUnitFile(text, fileName)` → { type, name, system, warnings }.
+ * tests: `parseUnitFile(text, fileName)` → { type, name, system, warnings, sprite }
+ * (sprite: what to look for among MegaMek's pictures, see unit-sprites.mjs).
  * Weapon statistics come from the generated catalog in data/tw-equipment.mjs.
  * Values the files don't carry are derived at import time: 'Mech internal
  * structure from the Internal Structure Table, vehicle structure (⌈t/10⌉),
@@ -19,6 +20,7 @@ import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
+import { blkSpriteQuery, mtfSpriteQuery } from "./unit-sprites.mjs";
 
 const num = (v) => Number(v) || 0;
 export const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
@@ -483,7 +485,7 @@ export function parseMtf(text) {
   const patch = key === 'patchwork' ? at.map(([k, , n]) => { const loc = k.split(' ')[0]; return [...read(kv[`${front[loc] ?? loc} armor`]), n]; }) : null;
   const byLoc = Object.fromEntries(at.map(([k, v]) => [ARMOR_KEYS[k], read(v)[0]]).filter(([loc]) => loc && !/Rear$/.test(loc)));
   Object.assign(system, armorData('mech', system, { byLoc, key, tech, points: at.reduce((t, [, , n]) => t + n, 0), patch }));
-  return { type: 'mech', name: kv.clanname ? `${name} (${kv.clanname})` : name, warnings, system };
+  return { type: 'mech', name: kv.clanname ? `${name} (${kv.clanname})` : name, warnings, system, sprite: mtfSpriteQuery(kv) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -827,6 +829,10 @@ function parseInfantry(b, warnings) {
 /** Parse a MegaMek .blk unit file. */
 export function parseBlk(text) {
   const b = readBlk(text);
+  return { ...parseBlocks(b), sprite: blkSpriteQuery(b) };
+}
+
+function parseBlocks(b) {
   const unitType = first(b, 'UnitType');
   const warnings = [];
   switch (unitType) {

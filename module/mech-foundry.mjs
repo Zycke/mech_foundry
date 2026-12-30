@@ -71,6 +71,7 @@ import { registerCombatChat } from "./helpers/tw-chat.mjs";
 import { registerToHitRefresh } from "./sheets/unit-sheet.mjs";
 import { registerCoreTheme } from "./helpers/core-theme.mjs";
 import { registerMegaMekImport } from "./helpers/megamek-import-ui.mjs";
+import { registerSprites } from "./helpers/megamek-sprites.mjs";
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -496,6 +497,11 @@ function _registerSystemSettings() {
     scope: "world", config: true, type: Number, default: 0,
     choices: { 0: "Up", 90: "Right", 180: "Down", 270: "Left" }
   });
+  game.settings.register("mech-foundry", "importMegaMekSprites", {
+    name: "MECHFOUNDRY.SettingImportSprites",
+    hint: "MECHFOUNDRY.SettingImportSpritesHint",
+    scope: "world", config: true, type: Boolean, default: true
+  });
   game.settings.register("mech-foundry", "showFacing", {
     name: "MECHFOUNDRY.SettingShowFacing",
     hint: "MECHFOUNDRY.SettingShowFacingHint",
@@ -618,6 +624,7 @@ registerPersonalCards();
 Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
+registerSprites();
 registerCoreTheme();
 registerRosterSync();
 
