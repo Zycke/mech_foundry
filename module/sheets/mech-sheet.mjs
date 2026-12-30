@@ -122,7 +122,7 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
     context.heatEffects = MechFoundryMechSheet.heatEffects(context.heat.value);
 
     // System-hit trackers (render pips).
-    context.systemHits = SYSTEM_HITS.map(def => {
+    context.systemHits = SYSTEM_HITS.map(d => d.key === 'gyro' && /heavy[\s-]*duty/i.test(sys.gyroType ?? '') ? { ...d, max: 4 } : d).map(def => {
       const taken = Math.max(0, Math.min(def.max, Number(sys.systemHits?.[def.key]) || 0));
       return { ...def, taken, pips: Array.from({ length: def.max }, (_, i) => i < taken) };
     });

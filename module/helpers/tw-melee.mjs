@@ -7,34 +7,34 @@ import { locationGone } from "./tw-mech-locations.mjs";
 const num = (v) => Number(v) || 0;
 
 /**
- * Physical Weapon Attacks Table (Total Warfare; maces, flails, lances, chain
- * whips and vibroblades as in Tactical Operations / MegaMek). `halves`: damage
- * is halved by upper/lower arm actuator damage (to-hit is always affected).
- * `table: 'punch'` resolves on the Punch Location Table. `ignoresHand`: hand
- * actuator damage doesn't matter. `held`: needs a hand to hold it. `tsm`:
- * Triple-Strength Myomer doubles its damage. `missPSR`: modifier of the Piloting
- * Skill Roll a miss calls for. `selfHit`: a roll of 2 strikes the attacker.
- * `heat`: heat of an attack with it.
+ * Physical Weapon Attacks Table (core rulebook pp. 81, 194–196; tools, flails
+ * and chain whips as in Total Warfare / Tactical Operations). `table: 'punch'`
+ * resolves on the Punch Location Table; `option`: the attacker may choose the
+ * Punch or Kick Location Table for +4. `ignoresHand`: hand actuator damage
+ * doesn't matter. `tsm`: Triple-Strength Myomer doubles its damage. `lance`: a
+ * hit the armor stops may still get through. `selfHit`: a roll of 2 strikes the
+ * attacker. `heat`: heat of an attack with it. Actuator damage makes them harder
+ * to swing but takes nothing off their damage.
  */
 export const PHYSICAL_WEAPONS = {
-  backhoe: { label: 'Backhoe', name: /backhoe/i, mod: 1, dmg: () => 6, halves: true },
+  backhoe: { label: 'Backhoe', name: /backhoe/i, mod: 1, dmg: () => 6 },
   chainWhip: { label: 'Chain Whip', name: /chain\s*whip/i, mod: -2, dmg: () => 3, ignoresHand: true },
   chainsaw: { label: 'Chainsaw', name: /chainsaw/i, mod: 0, dmg: () => 5 },
   combine: { label: 'Combine', name: /^combine$/i, mod: -2, dmg: () => 3 },
   dualSaw: { label: 'Dual Saw', name: /dual\s*saw/i, mod: 0, dmg: () => 7 },
   flail: { label: 'Flail', name: /^flail$/i, mod: 0, dmg: () => 9, ignoresHand: true, selfHit: true },
-  hatchet: { label: 'Hatchet', name: /^hatchet$/i, mod: -1, dmg: (t) => Math.ceil(t / 5), halves: true, held: true, tsm: true },
-  lance: { label: 'Lance', name: /^lance$/i, mod: 1, dmg: (t) => Math.ceil(t / 5), halves: true, ignoresHand: true, tsm: true },
-  mace: { label: 'Mace', name: /^mace$/i, mod: 1, dmg: (t) => Math.ceil(t / 4), halves: true, held: true, tsm: true, missPSR: 2 },
+  hatchet: { label: 'Hatchet', name: /^hatchet$/i, mod: -1, dmg: (t) => Math.ceil(t / 5), tsm: true, option: true },
+  lance: { label: 'Lance', name: /^lance$/i, lance: true, mod: 1, dmg: (t) => Math.ceil(t / 5), ignoresHand: true, tsm: true },
+  mace: { label: 'Mace', name: /^mace$/i, mod: 1, dmg: (t) => Math.ceil(t / 4), tsm: true, option: true },
   pileDriver: { label: 'Heavy-Duty Pile Driver', name: /pile\s*-?driver/i, mod: 2, dmg: () => 9, forward: true },
   miningDrill: { label: 'Mining Drill', name: /mining\s*drill/i, mod: -1, dmg: () => 4 },
-  retractableBlade: { label: 'Retractable Blade', name: /retractable\s*blade/i, mod: -2, dmg: (t) => Math.ceil(t / 10), halves: true, ignoresHand: true, tsm: true },
+  retractableBlade: { label: 'Retractable Blade', name: /retractable\s*blade/i, mod: -2, dmg: (t) => Math.ceil(t / 10), ignoresHand: true, tsm: true, option: true },
   rockCutter: { label: 'Rock Cutter', name: /rock\s*cutter/i, mod: 1, dmg: () => 5 },
   spotWelder: { label: 'Spot Welder', name: /spot\s*welder/i, mod: 0, dmg: () => 5, table: 'punch' },
-  sword: { label: 'Sword', name: /^sword$/i, mod: -2, dmg: (t) => Math.ceil(t / 10) + 1, halves: true, held: true, tsm: true },
-  vibroLarge: { label: 'Large Vibroblade', name: /large\s*vibroblade/i, mod: -2, dmg: () => 14, halves: true, held: true, heat: 7 },
-  vibroMedium: { label: 'Medium Vibroblade', name: /medium\s*vibroblade/i, mod: -2, dmg: () => 10, halves: true, held: true, heat: 5 },
-  vibroSmall: { label: 'Small Vibroblade', name: /small\s*vibroblade/i, mod: -2, dmg: () => 7, halves: true, held: true, heat: 3 },
+  sword: { label: 'Sword', name: /^sword$/i, mod: -2, dmg: (t) => Math.ceil(t / 10) + 1, tsm: true, option: true },
+  vibroLarge: { label: 'Large Vibroblade', name: /large\s*vibroblade/i, mod: -2, dmg: () => 14, heat: 7, option: true },
+  vibroMedium: { label: 'Medium Vibroblade', name: /medium\s*vibroblade/i, mod: -2, dmg: () => 10, heat: 5, option: true },
+  vibroSmall: { label: 'Small Vibroblade', name: /small\s*vibroblade/i, mod: -2, dmg: () => 7, heat: 3, option: true },
   wreckingBall: { label: 'Wrecking Ball', name: /wrecking\s*ball/i, mod: 1, dmg: () => 8, forward: true, selfHit: true }
 };
 
@@ -74,8 +74,9 @@ export function carriedMelee(actor, { fittings = false } = {}) {
 
 /** A working claw on this arm (la / ra)? It replaces the hand. */
 export const hasClaw = (actor, arm) => carriedMelee(actor, { fittings: true }).some(m => m.key === 'claw' && m.loc === arm && m.works);
-/** Working talons on a leg? */
-export const hasTalons = (actor) => carriedMelee(actor, { fittings: true }).some(m => m.key === 'talons' && m.works);
+/** Working talons on both legs, feet included? (core rulebook p. 196) */
+export const hasTalons = (actor) => ['ll', 'rl'].every(leg => carriedMelee(actor, { fittings: true }).some(m => m.key === 'talons' && m.loc === leg && m.works)
+  && !(actor.system?.critSlots?.[leg] ?? []).some(x => x?.hit && /foot/i.test(x.name ?? '')));
 
 /** Heat from physical weapons used this turn (vibroblades). */
 export function physicalHeat(actor, turnKey) {

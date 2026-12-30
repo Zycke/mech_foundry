@@ -1,20 +1,20 @@
 /**
  * Rolling Piloting Skill Rolls, falls, standing up and waking up
- * (Total Warfare: Piloting/Driving Skill Roll Table p. 60, Falling pp. 68–69,
- * Facing After Fall Table, Consciousness Rolls).
+ * (core rulebook pp. 51, 110–117).
  */
 import {
   applyCrewDamage, CREW_DAMAGE
 } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
-import { isImmobile, linkedCrew, moveRecord, pilotUnconscious } from "./tw-movement.mjs";
-import { consciousnessNumber, pendingPSR, phaseDamageSoFar, psrDamageMods, standsThisTurn, warriorDamage, psrRolled } from "./tw-psr.mjs";
+import { isImmobile, legDamage, linkedCrew, moveRecord, pilotUnconscious } from "./tw-movement.mjs";
+import { consciousnessNumber, consciousnessRoll, gyroState, pendingPSR, phaseDamageSoFar, psrDamageMods, rollsLater, standsThisTurn, warriorDamage, psrRolled } from "./tw-psr.mjs";
+import { wetLocations } from "./tw-water.mjs";
+import { locationGone } from "./tw-mech-locations.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { knockOff, ridersOf, swarmersOf } from "./tw-infantry.mjs";
 import { rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { pilotingMods, skillSource } from "./tw-skills.mjs";
-import { facingRotation, tokenFacing } from "./tw-facing.mjs";
 import { groundMods } from "./tw-terrain.mjs";
 import { unitNow, writeUnit } from "./tw-shield.mjs";
 
@@ -23,7 +23,7 @@ const num = (v) => Number(v) || 0;
 const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
 const diceOf = (roll) => roll?.dice?.[0]?.results?.map(r => r.result) ?? [];
 
-/** Facing After Fall Table (1D6): hexside turn, and the hit-location column used. */
+/** Facing After Fall Table (1D6; Total Warfare, for vehicles): hexside turn, and the hit-location column used. */
 export const FACING_AFTER_FALL = {
   1: { turn: 0, label: 'Same direction', dir: 'front', loc: 'Front' },
   2: { turn: 1, label: '1 hexside right', dir: 'right', loc: 'Right Side' },
@@ -53,38 +53,31 @@ export async function postCard(actor, flavor, ctx, rolls) {
 }
 
 /**
- * A 'Mech falls: 1 point per 10 tons (round up) × (levels + 1), in 5-point
- * groups on the Facing After Fall column; it ends prone and rotated; then the
- * warrior rolls Piloting to avoid 1 point of damage (+1 per level above 1;
- * automatic damage when unconscious, immobile or the target number is over 12).
+ * A 'Mech falls (core rulebook pp. 115, 117): 1 point per 10 tons (round up) ×
+ * (levels + 1), half that (round down) in water, in 5-point groups on the Front
+ * column, or the Rear on a 1 (1D6); it ends prone, facing as it did. Then the
+ * warrior makes the seatbelt check: Piloting, +1 for each level fallen and no
+ * other modifier, or 1 hit (a hit for sure when unconscious, immobile or the
+ * target number is over 12).
  * @param {object} opts
  * @param {number} opts.levels     levels fallen (0 for a fall in place / after jumping)
- * @param {boolean} opts.rearOnly  hit location is always Rear (failed death from above)
- * @param {boolean} opts.plus20    +1 for having taken 20+ damage this phase
+ * @param {boolean} opts.rearOnly  always on its back (failed death from above)
  */
-export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls = [], plus20 = false } = {}) {
+export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls = [] } = {}) {
   levels = Math.max(0, num(levels));
-  const damage = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
+  const wet = wetLocations(actor).length > 0, full = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
+  const damage = wet ? Math.floor(full / 2) : full;
   const fr = await new Roll("1d6").evaluate();
   rolls.push(fr);
-  const f = FACING_AFTER_FALL[fr.total] || FACING_AFTER_FALL[1];
-  const dir = rearOnly ? 'rear' : f.dir;
+  const dir = rearOnly || fr.total === 1 ? 'rear' : 'front';
 
+  await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
   const groups = fiveGroups(damage);
   const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true, kind: 'fall' }) : null;
-  await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
 
-  // Turn the token to its new facing (clockwise = right).
-  if (f.turn) {
-    for (const t of actor.getActiveTokens?.() ?? []) {
-      if (t.document?.isOwner) await t.document.update({ rotation: facingRotation((tokenFacing(t.document) + f.turn + 6) % 6) }, { mfSystem: true });
-    }
-  }
-
-  // Warrior damage roll (a destroyed gyro counts +6 here instead of forcing the fall).
-  const mods = [...pilotingMods(actor), ...psrDamageMods(actor.system), ...groundMods(actor)];
-  if (levels > 1) mods.push({ label: `Fell ${levels} levels`, value: levels - 1 });
-  if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
+  // The seatbelt check: Piloting and the height, nothing else.
+  const mods = [...pilotingMods(actor)];
+  if (levels) mods.push({ label: `Fell ${levels} level${levels === 1 ? '' : 's'}`, value: levels });
   const tn = sum(mods);
   const warrior = { tn, mods };
   if (pilotUnconscious(actor)) warrior.auto = 'warrior unconscious — automatic damage';
@@ -101,7 +94,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   if (!warrior.success) {
     const crew = foundry.utils.deepClone(unitNow(actor).system.pilot || {});
     const linked = linkedCrew(actor);
-    warriorLines = await warriorDamage(crew, 1, { linked: !!linked, rolls, source: 'fall' });
+    warriorLines = await warriorDamage(crew, 1, { linked: !!linked, rolls, source: 'fall', later: rollsLater() });
     await writeUnit(actor, { 'system.pilot': crew });
     if (linked) await applyCrewDamage(linked, CREW_DAMAGE.falling);
   }
@@ -112,8 +105,8 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   const infantryLines = attached.length ? await knockOff(attached, { dice: '2d6', why: 'falls off' }, rolls) : [];
 
   return {
-    damage, levels, facingRoll: fr.total, facing: f.label, dir,
-    location: rearOnly ? 'Rear' : f.loc, frag, warrior, warriorLines, infantryLines
+    damage, levels, wet, sideRoll: fr.total, dir,
+    location: dir === 'rear' ? 'Rear' : 'Front', frag, warrior, warriorLines, infantryLines
   };
 }
 
@@ -121,15 +114,16 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
 export function pendingRolls(actor) {
   const p = pendingPSR(actor);
   if (!p) return [];
-  const base = [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed), ...groundMods(actor)];
+  const base = [...pilotingMods(actor), ...psrDamageMods(actor.system), ...groundMods(actor)];
   const unconscious = pilotUnconscious(actor), { shutdown, prone } = actor.system.conditions ?? {};
+  // What else happened in the phase makes every roll harder (core rulebook p. 110); ground crossed and bonuses count for their own roll only.
+  const shared = p.reasons.filter(r => num(r.mod) > 0 && !r.own && !r.move);
+  if (p.plus20 && !p.reasons.some(r => r.key === 'dmg20')) shared.push({ key: 'dmg20', label: '20+ damage this phase', mod: 1 });
   return p.reasons.map(r => {
     if (prone) return { label: r.label, auto: 'already prone — no roll needed', success: true };
-    const mods = [...base];
-    if (r.mod) mods.push({ label: r.label, value: r.mod });
-    if (p.plus20 && r.key !== 'dmg20') mods.push({ label: '20+ damage this phase', value: 1 });
-    const auto = r.auto ? 'automatic fall' : unconscious ? 'warrior unconscious — automatic failure' : shutdown && r.key !== 'shutdown' ? 'reactor shut down — automatic fall' : '';
-    return { label: r.label, mods, tn: sum(mods), ...(auto ? { auto } : {}) };
+    const mods = [...base, ...(num(r.mod) && !shared.includes(r) ? [r] : []), ...shared].map(m => m.mod === undefined ? m : { label: m.label, value: m.mod });
+    const auto = r.auto ? 'automatic fall' : unconscious ? 'warrior unconscious — automatic failure' : shutdown ? 'reactor shut down — automatic fall' : isImmobile(actor) ? "'Mech immobile — automatic fall" : '';
+    return { label: r.label, mods, tn: sum(mods), levels: num(r.levels), ...(auto ? { auto } : {}) };
   });
 }
 
@@ -140,7 +134,7 @@ export async function rollPendingPSR(actor) {
   beginRecording();
   const rolls = [], results = [];
   const prone = !!actor.system.conditions?.prone;
-  let fell = false;
+  let fell = null;
 
   for (const res of pendingRolls(actor)) {
     if (prone) { results.push(res); continue; }
@@ -151,20 +145,22 @@ export async function rollPendingPSR(actor) {
       Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
     }
     results.push(res);
-    if (!res.success) { fell = true; break; }
+    if (!res.success) { fell = res; break; }
   }
 
   await writeDoc(actor, { 'flags.mech-foundry.psr': psrRolled(actor) });
-  const fall = fell ? await resolveFall(actor, { levels: 0, rolls, plus20: p.plus20 }) : null;
+  const fall = fell ? await resolveFall(actor, { levels: num(fell.levels), rolls }) : null;
   await postCard(actor, 'Piloting Skill Roll', { notes: prone ? [] : ['To avoid falling.'], results, fall, stays: !fell && !prone }, rolls);
   return { results, fall };
 }
 
-/** Attempt to stand a prone 'Mech (PSR, +1 heat per attempt); failure is another fall in place. */
+/** Attempt to stand a prone 'Mech (a Piloting Skill Roll at −1); failure is another fall in place. */
 export async function standUp(actor) {
   const sys = actor.system;
   if (!sys.conditions?.prone) { ui.notifications.info(`${actor.name} isn't prone.`); return; }
-  if (num(sys.systemHits?.gyro) >= 2) { ui.notifications.warn(`${actor.name} has a destroyed gyro and can't stand.`); return; }
+  const { gone } = legDamage(actor), arms = ['la', 'ra'].filter(a => locationGone(actor, a)).length;
+  if (gone > 1 || (gone && arms > 1)) { ui.notifications.warn(`${actor.name} hasn't the limbs left to stand.`); return; }
+  if (gyroState(sys).destroyed) { ui.notifications.warn(`${actor.name} has a destroyed gyro and can't stand.`); return; }
   if (sys.conditions?.shutdown) { ui.notifications.warn(`${actor.name} is shut down and can't stand.`); return; }
   if (pilotUnconscious(actor)) { ui.notifications.warn(`${actor.name}'s warrior is unconscious.`); return; }
 
@@ -173,7 +169,7 @@ export async function standUp(actor) {
   const key = currentTurnKey();
   const update = key ? { 'flags.mech-foundry.stands': { key, count: standsThisTurn(actor) + 1 } } : {};
   const plus20 = phaseDamageSoFar(actor) >= 20;
-  const mods = [...pilotingMods(actor), ...psrDamageMods(sys).filter(m => !m.gyroDestroyed), ...groundMods(actor)];
+  const mods = [...pilotingMods(actor), { label: 'Attempt to stand', value: -1 }, ...psrDamageMods(sys), ...groundMods(actor)];
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   const res = { label: 'Attempt to stand', mods, tn: sum(mods) };
   const roll = await new Roll("2d6").evaluate();
@@ -185,7 +181,7 @@ export async function standUp(actor) {
     if (key) update['flags.mech-foundry.justStood'] = { key, meters: moveRecord(actor).meters };
   }
   if (Object.keys(update).length) await writeDoc(actor, update);
-  const fall = res.success ? null : await resolveFall(actor, { levels: 0, rolls, plus20 });
+  const fall = res.success ? null : await resolveFall(actor, { levels: 0, rolls });
   await postCard(actor, 'Stand Up', { results: [res], fall, stood: res.success }, rolls);
   return { res, fall };
 }
@@ -210,7 +206,7 @@ export async function manualFall(actor) {
   if (!r || r === "cancel") return;
   beginRecording();
   const rolls = [];
-  const fall = await resolveFall(actor, { levels: r.levels, rolls, plus20: phaseDamageSoFar(actor) >= 20 });
+  const fall = await resolveFall(actor, { levels: r.levels, rolls });
   if (levels0) await writeDoc(actor, { 'flags.mech-foundry.fallDrop': null });
   await postCard(actor, 'Fall', { results: [], fall }, rolls);
 }
@@ -237,6 +233,26 @@ export async function wakeRoll(actor, { auto = false } = {}) {
     woke: success
   }, [roll]);
   return success;
+}
+
+/** As a phase ends: every warrior hurt in it rolls once to stay conscious (GM client). */
+export async function consciousnessChecks(combat) {
+  if (!game.user.isGM) return;
+  const seen = new Set();
+  for (const c of combat?.combatants ?? []) {
+    const a = c.actor;
+    if (a?.type !== 'mech' || seen.has(a.uuid) || !a.system.pilot?.checkDue) continue;
+    seen.add(a.uuid);
+    const crew = foundry.utils.deepClone(a.system.pilot), rolls = [];
+    if (crew.unconscious || num(crew.hits) >= 6 || linkedCrew(a)) { await writeDoc(a, { 'system.pilot': { ...crew, checkDue: false } }); continue; }
+    beginRecording();
+    const { roll, total, tn, awake } = await consciousnessRoll(crew, rolls);
+    await writeDoc(a, { 'system.pilot': crew });
+    await postCard(a, 'Consciousness Roll', {
+      results: [{ label: `${crew.name || 'Warrior'} (${num(crew.hits)} hit${num(crew.hits) === 1 ? '' : 's'}) stays conscious on ${tn}+`, mods: [], tn, total, dice: diceOf(roll), success: awake }],
+      notes: awake ? [] : [`${crew.name || 'The warrior'} is knocked UNCONSCIOUS`]
+    }, rolls);
+  }
 }
 
 /** End Phase: every unconscious sheet-only warrior in the combat rolls to wake. GM client only. */

@@ -1,5 +1,6 @@
 /**
- * Total Warfare movement tracking and the Attack Modifiers Table (TW pp. 117–118).
+ * Movement tracking and the Attack Modifiers Table. 'Mechs follow the BattleTech
+ * core rulebook (2026); other units move as in Total Warfare.
  *
  * Each unit keeps a per-turn movement record in the actor flag
  * `mech-foundry.moved` = { key, hexes, mode, modeSet … }. `hexes` accumulates
@@ -24,10 +25,10 @@ import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
 import { bearing, backwardLegs, facingRotation, hexsideTurns, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
 import { hexAt, pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
-import { pendingPSR, standsThisTurn } from "./tw-psr.mjs";
+import { gyroState, pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
 import { isProto, protoAttackMods, protoEffectiveMP } from "./tw-proto.mjs";
-import { boostArmed, boostedRun, tsmActive, unitGear } from "./tw-gear.mjs";
+import { boostArmed, boostedRun, hasAES, tsmActive, unitGear } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -44,41 +45,49 @@ const MODE_MOD = Object.fromEntries(MOVE_MODES.map(m => [m.key, m.mod]));
 export { MODE_MOD as MODE_MODS };
 
 /**
- * A 'Mech's current MP after damage and heat (TW 'Mech Critical Hit Effects):
- * one hip hit halves Walking MP (round up) and two leave 0; each upper / lower
- * leg or foot actuator on a leg without a hip hit is −1; a destroyed leg leaves
- * 1 Walking MP and no running; heat takes −1 per 5 points; each destroyed jump
- * jet slot is −1 Jumping MP; TSM at heat 9+ is +2. Running = Walking × 1.5,
- * rounded up — × 2 with MASC or a supercharger armed, × 2.5 with both; −1 with
- * hardened armor on a leg.
+ * What a 'Mech's legs are down to (core rulebook pp. 93, 98): { gone: legs
+ * destroyed, hips, acts: other leg actuators hit, on legs still there }.
+ */
+export function legDamage(actor) {
+  const out = { gone: 0, hips: 0, acts: 0 };
+  if (actor?.type !== 'mech') return out;
+  for (const leg of ['ll', 'rl']) {
+    if (locationDestroyed(actor, leg)) { out.gone++; continue; }
+    const a = actuatorsInSlots(actor.system?.critSlots?.[leg]);
+    if (a.hip) out.hips++;
+    out.acts += a.upperLeg + a.lowerLeg + a.foot;
+  }
+  return out;
+}
+/** A hip hit or a lost leg: only one level up or down at a time, and none backward (core rulebook pp. 47, 90). */
+export const lameLegs = (actor) => { const d = legDamage(actor); return d.gone > 0 || d.hips > 0; };
+
+/**
+ * A 'Mech's current MP after damage and heat (core rulebook pp. 44–45, 93):
+ * every leg actuator hit, hip included, is −1 Walking MP, but leg damage never
+ * takes it below 1; with a leg destroyed it is 1, with both 0. Then heat: −1
+ * per 5 points. TSM at heat 9+ is +2. Each destroyed jump jet slot is −1
+ * Jumping MP. Running = Walking × 1.5, rounded up — × 2 with MASC or a
+ * supercharger armed, × 2.5 with both; −1 with hardened armor.
  */
 export function mechEffectiveMP(actor) {
   const sys = actor?.system || {};
   const base = num(sys.movement?.walk), jumpBase = num(sys.movement?.jump);
   const notes = [];
-  let hips = 0, legActs = 0, legsGone = 0;
-  for (const leg of ['ll', 'rl']) {
-    if (locationDestroyed(actor, leg)) { legsGone++; continue; }
-    const a = actuatorsInSlots(sys.critSlots?.[leg]);
-    if (a.hip) hips++;
-    else legActs += a.upperLeg + a.lowerLeg + a.foot;
-  }
+  const { gone: legsGone, hips, acts: legActs } = legDamage(actor);
   let walk = base;
-  // A destroyed leg leaves 1 MP (both: 0) before the other leg's actuators and the heat (MegaMek BipedMek.getWalkMP).
-  if (legsGone) { walk = legsGone >= 2 ? 0 : 1; notes.push(legsGone >= 2 ? 'no legs' : 'leg destroyed: 1 MP, no running'); }
-  else if (hips === 1) { walk = Math.ceil(walk / 2); notes.push('hip ½'); }
-  else if (hips >= 2) { walk = 0; notes.push('both hips'); }
-  if (legActs) { walk = Math.max(0, walk - legActs); notes.push(`leg actuators −${legActs}`); }
+  if (legsGone) { walk = legsGone >= 2 ? 0 : Math.min(1, base); notes.push(legsGone >= 2 ? 'no legs' : 'leg destroyed: 1 Walking MP'); }
+  else if (hips + legActs) { walk = Math.max(Math.min(1, base), base - hips - legActs); notes.push(`leg damage −${base - walk}`); }
   const heatMP = Math.min(5, Math.floor(num(sys.heat?.value) / 5));
   if (heatMP) { walk = Math.max(0, walk - heatMP); notes.push(`heat −${heatMP}`); }
   if (clampedRiders(actor)) { walk = Math.max(0, walk - 1); notes.push('carrying battle armor −1'); }
-  // TSM at heat 9+: +2 Walking MP (not with a destroyed leg; tw-gear.mjs).
-  if (tsmActive(actor) && !legsGone) { walk += 2; notes.push('TSM +2'); }
+  // TSM at heat 9+: +2 Walking MP (tw-gear.mjs).
+  if (tsmActive(actor) && legsGone < 2) { walk += 2; notes.push('TSM +2'); }
   // MASC / supercharger armed this turn: Running = Walking × 2 (× 2.5 with both).
   const gear = unitGear(actor);
   const masc = gear.masc.working && boostArmed(actor, 'masc'), sc = gear.supercharger.working && boostArmed(actor, 'supercharger');
-  const heavy = !legsGone && ['ll', 'rl'].some(leg => armorAt('mech', sys, leg) === 'hardened');
-  const run = legsGone ? walk : Math.max(0, (boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5)) - (heavy ? 1 : 0));
+  const heavy = legsGone < 2 && ['ll', 'rl'].some(leg => armorAt('mech', sys, leg) === 'hardened');
+  const run = Math.max(0, (boostedRun(walk, masc, sc) ?? Math.ceil(walk * 1.5)) - (heavy ? 1 : 0));
   if (heavy) notes.push('hardened armor: Run −1');
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
@@ -116,26 +125,29 @@ function walkMP(actor) {
 }
 
 /**
- * Movement-phase Piloting Skill Rolls (rolled at the end of movement): a 'Mech
- * that ran with a damaged hip or gyro, or jumped with a damaged gyro, hip, leg
- * or foot actuators or a destroyed leg. Reasons carry no extra modifier — the
- * damage is already in every PSR's standing modifiers.
+ * Movement-phase Piloting Skill Rolls, rolled at the end of movement (core
+ * rulebook pp. 111, 113): one for each damaged part – gyro, and each leg – that
+ * a run of at least one hex (hip hit, leg destroyed) or a jump (any leg
+ * actuator, leg destroyed) puts strain on; and one for each stretch of ground
+ * that only trips a running 'Mech, crossed before it was clear that it ran
+ * (`slips` in the movement log). Reasons for damage carry no extra modifier —
+ * it is already in every roll's standing modifiers.
  */
 export function movementPSRReasons(actor) {
   if (actor?.type !== 'mech' || actor.system?.conditions?.prone) return [];
-  const mv = movedThisTurn(actor);
-  const sys = actor.system;
-  const gyro = num(sys.systemHits?.gyro) === 1;
-  let hip = false, legDamage = false;
-  for (const leg of ['ll', 'rl']) {
-    if (locationDestroyed(actor, leg)) { legDamage = true; continue; }
+  const mv = movedThisTurn(actor), sys = actor.system, out = [];
+  const ran = mv.mode === 'ran' && mv.hexes > 0, jumped = mv.mode === 'jumped';
+  if (!ran && !jumped) return out;
+  const how = ran ? 'Ran' : 'Jumped', g = gyroState(sys);
+  // A heavy-duty gyro only minds a jump, at +2 however often it was hit.
+  if (g.hits && !g.destroyed && (jumped || !g.heavy)) out.push({ key: `${how}Gyro`, label: `${how} with a damaged gyro`, mod: g.heavy ? 2 - g.hits : 0, own: true });
+  for (const [leg, side] of [['ll', 'left'], ['rl', 'right']]) {
+    if (locationDestroyed(actor, leg)) { out.push({ key: `${how}_${leg}`, label: `${how} without its ${side} leg`, mod: 0 }); continue; }
     const a = actuatorsInSlots(sys.critSlots?.[leg]);
-    if (a.hip) hip = true;
-    if (a.hip || a.upperLeg || a.lowerLeg || a.foot) legDamage = true;
+    if (a.hip || (jumped && (a.upperLeg || a.lowerLeg || a.foot))) out.push({ key: `${how}_${leg}`, label: `${how} on a damaged ${side} leg`, mod: 0 });
   }
-  if (mv.mode === 'ran' && (gyro || hip)) return [{ key: 'ranDamaged', label: `Ran with a damaged ${gyro ? 'gyro' : 'hip'}`, mod: 0 }];
-  if (mv.mode === 'jumped' && (gyro || legDamage)) return [{ key: 'jumpedDamaged', label: `Jumped with a damaged ${gyro ? 'gyro' : 'leg'}`, mod: 0 }];
-  return [];
+  if (ran) for (const e of moveRecord(actor)?.log ?? []) out.push(...(e.slips ?? []).map(r => ({ ...r, own: true })));
+  return out;
 }
 
 /** Infer a movement mode from hexes moved (plus facing changes, terrain MP and MP spent standing up). */
@@ -413,16 +425,20 @@ export function registerMovementTracking() {
     const turns = hexsideTurns(tokenFacing(start), tokenFacing(end));
     if (!turns || !moveCounts(actor)) return;
     const here = hexAt(tokenCenter(doc, end), terrainRegions(doc.parent ?? globalThis.canvas?.scene));
-    const slick = here.paved || here.ice;
-    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey(), slick }))
-      .then(t => { if (t) Hooks.callAll("mechFoundryUnitMoved", actor, null); return slick && !autoRolls() ? terrainAftermath(actor, { psr: [], skidTurns: turns }) : undefined; });
+    const slick = here.paved || here.ice, mech = actor.type === 'mech', muddy = mech && here.mud && !here.paved;
+    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey(), slick: slick && !mech, muddy }))
+      .then(async (t) => {
+        if (t) Hooks.callAll("mechFoundryUnitMoved", actor, null);
+        if (t?.mud) return terrainAftermath(actor, { psr: t.psr, hazards: autoRolls() ? [{ type: 'psr', p: tokenCenter(doc, end), ...t.mud }] : [] }, { doc });
+        return slick && !mech && !autoRolls() ? terrainAftermath(actor, { psr: [], skidTurns: turns }) : undefined;
+      });
   });
 }
 
 const tracked = (actor) => !!currentTurnKey() && TRACKED_TYPES.has(actor?.type) && (actor.isOwner || game.user.isGM);
 
 /** Add a move (or a turn in place) to this turn's record and log what it cost. Returns the terrain it passed, if any. */
-async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null, slick = false }) {
+async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null, slick = false, muddy = false }) {
   const rec = moveRecord(actor);
   if (rec?.key !== key) return; // the round advanced meanwhile
   const jumps = rec.modeSet && rec.mode === 'jumped';
@@ -432,7 +448,7 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   // terrain, Piloting Skill Rolls.
   const regions = d?.meters > 0 ? terrainRegions(scene) : [];
   const { mineRegions, minesAlong } = await import("./tw-mines.mjs"), fields = d?.meters > 0 ? mineRegions(scene) : [];
-  const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
+  const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters, facing: tokenFacing(from),
     mines: fields.length ? (pts, o) => minesAlong(actor, fields, pts, o) : null, open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
   if (!meters && turnsFree(actor)) turns = 0;
@@ -442,8 +458,14 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   const auto = autoRolls();
   const falls = actor.type === 'mech' && !actor.system?.conditions?.prone;
   const own = (list) => (falls && !auto ? list ?? [] : []).map(r => ({ ...r, move: entry.id }));
+  // Some ground trips only a 'Mech that runs: until it does, it is noted (movementPSRReasons).
+  if (t && falls && !jumps) sortRunning(actor, rec, t, entry);
   const queued = own(t?.psr);
   entry.landing = own(t?.landing);
+  // Turning in the mud at a run (core rulebook p. 124).
+  const slip = muddy && turns && falls && !jumps ? { key: 'mud', label: 'Turned in mud at a run', mod: -1 } : null, mud = slip && runsWith(actor, rec, entry) ? slip : null;
+  if (slip && !mud) entry.slips = [slip];
+  if (mud) queued.push(...own([mud]));
   let psr = null;
   if (jumps) {
     // Only where the jump ends counts: this landing replaces the last one's.
@@ -454,7 +476,7 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   // Turned in place after moving: a skid (or sideslip) check when it moves on at a run.
   const turned = meters ? rec.turned : null, before = rec.hexes;
   if (meters) rec.turned = null;
-  else if (before && !jumps && ['mech', 'ground_vehicle'].includes(actor.type)) {
+  else if (before && !jumps && actor.type === 'ground_vehicle') {
     const was = rec.turned ?? { hexes: before, heading: rec.log.filter(e => e.heading != null).at(-1)?.heading ?? null, facing: tokenFacing(from), slick: false };
     rec.turned = tokenFacing(to) === was.facing ? null : { ...was, slick: was.slick || slick };
   }
@@ -478,7 +500,20 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
     if (ran) skid = turned;
     else if (turned.slick || (actor.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType))) { rec.owesSkid = true; await saveRecord(actor, rec); }
   } else if (meters && ran && rec.owesSkid) { owed = true; rec.owesSkid = false; await saveRecord(actor, rec); }
-  return { ...(t ?? { hazards: [] }), psr: queued, terrain: t, id: entry.id, skid, owed };
+  return { ...(t ?? { hazards: [] }), psr: queued, terrain: t, id: entry.id, skid, owed, mud };
+}
+
+/** Would this move have the unit running (declared, or by the MP it takes)? */
+function runsWith(actor, rec, entry) {
+  if (rec.modeSet) return rec.mode === 'ran';
+  const hexes = metersToHexes(rec.meters + entry.meters, GROUND_HEX_M, { sameHex: false });
+  return inferMode(actor, hexes, rec.turns + entry.turns, rec.terrain + entry.terrain, standMP(actor)) === 'ran';
+}
+function sortRunning(actor, rec, t, entry) {
+  if (runsWith(actor, rec, entry)) return;
+  entry.slips = t.psr.filter(r => r.running).map(({ key, label, mod }) => ({ key, label, mod }));
+  t.psr = t.psr.filter(r => !r.running);
+  t.hazards = t.hazards.filter(h => !h.running);
 }
 
 /** Are Piloting Skill Rolls, skids and sideslips along a move rolled by themselves (world setting)? */
@@ -548,7 +583,7 @@ async function cutShort(actor, id, move, p) {
     rec.openParts = partsObject(entry.openParts); rec.openPsr = [...(entry.openPsr ?? [])];
   } else {
     const points = pathTo(move.points, p), d = measureMeters(points), regions = terrainRegions(move.scene);
-    t = pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters, open: { parts: partsObject(entry.openParts), psr: entry.openPsr } });
+    t = pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters, facing: tokenFacing(entry.from), open: { parts: partsObject(entry.openParts), psr: entry.openPsr } });
     const half = { x: move.points.at(-1).x - num(entry.to.x), y: move.points.at(-1).y - num(entry.to.y) };
     Object.assign(entry, { end: entry.to, to: { ...entry.to, x: Math.round(p.x - half.x), y: Math.round(p.y - half.y) }, meters: d.meters ?? num(d.hexes) * GROUND_HEX_M,
       heading: points.length > 1 ? bearing(points.at(-2), points.at(-1)) : entry.heading, road: t.road, parts: [...partsList(t.parts), ...up], terrain: t.mp + up.reduce((n, x) => n + x.mp, 0) });
@@ -564,7 +599,7 @@ async function cutShort(actor, id, move, p) {
 }
 
 /**
- * Everything that follows a move, in the order it happens: the skid or sideslip
+ * Everything that follows a move, in the order it happens: a vehicle's skid or sideslip
  * check for a turn before it, building walls, then the ground along the way.
  */
 async function afterMove(actor, t, move, doc) {
@@ -693,8 +728,8 @@ async function terrainAftermath(actor, t, { backward = false, doc = null } = {})
   if (stop && t.psr.length) t = { ...t, psr: [] };
   const notes = [];
   if (t.psr.length) notes.push(`${t.psr.length === 1 ? 'a Piloting Skill Roll' : `${t.psr.length} Piloting Skill Rolls`} pending (${t.psr.map(r => `${r.label}${r.mod ? ` ${r.mod > 0 ? '+' : '−'}${Math.abs(r.mod)}` : ''}`).join('; ')}) — roll from the sheet or the GM checklist`);
-  if (t.skidTurns && movedThisTurn(actor).mode === 'ran') notes.push(`turned on pavement / ice while ${actor.type === 'mech' ? 'running' : 'flanking'} — make a Skid check from the sheet`);
-  if (t.owed) notes.push(`turned on its way before it started ${actor.type === 'mech' ? 'running' : 'flanking'} — make a ${actor.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType) ? 'Sideslip check' : 'Skid check'} from the sheet`);
+  if (t.skidTurns && movedThisTurn(actor).mode === 'ran') notes.push(`turned on pavement / ice while flanking — make a Skid check from the sheet`);
+  if (t.owed) notes.push(`turned on its way before it started flanking — make a ${actor.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType) ? 'Sideslip check' : 'Skid check'} from the sheet`);
   for (const n of t.notes ?? []) notes.push(n);
   if (!notes.length) return stop;
   const text = `${actor.name}: ${notes.join('; ')}.`;
@@ -792,13 +827,14 @@ export function pilotUnconscious(actor) {
   return !!crew.unconscious || num(crew.hits) >= 6;
 }
 
-/** Immobile target: shut down, unconscious warrior, or a vehicle marked immobile. */
+/** Immobile target: shut down, unconscious warrior, a 'Mech without legs, or a vehicle marked immobile. */
 export function isImmobile(actor) {
   if (taserDown(actor)) return true;
   if (!actor) return false;
   const c = actor.system?.conditions || {};
   if (c.shutdown || c.immobile) return true;
   if (['mech', 'protomech', 'ground_vehicle'].includes(actor.type) && pilotUnconscious(actor)) return true;
+  if (legDamage(actor).gone > 1) return true;
   return false;
 }
 
@@ -843,7 +879,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     if (arm) {
       const a = destroyedActuators(attacker, arm);
       if (a.shoulder) add('actuators', 'Shoulder hit', 4, `weapon in ${arm.toUpperCase()}`);
-      else if (a.upperArm + a.lowerArm) add('actuators', 'Arm actuators', a.upperArm + a.lowerArm, `weapon in ${arm.toUpperCase()}`);
+      else if (a.upperArm) add('actuators', 'Upper arm actuator', 1, `weapon in ${arm.toUpperCase()}`);
+      if (hasAES(attacker, arm)) add('aes', 'Actuator Enhancement System', -1, `weapon in ${arm.toUpperCase()}`);
     }
   }
   if (isProto(attacker)) for (const m of protoAttackMods(attacker, weapon)) add(m.key, m.label, m.value, '');
@@ -860,12 +897,14 @@ export function autoAttackMods(attacker, weapon, targetActor) {
 
   // Target.
   if (targetActor) {
+    // What it moved this turn still counts once it is immobile (core rulebook p. 64).
     if (isImmobile(targetActor)) add('immobile', 'Target immobile', -4, '');
-    else if (TRACKED_TYPES.has(targetActor.type)) {
+    if (TRACKED_TYPES.has(targetActor.type)) {
       const mv = movedThisTurn(targetActor);
       const v = targetMoveMod(mv.hexes) + (mv.mode === 'jumped' ? 1 : 0);
-      add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
+      if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }
+    if (targetActor.type === 'mech' && num(targetActor.system?.tonnage) > 100) add('largeTarget', 'Large target', -1, 'superheavy');
     // Battle armor's spread-out formation: +1 for non-infantry attackers.
     if (targetActor.type === 'battle_armor' && !isInfantry(attacker)) add('battleArmor', 'Battle armor target', 1, '');
     for (const m of concealmentMods(targetActor, movedThisTurn(targetActor).hexes)) add(m.key, m.label, m.value, m.hint);
@@ -883,6 +922,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
  * weapons carry it), otherwise looked up in the equipment catalog by name.
  */
 export function weaponOwnToHit(weapon, attacker = null) {
+  // (MRMs lost their +1 to hit in the 2026 core rulebook: imported ones may still carry it.)
+  if (/\bMRM\b/i.test(weapon?.name ?? '') && [undefined, null, '', 1, '1'].includes(weapon.toHit)) return 0;
   if (weapon?.toHit !== undefined && weapon.toHit !== null && weapon.toHit !== '') return num(weapon.toHit);
   const clan = /clan/i.test(attacker?.system?.techBase || '') || /\bclan\b|\(c\)|^cl/i.test(weapon?.name || '');
   return catalogToHit(weapon?.name, { clan, ba: attacker?.type === 'battle_armor' });
@@ -924,7 +965,7 @@ export function terrainMods({ lightWoods = 0, heavyWoods = 0, targetWoods = 'non
   if (targetWoods === 'heavy') mods.push({ label: 'Target in heavy woods/smoke', value: 2 });
   if (targetWoods === 'ultra') mods.push({ label: 'Target in ultra-heavy woods', value: 3 });
   if (partialCover) mods.push({ label: 'Partial cover', value: 1 });
-  if (secondary === 'front') mods.push({ label: 'Secondary target (front arc)', value: 1 });
-  if (secondary === 'side') mods.push({ label: 'Secondary target (side/rear)', value: 2 });
+  // +1 wherever it stands (core rulebook p. 64); aerospace units pay +2 out of their nose arc.
+  if (secondary && secondary !== 'none') mods.push({ label: `Secondary target${secondary === 'side' ? ' (side/rear)' : ''}`, value: secondary === 'side' ? 2 : 1 });
   return mods;
 }

@@ -302,7 +302,7 @@ function classifyMechSlot(raw, clan) {
   // sinkSlots: the slots one sink fills (double: 2 for a Clan or laser one, else 3).
   if (/heat\s*sink/i.test(n) && !/radical/i.test(n)) return /double|laser/i.test(n)
     ? { ...c, type: 'heatSink', name: 'Double Heat Sink', sinkSlots: /^cl|laser/i.test(n) ? 2 : 3 } : { ...c, type: 'heatSink', name: 'Heat Sink', sinkSlots: 1 };
-  if (/jump\s*jet|jumpjet|jump booster/i.test(n)) return { ...c, type: 'jumpJet', name: 'Jump Jet' };
+  if (/jump\s*jet|jumpjet|jump booster/i.test(n)) return { ...c, type: 'jumpJet', name: /improved|\bUJJ|\bIJJ/i.test(n) ? 'Improved Jump Jet' : 'Jump Jet' };
   if (/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(c.name)) return { ...c, type: 'case', name: /ii$/i.test(c.name) ? 'CASE II' : 'CASE' };
   if (STRUCTURAL.test(n)) return { ...c, type: 'empty', name: c.name, structural: true };
   const ammo = /ammo|pods/i.test(n) ? findAmmo(c.name, { clan }) : null;
@@ -482,7 +482,7 @@ export function parseMtf(text) {
   const system = {
       tonnage: tons, weightClass: mechWeightClass(tons), techBase: kv.techbase || '', omni: /omni/i.test(config), era: kv.era || '',
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
-      engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0,
+      engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0, gyroType: /standard/i.test(kv.gyro ?? '') ? '' : kv.gyro ?? '', cockpitType: /standard/i.test(kv.cockpit ?? '') ? '' : kv.cockpit ?? '',
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
       armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])

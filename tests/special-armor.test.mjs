@@ -35,7 +35,7 @@ console.log('Damage by armor type');
 const after = async (type, damage, kind, sys) => { const m = mech(type, sys); const f = await hit(m, damage, [CT], kind); return [m.system.armor.ct.value, f]; };
 eq([(await after('standard', 10, 'energy'))[0], (await after('reflective', 10, 'energy'))[0], (await after('reflective', 10, 'ballistic'))[0], (await after('reflective', 8, 'physical'))[0]], [10, 15, 10, 4], 'reflective: energy half, physical double');
 eq([(await after('reactive', 10, 'missile'))[0], (await after('reactive', 10, 'energy'))[0], (await after('ballistic', 10, 'missile'))[0], (await after('ballistic', 10, 'energy'))[0]], [15, 10, 15, 10], 'reactive and ballistic-reinforced');
-eq([(await after('impact', 9, 'physical'))[0], (await after('impact', 9, 'fall'))[0], (await after('ferroLamellor', 10, 'energy'))[0], (await after('ferroLamellor', 10, 'ap'))[0]], [14, 14, 12, 10], 'impact-resistant and ferro-lamellor');
+eq([(await after('impact', 9, 'physical'))[0], (await after('impact', 9, 'fall'))[0], (await after('ferroLamellor', 10, 'energy'))[0], (await after('ferroLamellor', 10, 'ap'))[0]], [14, 16, 12, 12], 'impact-resistant (a third less, falls half) and ferro-lamellor');
 const h = mech('hardened');
 await hit(h, 5, [CT], 'energy');
 eq([h.system.armor.ct.value, h.system.armor.ct.half], [18, true], 'hardened: 5 damage takes 2½ points');
@@ -47,7 +47,7 @@ const deep = mech('reflective', { armor: { ...mech('').system.armor, ct: L(2) } 
 await hit(deep, 10, [CT, TAC], 'energy');
 eq([deep.system.armor.ct.value, deep.system.structure.ct.value], [0, 10], '2 reflective points stop 4 of 10: 6 go inside');
 const spill = mech('hardened', { armor: { ...mech('').system.armor, la: L(1) }, structure: { ...mech('').system.structure, la: L(2, 8) } });
-await hit(spill, 14, [10, 3], 'energy'); // the arm: 2 stopped, 2 structure, 10 on to the torso
+await hit(spill, 14, [10], 'energy'); // the arm: 2 stopped, 2 structure, 10 on to the torso
 eq([spill.system.structure.la.value, spill.system.armor.lt.value], [0, 5], 'damage going on to the next location meets its armor too');
 
 eq((await after('standard', 14, 'physical'))[1].critChecks.length, 0, "a hit of more than 10 doesn't pierce ordinary armor");
@@ -61,13 +61,13 @@ let f = await hit(mech('standard'), 5, [TAC, 7], 'energy');
 eq(f.critChecks.length, 0, 'a 7 on the critical roll: nothing');
 f = await hit(mech('hardened'), 5, [TAC, 9], 'energy');
 eq([f.critChecks[0]?.slots.length, /hardened armor -2/.test(f.critChecks[0]?.text)], [0, true], 'hardened: a 9 becomes a 7');
-f = await hit(mech('ablative'), 5, [TAC, 9], 'energy');
-ok(/ablative armor -2/.test(f.critChecks[0]?.text), 'ablative: −2 too');
+f = await hit(mech('ablative'), 5, [TAC], 'energy');
+ok(!f.critChecks.length && f.groups[0].notes.some(n => /No through-armor critical: ablative/.test(n)), 'ablative: none at all');
 const ap = { specialCrit: { mod: -3, label: 'Armor-piercing' } };
-f = await hit(mech('reactive'), 5, [CT], 'ap', ap);
-ok(!f.critChecks.length && f.groups[0].notes.some(n => /No armor-piercing critical: reactive/.test(n)), 'reactive armor stops armor-piercing criticals, and says so');
+f = await hit(mech('ballistic'), 5, [CT], 'ap', ap);
+ok(!f.critChecks.length && f.groups[0].notes.some(n => /No armor-piercing critical: ballistic/.test(n)), 'ballistic-reinforced armor stops armor-piercing criticals, and says so');
 f = await hit(mech('reflective'), 5, [CT, 5], 'ap', ap);
-ok(/Armor-piercing, reflective armor -1/.test(f.critChecks[0]?.text), 'reflective: +2 on them', f.critChecks[0]?.text);
+ok(/Armor-piercing -3/.test(f.critChecks[0]?.text), 'reflective armor makes no difference to them', f.critChecks[0]?.text);
 f = await hit(mech('commercial'), 6, [CT, 5], 'energy');
 ok(/more than BAR 5/.test(f.critChecks[0]?.text), 'commercial armor: more than 5 damage rolls for a critical');
 eq((await hit(mech('commercial'), 5, [CT], 'energy')).critChecks.length, 0, '5 does not');
@@ -85,15 +85,15 @@ const boom = reactive();
 f = await hit(boom, 13, [LEFT, 5], 'energy'); // through the armor: no armor left to set off
 eq(f.critChecks.length, 0, 'armor gone: nothing to set off');
 const live = reactive();
-f = await hit(live, 1, [LEFT, 8, 1, 1, 2, 4], 'energy', { autoCrit: true }); // one critical, slot 1, 2D6 = 2, then the critical roll of the internal damage
+f = await hit(live, 1, [LEFT, 8, 2, 4], 'energy', { autoCrit: true }); // one critical, nothing but armor there: 2D6 = 2, then the critical roll of the internal damage
 eq([live.system.armor.lt.value, live.system.armor.ltRear.value, live.system.structure.lt.value], [0, 0, 11], 'a 2 blows all the armor there off, with 1 inside');
-f = await hit(reactive(), 1, [LEFT, 8, 1, 1, 6], 'energy', { autoCrit: true });
-ok(/no critical/.test(f.critChecks[0].slots[0].text), 'any other roll does nothing');
+f = await hit(reactive(), 1, [LEFT, 8, 6, 1, 1], 'energy', { autoCrit: true });
+eq([f.critChecks[0].locLabel, /Engine hit 1/.test(f.critChecks[0].slots[0].text)], ['Center Torso', true], 'on any other roll the critical goes on inward');
 
 console.log('Vehicles');
 const v = tank('reactive');
 f = await hit(v, [5, 5], [CT, CT], 'missile');
-eq(v.system.armor.front.value, 16, 'missiles on a reactive tank');
+eq(v.system.armor.front.value, 14, 'missiles on a reactive tank: 3 points for each 5');
 f = await hit(tank('hardened'), 5, [TAC, 7], 'energy');
 eq([f.critResults[0].roll, /hardened armor -2/.test(f.critResults[0].note)], [5, true], 'hardened: −2 on the vehicle critical table');
 f = await hit(tank('bar', { bar: 5 }), 6, [CT, 5], 'ballistic');
@@ -145,11 +145,12 @@ await resolveAeroHeat(wing, true);
 eq(wing.system.heat.value, 10, 'a fighter\'s too');
 
 console.log('Heat from enemy weapons');
-eq([A.heatThrough('mech', { armorType: 'heatDissipating' }, 'ct', 5, 7), A.heatThrough('mech', { armorType: 'heatDissipating' }, 'ct', 0, 7), A.heatThrough('mech', { armorType: 'reflective' }, 'ct', 5, 3, { flame: true }), A.heatThrough('mech', { armorType: 'reflective' }, 'ct', 5, 4)], [3, 7, 1, 4], 'heat-dissipating halves it all while armor is left, reflective only flamers');
+const cool = (left) => ({ armorType: 'heatDissipating', armor: { ct: L(left, 5) } });
+eq([A.shedsHeat('mech', cool(5)), A.shedsHeat('mech', cool(0)), A.shedsHeat('mech', { armorType: 'reflective', armor: { ct: L(5) } })], [true, false, false], 'heat-dissipating armor keeps all of it out, while any is left');
 
 console.log('Falls');
 const faller = mech('reflective');
-dice.length = 0; dice.push(1, CT, 12);
+dice.length = 0; dice.push(2, CT, 12);
 await F.resolveFall(faller, {});
 eq(faller.system.armor.ct.value, 10, 'a 5-point fall does 10 to reflective armor');
 
@@ -160,8 +161,8 @@ eq([A.damageKind({ name: 'AC/5' }, 'ap'), A.damageKind({ name: 'Heirloom', damag
 
 console.log('What players see');
 const shown = unitOutcome([await hit(mech('reactive'), [5, 5], [CT, LEFT], 'missile'), await hit(mech('reactive'), 5, [CT], 'missile')], 'Target');
-eq(shown.alerts.filter(a => a.tag === 'ARMOR').map(a => a.text), ['Reactive armor: 15 missile damage takes off 6 armor'], 'the chat card sums it up over the volley');
-ok(/Reflective armor: energy weapons: half damage/.test(A.armorLine(mech('reflective'))) && A.armorLine(gunner) === '', 'the attack dialog names the target\'s special armor');
+eq(shown.alerts.filter(a => a.tag === 'ARMOR').map(a => a.text), ['Reactive armor: 15 missile damage takes off 9 armor'], 'the chat card sums it up over the volley');
+ok(/Reflective armor: each point stops 2 damage of energy weapons/.test(A.armorLine(mech('reflective'))) && A.armorLine(gunner) === '', 'the attack dialog names the target\'s special armor');
 const sheet = A.armorSheet(h);
 eq([sheet.list[0].label, sheet.stealth, A.armorSheet(gunner)], ['Hardened', null, null], 'the sheet lists its effects');
 eq(A.armorSheet(mech('stealth', { stealthOn: true })).stealth.why, 'no working ECM suite', 'and why stealth isn\'t working');

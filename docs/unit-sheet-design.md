@@ -5,6 +5,9 @@ data model + sequence of play) with standard canonical values for the combat cha
 Drive extract only covered pp.1–62; the combat/heat/aero chapters will be verified from the
 second split PDF before combat automation ships).
 
+> **Since 0.10.62 'Mechs fight by the 2026 BattleTech core rulebook.** Where this document gives Total Warfare numbers
+> for 'Mechs, weapons, munitions, electronics or special armor, the headers of `module/helpers/tw-*.mjs` are right.
+
 Guiding principles: **Foundry v14 native (ApplicationV2), functionality & player click-flow
 first, values stored-as-entered** (no TechManual auto-derivation), and everything integrates
 with the existing company sheet (MTOE blocks, ship cubicles, logistics, crew).

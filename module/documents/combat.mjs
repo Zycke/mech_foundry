@@ -1,5 +1,5 @@
 import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
-import { endPhaseRecovery } from "../helpers/tw-falls.mjs";
+import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
 import { movementPSRReasons } from "../helpers/tw-movement.mjs";
 import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs";
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
@@ -88,6 +88,7 @@ export class MechFoundryCombat extends Combat {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') await this._queueMovementPSRs();
+    await consciousnessChecks(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;

@@ -167,15 +167,23 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
-- [?] **Which edition?** The system follows Total Warfare. The new BattleTech core rulebook (3152 era) differs: punches and
-      kicks −1 (here 0 / −2), a hip hit costs 1 Walking MP (here it halves it), flamers do heat and damage at once, Ultra
-      autocannons don't jam, no skidding, ammunition explosions are capped, ordinary artillery to-hit +4 at any distance.
-      MegaMek keeps both (`common/rules/core` and `totalwarfare`), a good guide for a world setting. What was added in
-      0.10.55–0.10.60 follows the core rulebook where it has a rule.
-
+- [x] **Decided: 'Mechs fight by the 2026 BattleTech core rulebook.** Movement, attack modifiers, physical attacks,
+      damage, criticals, explosions, heat, Piloting rolls, falls, warriors, weapons, munitions, electronics and special
+      armor follow it (`tests/core-rules.test.mjs` checks its worked examples). The book covers vehicles, infantry, battle
+      armor, ProtoMechs and aerospace only as abstract Assets, so those keep Total Warfare; attack modifiers, weapons and
+      armor are the same for everyone. House decisions stand: no torso twists, initiative kept, warriors hurt by heat at
+      15 and 25 with life support gone (the book: 10 and 20).
+- [ ] **From the core rulebook, not in yet:**
+      - Buildings by class with Destroy Checks, forced and careful entry (ours have a CF, as in Total Warfare, which the
+        infantry-in-buildings rules need).
+      - Setting hexes on fire with 4 heat in a phase, no spreading (ours: Total Warfare rolls).
+      - Composite and reinforced structure, partial wings, coolant pods, radical heat sinks, Blue Shield, 'Mech shields,
+        spikes, PPC capacitors, bombast lasers, machine gun arrays, M-pods, Apollo saturation fire, Angel ECM against Streaks.
+      - A second explosion roll for inferno ammunition when overheating; vibroblades switched off.
+      - Dodging a domino effect, falling onto a 'Mech below.
 - [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
-      failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
+      failure does not; a prone 'Mech makes no physical attacks on another 'Mech.
 - [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
       (its patch cost) and its own Technician/Mechanical check, never untrained (p. 39), and gives
       back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values

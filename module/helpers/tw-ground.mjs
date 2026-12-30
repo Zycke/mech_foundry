@@ -17,12 +17,12 @@
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc, writeToken } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { movedThisTurn, pilotUnconscious, vehicleDrivingMods } from "./tw-movement.mjs";
-import { phaseDamageSoFar, psrDamageMods } from "./tw-psr.mjs";
+import { psrDamageMods } from "./tw-psr.mjs";
 import { fiveGroups, postCard, resolveFall } from "./tw-falls.mjs";
 import { MECH_LOC_LABEL, resolveDamageAgainst } from "./tw-combat.mjs";
 import { rollKickLocation } from "./tw-physical.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
-import { fireResistant } from "./tw-armor.mjs";
+import { fireResistant, shedsHeat } from "./tw-armor.mjs";
 import { baTroopers } from "./tw-infantry.mjs";
 import { EXTERNAL_HEAT_CAP, externalHeat, tracksHeat } from "./tw-weapons.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -47,7 +47,7 @@ export const stuckIn = (actor) => actor?.flags?.['mech-foundry']?.stuck?.why ? a
 /** A unit's Piloting / Driving roll on this ground. */
 function drivingRoll(actor, hex) {
   const mods = [...pilotingMods(actor)];
-  if (actor.type === 'mech') mods.push(...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed));
+  if (actor.type === 'mech') mods.push(...psrDamageMods(actor.system));
   else if (actor.type === 'ground_vehicle') mods.push(...vehicleDrivingMods(actor));
   return [...mods, ...groundRollMods(motiveOf(actor), hex)];
 }
@@ -122,6 +122,7 @@ registerRelayHandler('terrainPatch', async ({ sceneId, x, y, terrain, round, rad
 
 /** Heat from the ground this turn, within the cap on heat from outside. Returns what to say. */
 async function addHeat(actor, heat, why) {
+  if (shedsHeat(actor.type, actor.system)) return `${why}: its heat-dissipating armor keeps the heat out.`;
   const key = currentTurnKey(), before = externalHeat(actor, key), after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
   if (!key) return `${why}: +${heat} heat — no combat running: add it by hand.`;
   await writeDoc(actor, { 'flags.mech-foundry.externalHeat': { key, value: after } });
@@ -213,7 +214,7 @@ export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.pa
       const res = await check(h.label, [...drivingRoll(actor, hex), ...(num(h.mod) ? [{ label: h.label, value: h.mod }] : [])], rolls, outOf(actor));
       results.push(res);
       if (res.success) continue;
-      fall = await resolveFall(actor, { levels: 0, rolls, plus20: phaseDamageSoFar(actor) >= 20 });
+      fall = await resolveFall(actor, { levels: num(h.levels), rolls });
       notes.push(`${actor.name} falls there. It can stand up with the MP it has left.`);
       stop = h;
     } else if (h.type === 'heat') notes.push(await addHeat(actor, h.heat, `Out of the ${h.why}`));

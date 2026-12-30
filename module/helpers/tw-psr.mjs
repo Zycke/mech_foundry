@@ -1,6 +1,6 @@
 /**
- * Total Warfare warrior damage, Consciousness Rolls and Piloting Skill Roll
- * bookkeeping (TW p. 60 Piloting/Driving Skill Roll Table; Consciousness Rolls).
+ * Warrior damage, Consciousness Rolls and Piloting Skill Roll bookkeeping (core
+ * rulebook pp. 110–117: Piloting Skill Roll Table, Damaging a MechWarrior).
  *
  * Pure-ish helpers used while resolving damage: they mutate the in-memory crew
  * / pending-PSR state the damage resolver saves in its single write. Rolling a
@@ -13,6 +13,7 @@
  */
 import { hasArmor } from "./tw-armor.mjs";
 import { currentTurnKey, currentPhaseKey } from "./tw-turn.mjs";
+import { hasAES } from "./tw-gear.mjs";
 import { actuatorsInSlots } from "./tw-movement.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -25,46 +26,57 @@ export function consciousnessNumber(hits) {
   return CONSCIOUSNESS_TN[Math.max(1, Math.min(5, num(hits)))];
 }
 
-/**
- * Inflict warrior damage on in-memory crew state (`system.pilot` / `system.crew`).
- * Each point advances the hit ladder; an unlinked warrior then rolls the
- * Consciousness Table (skipped once unconscious). 6 points kills.
- * @returns {Promise<string[]>} card lines
- */
-export async function warriorDamage(crew, points, { linked = false, rolls = [], source = '' } = {}) {
-  const lines = [];
-  const who = crew.name || 'Pilot';
-  for (let i = 0; i < points; i++) {
-    if (num(crew.hits) >= 6) break;
-    crew.hits = num(crew.hits) + 1;
-    const tag = source ? ` (${source})` : '';
-    if (crew.hits >= 6) {
-      crew.unconscious = true;
-      lines.push(`${who} takes damage${tag}: 6 hits — KILLED`);
-      break;
-    }
-    if (linked) { lines.push(`${who} takes damage${tag}: ${crew.hits} hit${crew.hits > 1 ? 's' : ''} (A Time of War damage applied)`); continue; }
-    if (crew.unconscious) { lines.push(`${who} takes damage${tag}: ${crew.hits} hits (already unconscious)`); continue; }
-    const tn = CONSCIOUSNESS_TN[crew.hits];
-    const r = await new Roll("2d6").evaluate();
-    rolls.push(r);
-    if (r.total >= tn) {
-      lines.push(`${who} takes damage${tag}: ${crew.hits} hit${crew.hits > 1 ? 's' : ''} — consciousness ${r.total} vs ${tn}, stays conscious`);
-    } else {
-      crew.unconscious = true;
-      crew.unconsciousKey = currentTurnKey() ?? '';
-      lines.push(`${who} takes damage${tag}: ${crew.hits} hit${crew.hits > 1 ? 's' : ''} — consciousness ${r.total} vs ${tn}, knocked UNCONSCIOUS`);
-    }
-  }
-  return lines;
+/** In the attack phases a MechWarrior's Consciousness Roll waits for the end of the phase (core rulebook p. 117). */
+export function rollsLater() {
+  return ['Weapon Attack', 'Physical Attack'].includes(currentTurnKey() ? game.combat?.phaseName : '');
 }
 
 /**
- * Standing Piloting Skill Roll modifiers from damage (Preexisting Damage):
- * destroyed leg +5 (ignore that leg's actuators), hip +2 (ignore that leg's
- * other crits), leg/foot actuators +1 each, gyro hit +3. A destroyed gyro is
- * an automatic fall, or +6 on the roll to avoid warrior damage in that fall.
- * Hardened armor adds +1 to every roll.
+ * Inflict warrior damage on in-memory crew state (`system.pilot` / `system.crew`).
+ * Each point advances the hit ladder; an unlinked warrior then rolls once on the
+ * Consciousness Table, at the number for all of its hits (skipped once
+ * unconscious). With `later`, the roll waits for the end of the phase
+ * (`crew.checkDue`, tw-falls.mjs consciousnessChecks). 6 points kills.
+ * @returns {Promise<string[]>} card lines
+ */
+export async function warriorDamage(crew, points, { linked = false, rolls = [], source = '', later = false } = {}) {
+  const who = crew.name || 'Pilot', tag = source ? ` (${source})` : '', before = num(crew.hits);
+  crew.hits = Math.min(6, before + Math.max(0, num(points)));
+  if (crew.hits === before) return [];
+  const hits = `${crew.hits} hit${crew.hits > 1 ? 's' : ''}`;
+  if (crew.hits >= 6) {
+    crew.unconscious = true;
+    crew.checkDue = false;
+    return [`${who} takes damage${tag}: 6 hits — KILLED`];
+  }
+  if (linked) return [`${who} takes damage${tag}: ${hits} (A Time of War damage applied)`];
+  if (crew.unconscious) return [`${who} takes damage${tag}: ${hits} (already unconscious)`];
+  if (later) { crew.checkDue = true; return [`${who} takes damage${tag}: ${hits} — consciousness roll (${consciousnessNumber(crew.hits)}+) at the end of the phase`]; }
+  const { total, tn, awake } = await consciousnessRoll(crew, rolls);
+  return [`${who} takes damage${tag}: ${hits} — consciousness ${total} vs ${tn}, ${awake ? 'stays conscious' : 'knocked UNCONSCIOUS'}`];
+}
+
+/** Roll whether a warrior stays conscious with the hits it has; mutates `crew`. */
+export async function consciousnessRoll(crew, rolls = []) {
+  const tn = consciousnessNumber(crew.hits), roll = await new Roll("2d6").evaluate(), awake = roll.total >= tn;
+  rolls.push(roll);
+  crew.checkDue = false;
+  if (!awake) { crew.unconscious = true; crew.unconsciousKey = currentTurnKey() ?? ''; }
+  return { roll, total: roll.total, tn, awake };
+}
+
+/** A 'Mech's gyro: { hits, heavy (heavy-duty: 4 hits to destroy it), destroyed }. */
+export function gyroState(sys) {
+  const heavy = /heavy[\s-]*duty/i.test(sys?.gyroType ?? ''), hits = num(sys?.systemHits?.gyro);
+  return { hits, heavy, destroyed: hits >= (heavy ? 4 : 2) };
+}
+
+/**
+ * Standing Piloting Skill Roll modifiers (core rulebook p. 111, Preexisting
+ * Damage and Special Cases): destroyed leg +4 (ignore that leg's actuators), hip
+ * and upper / lower leg actuators +1 each (a foot none), gyro hit +2 (a
+ * heavy-duty one +1 each); hardened armor +1, a small or torso-mounted cockpit
+ * +1, AES in both legs −2. A destroyed gyro is an automatic fall.
  * The same values serve as the "Damage to 'Mech" trigger modifiers, so a
  * trigger adds nothing on top (no double counting).
  */
@@ -72,16 +84,15 @@ export function psrDamageMods(sys) {
   const mods = [];
   for (const [leg, label] of [['ll', 'Left leg'], ['rl', 'Right leg']]) {
     const st = sys?.structure?.[leg];
-    if (st && num(st.max) > 0 && num(st.value) <= 0) { mods.push({ label: `${label} destroyed`, value: 5 }); continue; }
-    const a = actuatorsInSlots(sys?.critSlots?.[leg]);
-    if (a.hip) { mods.push({ label: `${label} hip actuator`, value: 2 }); continue; }
-    const n = a.upperLeg + a.lowerLeg + a.foot;
+    if (st && num(st.max) > 0 && num(st.value) <= 0) { mods.push({ label: `${label} destroyed`, value: 4 }); continue; }
+    const a = actuatorsInSlots(sys?.critSlots?.[leg]), n = a.hip + a.upperLeg + a.lowerLeg;
     if (n) mods.push({ label: `${label} actuator${n > 1 ? 's' : ''} ×${n}`, value: n });
   }
   if (sys?.structure?.ct && hasArmor('mech', sys, 'hardened')) mods.push({ label: 'Hardened armor', value: 1 });
-  const g = num(sys?.systemHits?.gyro);
-  if (g >= 2) mods.push({ label: 'Gyro destroyed', value: 6, gyroDestroyed: true });
-  else if (g === 1) mods.push({ label: 'Gyro hit', value: 3 });
+  if (/small|torso/i.test(sys?.cockpitType ?? '')) mods.push({ label: /torso/i.test(sys.cockpitType) ? 'Torso-mounted cockpit' : 'Small cockpit', value: 1 });
+  if (hasAES({ type: 'mech', system: sys }, 'legs')) mods.push({ label: 'AES in the legs', value: -2 });
+  const g = gyroState(sys);
+  if (g.hits && !g.destroyed) mods.push({ label: g.heavy ? `Heavy-duty gyro hit${g.hits > 1 ? `s ×${g.hits}` : ''}` : 'Gyro hit', value: g.heavy ? g.hits : 2 });
   return mods;
 }
 
@@ -135,9 +146,9 @@ export function damagePSRUpdate(actor, after, newCrits, damage, extra = []) {
   const plus20 = total >= 20;
   if (plus20 && before < 20) reasons.push({ key: 'dmg20', label: '20+ damage this phase', mod: 1 });
 
-  const gBefore = num(actor.system?.systemHits?.gyro), gAfter = num(after.systemHits?.gyro);
-  if (gAfter >= 2 && gBefore < 2) reasons.push({ key: 'gyroDestroyed', label: 'Gyro destroyed', mod: 0, auto: true });
-  else if (gAfter > gBefore) reasons.push({ key: 'gyro', label: 'Gyro hit', mod: 0 });
+  const { gyroType } = actor.system ?? {}, gBefore = gyroState(actor.system), gAfter = gyroState({ gyroType, systemHits: after.systemHits });
+  if (gAfter.destroyed && !gBefore.destroyed) reasons.push({ key: 'gyroDestroyed', label: 'Gyro destroyed', mod: 0, auto: true });
+  else if (gAfter.hits > gBefore.hits && !gAfter.heavy) reasons.push({ key: 'gyro', label: 'Gyro hit', mod: 0 });
 
   for (const leg of ['ll', 'rl']) {
     const b = actor.system?.structure?.[leg], a = after.structure?.[leg];
@@ -146,10 +157,10 @@ export function damagePSRUpdate(actor, after, newCrits, damage, extra = []) {
       reasons.push({ key: `legDestroyed_${leg}`, label: `${label} leg destroyed`, mod: 0, auto: true });
       continue;
     }
-    for (const c of newCrits.filter(x => x.loc === leg)) {
-      const n = String(c.name || '').toLowerCase();
-      if (n.includes('hip')) reasons.push({ key: `hip_${leg}`, label: `${label} hip actuator destroyed`, mod: 0 });
-      else if (n.includes('leg') || n.includes('foot')) reasons.push({ key: `act_${leg}`, label: `${label} ${c.name || 'leg actuator'} destroyed`, mod: 0 });
+    // Hip and leg actuators: one roll a phase for each leg, however many are hit (a foot calls for none).
+    const hits = newCrits.filter(x => x.loc === leg && /hip|leg/i.test(x.name ?? ''));
+    if (hits.length && !(pendingPSR(actor)?.reasons ?? []).some(r => r.key === `act_${leg}`)) {
+      reasons.push({ key: `act_${leg}`, label: `${label} ${hits.map(c => String(c.name).toLowerCase().replace(/ actuator$/, '')).join(' and ')} actuator destroyed`, mod: 0 });
     }
   }
   if (!reasons.length) {
@@ -168,7 +179,7 @@ export function queuePSR(actor, reasons, plus20 = false) {
   return { reasons: [...pend.reasons, ...reasons], plus20: !!(pend.plus20 || plus20) };
 }
 
-/** Stand-up attempts this turn (each costs +1 heat). */
+/** Stand-up attempts this turn. */
 export function standsThisTurn(actor) {
   const rec = actor?.flags?.['mech-foundry']?.stands;
   return rec && rec.key === currentTurnKey() ? num(rec.count) : 0;

@@ -67,7 +67,7 @@ console.log('Physical weapons a unit carries');
 {
   combat();
   const arm = ['Shoulder', 'Upper Arm Actuator', 'Lower Arm Actuator', 'Hand Actuator'].map(name => ({ type: 'actuator', name, hit: false }));
-  const a = mech({ tonnage: 45, critSlots: { ra: [...arm, ...slots('Hatchet', 'Hatchet', 'Hatchet')], la: [...arm, ...slots('ISClaw')], lt: slots('Mining Drill (R)'), ll: slots('Talons') } }, 'Hatchetman');
+  const a = mech({ tonnage: 45, critSlots: { ra: [...arm, ...slots('Hatchet', 'Hatchet', 'Hatchet')], la: [...arm, ...slots('ISClaw')], lt: slots('Mining Drill (R)'), ll: slots('Talons'), rl: slots('Talons') } }, 'Hatchetman');
   eq(melee.carriedMelee(a).map(m => [m.key, m.loc, m.works]), [['hatchet', 'ra', true], ['miningDrill', 'lt', true]], 'a hatchet in the right arm and a drill in the torso');
   eq(['Sword', 'IS Lance', 'ISLargeVibroblade', 'MiningDrill', 'Heavy-Duty Pile Driver', 'ISClaw', 'Vibrosword', 'Medium Laser', 'Combine', 'CLSword'].map(melee.meleeKind),
     ['sword', 'lance', 'vibroLarge', 'miningDrill', 'pileDriver', 'claw', '', '', 'combine', 'sword'], 'MegaMek names are read');
@@ -116,7 +116,7 @@ console.log('Weapons with a sting in the tail');
   const c = mech({ tonnage: 60 }); place(c, 10, 10);
   dice.push(3);
   await attack(c, tb, 'weapon', { weaponKey: 'mace', arm: 'ra' });
-  eq(psr(c), ['missedMace'], 'missing with a mace calls for a Piloting roll');
+  eq(psr(c), [], 'missing with a mace costs nothing more');
   const v = mech(); place(v, 10, 10);
   dice.push(12, 7);
   await attack(v, tb, 'weapon', { weaponKey: 'vibroLarge', arm: 'ra' });
@@ -175,7 +175,7 @@ console.log('Terrain');
   clear();
   region(0, 0, 20, 8.5, { terrain: 'clear', level: -2 });
   const c = place(mech(), 10, 10), d = place(mech({}, 'D'), 10, 9);
-  dice.push(12, 1, 7, 7, 7, 12); // push; the fall: facing 1, three groups, the warrior
+  dice.push(12, 2, 7, 7, 7, 12); // push; the fall: on its front, three groups, the warrior
   await attack(c.actor, d, 'push', { levelDiff: 0 });
   eq([at(d), d.actor.system.conditions.prone, d.actor.system.armor.ct.value], [[10, 8], true, 25], 'over a ledge: it falls 2 levels, 5 × 3 damage');
 
@@ -184,7 +184,7 @@ console.log('Terrain');
   const e = place(mech(), 10, 10), f = place(mech({}, 'F'), 10, 9);
   dice.push(12);
   await attack(e.actor, f, 'push', { levelDiff: 0 });
-  eq([at(f), psr(f.actor)], [[10, 8], ['pushed', 'water']], 'into water: a second roll');
+  eq([at(f), psr(f.actor)], [[10, 8], ['pushed']], 'into water: no second roll (only running or jumping into it calls for one)');
 }
 
 console.log('Narrow terrain on the way (no hexes)');
@@ -203,7 +203,7 @@ console.log('Narrow terrain on the way (no hexes)');
   t = await push(strip({ terrain: 'clear', level: -2 }));
   eq([at(t.b), t.b.actor.system.conditions.prone], [[10, 8.5], true], 'a ditch catches the target, which falls in');
   t = await push(strip({ terrain: 'water', depth: 1 }));
-  eq([at(t.b), psr(t.b.actor)], [[10, 8], ['pushed', 'water']], 'through a stream: it ends up on the far bank, but rolls for the water');
+  eq([at(t.b), psr(t.b.actor)], [[10, 8], ['pushed']], 'through a stream: it ends up on the far bank');
   clear(); combat();
   region(0, 8.45, 20, 8.55, { terrain: 'building', buildingClass: 'light', height: 2, cf: 15 });
   const map = D.mapOf(place(mech(), 1, 1).document), bt = place(mech(), 10, 9);
@@ -250,19 +250,24 @@ console.log('Charges and deaths from above');
 {
   clear(); combat();
   const a = place(mech({}, 'A'), 10, 10), b = place(mech({}, 'B'), 11, 10);
-  dice.push(12, 7, 7, 7, 7, 7);
+  dice.push(12, 7, 7, 7, 7, 7, 7, 7);
   await attack(a.actor, b, 'charge');
-  eq([at(b), at(a), b.actor.system.armor.ct.value, a.actor.system.armor.ct.value], [[12, 10], [11, 10], 20, 35], 'a charge drives the target on and takes its hex: 20 damage out, 5 back');
+  eq([at(b), at(a), b.actor.system.armor.ct.value, a.actor.system.armor.ct.value], [[12, 10], [11, 10], 10, 35], 'a charge drives the target on and takes its hex: 50 tons ÷ 5 × (2 for 5 hexes + 1) = 30 damage out, 5 back');
   eq([psr(b.actor), psr(a.actor)], [['charged', 'dmg20'], ['charging']], 'both roll');
 
   clear();
   const c = place(mech({}, 'C'), 10, 10), d = place(mech(), 10, 9);
-  dice.push(2, 1);
+  dice.push(2);
   await attack(c.actor, d, 'charge');
-  eq([at(d), at(c), mv.mayMoveOutOfPhase(c.actor)], [[10, 9], [10.87, 9.5], true], 'missed: past the target on one side, or the other if the player likes');
+  eq([at(d), at(c), mv.mayMoveOutOfPhase(c.actor)], [[10, 9], [10, 10], false], 'missed: both stay where they are');
+  clear();
+  const c2 = place(tank('tracked', {}, 'C2'), 10, 10), d2 = place(mech(), 10, 9);
+  dice.push(2, 1);
+  await attack(c2.actor, d2, 'charge');
+  eq([at(d2), at(c2), mv.mayMoveOutOfPhase(c2.actor)], [[10, 9], [10.87, 9.5], true], 'a vehicle that misses runs past on one side, or the other if the player likes');
   clear();
   region(0, 0, 10, 20, { terrain: 'clear', level: 1 });
-  const g = place(mech({}, 'G'), 10.2, 10), h = place(mech(), 10.2, 9);
+  const g = place(tank('tracked', {}, 'G'), 10.2, 10), h = place(mech(), 10.2, 9);
   dice.push(2);
   await attack(g.actor, h, 'charge', { levelDiff: 0 });
   ok(at(g)[0] < 10, 'the higher side first');
@@ -303,11 +308,12 @@ console.log("A player's push");
 console.log('Skids');
 {
   clear(); combat();
-  const a = place(mech({ tonnage: 40 }, 'Runner'), 10, 20);
+  eq([await skid.skidCheck(place(mech(), 5, 5).actor, { hexes: 6 }), /only ground vehicles/.test(warnings.at(-1))], [null, true], "a 'Mech doesn't skid");
+  const a = place(tank('tracked', {}, 'Runner'), 10, 20);
   a.actor.flags = { 'mech-foundry': { moved: { key: 'C:1', meters: 180, hexes: 6, mode: 'ran', modeSet: true, log: [{ id: 'x', token: 't', heading: 90, meters: 180 }] } } };
-  dice.push(2, 1, 7, 12, 7, 7); // fails; fall: facing 1, 4 damage, warrior; skid 3 × 2 = 6
+  dice.push(2, 2); // fails; motive damage
   let r = await skid.skidCheck(a.actor, { hexes: 6 });
-  eq([at(a), a.actor.system.conditions.prone, a.actor.system.armor.ct.value], [[13, 20], true, 30], "a running 'Mech falls and slides 3 hexes the way it was going");
+  eq(at(a), [13, 20], 'a flanking tank slides 3 hexes the way it was going');
   ok(r.notes.some(x => /skids east, up to 3 hexes/.test(x)), 'says the card', r.notes.join('|'));
 
   clear();
@@ -325,11 +331,11 @@ console.log('Skids');
   ok(psr(d.actor).includes('charged') && r.results.length === 2, 'as by a charge', JSON.stringify(psr(d.actor)));
 
   clear();
-  region(11.5, 0, 13, 60, { terrain: 'heavyWoods' });
-  const e = place(mech(), 10, 20);
-  dice.push(2, 1, 7, 12, 7, 7, 7);
+  region(11.5, 0, 13, 60, { terrain: 'lightWoods' });
+  const e = place(tank('tracked', {}, 'Rhino'), 10, 20);
+  dice.push(2, 2);
   await skid.skidCheck(e.actor, { hexes: 7, heading: 90 });
-  eq(at(e), [12, 20], 'heavy woods use up the rest of the slide');
+  eq(at(e), [13, 20], 'light woods take a hex off the slide');
 
   clear();
   const barn = region(11.5, 19, 14, 21, { terrain: 'building', buildingClass: 'medium', height: 2, cf: 40 });
@@ -339,9 +345,9 @@ console.log('Skids');
   eq([at(g), barn.behaviors[0].system.damage, g.actor.system.armor.front.value + g.actor.system.armor.right.value + g.actor.system.armor.left.value], [[12, 20], 30, 116], 'into a building: 5 × 6 = 30 to it, a tenth of its CF back, and there it stops');
 
   clear();
-  const edge = place(mech(), 58.5, 20);
+  const edge = place(tank('tracked', {}, 'Rhino'), 58.5, 20);
   dice.length = 0;
-  dice.push(2, 1, 7, 12, 7, 7, 7);
+  dice.push(2, 2);
   r = await skid.skidCheck(edge.actor, { hexes: 8, heading: 90 });
   eq([at(edge), r.notes.includes('Stops at the edge of the map.')], [[59.5, 20], true], 'it stops at the edge of the map');
 }

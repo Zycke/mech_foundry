@@ -380,7 +380,7 @@ export function armRemovalBlock(mech, arm) {
 
 /** A PSR result row: Piloting + standing damage mods + extras (20+ damage this phase adds +1). */
 async function psrRow(actor, label, extra, rolls) {
-  const mods = [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed), ...extra];
+  const mods = [...pilotingMods(actor), ...psrDamageMods(actor.system), ...extra];
   if (phaseDamageSoFar(actor) >= 20) mods.push({ label: '20+ damage this phase', value: 1 });
   const res = { label, mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'warrior unconscious — automatic failure'; res.success = false; return res; }
@@ -508,7 +508,7 @@ export async function dropProneShakeOff(mech) {
   let fall = null;
   const notes = [];
   if (res.success) {
-    fall = await resolveFall(mech, { levels: 0, rolls, plus20: phaseDamageSoFar(mech) >= 20 });
+    fall = await resolveFall(mech, { levels: 0, rolls });
   } else {
     await writeDoc(mech, { 'system.conditions': { ...(mech.system.conditions || {}), prone: true } });
     notes.push(`${mech.name} goes prone but the infantry holds on.`);

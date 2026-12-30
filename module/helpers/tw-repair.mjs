@@ -16,8 +16,8 @@ const STABILIZERS = ['stabFront', 'stabLeft', 'stabRight', 'stabRear', 'stabTurr
 const SYSTEM_SLOTS = ['engine', 'gyro', 'sensors', 'lifeSupport'];
 
 const down = (x) => num(x?.value) < num(x?.max) || !!x?.half; // half: a hardened armor point half gone
-const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction);
-const restoreWeapon = (w) => { w.destroyed = false; w.jammed = false; w.malfunction = false; };
+const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction || w.acHit);
+const restoreWeapon = (w) => { w.destroyed = false; w.jammed = false; w.malfunction = false; w.acHit = false; };
 const armorFull = (armor) => Object.fromEntries(Object.entries(armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a?.max), ...(a?.half ? { half: false } : {}) }]));
 
 /** Heat sinks combat took off the count for a location's hit slots: one per name (a double sink fills several slots). */

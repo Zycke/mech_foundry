@@ -387,6 +387,8 @@
         "jump": 0
       },
       "engineType": "",
+      "gyroType": "",
+      "cockpitType": "",
       "engineRating": 0,
       "heatSinks": {
         "count": 0,
@@ -519,7 +521,8 @@
         "hits": 0,
         "actorId": "",
         "unconscious": false,
-        "unconsciousKey": ""
+        "unconsciousKey": "",
+        "checkDue": false
       },
       "gear": {
         "masc": false,

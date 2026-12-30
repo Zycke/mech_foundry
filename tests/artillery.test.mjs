@@ -103,7 +103,7 @@ console.log('Indirect fire');
   ok(line?.hit && line.mods.some(m => m.label === 'Indirect fire') && line.notes.some(x => /Scout spots/.test(x)), 'the volley goes over the hill', JSON.stringify([line?.mods, line?.notes, warnings]));
   eq(mv.autoAttackMods(s, null, foe).find(m => m.key === 'spotting')?.value, 1, 'and the spotter pays for it');
   foe.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } };
-  eq(IND.indirectShot(LRM, 'semiguided', foe, { terrain: 2 }).mods.map(m => m.value), [-2], 'semi-guided at a TAGged target: no terrain, no indirect modifier');
+  eq(IND.indirectShot(LRM, 'semiguided', foe, { terrain: 2 }).mods.map(m => m.value), [1, -2], 'semi-guided at a TAGged target: no terrain, no spotter');
   eq(IND.indirectShot({ name: "'Mech Mortar 8" }, null, unit('mech')).mods.map(m => m.value), [1, 2], 'a mortar without a spotter');
   void sp;
 }
@@ -114,7 +114,7 @@ console.log('Artillery tables');
   eq([k(TOM), k({ name: 'Sniper', rangeL: 18 }), k({ name: 'Thumper', rangeL: 21 }), k({ name: 'Arrow IV', rangeL: 8 }), k({ name: 'Long Tom Cannon', rangeL: 20 }), k({ name: 'Sniper Rifle', ap: true })],
     [[25, 2, 510], [20, 1, 306], [15, 1, 357], [20, 1, 136], [20, 1, 20], null], 'damage, radius and range');
   eq([5, 17, 18, 136, 137, 255, 357, 442, 500].map(h => A.flightTurns(h)), [0, 0, 1, 1, 2, 2, 3, 4, 5], 'flight times');
-  eq([A.artilleryMod(10, true), A.artilleryMod(10, false), A.artilleryMod(40, false)], [4, 4, 7], 'base modifiers');
+  eq(A.ARTILLERY_MOD, 4, 'the base modifier, near or far');
 }
 
 const I_live = (a) => (a.system.troopers ?? []).filter(t => t.damage < 6).length;
@@ -127,7 +127,7 @@ console.log('A fire mission');
   answer({ a_tom: { checked: true } });
   await A.orderFire(gun, gt, { x: 50 * HEX, y: 0 });
   const m = gun.flags['mech-foundry'].fireMissions?.[0];
-  eq([m?.lands, m?.mods.reduce((t, x) => t + x.value, 0), gun.system.weapons[0].ammo, /value="direct"/.test(html)], [2, 11, 4, false], 'fifty hexes away: Gunnery 4 + 7, lands next turn');
+  eq([m?.lands, m?.mods.reduce((t, x) => t + x.value, 0), gun.system.weapons[0].ammo, /value="direct"/.test(html)], [2, 8, 4, false], 'fifty hexes away: Gunnery 4 + 4, lands next turn');
   ok(scene.regions.some(r => r.visibility === 1), 'the GM alone sees where');
   await A.landArtillery(game.combat);
   eq(armor(near), armor(unit('mech')), 'nothing lands this turn');
@@ -148,15 +148,15 @@ console.log('A fire mission');
   const gun = unit('ground_vehicle', { weapons: [TOM] }, 'Long Tom'), gt = place(gun, 0), eye = unit('mech', {}, 'Eye'); place(eye, 45);
   answer({ a_tom: { checked: true } });
   await A.orderFire(gun, gt, { x: 60 * HEX, y: 0 });
-  combat('Weapon Attack', 2); dice.push(9, 1);
+  combat('Weapon Attack', 2); dice.push(6, 1);
   await A.landArtillery(game.combat);
   const mark = scene.regions.find(r => r.flags['mech-foundry']?.mark === 'blast');
   eq([mark?.shapes[0].x, mark?.shapes[0].y], [60 * HEX, -2 * HEX], 'missed by two: two hexes off');
   eq(gun.flags['mech-foundry'].artilleryLog[0].adjust, 1, 'watched by a friend, the next is 1 easier');
   await A.orderFire(gun, gt, { x: 60 * HEX, y: 0 });
-  combat('Weapon Attack', 3); dice.length = 0; dice.push(10); cards = [];
+  combat('Weapon Attack', 3); dice.length = 0; dice.push(7); cards = [];
   await A.landArtillery(game.combat);
-  ok(gun.flags['mech-foundry'].artilleryLog[0].hit, 'and hits on a 10 instead of an 11');
+  ok(gun.flags['mech-foundry'].artilleryLog[0].hit, 'and hits on a 7 instead of an 8');
   // In sight and close: direct fire lands at once.
   answer({ a_tom: { checked: true }, how: { value: 'direct' } }); dice.length = 0; dice.push(8);
   await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 });

@@ -7,6 +7,7 @@ import { actuatorsInSlots, movedThisTurn, spendMP } from "./tw-movement.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { postCard } from "./tw-falls.mjs";
+import { gyroState } from "./tw-psr.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { hexAt, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 
@@ -36,7 +37,7 @@ export function hullDownBlock(actor) {
   const why = moveBlockReason({ actor });
   if (why) return why;
   if (actor.type === 'mech') {
-    if (num(actor.system.systemHits?.gyro) >= 2) return `${name}'s gyro is destroyed: it can't go hull down.`;
+    if (gyroState(actor.system).destroyed) return `${name}'s gyro is destroyed: it can't go hull down.`;
     if (hullDownCost(actor) === Infinity) return `${name} can't get up from prone into it with a destroyed leg.`;
   } else {
     if (num(actor.system.tonnage) > 100 || ['vtol', 'naval', 'hydrofoil', 'submarine'].includes(actor.system.movementType)) return `${name} can't use a fortified position.`;

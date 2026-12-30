@@ -2,11 +2,12 @@
  * Artillery (Tactical Operations; MegaMek ComputeToHit, ArtilleryAttackAction,
  * ArtilleryWeapon…FireHandler, AreaEffectHelper):
  * - A piece fires at a hex, up to its range in mapsheets (17 hexes each).
- *   Directly, within 17 hexes and in sight: Gunnery +4, the unit's movement and
- *   heat and the terrain between, and the shell lands at once. Indirectly: +4
- *   within 17 hexes, else +7, and the shell is on its way for 0–5 turns.
+ *   Gunnery +4 (core rulebook p. 182). Directly, within 17 hexes and in sight: the
+ *   unit's movement and heat and the terrain between too, and the shell lands at
+ *   once. Indirectly it is on its way for 0–5 turns.
  * - Shells on their way land at the start of the Weapon Attack Phase; a miss
- *   scatters as many hexes as it missed by (an artillery cannon half that).
+ *   scatters as many hexes as it missed by; one that lands at once, or an artillery
+ *   cannon's, half that.
  * - While a friendly unit sees the hex, each miss makes the next shot of that
  *   unit at the same hex 1 easier, and once it has hit there it can't miss.
  * - The blast does the shell's full damage in its hex and 10 less for every hex
@@ -68,8 +69,8 @@ export function flightTurns(hexes, cruise = false) {
   return i < 0 ? 5 : i;
 }
 
-/** The base modifier: direct +4; indirect +4 within a mapsheet, +7 beyond. */
-export const artilleryMod = (hexes, direct) => !direct && num(hexes) > MAPSHEET ? 7 : 4;
+/** The base modifier, near or far. */
+export const ARTILLERY_MOD = 4;
 
 /** Where a shot that missed lands: that many hexes off in a random direction. */
 export async function scatter(scene, p, hexes, rolls) {
@@ -206,7 +207,8 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
   }
   let at = { p: aim, n: 0, onMap: true };
   if (!res.success) {
-    at = await scatter(scene, aim, res.tn - res.total, rolls);
+    const off = res.tn - res.total;
+    at = await scatter(scene, aim, m.near ? Math.ceil(off / 2) : off, rolls);
     notes.push(at.onMap ? `It scatters ${inHexes(at.n)}.` : 'It scatters off the map.');
   }
   if (!m.direct) {
@@ -331,11 +333,12 @@ export async function orderFire(actor, token, aim, ready = unitWeapons(actor).fi
   const map = mapAttackTerrain(actor, null, from, aim, { regions: terrainRegions(scene), attackerElevation: unitElevation(actor, token.document) });
   const inSight = hexes <= MAPSHEET && !(map && (map.line.heightBlocked || map.line.woodsBlocked)), facing = facingContext(actor, token, { center: aim, document: { rotation: 0 } }, null);
   const gun = skillMod(actor, 'gunnery'), heat = heatToHitMod(actor);
-  const modsFor = (w, direct, other = 0) => [gun, { label: direct ? 'Direct artillery fire' : 'Indirect artillery fire', value: artilleryMod(hexes, direct) },
+  const modsFor = (w, direct, other = 0) => [gun, { label: direct ? 'Direct artillery fire' : 'Indirect artillery fire', value: ARTILLERY_MOD },
     ...(direct ? [...autoAttackMods(actor, w, null).map(m => ({ label: m.label, value: m.value })), { label: 'Heat', value: heat }, ...(map ? terrainMods({ ...map, partialCover: false }) : [])] : []),
     { label: 'Other', value: other }].filter((m, i) => !i || m.value);
   const why = ({ w, kind, rounds }) => {
     if (hexes > kind.hexes) return `out of range (${kind.hexes} hexes)`;
+    if (/arrow/i.test(w.name) && hexes <= 6) return 'out of range (an Arrow IV needs 7 hexes or more)';
     if (!rounds.length) return 'no ammunition';
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
     return arc && !arc.ok ? `out of arc: ${arc.why}` : '';
@@ -347,7 +350,7 @@ export async function orderFire(actor, token, aim, ready = unitWeapons(actor).fi
   const r = await askForm({ title: `Fire Mission — ${actor.name}`, label: 'Fire', icon: 'fa-solid fa-burst', content: `<div class="tw-attack-dialog tw-fire-dialog">
       <p class="tw-atk-target">Range: <strong>${inHexes(hexes)}</strong>${map ? ` <span class="tw-hint">${esc(map.summary.filter(s => !/^target in/.test(s)).join(' · '))}</span>` : ''}</p>
       <table class="tw-fire-weapons"><thead><tr><th></th><th>Piece</th><th>Round</th><th>${inSight ? 'Direct' : 'To-hit'}</th><th>${inSight ? 'Indirect lands' : 'Lands'}</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="form-group"><label>How <span class="tw-hint">${inSight ? 'in sight and within 17 hexes' : hexes > MAPSHEET ? 'more than 17 hexes away' : 'out of sight'}</span></label><select name="how">${inSight ? '<option value="direct">Directly: lands at once</option>' : ''}<option value="indirect">Indirectly (+${artilleryMod(hexes, false)}; no movement, heat or terrain modifiers)</option></select></div>
+      <div class="form-group"><label>How <span class="tw-hint">${inSight ? 'in sight and within 17 hexes' : hexes > MAPSHEET ? 'more than 17 hexes away' : 'out of sight'}</span></label><select name="how">${inSight ? '<option value="direct">Directly: lands at once</option>' : ''}<option value="indirect">Indirectly (+${ARTILLERY_MOD}; no movement, heat or terrain modifiers)</option></select></div>
       <div class="form-group"><label>Other modifier</label><input type="number" name="other" value="0" /></div></div>`,
     read: (f) => ({ direct: f.how.value === 'direct', other: num(f.other.value), pieces: ready.filter(x => f[`a_${x.w.id}`]?.checked && !/range|ammunition/.test(why(x))).map(x => ({ ...x, round: f[`r_${x.w.id}`]?.value ?? '' })) }) });
   if (!r?.pieces.length) return null;
@@ -360,7 +363,7 @@ export async function orderFire(actor, token, aim, ready = unitWeapons(actor).fi
     fired.push({ id: w.id, heat: num(w.heat) });
     const direct = r.direct && round !== 'homing', turns = direct ? 0 : flightTurns(hexes, kind.cruise);
     const m = { id: foundry.utils.randomID(), combat: combat?.id ?? '', weapon: w.name, kind, munition: round, density: /arrow/i.test(w.name) ? (/clan/i.test(actor.system.techBase || '') ? 30 : 20) : kind.damage, sceneId: scene.id,
-      x: Math.round(aim.x), y: Math.round(aim.y), from: { x: from.x, y: from.y }, side: sideOf(token), direct, mods: modsFor(w, direct, r.other).map(({ label, value }) => ({ label, value })), lands: (combat?.round ?? 0) + turns };
+      x: Math.round(aim.x), y: Math.round(aim.y), from: { x: from.x, y: from.y }, side: sideOf(token), direct, near: turns === 0, mods: modsFor(w, direct, r.other).map(({ label, value }) => ({ label, value })), lands: (combat?.round ?? 0) + turns };
     // Before the Weapon Attack Phase a shell waits for it; a homing round waits for the TAG.
     const waits = !!combat && !direct && (turns > 0 || round === 'homing' || ['Initiative', 'Movement'].includes(combat.phaseName));
     (waits ? later : now).push(m);

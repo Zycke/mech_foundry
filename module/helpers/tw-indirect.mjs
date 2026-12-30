@@ -1,11 +1,12 @@
 /**
- * Indirect fire (Total Warfare; MegaMek ComputeToHit / Compute.findSpotter):
+ * Indirect fire (core rulebook p. 70; MegaMek ComputeToHit / Compute.findSpotter):
  * LRMs and 'Mech mortars reach a target they can't see through a friendly
  * spotter that can. +1 for firing indirectly, the spotter's own movement
  * modifier, +1 when the spotter attacks this turn, and the terrain as the
  * spotter sees it. A spotter pays +1 on its own attacks for the turn.
- * - Semi-guided rounds at a TAG-designated target need none of that.
- * - Narc-capable missiles use the pod on the target as their spotter.
+ * Partial cover doesn't count unless it is water or a building.
+ * - Semi-guided rounds at a TAG-designated target need no spotter and ignore the
+ *   terrain; Narc-capable missiles use the pod on the target as their spotter.
  * - 'Mech mortars can fire without a spotter at +2, and directly at +3.
  */
 import { MODE_MODS, movedThisTurn, terrainMods } from "./tw-movement.mjs";
@@ -52,6 +53,8 @@ export function spottersFor(attackerToken, target, tokens = globalThis.canvas?.t
     if (t === attackerToken || t === target || !t?.center || !canSpot(t.actor) || opposed(t, attackerToken)) continue;
     const map = mapAttackTerrain(t.actor, target.actor ?? null, t.center, to,
       { attackerElevation: unitElevation(t.actor, t.document), targetElevation: target.actor ? unitElevation(target.actor, target.document) : 0 });
+    // What is lobbed in ignores partial cover, but for water and buildings.
+    if (map) map.partialCover = !!map.solidCover;
     if (map && (map.line.heightBlocked || map.line.woodsBlocked || map.attackerSubmerged !== map.targetSubmerged)) continue;
     const move = spotterMoveMod(t.actor), busy = Object.keys(firedThisTurn(t.actor)).length > 0;
     const mods = [move, busy && { label: 'Spotter attacks this turn', value: 1 }].filter(Boolean);
@@ -72,9 +75,9 @@ export function indirectShot(weapon, munition, targetActor, { spotter = null, ma
   if (!firesIndirectly(weapon)) return { why: `${weapon?.name || 'It'} can't fire indirectly` };
   const turn = currentTurnKey();
   const swap = (seen, label) => { const v = seen - terrain; return v ? [{ label, value: v }] : []; };
-  const own = map ? sum(terrainMods({ targetWoods: map.targetWoods })) : 0;
-  if (munition === 'semiguided' && taggedThisTurn(targetActor, turn)) return { mods: swap(0, 'Semi-guided at a TAG-designated target: no terrain'), by: 'TAG' };
+  const own = map ? sum(terrainMods({ targetWoods: map.targetWoods, partialCover: map.waterCover })) : 0;
   const base = [{ label: 'Indirect fire', value: 1 }];
+  if (munition === 'semiguided' && taggedThisTurn(targetActor, turn)) return { mods: [...base, ...swap(0, 'Semi-guided at a TAG-designated target: no terrain')], by: 'TAG' };
   if (weapon.guidance === 'narc' && narcPods(targetActor).length && !narcECM) return { mods: [...base, ...swap(own, 'Terrain: only what the target stands in')], by: 'the Narc pod' };
   if (spotter) return { mods: [...base, ...spotter.mods, ...(spotter.map || map ? swap(spotter.map ? sum(terrainMods(spotter.map)) : 0, `Terrain as ${spotter.name} sees it`) : [])], by: spotter.name };
   if (isMortar(weapon)) return { mods: [...base, { label: 'No spotter', value: 2 }, ...swap(own, 'Terrain: only what the target stands in')], by: 'nobody' };

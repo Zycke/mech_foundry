@@ -343,7 +343,7 @@ export function rollCard(ctx, unitName = '') {
   const units = outcomesByUnit(all.filter(f => f.hasTarget || f.locChanges), unitName);
   const alerts = units.flatMap(u => u.alerts);
   if (ctx.fall) {
-    alerts.unshift(alert('FALL', `Falls${ctx.fall.levels ? ` ${ctx.fall.levels} level${ctx.fall.levels === 1 ? '' : 's'}` : ''}: ${ctx.fall.damage} damage on the ${ctx.fall.location} column — now prone (${ctx.fall.facing})`, true));
+    alerts.unshift(alert('FALL', `Falls${ctx.fall.levels ? ` ${ctx.fall.levels} level${ctx.fall.levels === 1 ? '' : 's'}` : ''}: ${ctx.fall.damage} damage on the ${ctx.fall.location} column — now prone`, true));
     for (const w of ctx.fall.warriorLines || []) alerts.push(alert('PILOT', w, true));
     for (const l of ctx.fall.infantryLines || []) alerts.push(alert('INFANTRY', l));
   }
