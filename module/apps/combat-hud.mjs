@@ -11,6 +11,7 @@
  * stay put, follow tokens and give way to the sidebar and the players' list.
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
+import { aeroTurnState } from "../helpers/tw-aero.mjs";
 import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
@@ -39,14 +40,26 @@ const mayRead = (actor) => !!actor?.isOwner || get("hudCondition", true) !== fal
 /*  What the bar and the cards show                                     */
 /* ------------------------------------------------------------------ */
 
-/** The movement gauge: MP spent against Walking and Running MP. Null for units without. */
+/** Short names for where a weapon is, like a 'Mech's LA and RT: "Left Wing" → LW. */
+const PLACES = { nose: 'N', aft: 'AFT', leftwing: 'LW', rightwing: 'RW', front: 'F', rear: 'R', left: 'L', right: 'R', leftside: 'LS', rightside: 'RS', turret: 'T', rotor: 'ROT', body: 'BD', fuselage: 'FUS' };
+const placeOf = (p) => { const t = String(p ?? '').trim(); return t.length <= 3 ? t : PLACES[t.toLowerCase().replace(/[^a-z]/g, '')] ?? t.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 3); };
+
+/** The movement gauge: MP spent against Walking and Running MP (aerospace units: thrust, safe and maximum). Null for units without. */
 export function moveGauge(actor) {
+  if (['aerospace_fighter', 'small_craft'].includes(actor?.type)) {
+    const safe = num(actor.system?.thrust?.safe), max = Math.ceil(safe * 1.5), spent = num(aeroTurnState(actor).thrust), most = Math.max(safe, max), full = Math.max(most, spent, 1);
+    return {
+      title: `Thrust · velocity ${num(actor.system?.flight?.velocity)}`, mp: spent, max: most, unit: '', over: spent > most, mode: '',
+      green: pct(Math.min(spent, safe), full), amberAt: pct(safe, full), amber: pct(Math.max(0, Math.min(spent, most) - safe), full), jump: '0%', red: pct(Math.max(0, spent - most), full), redAt: pct(most, full),
+      walk: safe && safe < most ? { at: pct(safe, full), label: `safe ${safe}` } : null, run: { at: pct(most, full), label: `max ${most}` }
+    };
+  }
   const mv = movedThisTurn(actor), lim = movementLimit(actor, mv.mode === 'jumped' ? 'jumped' : '');
   if (!lim) return null;
   const jumped = mv.mode === 'jumped', most = jumped ? num(lim.jump) : num(lim.run), walk = jumped ? 0 : Math.min(num(lim.walk), most), full = Math.max(most, mv.mp, 1);
   const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode);
   return {
-    mp: mv.mp, max: most, over: mv.mp > most, mode: moveCounts(actor) || mv.mp ? (vehicle ? name?.vlabel : name?.label) ?? '' : '',
+    title: 'Movement', unit: 'MP', mp: mv.mp, max: most, over: mv.mp > most, mode: moveCounts(actor) || mv.mp ? (vehicle ? name?.vlabel : name?.label) ?? '' : '',
     green: pct(jumped ? 0 : Math.min(mv.mp, walk), full), amberAt: pct(walk, full), amber: pct(jumped ? 0 : Math.max(0, Math.min(mv.mp, most) - walk), full), jump: pct(jumped ? mv.mp : 0, full), red: pct(Math.max(0, mv.mp - most), full), redAt: pct(most, full),
     walk: walk && walk < most ? { at: pct(walk, full), label: `${vehicle ? 'cruise' : 'walk'} ${walk}` } : null, run: { at: pct(most, full), label: `${jumped ? 'jump' : walk < most ? vehicle ? 'flank' : 'run' : ''} ${most}`.trim() }
   };
@@ -65,7 +78,7 @@ export function weaponRows(actor, chosen = new Set()) {
   return unitWeapons(actor).map(w => {
     const why = isArtillery(w) ? 'Use Artillery… on the sheet' : weaponBlock(actor, w), hit = toHit[w.id];
     const r = [w.rangeS ?? w.short, w.rangeM ?? w.medium, w.rangeL ?? w.long].map(num);
-    return { id: w.id, name: w.name || 'Weapon', place: w.location || w.arc || '', range: r.some(Boolean) ? r.join('/') : '', heat: num(w.heat), rounds: usesAmmo(w) ? num(w.ammo) : null,
+    return { id: w.id, name: w.name || 'Weapon', place: placeOf(w.location || w.arc), where: w.location || w.arc || '', range: r.some(Boolean) ? r.join('/') : '', heat: num(w.heat), rounds: usesAmmo(w) ? num(w.ammo) : null,
       hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: `${num(w.heat) ? `Heat ${num(w.heat)}. ` : ''}${why || hit?.title || 'Target a unit (T) to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(w.id) };
   });
 }
@@ -84,7 +97,7 @@ export function readout(token) {
   return {
     name: token.document.name || actor.name, own, unread: !read,
     front: dollSVG(doll, { numbers: own }), rear: doll?.rear ? dollSVG(doll, { numbers: own, rear: true }) : '',
-    worst: worstOf(doll), sound: !!doll && !worstOf(doll, 1).length, states: read ? states(actor) : [],
+    worst: worstOf(doll, 3, { numbers: own }), sound: !!doll && !worstOf(doll, 1).length, states: read ? states(actor) : [],
     moved: mv ? mv.mp || mv.modeSet ? `${actor.type === 'ground_vehicle' ? name?.vlabel : name?.label} ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}` : 'Hasn\'t moved' : '',
     ground: hex ? describeHex(hex) : ''
   };

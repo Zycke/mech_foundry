@@ -2,7 +2,7 @@
 <header class="mf-hud-top">
   {{#if several}}<select data-hud="unit" aria-label="Your unit">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>{{else}}<strong>{{unit.name}}</strong>{{/if}}
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
-  {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{move.mp}} / {{move.max}} MP</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
+  {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{#unless move.unit}}Thrust {{/unless}}{{move.mp}} / {{move.max}} {{move.unit}}</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
   <span class="mf-hud-gap"></span>
   <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="Cards over the tokens you select"><i class="fas fa-id-card"></i> Token cards</button>
   <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
@@ -21,7 +21,7 @@
   <div class="mf-hud-weapons">
     {{#each weapons}}
     <label class="{{#if off}}off{{/if}} {{#if on}}chosen{{/if}}" title="{{title}}"><input type="checkbox" data-hud="weapon" data-id="{{id}}" {{#if on}}checked{{/if}} {{#if off}}disabled{{/if}} />
-      <span class="n">{{name}}</span><span class="p">{{place}}</span><span class="r">{{range}}</span><span class="h">{{#if heat}}{{heat}}H{{/if}}</span><span class="a">{{#if (ne rounds null)}}×{{rounds}}{{/if}}</span><span class="t {{#if bad}}bad{{/if}}">{{hit}}</span></label>
+      <span class="n">{{name}}</span><span class="p" title="{{where}}">{{place}}</span><span class="r">{{range}}</span><span class="h">{{#if heat}}{{heat}}H{{/if}}</span><span class="a">{{#if (ne rounds null)}}×{{rounds}}{{/if}}</span><span class="t {{#if bad}}bad{{/if}}">{{hit}}</span></label>
     {{else}}<p>No weapons.</p>{{/each}}
   </div>
   <div class="mf-hud-actions">

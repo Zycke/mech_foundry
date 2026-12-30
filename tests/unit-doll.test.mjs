@@ -42,4 +42,12 @@ mech.system.heat.value = 15; mech.system.heatSinks = { count: 10, type: 'double'
 const h = H.heatGauge(mech, 8);
 eq([h.at, h.add, h.sinks, h.level], ['50%', '26.7%', 20, 'orange'], 'heat, and what the chosen weapons add');
 eq(H.heatGauge(unit('ground_vehicle')), null, 'vehicles have none');
+const asf = unit('aerospace_fighter', { thrust: { safe: 6, max: 9 }, weapons: [{ id: 'a', name: 'Medium Laser', location: 'Left Wing' }, { id: 'b', name: 'SRM 4', location: 'Nose' }] });
+asf.flags = { 'mech-foundry': { aeroTurn: { key: currentTurnKey(), thrust: 8 } } }; asf.system.flight = { velocity: 5 };
+const g = H.moveGauge(asf); eq([g.title, g.mp, g.max, g.green, g.amber], ['Thrust · velocity 5', 8, 9, '66.7%', '22.2%'], 'a fighter shows its thrust: green to safe, amber beyond');
+eq(H.weaponRows(asf).map(w => w.place), ['LW', 'N'], 'and its weapons’ places in short');
+const foot = D.unitDoll(unit('infantry', { troopers: p(20, 28) })), svg = D.dollSVG(foot, { numbers: true }), away = (v) => { const d = D.unitDoll(unit('infantry', { troopers: p(v, 28) })), g = D.dollSVG(d); return [(g.match(/mf-p-up/g) ?? []).length, D.worstOf(d, 3, { numbers: false })[0] ?? '']; };
+eq([(svg.match(/mf-p-up/g) ?? []).length, (svg.match(/mf-p-gone/g) ?? []).length, /20 \/ 28/.test(svg), D.worstOf(foot)], [20, 8, true, ['20 of 28 left']], 'a platoon is a figure for each trooper, and the count');
+eq([28, 27, 20, 16, 14, 5, 0].map(away), [[28, ''], [24, 'A few losses'], [21, 'Understrength'], [21, 'Understrength'], [14, 'Around half strength'], [7, 'Nearly wiped out'], [0, 'Wiped out']], 'others see its strength in quarters only');
+ok(!/\d+ (of|\/) \d+/.test(D.dollSVG(foot)), 'and no count');
 done('unit doll');

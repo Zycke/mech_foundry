@@ -6716,6 +6716,10 @@
 .mf-doll .mf-s-critical { fill: #e5352b; }
 .mf-doll .mf-s-gone { fill: #161b20; stroke: #6a7077; stroke-width: 2; stroke-dasharray: 5 4; }
 .mf-doll .mf-d-cross { stroke: #9aa1a8; stroke-width: 3; fill: none; }
+.mf-doll .mf-p-up { fill: #5fcbbd; stroke: none; }
+.mf-doll .mf-p-gone { fill: none; stroke: #59636b; stroke-width: 1.6; stroke-dasharray: 3 2.5; }
+.mf-doll .mf-p-count { font: 700 26px "Roboto Condensed", Roboto, sans-serif; fill: #8fe3b0; }
+.mf-doll .mf-p-count.worn { fill: #f4d35e; } .mf-doll .mf-p-count.thin { fill: #ff9f1c; } .mf-doll .mf-p-count.low { fill: #ff6a5e; }
 body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud, .mf-token-card { font-family: "Roboto Condensed", Signika, Roboto, sans-serif; color: #e4eeed; line-height: 1.25; }
 .mf-hud { position: fixed; bottom: 8px; z-index: 60; background: rgba(15, 19, 24, 0.95); border: 1px solid #000; border-top: 3px solid #ffa62b; border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6); font-size: 13px; pointer-events: auto; }

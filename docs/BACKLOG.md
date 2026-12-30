@@ -43,7 +43,7 @@ Priority things to test in a real v14 world:
       players see no numbers of others' units.
       Since 0.10.51 the dolls show armor (a band inside each outline, thinner and recoloured as it goes) apart from
       structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well. Checked in Chromium with imported units, not in Foundry itself: its place
-      among Foundry's own panels needs a live look. Possible later: thrust for aerospace units.
+      among Foundry's own panels needs a live look.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
       jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;
       status icons (prone, roll pending) going away on the token and in the encounter tracker; the Fire window scrolling and

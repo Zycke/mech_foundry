@@ -107,18 +107,25 @@ export function unitDoll(actor) {
       suits: baTroopers(actor).map(t => t.alive ? armorOf({ value: t.armor, max: t.capacity - 1 }) : null) };
     case 'infantry': {
       const max = Math.min(40, num(s.troopers?.max)), left = Math.min(max, num(s.troopers?.value));
-      return { kind: 'troops', parts: [], rear: null, troopers: Array.from({ length: max }, (_, i) => i < left ? 'sound' : 'gone') };
+      return { kind: 'troops', people: true, parts: [], rear: null, troopers: Array.from({ length: max }, (_, i) => i < left ? 'sound' : 'gone') };
     }
   }
   return null;
 }
 
-/** What is wrong with it, worst first: ["Left arm gone", "Left torso breached"]. */
-export function worstOf(doll, n = 3) {
+/** A platoon's strength as seen from outside: in quarters, { shown, words }. */
+function strengthOf(troopers) {
+  const n = troopers.length, left = troopers.filter(l => l !== 'gone').length, quarters = left ? Math.ceil(left * 4 / n) : 0;
+  return { shown: left === n ? n : Math.round(n * quarters / 4) - (quarters === 4 ? Math.round(n / 8) : 0), words: left === n ? '' : ['Wiped out', 'Nearly wiped out', 'Around half strength', 'Understrength', 'A few losses'][quarters] };
+}
+
+/** What is wrong with it, worst first: ["Left arm gone", "Left torso breached"]. `numbers`: may the reader count a platoon? */
+export function worstOf(doll, n = 3, { numbers = true } = {}) {
   if (!doll) return [];
+  if (doll.people && !numbers) return [strengthOf(doll.troopers).words].filter(Boolean);
   if (doll.troopers) { const left = doll.troopers.filter(l => l !== 'gone').length; return left < doll.troopers.length ? [`${left} of ${doll.troopers.length} left`] : []; }
   return [...doll.parts, ...(doll.rear ?? [])].filter(p => ['gone', 'breached', 'thin'].includes(p.level) && !(p.key.endsWith('Rear') && p.level === 'gone'))
-    .sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level)).slice(0, n).map(p => `${p.label} ${LEVEL_LABEL[p.level]}`);
+    .sort((a, b) => LEVELS.indexOf(b.level) - LEVELS.indexOf(a.level)).slice(0, n).map(p => `${p.label} ${p.key === 'core' && p.level === 'breached' ? 'damaged' : LEVEL_LABEL[p.level]}`);
 }
 
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -127,6 +134,17 @@ const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 const BAND = { default: 7.5, head: 6.5, mainGun: 3.5, rotor: 2.2, turret: 7 };
 /** How wide a band is drawn: by the exact share for those who may know it, else by its level. */
 const widthOf = (band, full, exact) => !band || band.level === 'none' ? 0 : full * (exact ? 0.3 + 0.7 * band.share : { full: 1, worn: 0.65, thin: 0.35 }[band.level]);
+
+/** A platoon: a figure for each trooper, seven to a squad line, the fallen as outlines, and the count. Without `numbers` only to the nearest quarter. */
+function platoonSVG(all, numbers) {
+  const seen = numbers ? null : strengthOf(all), troopers = seen ? all.map((_, i) => i < seen.shown ? 'sound' : 'gone') : all, n = troopers.length, left = troopers.filter(l => l !== 'gone').length, cols = n > 28 ? 10 : 7, gap = 200 / cols, rows = Math.max(1, Math.ceil(n / cols)), high = gap * 1.45, h = rows * high + (numbers ? 34 : 6);
+  const k = gap / 28, figures = troopers.map((l, i) => {
+    const x = gap * (i % cols + 0.5), y = Math.floor(i / cols) * high + 2;
+    return `<g class="mf-p-${l === 'gone' ? 'gone' : 'up'}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(3)})"><circle cx="0" cy="7" r="5.5"></circle><path d="M-9 34V21a7 7 0 0 1 7 -7h4a7 7 0 0 1 7 7v13z"></path></g>`;
+  }).join('');
+  const level = left === n ? 'full' : left * 3 >= n * 2 ? 'worn' : left * 3 >= n ? 'thin' : 'low';
+  return `<svg class="mf-doll" viewBox="0 0 200 ${h.toFixed(0)}" role="img" aria-label="${numbers ? `${left} of ${n} troopers left` : seen.words || 'Full strength'}">${figures}${numbers ? `<text class="mf-p-count ${level}" x="100" y="${(h - 7).toFixed(0)}" text-anchor="middle">${left} / ${n}</text>` : ''}</svg>`;
+}
 
 let ids = 0; // clip paths need names of their own on the page
 
@@ -138,6 +156,7 @@ let ids = 0; // clip paths need names of their own on the page
 export function dollSVG(doll, { numbers = false, rear = false } = {}) {
   if (!doll) return '';
   if (doll.troopers) {
+    if (doll.people) return platoonSVG(doll.troopers, numbers);
     const n = doll.troopers.length, cols = n > 12 ? 7 : n > 6 ? 4 : Math.max(2, Math.ceil(n / 2)), gap = 200 / cols, r = Math.min(26, gap * 0.4);
     const dots = doll.troopers.map((l, i) => {
       const x = gap * (i % cols + 0.5), y = 40 + Math.floor(i / cols) * gap, band = doll.suits?.[i], full = r * 0.36, w = widthOf(band, full, numbers);
