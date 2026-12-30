@@ -12,6 +12,7 @@ import { MEDICAL, addPeople, awaitingMemorial, crewState, crewVehicle, discharge
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
+import { deployUnit } from '../apps/deploy.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
 import { UNIT_STATUSES, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
@@ -389,6 +390,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
       parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key,
       people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
+      canDeploy: (game.user.isGM || !!game.user.can?.('TOKEN_CREATE')) && blockTree(all, box.id).some(b => (b.units || []).length || (b.personnel || []).length),
       strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
       gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
       departments: def.key === 'naval' && vehicles.length === 1 ? shipCrew(game.actors.get(vehicles[0].actorId)).departments : null,
@@ -701,6 +703,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.add-subunit', this._onAddBlock.bind(this));
     html.on('click', '.remove-mtoe-box', this._onRemoveBox.bind(this));
     html.on('click', '.duplicate-mtoe-box', this._onDuplicateBox.bind(this));
+    html.on('click', '.deploy-mtoe-box', (ev) => { ev.preventDefault(); return deployUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
     html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });

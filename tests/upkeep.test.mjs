@@ -147,7 +147,9 @@ console.log('Hurt technicians, memorial, casualties');
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
   co.system.mtoe.push({ id: 'v', type: 'vehicle', name: 'Armor', locationId: 'Depot', units: [{ actorId: 'Tank2' }], personnel: [{ id: 'd1', name: 'Ada Kirov', status: 'KIA', hits: 6, vehicleId: 'Tank2' }] }); co.system.personnel.vehicleCrew = 2; const graves = () => co.system.memorial.length, start = graves(), who = () => co.system.mtoe.at(-1).personnel[0];
   eq([R.awaitingMemorial(co).find(p => p.id === 'd1').open, await R.toMemorial(co), graves() - start], [true, 0, 0], 'a crew nobody looked for is not buried with all the others');
-  roll(9); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle(); eq([t.system.conditions.crewKilled, who().status], [false, 'Wounded'], 'a 7+: only wounded, on the MTOE too');
+  roll(9); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle(); eq([t.system.conditions.crewKilled, who().status], [false, 'Wounded'], 'a 7 to 9: only wounded, on the MTOE too');
+  await t.update({ 'system.conditions.crewKilled': true, 'system.conditions.immobile': true, 'system.conditions.immobileCrew': true }); await settle(); roll(10); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle();
+  eq([who().status, t.system.crew.commanderHit, t.system.conditions.immobile, W.jobsOf(t).map(j => j.key)], ['Healthy', false, false, []], 'a 10+: uninjured, and the tank can move again');
   await t.update({ 'system.conditions.crewKilled': true }); await settle(); roll(4); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle(); eq([who().status, U.casualties(t).open, await R.toMemorial(co)], ['KIA', 0, 1], 'less: dead, and now to the memorial');
   await R.updateRoster(co, (r) => { R.addPeople(r, r.boxes.at(-1), 1); }); await settle(); await t.update({ 'system.conditions.crewKilled': true }); await settle(); eq(U.casualties(t).open, 1, 'and the next crew can be looked for as well'); co.system.mtoe.pop();
 

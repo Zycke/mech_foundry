@@ -322,14 +322,20 @@ export function casualties(actor) {
 /** Look for the wounded among a unit's lost (p. 198): { data, found, dead }. A 7+ each, 5+ in Clan battle armor. */
 export async function searchField(actor, rolls = []) {
   const roll = dicer(rolls), c = casualties(actor), record = recordOf(actor), tn = actor.type === 'battle_armor' && /clan/i.test(actor.system.techBase ?? '') && !/pal|exo/i.test(actor.system.weightClass ?? '') ? 5 : 7;
+  if (actor.type === 'ground_vehicle') {
+    // One person on the MTOE stands for the crew: 7+ alive, 10+ without a scratch (ours).
+    if (!c?.open) return { data: {}, found: 0, dead: 0, tn };
+    const { total } = await roll.d2(), crew = actor.system.crew ?? {}, hurt = total < 10, who = crew.name || 'The crew';
+    record.lost = { ...record.lost, dead: total < tn ? 1 : 0 };
+    const hits = !hurt ? { driverHit: false, commanderHit: false, coPilotHit: false } : crew.driverHit || crew.commanderHit || crew.coPilotHit ? {} : { commanderHit: true };
+    return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(total >= tn ? { 'system.conditions.crewKilled': false, ...Object.fromEntries(Object.entries(hits).map(([k, v]) => [`system.crew.${k}`, v])) } : {}) }, found: total >= tn ? 1 : 0, dead: total < tn ? 1 : 0, tn, told: `${who} ${total < tn ? 'is dead' : hurt ? 'is wounded' : 'is uninjured'} (rolled ${total}: ${tn}+ alive, 10+ uninjured).` };
+  }
   let found = 0;
   for (let i = 0; i < num(c?.open); i++) if ((await roll.d2()).total >= tn) found++;
   const dead = num(c?.open) - found;
-  const names = actor.type === 'ground_vehicle' ? null : nameLosses(actor, found, dead);
+  const names = nameLosses(actor, found, dead);
   record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead, who: [...record.lost.who, ...(names?.who ?? [])], named: [...record.lost.named, ...(names?.named ?? [])] };
-  if (actor.type !== 'ground_vehicle') return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names };
-  record.lost.wounded = 0;
-  return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(found ? { 'system.conditions.crewKilled': false, 'system.crew.driverHit': true, 'system.crew.commanderHit': true } : {}) }, found, dead, tn };
+  return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names };
 }
 export const careMods = (team, o) => [{ key: 'skill', label: `${RANKS[team.rank].label} doctor`, value: MEDICS[team.rank] }, ...siteMods({ short: 0 }, { ...o, clan: false })].filter(m => m.value || m.key === 'skill');
 

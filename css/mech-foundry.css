@@ -7022,3 +7022,11 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-casualties .cas small { display: block; opacity: 0.75; }
 .mf-casualties .cas .st { flex: 0 0 auto; text-align: right; font-weight: 700; }
 .mf-casualties .cas.kia .st { color: #f0857a; }
+.mf-deploy .row { grid-template-columns: 20px minmax(0, 1fr) 130px; }
+.mf-deploy .row:has(input:disabled) { opacity: 0.6; cursor: default; }
+.mf-deploy .form-group { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.mf-deploy .form-group label { flex: 1; }
+.mf-deploy .form-group select { flex: 0 0 160px; }
+.mf-deploy .form-group input[type="checkbox"] { flex: 0 0 16px; width: 16px; height: 16px; }
+.mech-foundry.company-sheet .mtoe-panel-head .mtoe-panel-close { margin-left: auto; }
+.mech-foundry.company-sheet .mtoe-panel-head :is(.mtoe-box-name, .mtoe-callsign) { flex: 1 1 110px; min-width: 90px; }

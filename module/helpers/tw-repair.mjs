@@ -49,7 +49,7 @@ export function repairOptions(actor) {
     add(Object.values(c).some(Boolean) || num(sys.wingHits) || gear, 'crits', 'Critical hits, wings and equipment');
   } else if (actor?.type === 'ground_vehicle') {
     add(down(sys.structure), 'structure', 'Internal structure');
-    add(num(c.motiveHits) || num(c.motiveHalvings) || num(c.motiveDriving) || c.motiveMinor || c.motiveModerate || c.motiveHeavy || cond.immobile, 'motive', 'Motive system (speed, driving modifier, immobile)');
+    add(num(c.motiveHits) || num(c.motiveHalvings) || num(c.motiveDriving) || c.motiveMinor || c.motiveModerate || c.motiveHeavy || (cond.immobile && !cond.immobileCrew), 'motive', 'Motive system (speed, driving modifier, immobile)');
     add(c.engineHit || num(c.sensorHits) || c.turretLocked || num(c.turretJams) || cond.turretJammed || STABILIZERS.some(k => c[k]) || gear, 'crits', 'Engine, sensors, turret, stabilizers and equipment');
     add(crew.driverHit || crew.commanderHit || crew.coPilotHit || cond.stunned || cond.crewKilled, 'crew', 'Crew (hits, stunned, killed)');
   } else {

@@ -624,6 +624,7 @@
         "stunned": false,
         "stunFrom": 0,
         "stunnedThrough": 0,
+        "immobileCrew": false,
         "crewKilled": false,
         "hullDown": false
       },

@@ -168,10 +168,10 @@ function shipJobs(actor, add, { tons, clan }) {
 function vehicleJobs(actor, add) {
   const s = actor.system, c = s.crits ?? {}, cond = s.conditions ?? {}, st = s.structure ?? {}, lost = num(st.max) - num(st.value);
   if (lost > 0) add('structure', 'Internal structure', { repair: way(0, 60, 1, 'loses 1 point for good') }, (d, { partial } = {}) => { d.structure.value = num(d.structure.max) - (partial ? 1 : 0); }, { tech: 'D' });
-  const motive = num(c.motiveHits) || (c.motiveMinor || c.motiveModerate || c.motiveHeavy || num(c.motiveHalvings) || num(c.motiveDriving) || cond.immobile ? 1 : 0);
+  const motive = num(c.motiveHits) || (c.motiveMinor || c.motiveModerate || c.motiveHeavy || num(c.motiveHalvings) || num(c.motiveDriving) || (cond.immobile && !cond.immobileCrew) ? 1 : 0);
   if (motive) add('motive', 'Motive system', { repair: way(-1, 60), replace: way(0, 360) }, (d) => {
     d.crits.motiveHits = Math.max(0, num(d.crits.motiveHits) - 1);
-    if (!d.crits.motiveHits) { Object.assign(d.crits, { motiveHalvings: 0, motiveDriving: 0, motiveMinor: false, motiveModerate: false, motiveHeavy: false }); d.conditions.immobile = false; }
+    if (!d.crits.motiveHits) { Object.assign(d.crits, { motiveHalvings: 0, motiveDriving: 0, motiveMinor: false, motiveModerate: false, motiveHeavy: false }); d.conditions.immobile = !!d.conditions.immobileCrew; }
   }, { count: motive });
   if (num(c.sensorHits)) add('sensors', 'Sensors', { repair: way(0, 65), replace: way(0, 260) }, (d) => { d.crits.sensorHits = Math.max(0, num(d.crits.sensorHits) - 1); }, { count: num(c.sensorHits) });
   if (c.engineHit) add('engine', 'Engine', { repair: way(0, 90), replace: way(0, 360) }, (d) => { d.crits.engineHit = false; });

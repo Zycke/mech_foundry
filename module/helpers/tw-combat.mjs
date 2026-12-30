@@ -657,7 +657,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     crits.motiveDriving = (crits.motiveMinor ? 1 : 0) + (crits.motiveModerate ? 2 : 0) + (crits.motiveHeavy ? 3 : 0);
     if (eff.level === 2) crits.motiveHits = num(crits.motiveHits) + 1;         // −1 Cruising MP
     if (eff.level === 3) crits.motiveHalvings = num(crits.motiveHalvings) + 1; // half Cruising MP
-    if (eff.level === 4) conditions.immobile = true;
+    if (eff.level === 4) Object.assign(conditions, { immobile: true, immobileCrew: false });
   };
 
   const icache = interceptCache(target);
@@ -764,7 +764,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     crits.motiveDriving = (crits.motiveMinor ? 1 : 0) + (crits.motiveModerate ? 2 : 0) + (crits.motiveHeavy ? 3 : 0);
     if (level === 2) crits.motiveHits = num(crits.motiveHits) + 1;
     if (level === 3) crits.motiveHalvings = num(crits.motiveHalvings) + 1;
-    if (level === 4) conditions.immobile = true;
+    if (level === 4) Object.assign(conditions, { immobile: true, immobileCrew: false });
     motives.push({ roll: '—', text: ['', 'Minor damage (+1 Driving)', 'Moderate damage (−1 Cruising MP, +2 Driving)', 'Heavy damage (½ Cruising MP, +3 Driving)', 'Immobilized'][level] });
   }
 
@@ -944,7 +944,10 @@ async function applyVehicleCrit(effect, c, rolls) {
   const { crits, conditions, crew, structure, armor, weapons, facing } = c;
   const out = { crewEvents: [] };
   const crewKilled = () => {
-    conditions.crewKilled = true; conditions.immobile = true;
+    conditions.crewKilled = true;
+    // (Only until there is a crew again, if it could move.)
+    if (!conditions.immobile) conditions.immobileCrew = true;
+    conditions.immobile = true;
     out.crewEvents.push(CREW_DAMAGE.vehicleKilled);
     out.note = ['vtol', 'wige'].includes(c.target.system.movementType) ? 'crew killed — it crashes and is destroyed' : 'crew killed — immobile, out of the fight';
     out.destroyed = true;
@@ -1023,14 +1026,14 @@ async function applyVehicleCrit(effect, c, rolls) {
     case 'Turret Locks': crits.turretLocked = true; out.note = 'turret locked in its current facing for the game'; break;
     case 'Turret Blown Off': structure.value = 0; out.destroyed = true; out.note = 'the vehicle is effectively destroyed'; break;
     case 'Engine Hit':
-      crits.engineHit = true; crits.turretLocked = true; conditions.immobile = true;
+      crits.engineHit = true; crits.turretLocked = true; Object.assign(conditions, { immobile: true, immobileCrew: false });
       out.note = 'immobile, turret locked; direct-fire energy and pulse weapons stop working';
       break;
     case 'Engine Damage': {
       // VTOL (TW p. 197): landed → can't move again. Flying → Driving roll +4 to
       // land (then immobile) or be destroyed; over terrain other than clear,
       // paved, rough or a building it is destroyed outright.
-      crits.engineHit = true; conditions.immobile = true;
+      crits.engineHit = true; Object.assign(conditions, { immobile: true, immobileCrew: false });
       if (num(c.elevation) <= 0) { out.note = 'landed: cannot move for the rest of the game'; break; }
       const tn = vehicleDriving(c.target, crew) + 4 + drivingModSum(c);
       const dr = await new Roll("2d6").evaluate();

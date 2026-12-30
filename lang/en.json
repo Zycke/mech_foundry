@@ -255,7 +255,7 @@
   "MECHFOUNDRY.SettingFireSpread": "Fire and Wind",
   "MECHFOUNDRY.SettingFireSpreadHint": "In the End Phase, terrain regions of type Fire spread downwind through woods, fields and buildings, and their smoke drifts one hex. New fires are drawn as regions of their own.",
   "MECHFOUNDRY.SettingCrewsSurvive": "Vehicle Crews May Survive",
-  "MECHFOUNDRY.SettingCrewsSurviveHint": "A vehicle's crew that goes down can be looked for on the Medical tab of the workshop, like the troopers of infantry, and is only wounded on a 7+. Off: they are dead, as Campaign Operations gives that chance to infantry, battle armor and technical and medical teams only.",
+  "MECHFOUNDRY.SettingCrewsSurviveHint": "A vehicle's crew that goes down can be looked for on the Medical tab of the workshop, like the troopers of infantry: wounded on a 7 to 9, uninjured on a 10+. Off: they are dead, as Campaign Operations gives that chance to infantry, battle armor and technical and medical teams only.",
   "MECHFOUNDRY.SettingAutoDisplace": "Move Displaced Units",
   "MECHFOUNDRY.SettingAutoDisplaceHint": "Pushes, charges, deaths from above, skids and sideslips move the tokens themselves, one hex (30 m) at a time, and settle what they run into. Off: the chat card says what to move.",
   "MECHFOUNDRY.SettingEnforceMovementPhase": "Hold Units to the Phases",

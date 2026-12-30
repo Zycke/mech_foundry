@@ -257,8 +257,13 @@ export function registerRosterSync() {
     const gm = game.users.activeGM;
     if (!(gm ? gm.id === game.user.id : userId === game.user.id)) return;
     followSheet(actor);
-    // A vehicle with a crew again: what became of the last one is no longer theirs.
-    if (sys.conditions?.crewKilled === false && actor.flags?.['mech-foundry']?.workshop?.lost?.dead) actor.update({ 'flags.mech-foundry.workshop.lost': { dead: 0 } });
+    // A vehicle with a crew again: what became of the last one is no longer theirs, and it can move.
+    if (sys.conditions?.crewKilled === false && actor.type === 'ground_vehicle') {
+      const data = {};
+      if (actor.flags?.['mech-foundry']?.workshop?.lost?.dead) data['flags.mech-foundry.workshop.lost'] = { dead: 0 };
+      if (actor.system.conditions.immobileCrew) Object.assign(data, { 'system.conditions.immobile': false, 'system.conditions.immobileCrew': false });
+      if (Object.keys(data).length) actor.update(data);
+    }
   });
 }
 

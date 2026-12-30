@@ -391,6 +391,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       hurt in a mishap can't work until they are well. When a battle ends its casualties are told in the chat. Decided: a
       vehicle's crew that goes down is looked for like infantry, a 7+ to live, unless "Vehicle Crews May Survive" is off (0.10.91;
       the book has it for infantry, battle armor and teams only).
+- [x] **Deploy** (0.10.92, `apps/deploy.mjs`, `tests/deploy.test.mjs`): a button on an MTOE unit puts it, with its sub-units, on the
+      map being viewed as linked tokens, in rows around the middle of the view, and into the encounter. A vehicle keeps one
+      named person for its crew (the book has 1 for each 15 tons); looked for after the battle they are dead, wounded (7-9) or
+      uninjured (10+), and a vehicle that was immobile only for want of a crew moves again with one.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).

@@ -316,7 +316,7 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
   if (what === 'search') {
     for (const a of here().filter(x => units.includes(x.uuid))) {
       if (!a.testUserPermission(user, "OWNER")) continue;
-      await inTurn(a, async () => { const r = await searchField(a, rolls); if (r.found + r.dead) { await a.update(r.data); if (r.names) await nameThem(r.names); notes.push(`${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each).`); } });
+      await inTurn(a, async () => { const r = await searchField(a, rolls); if (r.found + r.dead) { await a.update(r.data); if (r.names) await nameThem(r.names); notes.push(r.told ? `${a.name}: ${r.told}` : `${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each).`); } });
     }
     return notes.length ? postCard(location, 'Looking for the Wounded', { results, notes, icon: 'fa-user-doctor' }, rolls) : undefined;
   }
