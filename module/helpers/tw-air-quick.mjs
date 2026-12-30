@@ -299,7 +299,7 @@ export async function morale(entries, rolls = null) {
     const total = await d6s(2, rolls), lost = e.count - e.planes;
     e.tested = lost;
     if (total >= tn) continue;
-    told.push(`${e.name} withdraws, ${lost} of ${e.count} gone (${total}, ${tn}+ to stay).`);
+    told.push(`${e.name}: withdrawing with ${lost} of ${e.count} gone (rolled ${total}, ${tn}+ to stay).`);
     (e.gone ??= []).push(...e.list);
     Object.assign(e, { list: [], planes: 0, through: false });
   }

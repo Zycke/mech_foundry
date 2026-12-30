@@ -84,13 +84,13 @@ console.log('Losing heart');
   await game.combat.update({ [`flags.mech-foundry.air.wings.${b}.count`]: 2 }); eq(stay(), 8, 'and not against fewer'); for (const a of six) a.system.crew.gunnery = 2; eq(stay(), 6, 'veterans hold on longer'); for (const a of six) a.system.crew.gunnery = 4;
   wing(h).tested = 3; eq(stay(), null, 'it rolls once for the same losses');
   wing(h).tested = 0; const e = all(); dice.length = 0; dice.push(2); const told = await Q.morale(e);
-  const me = e.find(x => x.id === h); eq([told, me.planes, me.gone.length], [['Heron Squadron withdraws, 3 of 6 gone (2, 8+ to stay).'], 0, 3], 'failing, all that is left of it leaves');
-  { const pair = [['a', 1, 2], ['b', -1, 1]].map(([id, side, planes]) => ({ id, name: id, side, wing: true, count: 6, planes, tested: 0, list: Array.from({ length: planes }, () => ({ actor: foe })) })); dice.push(2); eq([await Q.morale(pair), pair[0].planes], [['b withdraws, 5 of 6 gone (2, 12+ to stay).'], 2], 'the worst hit first: then the other has won and stays'); }
+  const me = e.find(x => x.id === h); eq([told, me.planes, me.gone.length], [['Heron Squadron: withdrawing with 3 of 6 gone (rolled 2, 8+ to stay).'], 0, 3], 'failing, all that is left of it leaves');
+  { const pair = [['a', 1, 2], ['b', -1, 1]].map(([id, side, planes]) => ({ id, name: id, side, wing: true, count: 6, planes, tested: 0, list: Array.from({ length: planes }, () => ({ actor: foe })) })); dice.push(2); eq([await Q.morale(pair), pair[0].planes], [['b: withdrawing with 5 of 6 gone (rolled 2, 12+ to stay).'], 2], 'the worst hit first: then the other has won and stays'); }
   // Through a whole round: those who withdraw are neither lost nor marked.
   await game.combat.update({ [`flags.mech-foundry.air.wings.${b}.count`]: 1 }); for (const x of [h, b]) await Q.setJob(entry(x), 'intercept');
   const R = globalThis.Roll; globalThis.Roll = class { async evaluate() { this.total = 2; this.dice = []; return this; } };
   const r = await Q.resolveQuick(); globalThis.Roll = R;
-  eq([wing(h).lost, wing(h).away.length, six.map(a => a.system.structuralIntegrity.value), /Heron Squadron withdraws/.test(r.notes.join())], [3, 3, [0, 0, 0, 6, 6, 6], true], 'they come home as they are');
+  eq([wing(h).lost, wing(h).away.length, six.map(a => a.system.structuralIntegrity.value), /Heron Squadron: withdrawing/.test(r.notes.join())], [3, 3, [0, 0, 0, 6, 6, 6], true], 'they come home as they are');
   eq(Q.retreatOf(), 'morale', 'unless the GM says otherwise');
 }
 
