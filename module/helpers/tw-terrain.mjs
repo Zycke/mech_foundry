@@ -24,6 +24,7 @@
 
 import { backwardLegs } from "./tw-facing.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
+import { waterShot } from "./tw-water.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -330,7 +331,9 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     attackerMech: mech(actor) && unitHeight(actor) > 0, targetMech: mech(targetActor) && unitHeight(targetActor) > 0,
     sameBuilding: sameBuilding ? tIn.behavior : null });
   const cover = (h) => h.woods === "ultra" ? "ultra" : (h.woods === "heavy" || h.smoke === "heavy") ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
-  const waterCover = mech(targetActor) && targetHex.water && targetHex.depth === 1 && !targetHex.ice;
+  // Under water: standing in depth 2, or prone in depth 1 (tw-water.mjs).
+  const under = (a, h) => mech(a) && h.water && !h.ice && h.depth >= (a.system?.conditions?.prone ? 1 : 2);
+  const waterCover = mech(targetActor) && targetHex.water && targetHex.depth === 1 && !targetHex.ice && !under(targetActor, targetHex);
   const res = {
     line, attackerHex, targetHex, attackerBase, targetBase, levelDiff: targetBase - attackerBase,
     lightWoods: line.lightWoods + line.lightSmoke,
@@ -349,8 +352,8 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     inOpen: inTheOpen(targetHex),
     targetBuilding: tIn, sameBuilding,
     attackerDepth: mech(actor) && attackerHex.water && !attackerHex.ice ? attackerHex.depth : 0,
-    attackerSubmerged: mech(actor) && attackerHex.water && !attackerHex.ice && attackerHex.depth >= 2,
-    targetSubmerged: mech(targetActor) && targetHex.water && !targetHex.ice && targetHex.depth >= 2
+    targetDepth: mech(targetActor) && targetHex.water && !targetHex.ice ? targetHex.depth : 0,
+    attackerSubmerged: under(actor, attackerHex), targetSubmerged: under(targetActor, targetHex)
   };
   const s = [];
   const between = [
@@ -381,16 +384,14 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
 /** Why the map stops this weapon firing ('' when it doesn't). */
 export function terrainRowBlock(map, actor, weapon) {
   if (!map) return "";
-  if (map.attackerSubmerged && !map.targetSubmerged) return `${actor?.name ?? "The attacker"} is submerged (depth ${map.attackerDepth} water)`;
-  if (map.targetSubmerged && !map.attackerSubmerged) return `the target is submerged (depth ${map.targetHex.depth} water)`;
-  const underwater = map.attackerSubmerged && map.targetSubmerged;
+  const sea = waterShot(map, actor, weapon), underwater = !!sea?.weapon;
+  if (sea?.block) return sea.block;
   if (map.line.heightBlocked && !underwater) return `no line of sight (a ${map.line.blockedBy} between is too high)`;
   if (map.line.woodsBlocked && !underwater) return `no line of sight (between: ${map.line.thickWhy})`;
   const leg = LEG_LOC.test(String(weapon?.location ?? "").trim().toLowerCase());
-  if (leg && map.attackerDepth === 1) return "leg weapons can't fire from depth 1 water";
   if (leg && actor?.type === "mech" && actor.system?.conditions?.hullDown) return "leg weapons can't fire while hull down";
   if (actor?.type === "ground_vehicle" && actor.system?.conditions?.hullDown && /^(f|front|fr)$/i.test(String(weapon?.location ?? "").trim())) return "a hull-down vehicle's front weapons can't fire";
-  if (leg && map.attackerCover) return "leg weapons can't fire from partial cover";
+  if (leg && map.attackerCover && !underwater) return "leg weapons can't fire from partial cover";
   return "";
 }
 

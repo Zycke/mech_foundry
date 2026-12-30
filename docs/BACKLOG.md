@@ -265,8 +265,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       line of sight, a hull-down vehicle that backed in, per-hex CF within one building region.
 - [x] Buildings: movement, damage absorption, collapse, building PSRs — from the map's terrain
       regions (see the terrain item for what's not modelled).
-- [ ] Underwater combat, life support while submerged; hover vehicles sinking
-      when immobilized over water.
+- [x] Underwater combat for 'Mechs (0.10.57, `helpers/tw-water.mjs`; core rulebook pp. 62, 77, 98, 127): energy weapons
+      one bracket further, torpedoes, legs only against a 'Mech standing in depth 1, hull breaches and HarJel, physical
+      attacks at half damage, no air without life support.
+- [ ] Submarines and battle armor (UMU) under water; hover vehicles sinking when immobilized over water.
 - [ ] Motive-damage timing (TW applies it at the end of the phase; applied immediately).
 - [ ] Crew Stunned "no faster than Cruising" and Flight Stabilizer "Cruising only" (noted,
       not enforced).

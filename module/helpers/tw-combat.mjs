@@ -31,6 +31,7 @@ import {
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { LEGS, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
@@ -1524,6 +1525,31 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         }
       }
     };
+    // Under water (tw-water.mjs): a damaged location may be breached, and one without armor floods.
+    const wet = new Set(wetLocations(targetActor)), breached = new Set(targetActor.flags?.['mech-foundry']?.breached ?? []), breachedBefore = breached.size;
+    const breach = (l, why) => {
+      if (breached.has(l) || gone(l)) return;
+      breached.add(l);
+      const where = MECH_LOC_LABEL[l];
+      deathNotes.push(`HULL BREACH — ${where} floods (${why})`);
+      if (LEGS.includes(l)) { dmgState.structure[l].value = 0; return; } // counts as destroyed
+      const { lost, engine } = destroyLocationContents(l, { critSlots, systemHits, heatSinks, weapons });
+      if (lost.length) deathNotes.push(`Out of action with the ${where}: ${lost.join(', ')}`);
+      if (l === 'ct') { systemHits.engine = 3; state.destroyed = state.flooded = true; deathNotes.push("The reactor is flooded: 'MECH DESTROYED"); }
+      else if (engine) { deathNotes.push(`${where} engine slots flooded (${engine}) — engine hits ${systemHits.engine}`); if (systemHits.engine >= 3) state.destroyed = state.flooded = true; }
+      if (l === 'head') warriorLines.push(killWarrior(crew, state, 'Cockpit flooded'));
+      if (l === 'lt') breach('la', 'with its torso');
+      if (l === 'rt') breach('ra', 'with its torso');
+    };
+    const checkBreach = async (l) => {
+      if (!wet.has(l) || breached.has(l) || gone(l)) return;
+      if (unarmored(dmgState.armor, l)) { breach(l, 'no armor left'); return; }
+      const seal = (critSlots[l] || []).find(x => x && !x.hit && /harjel/i.test(x.name ?? '')), better = /harjel\s*(ii|2|3)/i.test(seal?.name ?? '');
+      if (seal && !better) return;
+      const r = await new Roll("2d6").evaluate(), need = better ? 2 : 4;
+      rolls.push(r);
+      if (r.total <= need) breach(l, `${r.total}, ${need} or less`);
+    };
     // A hit on a location already destroyed goes to the next one in, critical chance included.
     const liveLoc = (k) => { while (gone(k) && MECH_TRANSFER[k]) k = MECH_TRANSFER[k]; return k; };
 
@@ -1550,6 +1576,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         totalDamage -= g - ic.remaining;
         amount = ic.remaining;
       }
+      // Water takes half the force out of a physical attack.
+      if (kind === 'physical' && wet.has(hitLoc) && amount > 0) { const half = Math.floor(amount / 2); totalDamage -= amount - half; amount = half; infantryLines.push(`${MECH_LOC_LABEL[hitLoc]} is under water: half damage (${half})`); }
       if (amount <= 0) {
         groups.push({ damage: g, locLabel: locRoll.label + (locRoll.rear ? ' (rear)' : ''), locDice: locRoll.dice, crit: false, events: g > 0 ? ['absorbed by the infantry on it'] : [] });
         continue;
@@ -1587,7 +1615,11 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         else if (armorHad > 0 && amount > barrier('mech', targetActor.system, hitLoc)) await critCheck(new Set([hitLoc]), true, null, 0, `more than BAR ${barrier('mech', targetActor.system, hitLoc)}`);
       }
       loseLocations();
+      if (wet.size && !nothing) { for (const l of new Set([hitLoc, ...dmg.structureHits])) await checkBreach(l); loseLocations(); }
     }
+    // Whatever has no armor left floods, damaged just now or not.
+    for (const l of wet) if (unarmored(dmgState.armor, l)) breach(l, 'no armor left');
+    loseLocations();
     // Leg / swarm attacks: one automatic Determining Critical Hits roll on the
     // struck location, on top of any the damage itself caused.
     if (autoCrit && firstLoc && !gone(firstLoc)) {
@@ -1642,7 +1674,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     }
     loseLocations();
     // House rule: a reactor failing under this attack (third engine hit, or an engine explosion) takes the warrior with it.
-    if (!state.warriorOut && (state.engineExploded || (num(systemHits.engine) >= 3 && num(targetActor.system.systemHits?.engine) < 3))) {
+    if (!state.warriorOut && !state.flooded && (state.engineExploded || (num(systemHits.engine) >= 3 && num(targetActor.system.systemHits?.engine) < 3))) {
       warriorLines.push(killWarrior(crew, state, 'Reactor failure'));
     }
 
@@ -1676,6 +1708,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       'system.armor': dmgState.armor, 'system.structure': dmgState.structure,
       'system.critSlots': critSlots, 'system.systemHits': systemHits,
       'system.heatSinks': heatSinks, 'system.weapons': weapons, 'system.pilot': crew,
+      ...(breached.size > breachedBefore ? { 'flags.mech-foundry.breached': [...breached] } : {}),
       ...psr.updates
     });
     if (applied && linkedPilot) for (const ev of crewEvents) await applyCrewDamage(linkedPilot, ev);
@@ -1969,10 +2002,10 @@ export function weaponToHitPreview(actor) {
   const out = {};
   const facing = facingContext(actor, attackerToken, target, targetActor);
   for (const w of unitWeapons(actor)) {
-    const row = weaponPreviewRow(actor, w, targetActor, mode);
+    const wet = mode === 'ground' ? waterShot(map, actor, w) : null, row = weaponPreviewRow(actor, wet?.weapon ?? w, targetActor, mode);
     // The ammunition the fire dialog starts with (armor-piercing rounds: +1 …).
     const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
-    const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared }, targetActor), ...targetingMods(w, mode0, { computer: unitGear(actor).tc.working })].filter(m => m.value);
+    const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared }, targetActor), ...targetingMods(w, mode0, { computer: unitGear(actor).tc.working }), { label: 'Only its legs are under water: no cover', value: wet?.legsOnly && map.partialCover ? -1 : 0 }].filter(m => m.value);
     const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
@@ -2096,8 +2129,6 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   // A building is an immobile target (−4); adjacent or from inside, every shot hits.
   if (building && !building.autoHit) shared.push({ key: 'immobileBuilding', label: 'Building (immobile target)', value: -4 });
   if (target?.ground) shared.push({ key: 'immobileGround', label: 'The ground (immobile target)', value: -4 });
-  const rows = ready.map(w => weaponPreviewRow(actor, w, targetActor, mode));
-
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
   const dirList = isAero(targetActor)
     ? [...ATTACK_DIRECTIONS.map(d => d.key === 'front' ? { ...d, label: 'Nose' } : d.key === 'rear' ? { ...d, label: 'Aft' } : d), { key: 'above', label: 'Above / Below' }]
@@ -2117,6 +2148,10 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     map.targetWoods = 'none';
   }
   const fromMap = map ? ' <span class="tw-hint">(from map)</span>' : '';
+  // Under water (tw-water.mjs): other ranges, and only the legs of a target standing in depth 1, without cover.
+  const sea = (w) => mode === 'ground' ? waterShot(map, actor, w) : null;
+  const seaMod = (w, cover) => cover && sea(w)?.legsOnly ? -1 : 0;
+  const rows = ready.map(w => weaponPreviewRow(actor, sea(w)?.weapon ?? w, targetActor, mode));
   // Electronic warfare (tw-ecm.mjs): enemy ECM against Artemis / Narc, active probe, C3 spotter.
   const ew = mode === 'ground' && attackerToken?.center && target?.center && !isInfantry(actor) ? electronicWarfare(attackerToken, target) : null;
   const gear = ['mech', 'ground_vehicle'].includes(actor.type) ? unitGear(actor) : null;
@@ -2167,7 +2202,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     : target?.ground?.smoke ? [{ value: 'smoke', label: `Smoke (${shotsLeft(w, 'smoke')})` }] : target?.ground?.sweep ? [] : fireModes(w, targetActor);
   const weaponRows = ready.map((w, i) => {
     const fmode0 = modesOf(w)[0]?.value ?? '';
-    const p = previewTN({ ...v0, other: tcMods(w, fmode0, '') + lobMod(w, fmode0, spotter0, map ? terrainMods(map).reduce((t, m) => t + m.value, 0) : 0) }, rows[i]);
+    const p = previewTN({ ...v0, other: tcMods(w, fmode0, '') + seaMod(w, map?.partialCover) + lobMod(w, fmode0, spotter0, map ? terrainMods(map).reduce((t, m) => t + m.value, 0) : 0) }, rows[i]);
     const r = rows[i];
     const ranges = mode === 'aero' ? `${r.capital ? 'capital, ' : ''}to ${r.maxB}` : `${r.min ? `Min ${r.min} · ` : ''}${r.s}/${r.m}/${r.l}${r.e ? `/${r.e}` : ''}`;
     const modes = modesOf(w);
@@ -2270,7 +2305,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       rows.forEach((row, i) => {
         const cell = form.querySelector(`.tw-fw-tn[data-wid="${row.id}"]`);
         if (!cell) return;
-        const p = previewTN({ ...v, other: v.other + modeToHit(ready[i], r.modes[row.id]) + munitionMods(ready[i], r.modes[row.id], r, targetActor).reduce((t, m) => t + m.value, 0) + tcMods(ready[i], r.modes[row.id], r.aim) + lobMod(ready[i], r.modes[row.id], r.spotter, terrainOf(r)) }, row);
+        const p = previewTN({ ...v, other: v.other + modeToHit(ready[i], r.modes[row.id]) + munitionMods(ready[i], r.modes[row.id], r, targetActor).reduce((t, m) => t + m.value, 0) + tcMods(ready[i], r.modes[row.id], r.aim) + seaMod(ready[i], r.terrain.partialCover) + lobMod(ready[i], r.modes[row.id], r.spotter, terrainOf(r)) }, row);
         cell.innerHTML = tnCell(p);
       });
       const heat = ready.filter(w => r.ids.includes(w.id)).reduce((t, w) => t + num(w.heat) * shotsFor(w, r.modes[w.id]), 0);
@@ -2325,7 +2360,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       if (weaponTracksAmmo(actor, now) && !shotsLeft(now, fmode)) { ui.notifications.warn(`${weapon.name || 'Weapon'} has none of that ammunition left.`); continue; }
       let shot;
       const spotter = lob ? spotters.find(s => s.id === result.spotter && s.name === lob.by) ?? null : null;
-      try { shot = await resolveWeaponShot(actor, weapon, target, { ...result, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
+      const wet = sea(weapon), dry = wet?.legsOnly ? { legsOnly: true, terrain: { ...result.terrain, partialCover: false } } : {};
+      try { shot = await resolveWeaponShot(actor, wet?.weapon ?? weapon, target, { ...result, ...dry, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
       catch (e) {
         // The other weapons' results (and their Undo) still get their card.
         console.error(`mech-foundry | Resolving ${weapon.name} failed`, e);
@@ -2686,6 +2722,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
+      ...(result.legsOnly && targetActor?.type === 'mech' ? { locationRoller: (await import("./tw-physical.mjs")).rollKickLocation } : {}),
       hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : munition === 'tandem' ? TANDEM : null
     });

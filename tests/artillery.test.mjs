@@ -307,4 +307,34 @@ console.log('Minesweepers and the brush');
   await M.setField(scene, at, { kind: 'vibrabomb', density: 10, setting: 60 }); eq(M.mineRegions(scene).map(f => [f.kind, f.density, f.setting]), [['vibrabomb', 10, 60]], 'painting over it changes it');
   await M.setField(scene, at, null); eq(M.mineRegions(scene).length, 0, 'and takes it away');
 }
+console.log('Under water');
+{
+  const WA = await import('../module/helpers/tw-water.mjs');
+  const LASER = { id: 'ml', name: 'Medium Laser', location: 'RT', damage: 5, heat: 3, rangeMin: 0, rangeS: 3, rangeM: 6, rangeL: 9, ammoType: '', ammo: 0 }, AC = { ...LASER, id: 'ac', name: 'AC/5', ammoType: 'AC/5', ammo: 20 }, LEG = { ...LASER, id: 'leg', location: 'LL' };
+  const pool = (depth) => { clear(); terrain(-2, 40, { terrain: 'water', depth }); };
+  const pair = (weapons, x = 2, at = {}, foeAt = {}) => { const a = unit('mech', { weapons, ...at }, 'Diver'), b = unit('mech', foeAt, 'Foe'); place(a, 0); const t = place(b, x, 0, -1); game.user.targets = new Set([t]); return { a, b, t }; };
+  const row = (a, id) => T.weaponToHitPreview(a)[id];
+  pool(2); let { a, b } = pair([LASER, AC, LEG]);
+  eq([row(a, 'ml').text, /only energy/.test(row(a, 'ac').title)], ['6+', true], 'submerged: a laser’s short range counts as medium, an autocannon can’t fire');
+  pool(2); ({ a, b } = pair([LASER], 7)); eq(row(a, 'ml').text, 'OOR', 'and its long range is out of reach');
+  pool(1); ({ a, b } = pair([LASER, LEG]));
+  eq([row(a, 'ml').text, row(a, 'leg').text], ['5+', '6+'], 'standing in depth 1: the torso fires over the water at a target in cover, a leg under it at the legs');
+  answer({ w_leg: { checked: true } }); dice.push(12, 1, 7); await T.fireWeapons(a, ['leg']);
+  eq([b.system.armor.rl.value + b.system.armor.ll.value, dice.length], [75, 0], 'its shot strikes a leg'); dice.length = 0;
+  // Breaches: a 4 or less floods the location.
+  pool(2); b = unit('mech', { weapons: [structuredClone(AC)] }, 'Foe'); place(b, 0); b.system.weapons[0].location = 'RA'; b.system.critSlots = T.standardMechSlots();
+  dice.push(3, 5); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq(b.flags['mech-foundry']?.breached ?? null, null, 'a 5 holds');
+  dice.push(3, 4); let f = await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe');
+  eq([b.flags['mech-foundry'].breached, b.system.weapons[0].destroyed, b.system.structure.ra.value, f.explosionLines.some(l => /HULL BREACH/.test(l))], [['ra'], true, 20, true], 'a 4 floods the arm: its gun is out of action, the arm still there');
+  dice.push(5, 2); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); ok(b.system.structure.rl.value === 0 && b.flags['mech-foundry'].psr, 'a flooded leg counts as destroyed');
+  dice.push(7, 2); f = await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq([f.destroyedByCrit, b.system.pilot.hits], [true, 0], 'a flooded center torso ends the ’Mech, not its warrior');
+  pool(1); b = unit('mech', {}, 'Foe'); place(b, 0); dice.push(3); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq(dice.length, 0, 'standing in depth 1 only the legs are checked');
+  b.system.armor.ll.value = 0; combat('End'); game.combat.combatants = [{ actor: b, token: canvas.tokens.placeables.at(-1).document }]; await WA.floodPhase(game.combat); eq(b.flags['mech-foundry'].breached, ['ll'], 'a leg without armor floods when it stands in water');
+  pool(2); b = unit('mech', {}, 'Foe'); place(b, 0); b.system.systemHits = { lifeSupport: 1 }; game.combat.combatants = [{ actor: b, token: canvas.tokens.placeables.at(-1).document }]; dice.push(12); await WA.floodPhase(game.combat, { end: true }); eq(b.system.pilot.hits, 1, 'no life support under water: a hit each End Phase'); dice.length = 0;
+  b.system.critSlots = T.standardMechSlots(); b.system.critSlots.la[8] = { type: 'equipment', name: 'HarJel', hit: false }; dice.push(11); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq([dice.length, b.flags['mech-foundry']?.breached ?? null], [0, null], 'HarJel keeps a location sealed');
+  dice.push(11); const before = b.system.armor.la.value; await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe', { kind: 'physical' }); eq(before - b.system.armor.la.value, 2, 'physical attacks do half');
+  // Torpedoes.
+  const SRT = { ...LASER, id: 'srt', name: 'SRT 4', damage: 2, clusterSize: 4 };
+  pool(2); ({ a, b } = pair([SRT])); eq(row(a, 'srt').text, '4+', 'torpedoes keep their own ranges'); clear(); terrain(10, 12, { terrain: 'water', depth: 1 }); ({ a, b } = pair([SRT])); ok(/under water/.test(row(a, 'srt').title), 'and don’t fire on land');
+}
 done('artillery');
