@@ -28,6 +28,7 @@ import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { writeDoc } from "./gm-relay.mjs";
+import { membersOf, wingWith } from "./tw-wings.mjs";
 
 const num = (v) => Number(v) || 0;
 export const CEILING = 10;
@@ -228,6 +229,8 @@ export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid
 /** A fighter joins the air map: its side's edge, nose to the battle map, until it is placed somewhere else (`entering`). */
 export async function launch(actor, { side = 0, index = 0, combat = game.combat } = {}) {
   if (tracksFuel(actor.system) && !num(actor.system.fuel)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
+  const wing = wingWith(combat, actor);
+  if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
@@ -306,6 +309,18 @@ export async function airEndPhase(combat) {
   const wings = {};
   for (const [id, w] of Object.entries(combat.flags['mech-foundry'].air.wings ?? {})) {
     if (!w?.uuid) continue;
+    // A company's fighters burn their own; they go home together, with the first that runs dry.
+    if (w.members) {
+      let dry = false;
+      for (const a of w.home || !rounds ? [] : membersOf(w).filter(x => !unitDestroyed(x) && tracksFuel(x.system))) {
+        const left = Math.max(0, num(a.system.fuel) - rounds * roundFuel(a.system));
+        dry ||= !left;
+        await a.update({ 'system.fuel': left, 'system.fuelMax': fuelTank(a.system) });
+      }
+      wings[id] = { ...w, through: false, struck: false, home: !!w.home || dry };
+      if (dry) home.push(w.name);
+      continue;
+    }
     const up = num(w.count) > num(w.lost) && !w.home, fuel = up && rounds && Number.isFinite(w.fuel) ? Math.max(0, w.fuel - rounds) : w.fuel ?? null;
     wings[id] = { ...w, through: false, struck: false, fuel, home: !!w.home || (up && fuel === 0) };
     if (up && fuel === 0) home.push(w.name);

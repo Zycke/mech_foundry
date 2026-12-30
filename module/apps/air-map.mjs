@@ -12,11 +12,11 @@ import {
   hexAtPoint, launch, setAirTarget, stepsTo, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { JOBS, addWing, cardLine, jobTargets, quickEntries, resolveQuick, setJob, wingStrike } from "../helpers/tw-air-quick.mjs";
-import { placeWing, removeWings, wingOf } from "../helpers/tw-wings.mjs";
+import { JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, jobTargets, quickEntries, resolveQuick, setJob, wingStrike } from "../helpers/tw-air-quick.mjs";
+import { membersOf, placeWing, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
-import { askForm } from "../helpers/form-dialog.mjs";
+import { askForm, showIf } from "../helpers/form-dialog.mjs";
 import { phaseBlock } from "../helpers/tw-phase-lock.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
@@ -75,6 +75,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       resolve: async function () { await this.#settle(1); },
       finish: async function () { await this.#settle(30); },
       wing: function () { return this.#addWing(); },
+      sheet: function (_e, el) { return globalThis.fromUuidSync?.(el.dataset.uuid)?.sheet?.render(true); },
       unwing: async function (_e, el) { if (!game.user.isGM) return; await removeWings(game.combat, [el.dataset.id]); await game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
       strike: async function (_e, el) { const e = quickEntries().find(x => x.id === el.dataset.id); if (e) await wingStrike(e, [...(game.user.targets ?? [])][0]); },
       go: function (_e, el) { this.#uuid = el.dataset.id; return this.#run(el.dataset.type); },
@@ -163,17 +164,28 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     try { await resolveQuick({ rounds }); } finally { this.#busy = false; this.render(); }
   }
   async #addWing() {
-    const types = (game.actors ?? []).filter(a => isAero(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name));
+    const types = (game.actors ?? []).filter(a => isAero(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name)), units = companySquadrons();
     if (!types.length) { ui.notifications.warn('There are no fighters among the actors: import one first.'); return; }
+    const foe = (u) => num(u.all[0].prototypeToken?.disposition) < 0, ours = (v) => units.find(u => `${u.company.id}:${u.box.id}` === v), group = (label, list) => list.length ? `<optgroup label="${esc(label)}">${list.join('')}</optgroup>` : '';
     const r = await askForm({ title: 'Add a squadron', label: 'Add', icon: 'fa-solid fa-plus',
-      content: `<div class="tw-attack-dialog"><div class="form-group"><label>Fighter</label><select name="uuid">${types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join('')}</select></div>
-        <div class="form-group"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
-        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div>
-        <div class="form-group"><label>Fuel, in rounds <span class="tw-hint">blank: a full tank</span></label><input type="number" name="fuel" value="" min="1" /></div>
-        <div class="form-group"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
-      read: (f) => ({ uuid: f.uuid.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), fuel: num(f.fuel?.value) || null, name: f.name.value.trim() }) });
-    const actor = r && types.find(a => a.uuid === r.uuid);
-    if (actor) await addWing(actor, r);
+      content: `<div class="tw-attack-dialog"><div class="form-group"><label>Squadron</label><select name="what">
+          ${[...new Set(units.map(u => u.company))].map(c => group(c.name, units.filter(u => u.company === c).map(u => `<option value="${esc(`${c.id}:${u.box.id}`)}">${esc(u.box.name || 'Unit')} (${u.ready.length === u.all.length ? `${u.all.length} fighter${u.all.length === 1 ? '' : 's'}` : `${u.ready.length} of ${u.all.length} ready`})</option>`))).join('')}
+          ${group('Any number of the same fighter', types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`))}</select></div>
+        <p class="tw-hint company">The company's own fighters: damage, losses and fuel go on their sheets.</p>
+        <div class="form-group stand-in"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
+        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1" ${units.length && !foe(units[0]) ? 'selected' : ''}>Friendly</option></select></div>
+        <div class="form-group stand-in"><label>Fuel, in rounds <span class="tw-hint">blank: a full tank</span></label><input type="number" name="fuel" value="" min="1" /></div>
+        <div class="form-group stand-in"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
+      wire: (root) => {
+        const what = root.querySelector('[name=what]'), side = root.querySelector('[name=side]'), sync = () => { const u = ours(what.value); showIf(root, '.stand-in', !u); showIf(root, '.company', !!u); };
+        what.addEventListener('change', () => { const u = ours(what.value); side.value = u && !foe(u) ? '1' : '-1'; sync(); });
+        sync();
+      },
+      read: (f) => ({ what: f.what.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), fuel: num(f.fuel?.value) || null, name: f.name.value.trim() }) });
+    if (!r) return;
+    const u = ours(r.what), actor = types.find(a => a.uuid === r.what);
+    if (u) await addCompanyWing(u.company, u.box.id, r);
+    else if (actor) await addWing(actor, r);
   }
 
   async #stop() {
@@ -218,13 +230,18 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     };
   }
 
+  /** A company fighter in its squadron: how much armor it has left. */
+  #member(actor, entry) {
+    const x = entry.list.find(p => p.actor === actor), all = Object.values(actor.system.armor ?? {}), max = all.reduce((t, a) => t + num(a?.max), 0), pct = max ? Math.round(all.reduce((t, a) => t + num(a?.value), 0) / max * 100) : 100;
+    return { uuid: actor.uuid, name: actor.name, lost: !x, hurt: !!x && pct < 100, text: x ? `${pct}%` : 'lost', tip: x ? `${pct}% of its armor. ${cardLine(x.card, x.worn)}` : 'Shot down' };
+  }
   /** The quick battle: who has which job, side by side. */
   #quickContext(combat, units) {
     const gm = game.user.isGM, entries = quickEntries(combat), air = combat.flags?.['mech-foundry']?.air ?? {}, phase = combat.started ? combat.phaseName : '', drop = (e) => Math.min(MOST_BOMBS, num(e.actor.system.bombs));
-    const rows = (foe) => entries.filter(e => (e.side < 0) === foe).map(e => {
+    const wingData = air.wings ?? {}, rows = (foe) => entries.filter(e => (e.side < 0) === foe).map(e => {
       const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0, there = e.planes > 0 && !e.home;
       return {
-        id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: cardLine(e.card, e.worn), worn: e.worn, own: own && there, gm, through,
+        id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: e.real && e.wing ? cardLines(e.list) : cardLine(e.card, e.worn), worn: e.worn, members: e.wing && e.real && (gm || membersOf(wingData[e.id]).some(a => a.isOwner)) ? membersOf(wingData[e.id]).map(a => this.#member(a, e)) : null, own: own && there, gm, through,
         jobText: !e.planes ? 'shot down' : e.home ? 'out of fuel, gone home' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
         targets: ['intercept', 'escort'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
@@ -233,7 +250,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     return {
       on: true, quick: true, gm, now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
-      roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner }))
+      roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner && !wingWith(combat, u.actor) }))
     };
   }
 

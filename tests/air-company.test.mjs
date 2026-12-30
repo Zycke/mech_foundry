@@ -1,0 +1,74 @@
+/** A company's fighters as a squadron in the quick air battle: what happens to them is on their sheets. Run: node tests/air-company.test.mjs */
+import { MockDocument, cards, checks, dice, messages, templateData, warnings } from './support/foundry-mock.mjs';
+
+const { ok, eq, done } = checks();
+const Q = await import('../module/helpers/tw-air-quick.mjs');
+const A = await import('../module/helpers/tw-air.mjs');
+const W = await import('../module/helpers/tw-wings.mjs');
+const { fuelStores } = await import('../module/helpers/locations.mjs');
+const L = (v, max = v) => ({ value: v, max });
+const world = [];
+globalThis.fromUuidSync = (u) => world.find(a => a.uuid === u) ?? null;
+Object.assign(game.actors, { get: (id) => world.find(a => a.id === id), filter: (f) => world.filter(f), find: (f) => world.find(f) });
+const jet = (id, armor = 120, o = {}) => { const a = new MockDocument({ id, type: 'aerospace_fighter', name: id, statuses: new Set(), prototypeToken: { disposition: 1 }, system: Object.assign(templateData('Actor', 'aerospace_fighter'), { tonnage: 30, thrust: { safe: 10, max: 15 }, structuralIntegrity: L(6), heatSinks: { count: 10, type: 'single' }, fuel: 400, fuelMax: 400,
+  armor: { nose: L(armor / 4, 30), leftWing: L(armor / 4, 30), rightWing: L(armor / 4, 30), aft: L(armor / 4, 30) }, weapons: ['Nose', 'Left Wing'].map(at => ({ id: at, name: 'Laser', location: at, damage: 8, heat: 3, aeroRange: 'short' })), flight: { velocity: 3, altitude: 5 }, crew: { gunnery: 4, piloting: 5, hits: 0, actorId: '', unconscious: false }, ...o }) }); world.push(a); return a; };
+const battle = (list = [], air = {}) => { game.combat = new MockDocument({ id: 'C', documentName: 'Combat', started: true, round: 1, phaseName: 'Weapon Attack', flags: { 'mech-foundry': { air: { on: true, mode: 'quick', ...air } } }, getFlag: () => null, combatants: list.map(a => ({ actor: a, name: a.name })) }); };
+const armor = (a) => Object.values(a.system.armor).reduce((t, x) => t + x.value, 0), si = (a) => a.system.structuralIntegrity.value, wing = (id) => game.combat.flags['mech-foundry'].air.wings[id], entry = (id) => Q.quickEntries().find(e => e.id === id);
+const HIT = 12, MISS = 2;
+
+const v1 = jet('Viper 1'), v2 = jet('Viper 2', 60), v3 = jet('Viper 3', 120, { crew: { gunnery: 2, piloting: 5, hits: 0, actorId: '', unconscious: false } }), dead = jet('Viper 4', 120, { structuralIntegrity: L(0, 6) }), dry = jet('Viper 5', 120, { fuel: 0 }), foe = jet('Bandit', 120);
+const co = new MockDocument({ id: 'co', type: 'company', name: 'Kestrels', system: { locations: [], mtoe: [{ id: 'sq', name: 'Viper Squadron', type: 'command' }, { id: 'a', name: 'A Flight', type: 'aerospace', parentId: 'sq', units: [v1, v2].map(a => ({ actorId: a.id })) }, { id: 'b', name: 'B Flight', type: 'aerospace', parentId: 'sq', units: [v3, dead, dry].map(a => ({ actorId: a.id })) }, { id: 'inf', name: 'Guards', type: 'infantry' }] } });
+world.push(co);
+
+console.log('Who goes up');
+battle();
+eq(Q.companySquadrons().map(x => [x.box.name, x.ready.length, x.all.length]), [['Viper Squadron', 3, 5], ['A Flight', 2, 2], ['B Flight', 1, 3]], 'units with fighters, a command with those under it');
+const id = await Q.addCompanyWing(co, 'sq', { side: 1 });
+ok(/Staying behind: Viper 4 \(destroyed\), Viper 5 \(no fuel\)/.test(warnings.at(-1)), 'those that can\'t fly stay behind');
+eq([wing(id).name, entry(id).planes, entry(id).fuel, entry(id).list.map(x => [x.name, x.card.skill, x.card.check])], ['Viper Squadron', 3, 40, [['Viper 1', 6, 7], ['Viper 2', 6, 6], ['Viper 3', 4, 7]]], 'each with the numbers of its own sheet: pilot and armor');
+ok(/Skill 4–6 · Thrust 3 · 8×2 short · Check 6–7\+ over 2/.test(Q.cardLines(entry(id).list)), 'told as ranges');
+eq(await Q.addCompanyWing(co, 'a'), null, 'nobody goes up twice'); await A.launch(v1); ok(/flying with Viper Squadron/.test(warnings.at(-1)), 'nor alone at the same time');
+
+console.log('A round');
+{
+  const other = await Q.addWing(foe, { count: 3, side: -1, name: 'Bandits' });
+  // Vipers fire first at the Bandits or the other way round; the Bandits' six shots: 9+ (6 and Thrust 3).
+  const seq = [];
+  const R = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { this.total = seq.length ? seq.shift() : MISS; this.dice = []; return this; } };
+  await Q.setJob(entry(other), 'support'); await Q.setJob(entry(id), 'station'); await Q.setJob(entry(other), 'intercept');
+  await Q.setJob(entry(id), 'support');
+  // Each hits its own once: 8 damage. Viper 1 holds (6 < 7), Viper 2 goes down (6), Viper 3 isn't hit.
+  seq.push(HIT, MISS, HIT, MISS, MISS, MISS, 6, 6);
+  const r = await Q.resolveQuick(); globalThis.Roll = R;
+  eq([si(v1), si(v2), si(v3)], [6, 0, 6], 'the one shot down is lost on its own sheet');
+  eq([armor(v1), armor(v2), armor(v3)], [112, 60, 120], 'the one that held together has the damage off its armor, the third nothing');
+  eq([entry(id).planes, entry(id).count, entry(id).list.map(x => [x.name, x.worn])], [2, 3, [['Viper 1', 1], ['Viper 3', 0]]], 'and only it is worn');
+  ok(r.notes.some(n => /shot down: Viper 2/.test(n)) && r.notes.includes('Damaged: Viper 1 (8).'), 'by name on the card');
+  eq([foe.system.structuralIntegrity.value, armor(foe)], [6, 120], 'the other side\'s are only a number');
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${other}.uuid`]: '' });
+}
+
+console.log('Fire from the ground, fuel, and home');
+{
+  const token = { uuid: 'T', actor: new MockDocument({ type: 'aerospace_fighter', name: 'Viper Squadron', system: v1.system, flags: { 'mech-foundry': { wing: id, flak: { list: [{ id: 'm', name: 'Atlas', damage: 15 }, { id: 'n', name: 'Bull', damage: 1 }] } } } }), async delete() {} };
+  world.push(token); await game.combat.update({ [`flags.mech-foundry.air.wings.${id}.token`]: 'T' });
+  dice.push(3); await W.flakChecks(game.combat); // 15 damage: +1, 6 needed
+  eq([dice.length, armor(v1), armor(v3), entry(id).list.map(x => x.worn)], [0, 97, 119, [2, 0]], 'damage comes off the armor of those hit, to the point');
+  ok(/15 damage to Viper 1: Destroy Check 6\+, rolled 4/.test(cards.at(-1).context.notes.join()), 'by name');
+  v3.system.fuel = 10; await A.airEndPhase(game.combat);
+  eq([v1.system.fuel, v3.system.fuel, wing(id).home, /heading home: Viper Squadron/.test(messages.at(-1).content)], [390, 0, true, true], 'each burns its own fuel; they go home with the first that runs dry');
+  eq([Q.grounded(v1), Q.grounded(v2), Q.grounded(v3)], ['', 'destroyed', 'no fuel'], 'to be repaired and refueled like any other');
+  ok(!!fuelStores(v1), '');
+}
+
+console.log('To the end');
+{
+  battle(); v3.system.fuel = 400; v1.system.armor = { nose: L(100) }; const x = await Q.addCompanyWing(co, 'sq'), y = await Q.addWing(foe, { count: 2, side: -1 });
+  const f1 = v1.system.fuel; let k = 0;
+  const R = globalThis.Roll; globalThis.Roll = class { async evaluate() { this.total = [7, 9, 10, 4, 11, 6, 8, 3][k++ % 8]; this.dice = []; return this; } };
+  const r = await Q.resolveQuick({ rounds: 30 }); globalThis.Roll = R;
+  const alive = [v1, v3].filter(a => si(a) > 0);
+  eq([alive.length, entry(x).planes], [entry(x).planes, alive.length], `after ${r.rounds} rounds the sheets show who is left (${alive.length} of 2)`);
+  eq(v1.system.fuel, f1 - 10 * r.rounds, 'and the fuel of every round'); ok(!!wing(y), '');
+}
+done('company squadron');

@@ -354,6 +354,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Refueling from the company's stores, fuel tank criticals** (0.10.76, `helpers/refuel.mjs`, `shared-writes.mjs`): a
       fighter fills up where its unit is based, 80 points a ton of ship fuel (160 of ground fuel for a combustion
       engine), one by one or everyone at a location. A critical on the tank explodes on 10+.
+- [x] **Company units as squadrons** (0.10.78, `helpers/tw-air-quick.mjs`, `tests/air-company.test.mjs`): an MTOE unit's fighters
+      fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
+      survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
+      their company's squadron its job (GM only).
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
