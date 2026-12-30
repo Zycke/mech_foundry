@@ -33,6 +33,8 @@ Priority things to test in a real v14 world:
       and the GM (or a unit with jets) is asked what to do instead.
 - [ ] **Backing up a hill, prone 'Mechs** (0.10.46): both are refused with a message; the GM is asked. After Stand Up,
       turning costs nothing until the 'Mech moves on.
+- [ ] **Camouflage** (0.10.47): the palette button on a unit's picture, in a token's HUD, right-click on an actor or folder,
+      the MTOE panel; a painted unit's tokens change with it; the files appear in the world's folder.
 - [ ] **Terrain Painter**: the brush at the bottom of the scene controls opens the hexes and the window; painting,
       Shift to erase, Alt to copy, Ctrl+Z; other sections close it; players see none of it but fires, smoke, rubble.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
@@ -356,8 +358,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       we import). Art by the MegaMek project (github.com/MegaMek/mm-data, CC BY-NC-SA 4.0): not shipped here, but
       downloaded once into `worlds/<world>/megamek-sprites`. Also for units already in the world (import window, or
       right-click in the Actors tab); a chosen image is never replaced. New MegaMek art: rerun
-      `tools/extract-unit-sprites.py`. Open: camouflage colours (most pictures are light grey, made to be tinted),
-      wrecks, LAM / QuadVee modes, larger tokens for ships. Try it in the app.
+      `tools/extract-unit-sprites.py`. Open: wrecks, LAM / QuadVee modes, larger tokens for ships. Try it in the app.
+- [x] Camouflage (0.10.47, `apps/camo-picker.mjs`, `helpers/camo-paint.mjs`, `helpers/unit-camo.mjs`): MegaMek's 1,685
+      patterns or a plain colour over the units' MegaMek pictures, for a unit, the selected tokens, a folder or an MTOE
+      unit (which remembers it: "Paint 2 to match"). Painted pictures go to `worlds/<world>/megamek-sprites/painted`;
+      the plain one stays. Not in: MegaMek's shading overlay, turning or scaling a pattern. New patterns: rerun
+      `tools/extract-camo.py`. Checked in Chromium with real patterns, not in Foundry itself.
 - [x] Importer checked against MegaMek itself (0.10.31): all 10,000 or so unit files we import were read by
       MegaMek's own loader and compared. Differences left on purpose: partial wings add jump MP, platoons
       with support weapons use Total Warfare's generic MP, beast-mounted and similar infantry import as foot,

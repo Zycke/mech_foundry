@@ -6628,3 +6628,47 @@
 .mf-painter .mf-painter-layer select, .mf-painter .mf-painter-layer input[type="number"] { width: 100%; min-width: 0; }
 .mf-painter .mf-painter-note { margin: 0; font-size: 0.8rem; opacity: 0.85; }
 .mf-painter .mf-painter-hover { margin: 0; min-height: 1.3em; font-size: 0.85rem; font-weight: 600; }
+
+/* The camouflage picker. */
+.mf-camo .window-content { display: grid; grid-template-columns: 216px minmax(0, 1fr) 226px; gap: 12px; padding: 12px; overflow: hidden; }
+.mf-camo .mf-camo-nav, .mf-camo .mf-camo-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.mf-camo button { height: auto; line-height: 1.25; }
+.mf-camo .mf-camo-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.mf-camo .mf-camo-tabs button { flex: 1 1 auto; padding: 6px 7px; font-size: 0.82rem; white-space: nowrap; }
+.mf-camo .mf-camo-search { flex: 1 0 100%; }
+.mf-camo button.active { background: #ffa62b; border-color: #ffa62b; color: #14181d; }
+.mf-camo .mf-camo-factions { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 3px; border: 1px solid rgba(140, 150, 160, 0.35); border-radius: 4px; }
+.mf-camo .mf-camo-factions button { flex: none; display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 5px 8px; border-color: transparent; text-align: left; font-size: 0.85rem; }
+.mf-camo .mf-camo-factions button:not(.active) { background: none; color: inherit; }
+.mf-camo .mf-camo-factions button:not(.active):hover { background: rgba(255, 166, 43, 0.18); }
+.mf-camo .mf-camo-factions .sub { padding-left: 22px; }
+.mf-camo .mf-camo-factions small { opacity: 0.75; }
+.mf-camo .mf-camo-tiles { min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; align-content: start; padding: 2px; }
+.mf-camo .mf-camo-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; min-height: 126px; padding: 6px 4px; border: 2px solid rgba(140, 150, 160, 0.35); border-radius: 5px; font-size: 0.76rem; }
+.mf-camo .mf-camo-tile:not(.active) { background: rgba(110, 122, 88, 0.28); color: inherit; }
+.mf-camo .mf-camo-tile.active { background: rgba(255, 166, 43, 0.22); color: inherit; border-color: #ffa62b; }
+.mf-camo .mf-camo-tile canvas { width: 84px; height: 72px; image-rendering: pixelated; flex: none; }
+.mf-camo .mf-camo-tile span { flex: none; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mf-camo .mf-camo-tile .swatch { display: block; width: 60%; height: 10px; border-radius: 3px; }
+.mf-camo .mf-camo-tile.failed canvas { opacity: 0.2; }
+.mf-camo .mf-camo-note { grid-column: 1 / -1; margin: 0; font-size: 0.8rem; opacity: 0.9; }
+.mf-camo label.mf-camo-note { display: flex; align-items: center; gap: 8px; }
+.mf-camo .mf-camo-note input[type="color"] { width: 60px; flex: none; }
+.mf-camo .mf-camo-preview { display: grid; place-items: center; height: 170px; border-radius: 5px; background: #6f7b59; flex: none; }
+.mf-camo .mf-camo-preview canvas { width: 168px; height: 144px; image-rendering: pixelated; }
+.mf-camo .mf-camo-picked { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.mf-camo .mf-camo-picked small { opacity: 0.8; }
+.mf-camo fieldset { margin: 0; padding: 6px 9px 9px; border: 1px solid rgba(140, 150, 160, 0.35); border-radius: 4px; display: flex; flex-direction: column; gap: 5px; min-height: 0; overflow-y: auto; }
+.mf-camo fieldset label { display: flex; align-items: center; gap: 7px; font-size: 0.85rem; }
+.mf-camo fieldset label span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mf-camo fieldset input[type="radio"] { flex: none; margin: 0; }
+.mf-camo fieldset select { width: 100%; }
+.mf-camo .mf-camo-credit { margin: auto 0 0; font-size: 0.72rem; opacity: 0.75; }
+.mf-camo .mf-camo-foot { display: flex; gap: 8px; flex: none; }
+.mf-camo .mf-camo-foot button { flex: 1; padding: 7px 10px; }
+.mf-camo .mf-camo-apply:not(:disabled) { background: #ffa62b; border-color: #ffa62b; color: #14181d; font-weight: 600; }
+
+/* Its button on a unit's picture. */
+.mech-foundry .mf-portrait { position: relative; flex: none; width: fit-content; height: fit-content; line-height: 0; }
+.mech-foundry .mf-portrait .mf-camo-open { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 11px; line-height: 1; border-radius: 4px; background: rgba(14, 18, 22, 0.85); border: 1px solid #ffa62b; color: #ffa62b; opacity: 0.85; }
+.mech-foundry .mf-portrait .mf-camo-open:hover, .mech-foundry .mf-portrait .mf-camo-open:focus-visible { opacity: 1; background: #ffa62b; color: #14181d; }

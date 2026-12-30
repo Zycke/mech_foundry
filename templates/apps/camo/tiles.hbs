@@ -1,0 +1,13 @@
+<div class="mf-camo-tiles">
+  <p class="mf-camo-offline mf-camo-note" hidden>{{localize "MECHFOUNDRY.Camo.Offline"}}</p>
+  {{#each tiles}}
+  <button type="button" class="mf-camo-tile {{#if active}}active{{/if}}" data-action="pick" data-path="{{path}}" title="{{title}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><canvas width="84" height="72"></canvas><span>{{name}}</span></button>
+  {{/each}}
+  {{#if more}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.More" count=more}}</p>{{/if}}
+  {{#if empty}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.NoMatch"}}</p>{{/if}}
+  {{#if color}}
+  {{#each colors}}<button type="button" class="mf-camo-tile {{#if active}}active{{/if}}" data-action="pick" data-color="{{color}}" title="{{color}}" aria-label="{{color}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><canvas width="84" height="72"></canvas><span class="swatch" style="background: {{color}}"></span></button>{{/each}}
+  <label class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.OwnColor"}} <input type="color" name="ownColor" value="{{ownColor}}" /></label>
+  {{/if}}
+  {{#if none}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.NoneHint"}}</p>{{/if}}
+</div>

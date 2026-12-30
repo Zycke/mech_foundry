@@ -44,6 +44,7 @@ export async function importMegaMekDialog() {
         <div class="form-group"><label>Folder</label><select name="folder"><option value="">— none —</option>${folders}</select></div>
         <div class="form-group"><label>${loc("Use")}</label><input type="checkbox" name="sprites" ${spritesOn() ? "checked" : ""} /></div>
         <p class="hint">${loc("Credit")}</p>
+        <div class="form-group"><label>${game.i18n.localize("MECHFOUNDRY.Camo.AfterImport")}</label><input type="checkbox" name="camo" /></div>
       </div>`,
     buttons: [
       {
@@ -53,7 +54,7 @@ export async function importMegaMekDialog() {
           const texts = [];
           for (const file of f.files?.files ?? []) texts.push({ name: file.name, text: await file.text() });
           if (f.text?.value?.trim()) texts.push({ name: "pasted text", text: f.text.value });
-          return { texts, folder: f.folder?.value || null, sprites: !!f.sprites?.checked };
+          return { texts, folder: f.folder?.value || null, sprites: !!f.sprites?.checked, camo: !!f.camo?.checked };
         }
       },
       { action: "sprites", label: loc("FetchAll"), icon: "fa-solid fa-image" },
@@ -64,7 +65,7 @@ export async function importMegaMekDialog() {
   if (!result || result === "cancel") return;
   if (result === "sprites") return fetchSpritesForWorld();
   if (!result.texts.length) { ui.notifications.warn("No files chosen and nothing pasted."); return; }
-  return importMegaMekTexts(result.texts, { folder: result.folder, sprites: result.sprites });
+  return importMegaMekTexts(result.texts, { folder: result.folder, sprites: result.sprites, camo: result.camo });
 }
 
 /**
@@ -72,7 +73,7 @@ export async function importMegaMekDialog() {
  * whispers a summary (with each unit's import notes) to the user. The units'
  * pictures follow once the units are there.
  */
-export async function importMegaMekTexts(texts, { folder = null, sprites = spritesOn() } = {}) {
+export async function importMegaMekTexts(texts, { folder = null, sprites = spritesOn(), camo = false } = {}) {
   const data = [], icons = [], notes = [], failed = [];
   for (const { name, text } of texts) {
     try {
@@ -104,5 +105,6 @@ export async function importMegaMekTexts(texts, { folder = null, sprites = sprit
     const own = created.length === data.length ? created.map((a, i) => [a.id, icons[i]]).filter(([, icon]) => icon) : [];
     await applySprites(created, { icons: new Map(own) });
   }
+  if (camo && created.length) (await import("../apps/camo-picker.mjs")).openCamoPicker({ actors: created, label: game.i18n.localize("MECHFOUNDRY.Camo.Imported") });
   return { created, failed };
 }
