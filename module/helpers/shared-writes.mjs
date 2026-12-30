@@ -12,6 +12,7 @@
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
+import { RANKS, STORES, CYCLE, hours, placeState, teamsAt, workOn } from "./tw-workshop.mjs";
 import { ammoNeeds, ammoTons, keepLoad } from "./tw-supplies.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
@@ -33,7 +34,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm, work: applyWork, workshop: applyWorkshop };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -85,6 +86,15 @@ export function refuel(location, actors) {
 export function rearm(location, units) {
   return perform('rearm', { uuid: location.uuid, units });
 }
+
+/** Repairs on a unit at a location (tw-workshop.mjs): `what` { list of jobs, team (its id, '' for others of `rank`), rank, options }. */
+export function work(location, actor, what) {
+  return perform('work', { uuid: location.uuid, unit: actor.uuid, ...what });
+}
+/** What a location's workshop is like: { place, rank }. */
+export const setWorkshop = (location, set) => perform('workshop', { uuid: location.uuid, set });
+/** The next repair cycle at a location: its technical teams have a day's work in them again. */
+export const nextCycle = (location) => perform('workshop', { uuid: location.uuid, next: true });
 
 /** Run `fn` after the edits this client still has under way on any of the actors. */
 const afterEdits = (actors, fn) => [...new Set(actors)].reduceRight((next, actor) => () => inTurn(actor, next), fn)();
@@ -177,11 +187,49 @@ async function applyRefuel({ uuid, units }, user) {
   });
 }
 
+/** A location's workshop flag, with minutes added to a team's day. */
+function bookTime(location, team = '', minutes = 0) {
+  const { cycle, used, place, rank } = placeState(location);
+  if (team) used.set(team, (used.get(team) ?? 0) + minutes);
+  return { cycle, used: [...used], place, rank };
+}
+
+async function applyWorkshop({ uuid, set = null, next = false }, user) {
+  const location = await ownedActor(uuid, user);
+  if (!isLocation(location)) throw new Error("There is no workshop there.");
+  await inTurn(location, () => {
+    const now = bookTime(location);
+    // A job longer than a day goes on the next.
+    const data = next ? { ...now, cycle: now.cycle + 1, used: now.used.map(([id, m]) => [id, Math.max(0, m - CYCLE)]).filter(([, m]) => m > 0) } : { ...now, ...(typeof set?.place === "string" ? { place: set.place } : {}), ...(Number.isInteger(set?.rank) && RANKS[set.rank] ? { rank: set.rank } : {}) };
+    return location.update({ 'flags.mech-foundry.workshop': data });
+  });
+}
+
+async function applyWork({ uuid, unit, list, team = '', rank = 1, options = {} }, user) {
+  const location = await ownedActor(uuid, user), actor = await ownedActor(unit, user);
+  if (!isLocation(location) || !STORES[actor.type] || !fuelStores(actor).places.includes(location)) throw new Error("It can only be repaired where it is based.");
+  if (!Array.isArray(list) || !list.length) throw new Error("Pick what to repair.");
+  await afterEdits([location, actor], async () => {
+    const crew = team ? teamsAt(location).find(t => t.id === team) : RANKS[rank] ? { id: '', name: 'Others', rank, short: 0, left: Infinity } : null;
+    if (!crew) throw new Error("That technical team isn't there any more.");
+    if (crew.left <= 0) throw new Error("That team has no time left today.");
+    const key = STORES[actor.type], held = Math.max(0, Number(location.system.cargoSupplies?.ground?.[key]) || 0), extra = Math.min(3, Math.max(0, Math.trunc(Number(options.extra) || 0))), state = placeState(location), rolls = [];
+    const r = await workOn(actor, list, crew, { place: state.place, quality: options.quality, extra, other: Math.trunc(Number(options.other) || 0), clan: !!options.clan }, { cycle: state.cycle, held }, rolls);
+    const store = { ...(r.parts ? { [`system.cargoSupplies.ground.${key}`]: Math.round((held - r.parts) * 100) / 100 } : {}), 'flags.mech-foundry.workshop': bookTime(location, crew.id, r.minutes) };
+    await Actor.updateDocuments([{ _id: location.id, ...store }, ...(actor.isToken ? [] : [{ _id: actor.id, ...r.data }])]);
+    if (actor.isToken) await actor.update(r.data);
+    const notes = [...r.notes, `${crew.id ? `${crew.name} (${RANKS[crew.rank].label})` : `${RANKS[crew.rank].label} technicians`}: ${hours(r.minutes)} of work${r.parts ? `, ${r.parts} t of spare parts from ${location.name}` : ''}.`];
+    const { postCard } = await import("./tw-falls.mjs");
+    await postCard(actor, 'Repairs', { results: r.results, notes, icon: 'fa-screwdriver-wrench' }, rolls);
+  });
+}
+
 async function applyRearm({ uuid, units }, user) {
   const store = await ownedActor(uuid, user), jobs = [];
   for (const u of Array.isArray(units) ? units : []) if (!jobs.some(j => j.actor.uuid === u?.uuid)) jobs.push({ actor: await ownedActor(u?.uuid, user), lines: Array.isArray(u?.lines) ? u.lines : [] });
   if (!isLocation(store) || !jobs.length || jobs.some(j => !fuelStores(j.actor).places.includes(store))) throw new Error("They can only take ammunition where they are based.");
   const told = await afterEdits([store, ...jobs.map(j => j.actor)], async () => {
+    let loads = 0;
     const lists = {}, out = [], writes = [], listOf = (g) => lists[g] ??= foundry.utils.deepClone(store.system.cargoSupplies?.[g] || []);
     for (const { actor, lines } of jobs) {
       const needs = ammoNeeds(actor), weapons = foundry.utils.deepClone(actor.system.weapons || []), data = {}, got = [];
@@ -194,6 +242,8 @@ async function applyRearm({ uuid, units }, user) {
         const tons = Math.min(held, ammoTons(shots, ton));
         from.value = Math.round((held - tons) * 100) / 100;
         need.missing -= shots;
+        // A ton or part of one at a time; a bomb takes a quarter (Campaign Operations p. 209).
+        loads += need.weaponId ? Math.ceil(shots / ton - 1e-9) : shots / 4;
         if (need.weaponId) { const w = keepLoad(weapons.find(x => x.id === need.weaponId)); w.load[need.field] = Math.max(Number(w.load[need.field]) || 0, need.full); w[need.field] = (Number(w[need.field]) || 0) + shots; data['system.weapons'] = weapons; }
         else data['system.bombs'] = (Number(actor.system.bombs) || 0) + shots;
         got.push(`${need.name} ×${shots} (${tons} t)`);
@@ -202,7 +252,9 @@ async function applyRearm({ uuid, units }, user) {
       if (Object.keys(data).length) writes.push({ actor, data });
     }
     if (!writes.length) throw new Error(`${store.name} has nothing for them.`);
-    await Actor.updateDocuments([{ _id: store.id, ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
+    const crew = teamsAt(store).sort((a, b) => (b.left > 0) - (a.left > 0) || b.rank - a.rank)[0], minutes = Math.ceil(loads * RANKS[crew?.rank ?? 1].rearm);
+    out.push(`Time: ${hours(minutes)}${crew ? ` (${crew.name}, ${RANKS[crew.rank].label})` : ''}`);
+    await Actor.updateDocuments([{ _id: store.id, ...(crew ? { 'flags.mech-foundry.workshop': bookTime(store, crew.id, minutes) } : {}), ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
     for (const w of writes) if (w.actor.isToken) await w.actor.update(w.data);
     return out;
   });

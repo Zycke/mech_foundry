@@ -2,7 +2,7 @@
  * Refueling and re-arming, out of combat.
  *
  * Ammunition: from the ammunition in the stores where a unit is based, by the shots per ton of each weapon
- * (tw-supplies.mjs), for any unit with bins. No time or skill rolls: those are in Campaign Operations.
+ * (tw-supplies.mjs), for any unit with bins. It takes no roll, but a technical team's time (Campaign Operations p. 209).
  *
  * Fuel: fighters and small craft fill up from the stores of the ship or installation
  * they are at (`cargoSupplies`, in tons): ship fuel, 80 points a ton; ground fuel
@@ -21,17 +21,17 @@ import { askForm } from "./form-dialog.mjs";
 const esc = (t) => foundry.utils.escapeHTML(String(t));
 
 /** Is it in a battle that is going on? */
-const fighting = (actor) => !!airState(actor) || !!wingWith(game.combat, actor) || (!!game.combat?.started && [...(game.combat.combatants ?? [])].some(c => c.actor?.uuid === actor.uuid));
+export const fighting = (actor) => !!airState(actor) || !!wingWith(game.combat, actor) || (!!game.combat?.started && [...(game.combat.combatants ?? [])].some(c => c.actor?.uuid === actor.uuid));
 
-/** The units at a location: those of MTOE units based there, and in its cubicles. */
-function unitsHere(location) {
-  const ids = [...unitsAt(location).flatMap(({ box }) => (box.units || []).map(u => u.actorId)), ...bayList(location).flatMap(b => (b.components || []).map(c => c.unitId))];
-  return [...new Set(ids)].map(id => game.actors.get(id)).filter(a => a && a !== location && !unitDestroyed(a) && !fighting(a));
+/** The units at a location: those of MTOE units based there, and in its cubicles. `all`: the lost and those in a battle too; `boxes`: only of these MTOE units. */
+export function unitsHere(location, { all = false, boxes = null } = {}) {
+  const ids = [...unitsAt(location).filter(({ box }) => !boxes || boxes.includes(box.id)).flatMap(({ box }) => (box.units || []).map(u => u.actorId)), ...(boxes ? [] : bayList(location)).flatMap(b => (b.components || []).map(c => c.unitId))];
+  return [...new Set(ids)].map(id => game.actors.get(id)).filter(a => a && a !== location && (all || (!unitDestroyed(a) && !fighting(a))));
 }
 /** The fighters and small craft at a location that could take fuel. */
-export const thirsty = (location) => unitsHere(location).filter(a => isAero(a) && tracksFuel(a.system) && fuelNeed(a).points > 0);
+export const thirsty = (location, boxes = null) => unitsHere(location, { boxes }).filter(a => isAero(a) && tracksFuel(a.system) && fuelNeed(a).points > 0);
 /** The units at a location with room in their bins. */
-export const unarmed = (location) => unitsHere(location).filter(a => ARMED.has(a.type) && ammoNeeds(a).length);
+export const unarmed = (location, boxes = null) => unitsHere(location, { boxes }).filter(a => ARMED.has(a.type) && ammoNeeds(a).length);
 
 /** Fill one fighter's tank: from the stores where it is, or from elsewhere. */
 export async function refuelUnit(actor) {
@@ -55,8 +55,8 @@ export async function refuelUnit(actor) {
 }
 
 /** Fill the tanks of everyone at a location, in order, as far as its fuel goes. */
-export function refuelHere(location) {
-  const list = thirsty(location).filter(a => a.isOwner);
+export function refuelHere(location, boxes = null) {
+  const list = thirsty(location, boxes).filter(a => a.isOwner);
   if (!list.length) return ui.notifications.info(`No fighter of yours at ${location.name} needs fuel.`);
   return refuel(location, list);
 }
@@ -102,8 +102,9 @@ export async function rearmUnit(actor) {
 }
 
 /** Re-arm everyone at a location with what its stores hold for them. */
-export async function rearmHere(location) {
-  const stock = ammoStock(location), missing = new Set(), units = unarmed(location).filter(a => a.isOwner).map(a => ({ uuid: a.uuid, lines: ammoNeeds(a).flatMap(n => { const s = n.perTon ? stockFor(n.name, stock) : null; if (!s) { missing.add(n.name); return []; } return [{ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id }]; }) })).filter(u => u.lines.length);
+export async function rearmHere(location, boxes = null) {
+  const stock = ammoStock(location), missing = new Set(), units = unarmed(location, boxes).filter(a => a.isOwner).map(a => ({ uuid: a.uuid, lines: ammoNeeds(a).flatMap(n => { const s = n.perTon ? stockFor(n.name, stock) : null; if (!s) { missing.add(n.name); return []; } return [{ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id }]; }) })).filter(u => u.lines.length);
   if (missing.size) ui.notifications.warn(`${location.name} has no ${[...missing].join(', ')} in store.`);
+  if (!units.length && !missing.size) ui.notifications.info('Their bins are full.');
   return units.length ? rearm(location, units) : null;
 }

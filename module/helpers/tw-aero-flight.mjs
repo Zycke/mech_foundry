@@ -19,6 +19,7 @@ import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
+import { faultMods } from "./tw-workshop.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -42,6 +43,7 @@ export function controlRollMods(actor) {
   add('Pilot/crew damage', num(sys.crew?.hits));
   add('Avionics damage', num(sys.crits?.avionics));
   add('Life support damage', sys.crits?.lifeSupport ? 1 : 0);
+  add('Faulty repair', faultMods(actor, 'control')[0]?.value);
   if (sys.flight?.inAtmosphere) {
     add('Atmospheric operations', 2);
     if (isAero(actor)) add('Fighter / small craft in atmosphere', -1);

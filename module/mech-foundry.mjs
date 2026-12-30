@@ -77,6 +77,7 @@ import { registerSprites } from "./helpers/megamek-sprites.mjs";
 import { registerCamouflage } from "./apps/camo-picker.mjs";
 import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { registerAirMap } from "./apps/air-map.mjs";
+import { registerWorkshop } from './apps/workshop.mjs';
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -646,6 +647,7 @@ registerSprites();
 registerCamouflage();
 registerCombatHud();
 registerAirMap();
+registerWorkshop();
 registerCoreTheme();
 registerRosterSync();
 

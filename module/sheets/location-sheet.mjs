@@ -5,7 +5,9 @@ import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, lackingText, personne
 import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
-import { rearmHere, refuelHere, thirsty, unarmed } from "../helpers/refuel.mjs";
+import { openWorkshop } from "../apps/workshop.mjs";
+import { STORES, jobsOf } from "../helpers/tw-workshop.mjs";
+import { rearmHere, refuelHere, thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 
 /** The partials a location sheet's template uses. */
@@ -46,7 +48,8 @@ export const LocationSheetMixin = (Base) => class extends Base {
       total: Object.values(here).reduce((s, n) => s + n, 0),
       companies: companiesOf(this.actor).map(c => c.name).join(', '),
       canTransfer: this.isEditable, thirsty: this.isEditable ? thirsty(this.actor).filter(a => a.isOwner).length : 0,
-      unarmed: this.isEditable ? unarmed(this.actor).filter(a => a.isOwner).length : 0
+      unarmed: this.isEditable ? unarmed(this.actor).filter(a => a.isOwner).length : 0,
+      damaged: this.isEditable ? unitsHere(this.actor).filter(a => a.isOwner && a.type in STORES && jobsOf(a).length).length : 0
     };
   }
 
@@ -81,7 +84,8 @@ export const LocationSheetMixin = (Base) => class extends Base {
           lines.get(key).ids.add(box.id);
         }
         for (const { ids: alike, ...row } of lines.values()) {
-          rows.push({ ...row, count: alike.size, many: alike.size > 1 });
+          const ids = [...alike], own = this.isEditable && company.isOwner, has = (list) => own && list.some(a => a.isOwner);
+          rows.push({ ...row, count: alike.size, many: alike.size > 1, boxes: ids.join(' '), arm: has(unarmed(this.actor, ids)), fuel: has(thirsty(this.actor, ids)), mend: has(unitsHere(this.actor, { boxes: ids }).filter(a => a.type in STORES && jobsOf(a).length)) });
           add(alike, depth + 1);
         }
       };
@@ -101,8 +105,10 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));
     html.on('change', '.supply-ammo-field', this._onSupplyAmmoChange.bind(this));
-    html.on('click', '.rearm-here', (ev) => { ev.preventDefault(); rearmHere(this.actor); });
-    html.on('click', '.refuel-here', (ev) => { ev.preventDefault(); refuelHere(this.actor); });
+    const boxes = (ev) => ev.currentTarget.dataset.boxes?.split(' ') ?? null;
+    html.on('click', '.rearm-here', (ev) => { ev.preventDefault(); rearmHere(this.actor, boxes(ev)); });
+    html.on('click', '.refuel-here', (ev) => { ev.preventDefault(); refuelHere(this.actor, boxes(ev)); });
+    html.on('click', '.repair-here', (ev) => { ev.preventDefault(); const ids = boxes(ev); openWorkshop(this.actor, ids ? unitsHere(this.actor, { boxes: ids }).find(a => a.isOwner && a.type in STORES && jobsOf(a).length) : null); });
     html.on('click', '.open-transfer', (ev) => {
       ev.preventDefault();
       openTransfer({ from: this.actor, tab: ev.currentTarget.dataset.kind });

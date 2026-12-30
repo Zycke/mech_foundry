@@ -32,6 +32,8 @@ import { PATCHWORK_LOCATIONS, TECH_RATINGS, armorPoints, armorTons, armorTypeOf,
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 import { keepLoad } from "../helpers/tw-supplies.mjs";
 import { rearmUnit } from "../helpers/refuel.mjs";
+import { STORES } from "../helpers/tw-workshop.mjs";
+import { openWorkshop, workshopFor } from "../apps/workshop.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
@@ -489,9 +491,16 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     else ui.notifications.warn("The linked character was not found.");
   }
 
-  /** Repair dialog: pick which damaged parts to put right (tw-repair.mjs). */
+  /** Repairs: in the workshop where it is based, else at once. */
   async _onRepair(event) {
     event.preventDefault();
+    const place = this.actor.type in STORES ? workshopFor(this.actor) : null;
+    if (place) openWorkshop(place, this.actor);
+    else await this.repairAtOnce();
+  }
+
+  /** Repair dialog: pick which damaged parts to put right, without rolls, time or parts (tw-repair.mjs). */
+  async repairAtOnce() {
     const options = repairOptions(this.actor);
     if (!options.length) { ui.notifications.info(`${this.actor.name} has no damage to repair.`); return; }
     const mech = this.actor.type === 'mech';

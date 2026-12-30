@@ -368,8 +368,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Re-arming from the stores** (0.10.85, `helpers/tw-supplies.mjs`, `helpers/refuel.mjs`): any unit with bins, from the
       ammunition where it is based, by shots per ton. Air battle rounds tell the fuel and ammunition each side used, and
       mark fighters out of control, crippled or without a conscious pilot.
-- [ ] **Repairs by the book**, with spare parts from the stores: waits for Campaign Operations pp. 188-210 (maintenance,
-      salvage, repair; also the time and rolls for re-arming). The Repair button is free and at once until then.
+- [x] **Repairs by the book** (0.10.86, `helpers/tw-workshop.mjs`, `apps/workshop.mjs`, `tests/workshop.test.mjs`): Campaign
+      Operations pp. 189-210 for 'Mechs, ProtoMechs, vehicles, fighters and small craft where they are based: Bay Techs in
+      teams with 8 hours a day, Repair and Replacement Checks from the Master Repair Table, Diagnosis, Availability Checks,
+      extra time, faulty repairs, spare parts from the stores; re-arming takes their time. Decided: the skill numbers of the
+      table (8, 6, 5, 3), not of the examples (7, 6, 5); parts without a weight have a house one; a vehicle has one structure.
+- [ ] More of Campaign Operations: weekly Maintenance Checks and quality changing by them, salvage, rush jobs, several teams on
+      a job, overtime, jury-rigging, fabrication, buying parts, medical teams, battle armor and large craft, and automating the
+      faults that are only noted (heat, Safe Thrust, half a bin).
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

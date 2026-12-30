@@ -1,13 +1,18 @@
 {{!-- The MTOE units based at a location. Context: l (context.location). --}}
 {{#if l.problem}}<p class="unit-problem"><i class="fas fa-triangle-exclamation"></i> {{l.problem}}</p>{{/if}}
 {{#if l.units.length}}
+{{#if l.canTransfer}}<div class="location-service">
+  <button type="button" class="rearm-here" {{#unless l.unarmed}}disabled{{/unless}} title="Fill the ammunition bins of everyone here with what is in store"><i class="fas fa-box-open"></i> Re-arm{{#if l.unarmed}} {{l.unarmed}}{{/if}}</button>
+  <button type="button" class="refuel-here" {{#unless l.thirsty}}disabled{{/unless}} title="Fill the tanks of the fighters here"><i class="fas fa-gas-pump"></i> Refuel{{#if l.thirsty}} {{l.thirsty}}{{/if}}</button>
+  <button type="button" class="repair-here" title="The workshop: repairs with the technicians and spare parts here"><i class="fas fa-screwdriver-wrench"></i> Repair{{#if l.damaged}} {{l.damaged}}{{/if}}…</button>
+</div>{{/if}}
 <table class="location-units">
-  <thead><tr><th>Unit</th><th>Type</th><th>Strength</th><th>Veterancy</th><th>Readiness</th></tr></thead>
+  <thead><tr><th>Unit</th><th>Type</th><th>Strength</th><th>Veterancy</th><th>Readiness</th>{{#if l.canTransfer}}<th></th>{{/if}}</tr></thead>
   <tbody>
     {{#each l.units}}
     <tr>
       <td class="unit-name" style="--depth:{{depth}}">{{#if depth}}<span class="unit-branch" aria-hidden="true"></span>{{/if}}<a class="location-unit-open" data-company-id="{{companyId}}" data-box-id="{{id}}" title="Show in {{company}}">{{name}}</a>{{#if many}} ×{{count}}{{/if}}{{#if callsign}} <span class="mt-call">{{callsign}}</span>{{/if}}</td>
-      <td>{{type}}</td><td>{{strength}}</td><td>{{veterancy}}</td><td>{{status}}</td>
+      <td>{{type}}</td><td>{{strength}}</td><td>{{veterancy}}</td><td>{{status}}</td>{{#if ../l.canTransfer}}<td class="unit-service">{{#if arm}}<a class="rearm-here" data-boxes="{{boxes}}" title="Re-arm {{name}}" aria-label="Re-arm {{name}}"><i class="fas fa-box-open"></i></a>{{/if}}{{#if fuel}}<a class="refuel-here" data-boxes="{{boxes}}" title="Refuel {{name}}" aria-label="Refuel {{name}}"><i class="fas fa-gas-pump"></i></a>{{/if}}{{#if mend}}<a class="repair-here" data-boxes="{{boxes}}" title="Repair {{name}}" aria-label="Repair {{name}}"><i class="fas fa-screwdriver-wrench"></i></a>{{/if}}</td>{{/if}}
     </tr>
     {{/each}}
   </tbody>
