@@ -771,10 +771,10 @@ function parseProtoMech(b, warnings) {
   const has = (re) => other.some(n => re.test(n));
   const gear = {
     ecm: has(/ECM/i) ? ecmKind(other.find(n => /ECM/i.test(n))) : '', probe: has(/probe/i) ? probeKind(other.find(n => /probe/i.test(n))) : '',
-    booster: has(/myomer\s*booster/i), magneticClamp: has(/magnetic\s*clamp/i), destroyed: {}
+    booster: has(/myomer\s*booster/i), magneticClamp: has(/magnetic\s*clamp/i), melee: has(/quad\s*melee/i) ? 'quad' : has(/melee/i) ? 'weapon' : '', destroyed: {}
   };
   const wing = has(/partial\s*wing/i);
-  const extras = other.filter(n => !/jump\s*jet|EI\s*Interface|ECM|probe|myomer\s*booster|magnetic\s*clamp|partial\s*wing/i.test(n));
+  const extras = other.filter(n => !/jump\s*jet|EI\s*Interface|ECM|probe|myomer\s*booster|magnetic\s*clamp|partial\s*wing|melee/i.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (wing) warnings.push('Partial wing: +2 Jumping MP (standard atmosphere) included.');
   return {

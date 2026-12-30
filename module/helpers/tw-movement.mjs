@@ -17,6 +17,7 @@ import { armorAt } from "./tw-armor.mjs";
 import { phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
+import { taserDown, taserState } from "./tw-taser.mjs";
 import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
@@ -793,6 +794,7 @@ export function pilotUnconscious(actor) {
 
 /** Immobile target: shut down, unconscious warrior, or a vehicle marked immobile. */
 export function isImmobile(actor) {
+  if (taserDown(actor)) return true;
   if (!actor) return false;
   const c = actor.system?.conditions || {};
   if (c.shutdown || c.immobile) return true;
@@ -825,6 +827,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   if (skidded(attacker)) add('attackerSkid', 'Attacker skidded', 1, '');
   if (currentTurnKey() && attacker?.flags?.['mech-foundry']?.spotting?.key === currentTurnKey()) add('spotting', 'Spotting for indirect fire', 1, '');
 
+  if (taserState(attacker)?.mod) add('taser', 'Scrambled by a taser', taserState(attacker).mod, '');
   if (narcPods(attacker, 'haywire').length) add('haywire', 'Haywire pod', 1, '');
 
   // The weapon's own to-hit modifier (pulse lasers −2 …).

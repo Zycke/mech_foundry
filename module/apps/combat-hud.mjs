@@ -189,7 +189,7 @@ class CombatHud {
     }
     return {
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })),
-      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle'].includes(actor.type), foe,
+      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe,
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
       more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)

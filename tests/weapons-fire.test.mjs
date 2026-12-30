@@ -487,4 +487,20 @@ await section('Narc pods', async () => {
   ok(enemyECM(1, tok.center, { x: 900, y: 0 }, { sources: src, pxPerHex: 30 }) && !enemyECM(-1, { x: 900, y: 0 }, tok.center, { sources: src, pxPerHex: 30 }) && !enemyECM(1, { x: -90, y: 0 }, { x: 90, y: 0 }, { sources: src, pxPerHex: 30 }), 'ECM pod: jams the unit it sits on, nobody else');
 });
 
+await section('Tasers', async () => {
+  const TA = await import('../module/helpers/tw-taser.mjs'), M = await import('../module/helpers/tw-movement.mjs');
+  const TASER = { id: 't', name: "'Mech Taser", location: 'RT', heat: 6, damage: 1, rangeMin: 0, rangeS: 1, rangeM: 2, rangeL: 4, ammoType: 'Taser', ammo: 5 };
+  inCombat(); const zap = async (t, ...rolls) => { game.combat = { started: true, id: 'c1', round: 3, getFlag: () => null }; await fire(mech({ weapons: [structuredClone(TASER)] }, { name: 'Gunner' }), t, { rolls, distance: 25 }); return t; };
+  let t = await zap(mech({}, { name: 'Target' }), 10, 7, 11);
+  eq([t.system.conditions.shutdown, TA.taserDown(t), t.flags['mech-foundry'].taser.until, t.system.armor.ct.value], [true, true, 6, 29], 'an 11 shuts a ’Mech down for three turns, after a point of damage');
+  ok(!!T.weaponBlock(t, LASER) && M.isImmobile(t), 'it can’t act and is an immobile target');
+  t = await zap(mech({}, { name: 'Target' }), 10, 7, 6);
+  eq([!!t.system.conditions.shutdown, M.autoAttackMods(t, null, null).find(m => m.key === 'taser')?.value, TA.taserState(t).heat], [false, 2, 5], 'less scrambles it: +2 on its attacks and 5 heat a turn');
+  game.combat.round = 7; eq(TA.taserState(t), null, 'until it wears off');
+  t = await zap(tank({}, { name: 'Tank' }), 10, 7, 8); ok(TA.taserDown(t), 'a vehicle shuts down on an 8');
+  t = await zap(mech({ armorType: 'reactive' }, { name: 'Target' }), 10, 7); eq(TA.taserState(t), null, 'reactive armor keeps the charge out');
+  const ba = squad([]); await zap(ba, 10, 2, 5); eq(I.baTroopers(ba).filter(x => x.alive).length, 3, 'and a suit it hits is lost');
+  game.combat = null;
+});
+
 done('weapons fire');

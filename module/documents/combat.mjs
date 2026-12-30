@@ -5,6 +5,7 @@ import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs"
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
 import { isAero } from "../helpers/tw-aero.mjs";
 import { groundHeatPhase, spreadFires, tryUnstick } from "../helpers/tw-ground.mjs";
+import { taserPhase } from "../helpers/tw-taser.mjs";
 import { thinSmoke } from "../helpers/tw-smoke.mjs";
 import { floodPhase } from "../helpers/tw-water.mjs";
 import { lowestFirst, turnOrder } from "../helpers/tw-phase-lock.mjs";
@@ -103,7 +104,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); }
+    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await taserPhase(this); }
   }
 
   /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */

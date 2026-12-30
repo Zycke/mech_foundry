@@ -31,6 +31,7 @@ import {
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
 import { LEGS, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
@@ -1253,7 +1254,8 @@ export async function resolveMechHeat(actor, preset = null) {
 
   const moveHeat = r.move === 'jumped' ? Math.max(3, r.hexes) : (HEAT_MOVE[r.move] || 0);
   const standHeat = Math.max(0, r.stand);
-  const gain = moveHeat + standHeat + r.weapons + r.engine + num(r.external) + num(r.stealth);
+  const taserHeat = num(taserState(actor)?.heat);
+  const gain = moveHeat + standHeat + r.weapons + r.engine + num(r.external) + num(r.stealth) + taserHeat;
   const newHeat = Math.max(0, current + gain - r.sinks - num(r.cooling));
   const effects = mechHeatEffects(newHeat);
 
@@ -1268,6 +1270,7 @@ export async function resolveMechHeat(actor, preset = null) {
   const avoidAt = (h) => [[26, 10], [22, 8], [18, 6], [14, 4]].find(([t]) => h >= t)?.[1] ?? null;
   if (sys.conditions?.shutdown) {
     if (num(sys.systemHits?.engine) >= 3) startupCheck = { text: 'engine destroyed — cannot restart' };
+    else if (taserDown(actor)) startupCheck = { text: `shut down by a taser through round ${taserState(actor).until}` };
     else if (pilotUnconscious(actor)) startupCheck = { text: 'warrior unconscious — cannot restart' };
     else if (newHeat >= 30) startupCheck = { text: 'heat 30+ — stays shut down' };
     else if (newHeat < 14) { restarts = true; startupCheck = { text: 'heat below 14 — restarts automatically' }; }
@@ -1354,6 +1357,7 @@ export async function resolveMechHeat(actor, preset = null) {
     { label: 'Engine hits', value: r.engine },
     { label: 'Enemy weapons (flamers …)', value: num(r.external) },
     { label: 'Stealth armor', value: num(r.stealth) },
+    { label: 'Taser', value: taserHeat },
     { label: `Heat sinks (${num(sinks.count)} ${sinks.type === 'double' ? 'double' : 'single'})`, value: -r.sinks },
     { label: r.cooling === water ? 'Water' : 'Other cooling', value: -num(r.cooling) }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
@@ -1387,7 +1391,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   // A unit inside a building: the building takes its share of each hit first (tw-buildings.mjs).
   if (!areaEffect && tt !== 'infantry') groupSizes = shieldGroups(targetActor, groupSizes);
   if (aim && tt === 'mech') locationRoller = aimedRoller(aim);
-  if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls);
+  if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls, { pierce: specialCrit && !specialCrit.always ? num(specialCrit.mod) : null });
   if (tt === 'battle_armor') return await resolveBattleArmorDamage(targetActor, groupSizes, rolls, { areaEffect, kind, pierce: specialCrit === TANDEM });
   // Conventional infantry: troopers eliminated per the Non-Infantry Weapon Damage table
   // (callers that know the weapon pass `platoonHit`; otherwise direct fire / physical).
@@ -1817,6 +1821,7 @@ export function weaponBlock(actor, weapon) {
   if (isDispenser(weapon)) return `${wName}: use Lay mines…`;
   if (kind === 'ams') return `${wName} fires automatically at incoming missile attacks.`;
   if (weapon.jammed) return `${wName} is jammed${kind === 'rotary' ? ' — use Unjam on the Combat tab instead of attacking' : ' for the rest of the battle'}.`;
+  if (taserDown(actor)) return `${actor.name} is shut down by a taser.`;
   if (weapon.oneShot && weapon.spent) return `${wName} is a one-shot weapon and has been fired.`;
   if (currentTurnKey() && actor.flags?.['mech-foundry']?.unjam?.key === currentTurnKey()) return `${actor.name} is unjamming a rotary autocannon this turn and can't attack.`;
   if (currentTurnKey() && actor.flags?.['mech-foundry']?.findingClub?.key === currentTurnKey()) return `${actor.name} is picking up a club this turn and can't fire.`;
@@ -2732,6 +2737,8 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     if (plasma && tracksHeat(targetActor) && !frag.groups?.some(g => g.covered)) notes.push((await plasmaHeat(targetActor, result, plasma, rolls, notes)).note);
   }
 
+  if (hit && isTaser(weapon) && targetActor && hitResult && !hitResult.lines) await taserEffect(targetActor, { suit: baAttacker, troopers: (hitResult.groups ?? []).map(g => g.trooper).filter(Boolean), rolls, notes });
+
   // An artillery cannon's shell goes off where it lands: on the target's hex, or half its margin of failure away.
   if (rb.inRange && !jammed && isArtilleryCannon(weapon) && mode === 'ground' && target?.center) {
     const { cannonShell } = await import("./tw-artillery.mjs");
@@ -2988,6 +2995,7 @@ async function mineHit(actor, weapon, target, targetName, rolls, notes) {
  */
 async function platoonHitFrom(actor, weapon, target, clear, rolls, munition = null) {
   const plasma = plasmaEffect(weapon);
+  if (isTaser(weapon)) return { total: 1, ...await resolvePlatoonHit(target, { infantryDamage: 1 }, rolls) }; // one trooper, whatever it stands in
   // Fragmentation missiles and fléchettes do all their damage to troopers in the open or not.
   if (munition === 'frag' || munition === 'flechette') {
     const points = munition === 'frag' ? num(weapon.clusterSize) * num(weapon.damage) * (isBattleArmor(actor) ? firingTroopers(actor, weapon) : 1) : num(weapon.damage);

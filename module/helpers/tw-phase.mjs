@@ -11,6 +11,7 @@
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
+import { taserDown } from "./tw-taser.mjs";
 import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose, queuePSR } from "./tw-psr.mjs";
@@ -92,6 +93,7 @@ export function mpText(mv) {
 export function moveBlockReason(doc, user = game.user) {
   const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
   const stuck = actor?.flags?.['mech-foundry']?.stuck?.why;
+  if (phase && taserDown(actor)) return `${actor.name} is shut down by a taser and can't move.`;
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;

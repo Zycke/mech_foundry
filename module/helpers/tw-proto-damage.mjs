@@ -13,8 +13,9 @@ const num = (v) => Number(v) || 0;
 /**
  * Apply damage groups to a ProtoMech; returns a chat-card fragment.
  * @param {number} [o.burn]  locations inferno missiles burn away outright, instead of damage
+ * @param {number} [o.pierce]  armor-piercing rounds: a hit the armor stopped still rolls for a critical, with this modifier
  */
-export async function resolveProtoDamage(target, groupSizes, rolls, { burn = 0 } = {}) {
+export async function resolveProtoDamage(target, groupSizes, rolls, { burn = 0, pierce = null } = {}) {
   target = unitNow(target);
   const clone = foundry.utils.deepClone;
   const before = target.system;
@@ -52,9 +53,9 @@ export async function resolveProtoDamage(target, groupSizes, rolls, { burn = 0 }
     w.destroyed = true;
     return `; ${w.name || 'torso weapon'} destroyed`;
   };
-  const rollCrits = async (key) => {
+  const rollCrits = async (key, mod = 0) => {
     const loc = PROTO_LOCATION[key];
-    const r = (await roll('2d6')).total;
+    const r = (await roll('2d6')).total + mod;
     let hits = r >= 12 ? 3 : r >= 10 ? 2 : r >= 8 ? 1 : 0;
     if (!hits || !loc.crits) { critResults.push({ facingLabel: loc.label, roll: r, effect: 'No critical hit' }); return; }
     for (; hits > 0 && num(sys.crits[key]) < loc.crits; hits--) {
@@ -102,6 +103,7 @@ export async function resolveProtoDamage(target, groupSizes, rolls, { burn = 0 }
       else { structure.value = num(structure.value) - s; await rollCrits(key); }
       key = key === 'torso' ? null : 'torso';
     }
+    if (pierce !== null && !structureHit && struck.length && key && !protoGone(sys, key)) await rollCrits(key, pierce);
     groups.push({ damage: g, facingLabel: struck.join(' → ') || 'Torso', dice, structureHit });
   }
   for (let i = 0; i < burn; i++) {

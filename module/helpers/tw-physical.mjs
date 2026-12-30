@@ -41,6 +41,7 @@ import { skillHint, skillMod } from "./tw-skills.mjs";
 import { mapAttackTerrain, tokenCenter, unitElevation, unitHeight } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
 import { activeShield, shieldMiss } from "./tw-shield.mjs";
+import { taserDown } from "./tw-taser.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -72,7 +73,8 @@ export const PHYSICAL_TYPES = {
   push: { label: 'Push', mod: -1 },
   weapon: { label: 'Physical weapon', mod: 0 },
   charge: { label: 'Charge', mod: 0 },
-  dfa: { label: 'Death from above', mod: 0 }
+  dfa: { label: 'Death from above', mod: 0 },
+  frenzy: { label: 'Frenzy', mod: 0 }
 };
 
 /* ------------------------------------------------------------------ */
@@ -155,7 +157,8 @@ export function armActuators(actor, arm) {
 export function physicalBlock(actor, type, { arm = null, weaponKey = null, target = null, levelDiff = null } = {}) {
   const sys = actor.system;
   const isMech = actor.type === 'mech';
-  if (!isMech && !(actor.type === 'ground_vehicle' && type === 'charge')) return 'Only BattleMechs make physical attacks (vehicles may charge).';
+  if (actor.type === 'protomech' ? type !== 'frenzy' : type === 'frenzy' || (!isMech && !(actor.type === 'ground_vehicle' && type === 'charge'))) return "Only BattleMechs make these attacks (vehicles may charge, ProtoMechs have their frenzy).";
+  if (taserDown(actor)) return `${actor.name} is shut down by a taser.`;
   if (actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(sys.movementType)) return 'VTOLs and WiGEs cannot charge.';
   if (sys.conditions?.shutdown || sys.conditions?.immobile) return `${actor.name} is shut down or immobile.`;
   if (pilotUnconscious(actor)) return `${actor.name}'s warrior is unconscious.`;
@@ -272,6 +275,8 @@ export function physicalDamage(actor, type, { weaponKey = null, hexes = 0, halvi
   const tsm = tsmActive(actor) && (['punchL', 'punchR', 'kick', 'club'].includes(type) || (type === 'weapon' && PHYSICAL_WEAPONS[weaponKey]?.tsm)) ? 2 : 1;
   switch (type) {
     case 'punchL': case 'punchR': return tsm * halve(Math.ceil(t / (hasClaw(actor, type === 'punchL' ? 'la' : 'ra') ? 7 : 10)), halvings);
+    // By weight, and more with a melee weapon (a quad melee system twice that).
+    case 'frenzy': return (t < 6 ? 1 : t <= 9 ? 2 : 3) + Math.ceil(t / 5) * ({ quad: 2, weapon: 1 }[actor.system.gear?.melee] ?? 0);
     case 'kick': return tsm * halve(Math.round(Math.ceil(t / 5) * (hasTalons(actor) ? 1.5 : 1)), halvings);
     case 'club': return tsm * Math.ceil(t / 5);
     case 'weapon': return tsm * halve(PHYSICAL_WEAPONS[weaponKey]?.dmg(t) ?? 0, halvings);
@@ -311,7 +316,8 @@ export function physicalMods(actor, targetActor, r) {
   const { type, weaponKey, arm } = r;
   const spec = PHYSICAL_TYPES[type], pw = type === 'weapon' ? PHYSICAL_WEAPONS[weaponKey] : null;
   const act = actuatorEffects(actor, type, arm, weaponKey);
-  const mods = [
+  // A ProtoMech's frenzy needs a 4 before modifiers, whoever pilots it.
+  const mods = type === 'frenzy' ? [{ key: 'piloting', label: 'Frenzy', value: 4 }, ...r.auto] : [
     skillMod(actor, 'piloting', r.piloting),
     { label: pw ? pw.label : spec.label, value: pw ? pw.mod : spec.mod },
     ...r.auto,
@@ -355,7 +361,7 @@ export async function physicalAttack(actor) {
   const signed = (n) => `${n >= 0 ? '+' : '−'}${Math.abs(n)}`;
   const choices = [
     ...carried.map(m => ({ value: `weapon:${m.key}:${m.loc}`, type: 'weapon', weaponKey: m.key, arm: m.loc, label: `${m.label} — ${MECH_LOC_LABEL[m.loc] ?? m.loc.toUpperCase()} (${signed(PHYSICAL_WEAPONS[m.key].mod)})` })),
-    ...(isMech ? Object.entries(PHYSICAL_TYPES) : [['charge', PHYSICAL_TYPES.charge]])
+    ...(isMech ? Object.entries(PHYSICAL_TYPES).filter(([k]) => k !== 'frenzy') : actor.type === 'protomech' ? [['frenzy', PHYSICAL_TYPES.frenzy]] : [['charge', PHYSICAL_TYPES.charge]])
       .map(([k, v]) => ({ value: k, type: k, label: k === 'weapon' ? 'A physical weapon not on its sheet (GM) …' : k === 'club' && clubHeld(actor) ? `${v.label} (${CLUBS[clubHeld(actor)].toLowerCase()})` : v.label }))
       // Only what it has: its own physical weapons are listed above. The GM can still allow another.
       .filter(c => c.type !== 'weapon' || game.user.isGM)
@@ -582,7 +588,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       opts.locationRoller = rollPunchLocation;
       notes.push(`${target?.name || 'The target'} is a level lower: Punch Location Table`);
     } else if (type === 'punchL' || type === 'punchR' || pw?.table === 'punch') opts.locationRoller = rollPunchLocation;
-    else if (type === 'kick' && tType === 'mech') opts.locationRoller = rollKickLocation;
+    else if ((type === 'kick' || type === 'frenzy') && tType === 'mech') opts.locationRoller = rollKickLocation;
     if (type === 'dfa') {
       groups = fiveGroups(damage);
       if (tType === 'ground_vehicle') direction = 'front';

@@ -82,7 +82,7 @@ export async function importMegaMekDialog() {
 
 /** What a unit keeps when its design is imported again; everything else is as the file has it, undamaged. */
 const KEPT = ["pilot", "crew", "attached", "personnel", "cargoSupplies", "elevation"], WEAPON_KEPT = ["animationPath", "animationDuration", "animationShots", "animationSize"];
-const CLEARED = { psr: [], breached: [], narc: [], stuck: null, phaseDamage: null };
+const CLEARED = { psr: [], breached: [], narc: [], taser: null, stuck: null, phaseDamage: null };
 
 /** The system data of an actor brought up to date from a file. */
 export function refreshedSystem(actor, unit) {

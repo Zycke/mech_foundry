@@ -350,8 +350,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
 - [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
-      weapon packs and jettisoning, pop-up mines, vibro-claws. Open: micro bomb racks,
-      tasers, tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open: micro bomb racks,
+      tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
 - [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure. Done (0.10.59): bringing units already there up to date (pilot, crew, pictures, notes stay; damage goes),
@@ -405,8 +405,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       stack, details open below; Naval Ship units; ships and installations dropped into units.
       Personnel tab: a line per location. Try the drag and drop and the lines in the app.
 - [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
-- [ ] ProtoMechs: frenzy attack, points of five, magnetic clamps, glider altitude; an armor-piercing
-      critical check from AP ammunition.
+- [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
+- [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.
       Journals and tables were styled without Foundry's own stylesheet: check them in the app.
 
