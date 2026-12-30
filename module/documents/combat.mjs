@@ -4,6 +4,7 @@ import { movementPSRReasons } from "../helpers/tw-movement.mjs";
 import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs";
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
 import { isAero } from "../helpers/tw-aero.mjs";
+import { groundHeatPhase, spreadFires, tryUnstick } from "../helpers/tw-ground.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
@@ -91,9 +92,10 @@ export class MechFoundryCombat extends Combat {
     await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
-    if (this.phaseName === 'Heat') await this._resolveHeat();
+    if (this.phaseName === 'Movement') await tryUnstick(this);
+    if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); }
+    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); }
   }
 
   /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */
@@ -130,6 +132,7 @@ export class MechFoundryCombat extends Combat {
     if ((context?.round ?? this.round) <= 1) return; // starting the combat keeps the initiative rolled for it
     if (this.phaseIndex !== this.firstPhase) await this.setFlag('mech-foundry', 'phase', this.firstPhase);
     await this._announcePhase();
+    if (this.phaseName === 'Movement') await tryUnstick(this);
   }
 
   /** Heat Phase: resolve heat for each 'Mech / aerospace unit that hasn't yet (GM client). */

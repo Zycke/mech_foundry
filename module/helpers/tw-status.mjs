@@ -32,6 +32,8 @@ export const UNIT_STATUSES = [
   { id: 'mfPSR', name: 'Piloting / Control Roll Pending', img: 'icons/svg/hazard.svg' },
   { id: 'mfStunned', name: 'Crew Stunned', img: 'icons/svg/paralysis.svg' },
   { id: 'mfStealth', name: 'Stealth Armor On', img: 'icons/svg/invisible.svg' },
+  { id: 'mfStuck', name: 'Bogged Down', img: 'icons/svg/trap.svg' },
+  { id: 'mfHullDown', name: 'Hull Down', img: 'icons/svg/shield.svg' },
   { id: 'mfInBuilding', name: 'Inside a Building', img: 'icons/svg/house.svg' }
 ];
 
@@ -75,6 +77,8 @@ export function desiredStatuses(actor) {
     mfPSR: !!pendingPSR(actor),
     mfStunned: actor.type === 'ground_vehicle' && !!c.stunned && crewStunnedNow(actor),
     mfStealth: stealthActive(actor),
+    mfStuck: !!actor.flags?.['mech-foundry']?.stuck?.why,
+    mfHullDown: ['mech', 'ground_vehicle'].includes(actor.type) && !!c.hullDown,
     dead: unitDestroyed(actor) // Foundry's core defeated status (skull overlay)
   };
 }

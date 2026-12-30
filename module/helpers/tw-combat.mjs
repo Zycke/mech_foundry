@@ -32,19 +32,18 @@ import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammo
 import { currentTurnKey } from "./tw-turn.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
-import { autoAttackMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
+import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
 import { damagePSRUpdate, queuePSR, standsThisTurn, warriorDamage } from "./tw-psr.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
   airToGroundMods, isAero, isAirToGround
 } from "./tw-aero.mjs";
 import {
-  apFiredThisTurn, attachment, baAttackHits, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, flushIntercepts,
-  infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage,
-  platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
+  apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
-import {
+import { fireTN, strayFire, tryIgnite } from "./tw-fire.mjs";
+import { munitionKeys,
   EXTERNAL_HEAT_CAP, MUNITIONS, ammoField, ammoPools, amsUsedThisTurn, apCritMod, clusterRollTotal, externalHeat, fireModes, flamerHeat, guidanceLost, guidanceMods,
   hasAnyAmmo, isMissileAttack, jams, lbxSize, modeToHit, munitionOf, munitionToHit, narcPods, readyAMS, shotsFor, shotsLeft, taggedThisTurn,
   canAim, inertAmmo, plasmaEffect, targetingMods, toHitByRange, tracksHeat, weaponAtRange, weaponKind
@@ -549,7 +548,7 @@ function vehicleCritColumn(facing) {
  * location, apply armor→structure damage, and roll motive/critical effects as
  * the location table dictates. Mutates and saves the target once.
  */
-export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '' } = {}) {
+export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false, fixed = '' } = {}) {
   target = unitNow(target);
   const tracker = armorTracker('ground_vehicle', target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
@@ -599,7 +598,9 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       if (!onAim) { locRoll = await new Roll("2d6").evaluate(); rolls.push(locRoll); }
     }
     const [token, flags = ''] = onAim ? [aim] : hitTable[col][locRoll.total];
-    const facing = resolveVehicleFacing(token, direction, hasTurret);
+    // Hull down, everything but a shot from behind strikes the turret.
+    const low = hullDown && hasTurret && direction !== 'rear';
+    const facing = fixed ? fixed : low ? 'turret' : resolveVehicleFacing(token, direction, hasTurret);
 
     // Swarming infantry (any location) and riding battle armor may be hit first.
     let g = g0;
@@ -1374,7 +1375,7 @@ export async function resolveMechHeat(actor, preset = null) {
 export async function resolveDamageAgainst(targetActor, direction, groupSizes, rolls, targetName = '', {
   noPSR = false, locationRoller = null, extraPSR = [], forceMotive = false, partialCover = false, explode = null,
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
-  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, kind = areaEffect ? 'area' : '', aim = ''
+  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, kind = areaEffect ? 'area' : '', aim = '', hullDown = false, fixed = ''
 } = {}) {
   targetActor = unitNow(targetActor);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
@@ -1696,7 +1697,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
-    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim });
+    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft') {
     return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind });
   }
@@ -1755,6 +1756,7 @@ export function weaponBlock(actor, weapon) {
     const why = protoWeaponBlock(actor, weapon, Object.keys(firedThisTurn(actor)));
     if (why) return why;
   }
+  if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't attack.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey()) {
     return `${actor.name} made an anti-'Mech attack this turn instead of weapon attacks.`;
   }
@@ -1762,9 +1764,18 @@ export function weaponBlock(actor, weapon) {
     if (liveTroopers(actor) <= 0) return `${actor.name} has no troopers left.`;
     // 0 Ground MP platoons either move or attack in a turn.
     if (!num(actor.system?.movement?.ground) && !num(actor.system?.movement?.jump) && movedThisTurn(actor).hexes > 0) return `${actor.name} (0 MP) moved this turn and can't attack.`;
+    // Field guns: a crew, no movement, and not together with the platoon's own weapons (TO:AUE p. 123).
+    const shot = currentTurnKey() ? Object.keys(firedThisTurn(actor)) : [];
+    if (weapon?.fieldGun) {
+      if (!crewedGuns(actor).has(weapon.id)) return `${wName} needs a crew of ${fieldGunCrew(weapon)}: too few troopers are left.`;
+      if (movedThisTurn(actor).hexes > 0) return `${actor.name} moved this turn and can't fire its field guns.`;
+      if (shot.includes('platoon')) return `${actor.name} fired its own weapons this turn: not its field guns too.`;
+    } else if (shot.some(id => id !== 'platoon')) return `${actor.name} fired its field guns this turn: not its own weapons too.`;
   }
   if (isBattleArmor(actor)) {
     if (liveTroopers(actor) <= 0) return `${actor.name} has no troopers left.`;
+    if (weapon?.jettisoned) return `${wName} has been jettisoned.`;
+    if (weapon?.support && !baTroopers(actor)[0]?.alive) return `${wName} is a squad support weapon: trooper 1, who carries it, is gone.`;
     if (weapon?.ap && apFiredThisTurn(actor, firedThisTurn(actor))) return `${actor.name} has already made its anti-personnel attack this turn.`;
   }
   const kind = weaponKind(weapon);
@@ -1799,11 +1810,11 @@ export function targetBlock(actor, targetActor) {
 /** Shots between a swarming unit and the battle armor riding its target ignore target movement and terrain. */
 const closeQuarters = (actor, targetActor) => !!attachment(actor) && !!attachment(targetActor);
 const CLOSE_QUARTERS_DROP = ['targetMove', 'targetSkid'];
-const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'none', partialCover: false };
+const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'none', partialCover: false, extras: [] };
 
 /** The weapons a unit attacks with (a conventional platoon has a single platoon attack). */
 export function unitWeapons(actor) {
-  return actor?.type === 'infantry' ? [platoonWeapon(actor)] : isProto(actor) ? protoWeapons(actor) : (actor?.system?.weapons || []);
+  return actor?.type === 'infantry' ? [platoonWeapon(actor), ...(actor.system?.weapons ?? []).map(w => ({ ...w, fieldGun: true }))] : isProto(actor) ? protoWeapons(actor) : (actor?.system?.weapons || []);
 }
 
 /** Does firing this weapon spend ammunition? (Battle armor: missile launchers only.) */
@@ -1908,7 +1919,7 @@ function situationalMods(r, mode, actor, targetActor) {
   if (mode === 'a2g') {
     return [...airToGroundMods(actor, r.a2gType), ...(r.a2gType === 'bomb' ? [] : terrainMods(r.terrain || {}))];
   }
-  return [...terrainMods(r.terrain || {}), ...probeMods(r)];
+  return [...terrainMods(r.terrain || {}), ...hullDownMods(targetActor, r.terrain || {}, r.direction), ...probeMods(r)];
 }
 
 /** Sum of the shared automatic modifiers the attack uses (bombing drops target movement). */
@@ -1946,7 +1957,7 @@ export function weaponToHitPreview(actor) {
   const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
   if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   const ew = mode === 'ground' && attackerToken?.center && target?.center && !isInfantry(actor) ? electronicWarfare(attackerToken, target) : null;
-  const mapMods = map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
+  const mapMods = map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facingContext(actor, attackerToken, target, targetActor)?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
   const out = {};
   const facing = facingContext(actor, attackerToken, target, targetActor);
@@ -2041,8 +2052,9 @@ export async function weaponAttack(actor, weapon) {
  * of a unit's shots together; this is that declaration.
  * @param {Actor} actor
  * @param {string[]} preselect  weapon ids checked when the dialog opens
+ * @param {object} [opts.target]  fire at this instead of the targeted unit (the ground: tw-fire.mjs)
  */
-export async function fireWeapons(actor, preselect = []) {
+export async function fireWeapons(actor, preselect = [], { target: at = null } = {}) {
   if (!actor) return;
   const all = unitWeapons(actor);
   if (preselect.length === 1) {
@@ -2050,14 +2062,14 @@ export async function fireWeapons(actor, preselect = []) {
     if (why) { ui.notifications.warn(why); return; }
   }
   if (actor.system?.conditions?.shutdown) { ui.notifications.warn(`${actor.name} is shut down and can't fire.`); return; }
-  const ready = all.filter(w => !weaponBlock(actor, w));
-  if (!ready.length) { ui.notifications.warn(`${actor.name} has no weapons able to fire.`); return; }
+  const ready = all.filter(w => !weaponBlock(actor, w) && (!at?.ground || fireTN(w) !== null || munitionKeys(w).includes('inferno')));
+  if (!ready.length) { ui.notifications.warn(`${actor.name} has no weapons able to ${at?.ground ? 'start a fire' : 'fire'}.`); return; }
 
   const gunnery = gunneryFor(actor);
   const heatMod = heatToHitMod(actor);
   const { token: attackerToken, ambiguous } = actorToken(actor);
   if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
-  let target = [...(game.user?.targets ?? [])][0] || null;
+  let target = at ?? [...(game.user?.targets ?? [])][0] ?? null;
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
   if (!target && attackerToken) {
     const b = await chooseBuildingTarget(actor, attackerToken);
@@ -2076,6 +2088,7 @@ export async function fireWeapons(actor, preselect = []) {
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
   // A building is an immobile target (−4); adjacent or from inside, every shot hits.
   if (building && !building.autoHit) shared.push({ key: 'immobileBuilding', label: 'Building (immobile target)', value: -4 });
+  if (target?.ground) shared.push({ key: 'immobileGround', label: 'The ground (immobile target)', value: -4 });
   const rows = ready.map(w => weaponPreviewRow(actor, w, targetActor, mode));
 
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
@@ -2114,7 +2127,7 @@ export async function fireWeapons(actor, preselect = []) {
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, other: 0,
     terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
-      : map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
+      : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
@@ -2171,7 +2184,8 @@ export async function fireWeapons(actor, preselect = []) {
       </fieldset>` : `<fieldset class="tw-terrain"><legend>Terrain &amp; target</legend>
         <div class="form-group"><label>Light woods / smoke hexes between${fromMap}</label><input type="number" name="lightWoods" value="${map?.lightWoods ?? 0}" min="0" /></div>
         <div class="form-group"><label>Heavy woods / smoke hexes between${fromMap}</label><input type="number" name="heavyWoods" value="${map?.heavyWoods ?? 0}" min="0" /></div>
-        <div class="form-group"><label>Target standing in${fromMap}${targetActor?.type === 'infantry' ? ` <span class="tw-hint">conventional infantry in the open take double damage${map && !map.inOpen ? ' (not in the open here)' : ''}</span>` : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Target standing in${fromMap}${targetActor?.type === 'infantry' ? ` <span class="tw-hint">conventional infantry in the open take double damage${map && !map.inOpen ? ' (not in the open here)' : ''}</span>` : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)'], ['ultra', 'Ultra-heavy woods / jungle (+3)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        ${map?.extras?.length ? `<div class="form-group"><label>Other terrain${fromMap} <span class="tw-hint">${esc(map.extras.map(m => `${m.label} +${m.value}`).join(', '))}</span></label><input type="number" name="terrainExtra" value="${map.extras.reduce((t, m) => t + m.value, 0)}" /></div>` : ''}
         <div class="form-group"><label>Partial cover (+1; leg hits strike the cover)${map?.partialCover ? ` <span class="tw-hint">(from map: ${esc(map.coverWhy)})</span>` : ''}</label><input type="checkbox" name="partialCover"${map?.partialCover ? ' checked' : ''} /></div>
         <div class="form-group"><label>Secondary target</label><select name="secondary"><option value="none">No (primary)</option>${isInfantry(actor)
           ? '<option value="front">Yes (+1; infantry have no arcs)</option>'
@@ -2194,7 +2208,8 @@ export async function fireWeapons(actor, preselect = []) {
       targetWoods: f.targetWoods?.value ?? 'none',
       partialCover: !!f.partialCover?.checked,
       secondary: f.secondary?.value ?? 'none',
-      inOpen: map ? map.inOpen : true
+      inOpen: map ? map.inOpen : true,
+      extras: map?.extras ?? [], extra: f.terrainExtra ? num(f.terrainExtra.value) : null, targetFortified: !!map?.targetFortified
     },
     a2gType: f.a2gType?.value ?? 'strafe',
     atmoHexes: Math.max(0, num(f.atmoHexes?.value)),
@@ -2438,15 +2453,18 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
   // damage; standing in Clear terrain (no terrain to-hit modifier) doubles them.
   const platoonTarget = targetActor?.type === 'infantry', plasma = plasmaEffect(weapon);
   const clear = platoonTarget && mode !== 'aero' && (result.terrain?.targetWoods ?? 'none') === 'none' && !result.terrain?.partialCover && result.terrain?.inOpen !== false;
+  // Fired at the ground: does it burn (tw-fire.mjs)?
+  if (hit && target?.ground) {
+    hitResult = { special: 'fire', hasTarget: false, targetName, applied: true, groups: [], note: await tryIgnite(target.ground.scene, target.ground.p, weapon, munition, rolls) };
   // Narc / TAG: no damage — a pod attaches, or the target is designated this turn.
-  if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
+  } else if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
     const key = currentTurnKey();
     let applied = true;
     if (kind === 'narc') applied = await writeUnit(targetActor, { 'flags.mech-foundry.narc': [...narcPods(targetActor), { by: actor.name, weapon: weapon.name }] });
     else if (key) applied = await writeUnit(targetActor, { 'flags.mech-foundry.tagged': { key, by: actor.name } });
     hitResult = { special: kind, hasTarget: true, targetName, applied, groups: [],
       note: kind === 'narc' ? `A Narc pod attaches to ${targetName}: Narc-capable missiles get +2 on the cluster roll against it.` : `${targetName} is TAG-designated this turn (semi-guided / homing munitions).` };
-  } else if (hit && kind === 'flamer' && fmode === 'heat' && tracksHeat(targetActor)) {
+  } else if (hit && kind === 'flamer' && weapon.id !== 'platoon' && fmode === 'heat' && tracksHeat(targetActor)) {
     // Flamer in heat mode: heat instead of damage (15 external heat a turn at
     // most), from each battle armor trooper that hits.
     const key = currentTurnKey();
@@ -2467,23 +2485,35 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     hitResult = { special: 'heat', heat: p.heat, hasTarget: true, targetName, applied: p.applied, groups: [], note: p.note };
   } else if (hit && munition === 'inferno') {
     hitResult = await infernoHit(actor, weapon, target, result, rolls, notes);
-  } else if (hit && actor.type === 'infantry') {
+  } else if (hit && isMineLauncher(weapon) && targetActor) {
+    hitResult = await mineHit(actor, weapon, targetActor, targetName, rolls, notes);
+  } else if (hit && actor.type === 'infantry' && !weapon.fieldGun && fmode === 'heat' && tracksHeat(targetActor)) {
+    // Flame-based infantry weapons: heat instead of damage.
+    const pd = await platoonAttackDamage(actor, rolls, clusterHits), key = currentTurnKey(), before = externalHeat(targetActor, key);
+    const heat = heatArmor(targetActor.type, targetActor.system, false) ? Math.floor(pd.total / 2) : pd.total, after = Math.min(EXTERNAL_HEAT_CAP, before + heat);
+    const applied = key && heat ? await writeUnit(targetActor, { 'flags.mech-foundry.externalHeat': { key, value: after } }) : true;
+    hitResult = { special: 'heat', heat, baFire: pd, hasTarget: true, targetName, applied, groups: [],
+      note: key ? `+${heat} heat to ${targetName} in its heat phase (${after} external heat this turn${after < before + heat ? ', capped at 15' : ''}).` : `+${heat} heat to ${targetName} — no combat running: add it to its heat by hand.` };
+  } else if (hit && actor.type === 'infantry' && !weapon.fieldGun) {
     // A platoon: Cluster Hits Table by troopers → Generic Conventional Infantry Damage Table.
     const pd = await platoonAttackDamage(actor, rolls, clusterHits);
     let frag;
     if (platoonTarget) {
       let dmg = pd.total;
       const extra = [];
-      if (actor.system?.weaponType === 'mg') {
+      const own = platoonProfile(actor.system);
+      if (own ? own.burst : actor.system?.weaponType === 'mg') {
         const r = await new Roll("1d6").evaluate();
         rolls.push(r);
         dmg += r.total;
-        extra.push(`Machine gun platoon against infantry: +1D6 = ${r.total}`);
+        extra.push(`${own ? 'Heavy burst weapons' : 'Machine gun platoon'} against infantry: +1D6 = ${r.total}`);
       }
       frag = await resolvePlatoonHit(targetActor, { infantryDamage: dmg, clear }, rolls);
       frag.lines = [...extra, ...frag.lines];
     } else {
-      frag = pd.groups.length
+      const stopped = !!platoonProfile(actor.system)?.nonPen;
+      if (stopped) notes.push(`${actor.name}'s weapons can't penetrate armor: no damage.`);
+      frag = pd.groups.length && !stopped
         ? await resolveDamageAgainst(targetActor, result.direction, pd.groups, rolls, targetName, { partialCover: !!result.terrain?.partialCover && targetActor?.type === 'mech' })
         : { groups: [], applied: true, hasTarget: !!targetActor, targetName };
     }
@@ -2543,6 +2573,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
+      hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : null
     });
     if (munition === 'semiguided' && !taggedThisTurn(targetActor, currentTurnKey())) notes.push('Semi-guided missiles without a TAG designation fire as standard LRMs.');
@@ -2563,6 +2594,12 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
       dmg = clusterHits(clusterSize, cr.total) * each;
     }
     if (shieldMiss(targetActor, dmg)) notes.push(`Missed: the building takes ${dmg}.`);
+  }
+
+  // … and one at a unit standing in woods or fields can set them alight.
+  if (!hit && rb.inRange && !jammed && !weapon.streak && mode === 'ground' && targetActor) {
+    const line = await strayFire(target, weapon, munition, rolls);
+    if (line) notes.push(line);
   }
 
   return {
@@ -2611,7 +2648,7 @@ async function plasmaHeat(targetActor, result, plasma, rolls, notes) {
 async function infernoHit(actor, weapon, target, result, rolls, notes) {
   const targetActor = unitNow(target?.actor) || null;
   const targetName = target?.name || '';
-  const troopers = isBattleArmor(actor) ? liveTroopers(actor) : 1;
+  const troopers = isBattleArmor(actor) ? firingTroopers(actor, weapon) : 1;
   const size = (num(weapon.clusterSize) || 1) * troopers;
   if (troopers > 1) notes.push(`${troopers} troopers × ${num(weapon.clusterSize) || 1} = ${size} missiles.`);
   const cMods = [];
@@ -2725,6 +2762,22 @@ async function spendAMS(targetActor, ams, notes) {
   notes.push(`${targetActor.name}'s ${ams.name} engages: −4 on the cluster roll${upd['system.weapons'] ? ', 1 shot spent' : ''}${num(ams.heat) && tracksHeat(targetActor) ? `, +${num(ams.heat)} heat` : ''}.`);
 }
 
+/** A battle armor pop-up mine launcher. */
+const isMineLauncher = (w) => /pop-?\s?up mine|mine launcher/i.test(w?.name || '');
+/** Each pop-up mine that strikes: 4 damage to a 'Mech's center torso, a vehicle's front or a grounded fighter's nose, and a critical roll (TW p. 229). */
+async function mineHit(actor, weapon, target, targetName, rolls, notes) {
+  if (!['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft'].includes(target.type) || (isAero(target) && num(target.system.flight?.altitude) > 0)) {
+    notes.push("Pop-up mines only work against 'Mechs, vehicles and grounded aerospace units.");
+    return { total: 0, groups: [], applied: true, hasTarget: true, targetName };
+  }
+  const ba = await baAttackHits(actor, { ...weapon, clusterSize: 0, damage: 4 }, rolls, clusterHits);
+  notes.push(`${ba.hits} mine${ba.hits === 1 ? '' : 's'} strike${ba.hits === 1 ? 's' : ''}: 4 damage and a critical roll each.`);
+  const at = async () => { const roll = await new Roll("1d6").evaluate(); return { roll, total: roll.total, dice: [], loc: 'ct', label: MECH_LOC_LABEL.ct, crit: false, rear: false }; };
+  const frag = await resolveDamageAgainst(target, 'front', ba.groups, rolls, targetName, target.type === 'mech'
+    ? { locationRoller: at, specialCrit: { mod: 0, always: true, label: 'Pop-up mine' } } : { fixed: 'front', specialCrit: { mod: 0, always: true, label: 'Pop-up mine' } });
+  return { baFire: ba, total: ba.total, ...frag };
+}
+
 /**
  * A 'Mech, vehicle, aerospace or battle armor weapon hitting a conventional
  * platoon: burst-fire weapons roll their dice; others eliminate troopers by
@@ -2740,7 +2793,7 @@ async function platoonHitFrom(actor, weapon, target, clear, rolls) {
   if (isBattleArmor(actor)) {
     const kind = baWeaponKind(weapon);
     if (kind === 'missile') {
-      const dv = liveTroopers(actor) * num(weapon.clusterSize) * num(weapon.damage);
+      const dv = firingTroopers(actor, weapon) * num(weapon.clusterSize) * num(weapon.damage);
       const frag = await resolvePlatoonHit(target, { dv, cls: cls === 'burst' ? 'clusterMissile' : cls, clear }, rolls);
       return { total: dv, ...frag };
     }

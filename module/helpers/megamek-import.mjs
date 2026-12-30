@@ -14,7 +14,7 @@
 import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
-import { CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
+import { armorKit, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
@@ -669,7 +669,7 @@ function parseBattleArmor(b, warnings) {
     }
     if (/magnetic\s*clamp/i.test(name)) { equipment.magneticClamps = true; continue; }
     if (/camo/i.test(name)) { equipment.camo = true; continue; }
-    if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|jump\s*jet|mechanical jump|partial wing|vtol|umu/i.test(name)) continue;
+    if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|Detachable\s*Weapon\s*Pack|BA Advanced|jump\s*jet|mechanical jump|partial wing|vtol|umu/i.test(name)) continue;
     if (/ammo/i.test(name)) { bins.push({ raw, name }); continue; }
     // Anti-personnel weapons ride an AP mount ("…:APM:LA"): one AP attack per turn.
     if (tags.some(x => /^APM$/i.test(x)) || /^Infantry/i.test(name)) {
@@ -679,10 +679,11 @@ function parseBattleArmor(b, warnings) {
     }
     const w = findWeapon(name, { clan, ba: true });
     if (!w) { other.push(name); continue; }
-    const entry = weaponEntry(w, loc === 'LA' || loc === 'RA' ? 'arm' : loc === 'TU' ? 'turret' : 'body');
+    const has = (t) => tags.some(x => x.toUpperCase() === t);
+    const entry = weaponEntry(w, loc === 'LA' || loc === 'RA' ? 'arm' : loc === 'TU' ? 'turret' : 'body', { ...(has('SSWM') ? { support: true } : {}), ...(has('DWP') ? { dwp: true } : {}) });
     weapons.push(entry);
     catalogOf.set(entry.id, w);
-    if (w.cluster && loc === 'BODY' && !clan) equipment.bodyMissiles = true;
+    if (w.cluster && loc === 'BODY' && !clan && !has('DWP')) equipment.bodyMissiles = true;
   }
   // "BA-SRM2 Ammo:Body:Shots2#": a bin feeds a launcher of its size, the one with
   // the fewest shots so far (several bins can feed one launcher).
@@ -772,12 +773,26 @@ function parseInfantry(b, warnings) {
   const g = genericPlatoon(sys);
   // Support weapons slow a platoon when a squad has more than one (Total Warfare's generic platoons do).
   const mp = num(first(b, 'secondn')) === 1 ? genericPlatoon({ ...sys, weaponType: 'rifleBallistic' }) : g;
-  warnings.push(`Platoon imported with the generic ${CI_WEAPONS[weaponType]} damage and range tables (from ${secondary ? `secondary "${secondary}"` : `primary "${first(b, 'Primary')}"`}); MP from the Generic Conventional Infantry Units Table.`);
-  if (b['Field Guns Equipment']?.length) warnings.push('Field guns aren\'t modelled.');
+  // Its own weapons and armor when the catalog has them (TechManual); else the generic tables.
+  const main = infantryWeapon(first(b, 'Primary')), second = secondary ? infantryWeapon(secondary) : null;
+  const arms = { primary: main?.name ?? '', secondary: second?.name ?? '', perSquad: second ? num(first(b, 'secondn')) : 0, squadSize: num(first(b, 'squad_size')) || 7, damage: 0, range: 0 };
+  if (!main || (secondary && !second)) {
+    arms.primary = '';
+    warnings.push(`Unknown infantry weapon "${main ? secondary : first(b, 'Primary')}": the platoon uses the generic ${CI_WEAPONS[weaponType]} damage and range tables.`);
+  }
+  const suit = armorKit((b['Troopers Equipment'] || []).find(l => armorKit(l)));
+  const divisor = num(first(b, 'armordivisor')) || suit?.divisor || 1;
+  const kit = { name: suit?.name ?? (divisor !== 1 ? 'Custom armor' : ''), divisor, encumbering: suit?.encumbering || /true/i.test(first(b, 'encumberingarmor')) };
+  // Field guns with their ammunition; each needs a crew of its tonnage, at least 2.
+  const weapons = [], catalogOf = new Map(), bins = [], other = [];
+  loadEquipment(b['Field Guns Equipment'], 'Field gun', { clan }, weapons, catalogOf, bins, other);
+  assignAmmo(weapons, bins, catalogOf, warnings);
+  for (const w of weapons) w.crew = Math.max(2, Math.ceil(num(catalogOf.get(w.id)?.tons)));
+  if (other.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(other)].join(', ')}.`);
   return {
     type: 'infantry', name: blkName(b), warnings,
     system: {
-      ...sys, troopers: { value: troopers, max: troopers, wound: 0 },
+      ...sys, arms, kit, weapons, troopers: { value: troopers, max: troopers, wound: 0 },
       movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };

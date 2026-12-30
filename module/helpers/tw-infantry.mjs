@@ -19,6 +19,7 @@
 import { armorTracker, fireResistant, stealthActive } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { cleanEquipmentName, findWeapon } from "./megamek-import.mjs";
+import { ARMOR_KIT_ROWS, INFANTRY_WEAPON_ROWS } from "../data/infantry-weapons.mjs";
 import { shieldPlatoon, unitNow, writeUnit } from "./tw-shield.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -219,6 +220,8 @@ const CI_DAMAGE_ROWS = [
 
 /** Damage for a number of conventional troopers (or battle armor AP hits) striking. */
 export function ciDamage(weaponType, troopersHit) {
+  // A platoon with its own weapons: damage per trooper, rounded over all that hit.
+  if (weaponType?.per !== undefined) return Math.round(num(weaponType.per) * Math.max(0, num(troopersHit)));
   const col = CI_COLUMNS.indexOf(weaponType);
   const n = Math.max(0, Math.min(30, Math.floor(num(troopersHit))));
   if (col < 0 || n <= 0) return 0;
@@ -237,11 +240,100 @@ const CI_RANGE_ROWS = {
 
 /** Range bracket for a conventional-infantry-style attack: { bracket, mod, inRange }. */
 export function ciRangeBracket(weaponType, distance) {
-  const row = CI_RANGE_ROWS[weaponType] || CI_RANGE_ROWS.rifleBallistic;
+  const row = weaponType?.rows ?? CI_RANGE_ROWS[weaponType] ?? CI_RANGE_ROWS.rifleBallistic;
   if (distance == null) return { bracket: '—', mod: 0, inRange: true, unknown: true };
   const d = Math.max(0, Math.floor(num(distance)));
   if (d >= row.length) return { bracket: 'Out of range', mod: 0, inRange: false };
   return { bracket: `${d} hex${d === 1 ? '' : 'es'}`, mod: row[d], inRange: true };
+}
+
+/* ---- Platoons with their own weapons (TechManual) ---- */
+
+/** To-hit modifier at each distance by a weapon's base range 0–7 (TechManual; MegaMek getInfantryRangeMods). */
+const BASE_RANGE_ROWS = [
+  [0],
+  [-2, 0, 2, 4],
+  [-2, 0, 0, 2, 2, 4, 4],
+  [-2, 0, 0, 0, 2, 2, 2, 4, 4, 4],
+  [-2, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4],
+  [-1, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4],
+  [-1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 4, 4, 4, 5, 5, 5],
+  [-1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6]
+];
+/** A primary weapon does no more than this per trooper; a stronger one gets the heavy burst feature instead (TM p. 152). */
+const PRIMARY_CAP = 0.6;
+
+let ARMS = null;
+const key = (s) => String(s ?? '').toLowerCase().replace(/^infantry(?=\S)/, '').replace(/[^a-z0-9]+/g, '');
+function arsenal() {
+  if (ARMS) return ARMS;
+  ARMS = { weapons: new Map(), kits: new Map() };
+  const add = (map, names, row) => { for (const n of names) if (key(n) && !map.has(key(n))) map.set(key(n), row); };
+  for (const [name, more, damage, range, flags] of INFANTRY_WEAPON_ROWS) add(ARMS.weapons, [name], { name, more, damage, range, flags });
+  for (const w of [...ARMS.weapons.values()]) add(ARMS.weapons, w.more.split('|'), w);
+  for (const [name, more, divisor, encumbering] of ARMOR_KIT_ROWS) add(ARMS.kits, [name, ...more.split('|')], { name, divisor, encumbering: !!encumbering });
+  return ARMS;
+}
+/** An infantry weapon by any name MegaMek knows: { name, damage, range, flags }, or null. */
+export const infantryWeapon = (name) => arsenal().weapons.get(key(name)) ?? null;
+/** An infantry armor kit: { name, divisor, encumbering }, or null. */
+export const armorKit = (name) => arsenal().kits.get(key(name)) ?? null;
+export const infantryWeaponNames = () => INFANTRY_WEAPON_ROWS.map(r => r[0]);
+export const armorKitNames = () => ARMOR_KIT_ROWS.map(r => r[0]);
+
+/**
+ * A platoon's attack from its own weapons (TechManual), or null for one that
+ * uses the generic tables: { name, per (damage per trooper), rows (to-hit by
+ * range), burst (+1D6 against platoons), nonPen (nothing against armor), aa, flame }.
+ * Two or more secondary weapons a squad set the range. A weapon that isn't in
+ * the list takes the damage and range entered on the sheet.
+ */
+export function platoonProfile(sys) {
+  const a = sys?.arms ?? {};
+  if (!String(a.primary ?? '').trim()) return null;
+  const known = infantryWeapon(a.primary);
+  const first = known ?? { name: a.primary, damage: num(a.damage), range: num(a.range), flags: '' };
+  const squad = Math.max(1, num(a.squadSize) || 7), n = Math.min(squad, Math.max(0, num(a.perSquad)));
+  const second = n ? infantryWeapon(a.secondary) : null;
+  const lead = second && n > 1 ? second : first; // whose range counts
+  const has = (f) => lead.flags.includes(f), either = (f) => has(f) || !!second?.flags.includes(f);
+  const per = (Math.min(PRIMARY_CAP, first.damage) * (squad - (second ? n : 0)) + (second ? second.damage * n : 0)) / squad;
+  const burst = has('b') || first.damage > PRIMARY_CAP;
+  const rows = [...BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.round(lead.range)))]];
+  rows[0] += (either('p') ? 1 : 0) + (either('e') ? 1 : 0) - (burst ? 1 : 0);
+  return { name: second ? `${first.name} + ${n} × ${second.name} a squad` : first.name, per, rows, burst, nonPen: has('n'), aa: either('a') || first.flags.includes('a'), flame: either('f') || first.flags.includes('f') };
+}
+
+/** Detachable weapon packs a battle armor unit still carries. */
+export const packsOf = (actor) => isBattleArmor(actor) ? (actor.system?.weapons ?? []).filter(w => w.dwp && !w.destroyed) : [];
+/** Body-mounted Inner Sphere launchers it hasn't dropped yet: no jumping, no anti-'Mech attacks. */
+export const burdened = (actor) => !!actor?.system?.equipment?.bodyMissiles && !actor.system.equipment.missilesJettisoned;
+/** Current MP of an infantry unit: { ground, jump, vtol, umu, notes } (packs, launchers, field guns). */
+export function infantryMP(actor) {
+  const mv = actor?.system?.movement ?? {}, out = { ground: num(mv.ground), jump: num(mv.jump), vtol: num(mv.vtol), umu: num(mv.umu), notes: [] };
+  if (packsOf(actor).length) {
+    const less = { medium: 3, heavy: 2, assault: 2 }[actor.system?.weightClass] ?? 0;
+    out.ground = Math.max(Math.min(1, out.ground), out.ground - less);
+    out.jump = 0;
+    out.notes.push(`detachable weapon pack: ${less ? `−${less} Ground MP, ` : ''}no jumping`);
+  }
+  if (burdened(actor)) { out.jump = 0; out.notes.push('body-mounted launchers: no jumping'); }
+  return out;
+}
+
+/** Troopers a field gun needs: its tonnage, at least 2 (TO:AUE p. 123). */
+export const fieldGunCrew = (w) => Math.max(1, Math.ceil(num(w?.crew)) || 2);
+/** The field guns still crewed, in order, by the troopers left: a Set of weapon ids. */
+export function crewedGuns(actor) {
+  const out = new Set();
+  let left = liveTroopers(actor);
+  for (const w of actor?.system?.weapons ?? []) {
+    if (w.destroyed) continue;
+    left -= fieldGunCrew(w);
+    if (left < 0) break;
+    out.add(w.id);
+  }
+  return out;
 }
 
 /** Split damage into 2-point groups (infantry damage); a lone point is its own group. */
@@ -277,6 +369,9 @@ export function missileColumns(total) {
   return Array.from({ length: k }, (_, i) => base + (i < t % k ? 1 : 0));
 }
 
+/** How many troopers fire a weapon: all of them, or trooper 1 alone with a squad support weapon. */
+export const firingTroopers = (actor, weapon) => weapon?.support ? 1 : liveTroopers(actor);
+
 /**
  * Roll a battle armor attack's hits. `clusterHits(size, roll)` is the Cluster
  * Hits Table lookup (passed in to avoid a module cycle).
@@ -284,7 +379,7 @@ export function missileColumns(total) {
  */
 export async function baAttackHits(actor, weapon, rolls, clusterHits) {
   const kind = baWeaponKind(weapon);
-  const troopers = liveTroopers(actor);
+  const troopers = firingTroopers(actor, weapon);
   const perHit = num(weapon.damage);
   const columns = [];
   const rollColumn = async (size) => {
@@ -459,6 +554,7 @@ export async function knockOff(units, { dice = null, damage = 0, perTrooper = 0,
   const lines = [];
   for (const u of units) {
     await detach(u);
+    if (currentTurnKey()) await writeUnit(u, { 'flags.mech-foundry.dismounted': { key: currentTurnKey() } });
     let dmgText = 'no damage';
     let res = null;
     if (dice) {
@@ -597,6 +693,16 @@ export async function carrierDestroyed(carrier, cache, rolls, lines) {
     }
     cache.detach.add(u);
   }
+  // Where they come off may be no place for them (deep water, magma …).
+  const { strandedIn } = await import("./tw-carry.mjs");
+  for (const u of [...cache.riders, ...cache.swarmers]) {
+    const why = strandedIn(carrier, u), entry = why ? cacheEntry(cache, u) : null;
+    if (!why || !liveTroopers(u) || (entry.troopers && !entry.troopers.some(t => t.alive))) continue;
+    if (entry.troopers) entry.troopers.forEach(t => { t.damage = t.capacity; t.alive = false; });
+    else entry.platoonPoints += 1000;
+    entry.dirty = true;
+    lines.push(`${u.name} is lost: ${why}`);
+  }
   const airborne = carrier.type === 'ground_vehicle' && ['vtol', 'wige'].includes(carrier.system?.movementType) ? num(carrier.system?.elevation) : 0;
   for (const u of cache.swarmers) {
     const entry = cacheEntry(cache, u);
@@ -695,8 +801,10 @@ export function genericPlatoon(sys) {
 
 /** The platoon's single attack as a weapon entry, so it goes through the normal fire flow. */
 export function platoonWeapon(actor) {
+  const own = platoonProfile(actor.system);
+  if (own) return { id: 'platoon', name: `Platoon: ${own.name}`, ciType: own, flame: own.flame, damage: 0, location: '' };
   const type = actor.system?.weaponType || 'rifleBallistic';
-  return { id: 'platoon', name: `${CI_WEAPONS[type] || 'Rifle'} platoon`, ciType: type, damage: 0, location: '' };
+  return { id: 'platoon', flame: type === 'flamer', name: `${CI_WEAPONS[type] || 'Rifle'} platoon`, ciType: type, damage: 0, location: '' };
 }
 
 /**
@@ -706,7 +814,7 @@ export function platoonWeapon(actor) {
  */
 export async function platoonAttackDamage(actor, rolls, clusterHits) {
   const troopers = liveTroopers(actor);
-  const type = actor.system?.weaponType || 'rifleBallistic';
+  const type = platoonProfile(actor.system) ?? (actor.system?.weaponType || 'rifleBallistic');
   let hits = troopers, roll = null, dice = [];
   if (troopers > 1) {
     const r = await new Roll("2d6").evaluate();
@@ -823,6 +931,15 @@ async function killPlatoonTroopers(actor, n) {
   return { killed, before, remaining: after, destroyed: after <= 0, applied };
 }
 
+/** Damage past the platoon's armor kit: divided by its damage divisor, rounded up. */
+function pastKit(target, points, lines) {
+  const d = num(target.system?.kit?.divisor) || 1;
+  if (d === 1 || points <= 0) return points;
+  const left = Math.ceil(points / d);
+  lines.push(`${target.system.kit.name || 'Armor'}: ÷${d} (${points} → ${left})`);
+  return left;
+}
+
 /**
  * Resolve one successful attack against a conventional infantry platoon.
  * @param {object} hit
@@ -853,6 +970,7 @@ export async function resolvePlatoonHit(target, { infantryDamage = null, burst =
       }
     }
     if (clear) { lines.push(`Clear terrain: ×2 (${points} → ${points * 2})`); points *= 2; }
+    points = pastKit(target, points, lines);
     // Inside a building: it takes its share first (tw-buildings.mjs).
     const sh = shieldPlatoon(target, points, burst ? Math.max(1, hits) : 1);
     if (sh.line) { lines.push(sh.line); points = sh.points; }
@@ -865,6 +983,7 @@ export async function resolvePlatoonHit(target, { infantryDamage = null, burst =
     lines.push(`${INFANTRY_DAMAGE_CLASSES[cls] || 'Direct fire'} ${num(dv)}${cls === 'ae' ? ' / 0.5' : cls === 'clusterMissile' ? ' / 5' : ' / 10'}${cls === 'clusterBallistic' ? ' + 1' : cls === 'pulse' ? ' + 2' : ''} = ${per}${hits > 1 ? ` × ${hits} hits` : ''}`);
     if (mech) { n *= 2; lines.push('Mechanized infantry: ×2'); }
     if (clear) { n *= 2; lines.push('Clear terrain: ×2'); }
+    n = pastKit(target, n, lines);
     const sh = shieldPlatoon(target, n, cls === 'ae' ? 1 : Math.max(1, hits));
     if (sh.line) { lines.push(sh.line); n = sh.points; }
     res = await killPlatoonTroopers(target, n);

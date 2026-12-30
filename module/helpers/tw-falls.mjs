@@ -15,6 +15,7 @@ import { knockOff, ridersOf, swarmersOf } from "./tw-infantry.mjs";
 import { rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { pilotingMods, skillSource } from "./tw-skills.mjs";
 import { facingRotation, tokenFacing } from "./tw-facing.mjs";
+import { groundMods } from "./tw-terrain.mjs";
 import { unitNow, writeUnit } from "./tw-shield.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -81,7 +82,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   }
 
   // Warrior damage roll (a destroyed gyro counts +6 here instead of forcing the fall).
-  const mods = [...pilotingMods(actor), ...psrDamageMods(actor.system)];
+  const mods = [...pilotingMods(actor), ...psrDamageMods(actor.system), ...groundMods(actor)];
   if (levels > 1) mods.push({ label: `Fell ${levels} levels`, value: levels - 1 });
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   const tn = sum(mods);
@@ -120,7 +121,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
 export function pendingRolls(actor) {
   const p = pendingPSR(actor);
   if (!p) return [];
-  const base = [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed)];
+  const base = [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed), ...groundMods(actor)];
   const unconscious = pilotUnconscious(actor), { shutdown, prone } = actor.system.conditions ?? {};
   return p.reasons.map(r => {
     if (prone) return { label: r.label, auto: 'already prone — no roll needed', success: true };
@@ -172,7 +173,7 @@ export async function standUp(actor) {
   const key = currentTurnKey();
   const update = key ? { 'flags.mech-foundry.stands': { key, count: standsThisTurn(actor) + 1 } } : {};
   const plus20 = phaseDamageSoFar(actor) >= 20;
-  const mods = [...pilotingMods(actor), ...psrDamageMods(sys).filter(m => !m.gyroDestroyed)];
+  const mods = [...pilotingMods(actor), ...psrDamageMods(sys).filter(m => !m.gyroDestroyed), ...groundMods(actor)];
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   const res = { label: 'Attempt to stand', mods, tn: sum(mods) };
   const roll = await new Roll("2d6").evaluate();

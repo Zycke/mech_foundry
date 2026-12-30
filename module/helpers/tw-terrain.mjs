@@ -15,8 +15,11 @@
  * - A 'Mech standing in depth 1 water has partial cover and can't fire its leg
  *   weapons; in depth 2+ it is submerged and can't fire at, or be fired at by,
  *   units above the surface.
- * - Conventional infantry are in the open unless they stand in woods, rough,
- *   rubble, swamp or a building (MegaMek infantryInOpen).
+ * - Conventional infantry are in the open unless they stand in woods, jungle,
+ *   rough, rubble, swamp, a building or a fortified position (MegaMek infantryInOpen).
+ * - Tactical Operations terrain (jungle, mud, sand, snow, magma, fire, bridges …)
+ *   follows MegaMek's Terrain and LosEffects; what the ground does to a unit that
+ *   enters or stands in it is in tw-ground.mjs.
  */
 
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
@@ -30,17 +33,43 @@ export const LEVEL_M = 6;
 export const TERRAIN_TYPES = {
   clear: { label: "Clear", color: "#9cc47a" },
   paved: { label: "Paved / road", color: "#9a9a9a" },
+  bridge: { label: "Bridge", color: "#b9a88a" },
   rough: { label: "Rough", color: "#b08457" },
+  ultraRough: { label: "Ultra-rough", color: "#8c6238" },
   rubble: { label: "Rubble", color: "#7d6b5d" },
+  ultraRubble: { label: "Ultra-rubble", color: "#5b4c42" },
   lightWoods: { label: "Light woods", color: "#5a9a42" },
   heavyWoods: { label: "Heavy woods", color: "#2e5e26" },
+  ultraWoods: { label: "Ultra-heavy woods", color: "#183d14" },
+  lightJungle: { label: "Light jungle", color: "#3fa36a" },
+  heavyJungle: { label: "Heavy jungle", color: "#1f6b43" },
+  ultraJungle: { label: "Ultra-heavy jungle", color: "#0f4429" },
+  fields: { label: "Planted fields", color: "#d9c55a" },
   water: { label: "Water", color: "#3d7fc4" },
+  rapids: { label: "Rapids", color: "#7fb4e0" },
+  torrent: { label: "Torrent", color: "#a9d0f0" },
   swamp: { label: "Swamp", color: "#5f7550" },
+  quicksand: { label: "Quicksand", color: "#a08d55" },
+  mud: { label: "Mud", color: "#6b4a2f" },
+  sand: { label: "Sand", color: "#e0c88a" },
+  tundra: { label: "Tundra", color: "#a7b59a" },
+  thinSnow: { label: "Thin snow", color: "#f0f4f7" },
+  deepSnow: { label: "Deep snow", color: "#ffffff" },
   ice: { label: "Ice", color: "#cfe8f5" },
+  brokenIce: { label: "Broken ice", color: "#5f9ec9" },
+  magmaCrust: { label: "Magma crust", color: "#7a3b2a" },
+  magma: { label: "Liquid magma", color: "#ff5a1f" },
+  hazardousLiquid: { label: "Hazardous liquid", color: "#9bd12e" },
   building: { label: "Building", color: "#8a5a44" },
+  industrial: { label: "Heavy industrial zone", color: "#777f8c" },
+  fortified: { label: "Fortified position", color: "#8f8a5a" },
+  fire: { label: "Fire", color: "#ff8c1a" },
   lightSmoke: { label: "Light smoke", color: "#bdbdbd" },
   heavySmoke: { label: "Heavy smoke", color: "#6e6e6e" }
 };
+/** Woods and jungle by thickness: what they add to the to-hit number a hex; ultra-heavy ones block line of sight. */
+const WOODS = { lightWoods: "light", heavyWoods: "heavy", ultraWoods: "ultra", lightJungle: "light", heavyJungle: "heavy", ultraJungle: "ultra" };
+const WOODS_POINTS = { light: 1, heavy: 2, ultra: 3 };
 
 /** The region behaviour's data model (null outside Foundry). */
 export function defineTerrainBehavior() {
@@ -109,33 +138,52 @@ export function regionHas(region, p) {
 
 /**
  * What stands at a point: { terrains: string[], woods, smoke ('light'|'heavy'|null),
- * depth (water), level (ground), building, rough, rubble, swamp, paved, ice }.
+ * depth (water), level (ground), building, rough, rubble, swamp, paved, ice … }.
  */
 export function hexAt(p, regions = terrainRegions()) {
-  const hex = { terrains: [], woods: null, smoke: null, depth: 0, level: 0, water: false, buildingHeight: 0, buildingRec: null };
-  const levels = [];
-  for (const r of regions) {
-    if (!regionHas(r.region, p)) continue;
-    if (!hex.terrains.includes(r.terrain)) hex.terrains.push(r.terrain);
-    if (r.terrain === "heavyWoods") hex.woods = "heavy";
-    else if (r.terrain === "lightWoods" && hex.woods !== "heavy") hex.woods = "light";
-    if (r.terrain === "heavySmoke") hex.smoke = "heavy";
-    else if (r.terrain === "lightSmoke" && hex.smoke !== "heavy") hex.smoke = "light";
-    if (r.terrain === "water") { hex.water = true; hex.depth = Math.max(hex.depth, r.depth); }
-    if (r.terrain === "building" && r.height >= hex.buildingHeight) { hex.buildingHeight = r.height; hex.buildingRec = r; }
+  const hex = { terrains: [], woods: null, jungle: false, smoke: null, depth: 0, level: 0, water: false, rapids: 0, snow: null, magma: null, industrial: 0,
+    buildingHeight: 0, buildingRec: null, bridge: null };
+  const here = regions.filter(r => regionHas(r.region, p)), levels = [];
+  // On a bridge nothing below it matters.
+  const deck = here.find(r => r.terrain === "bridge");
+  for (const r of deck ? here.filter(x => ["bridge", "lightSmoke", "heavySmoke"].includes(x.terrain)) : here) {
+    const t = r.terrain;
+    if (!hex.terrains.includes(t)) hex.terrains.push(t);
+    const w = WOODS[t];
+    if (w && WOODS_POINTS[w] > (WOODS_POINTS[hex.woods] ?? 0)) { hex.woods = w; hex.jungle = /Jungle/.test(t); }
+    if (t === "heavySmoke") hex.smoke = "heavy";
+    else if (t === "lightSmoke" && hex.smoke !== "heavy") hex.smoke = "light";
+    if (t === "water") { hex.water = true; hex.depth = Math.max(hex.depth, r.depth); }
+    if (t === "rapids" || t === "torrent") hex.rapids = Math.max(hex.rapids, t === "torrent" ? 2 : 1);
+    if (t === "thinSnow" || t === "deepSnow") hex.snow = t === "deepSnow" || hex.snow === "deep" ? "deep" : "thin";
+    if (t === "magma" || t === "magmaCrust") hex.magma = t === "magma" || hex.magma === "liquid" ? "liquid" : "crust";
+    if (t === "industrial") hex.industrial = Math.max(hex.industrial, r.height);
+    if (t === "building" && r.height >= hex.buildingHeight) { hex.buildingHeight = r.height; hex.buildingRec = r; }
     if (r.level) levels.push(r.level);
   }
   // Ground level: the highest hill level here, else the deepest hollow (0 when none is set).
   if (levels.length) hex.level = levels.some(l => l > 0) ? Math.max(...levels) : Math.min(...levels);
-  for (const k of ["building", "rough", "rubble", "swamp", "paved", "ice"]) hex[k] = hex.terrains.includes(k);
+  const has = (t) => hex.terrains.includes(t);
+  for (const k of ["building", "mud", "sand", "tundra", "fields", "fortified", "fire", "quicksand", "ultraRough", "ultraRubble"]) hex[k] = has(k);
+  hex.rough = has("rough") || hex.ultraRough;
+  hex.rubble = has("rubble") || hex.ultraRubble;
+  hex.swamp = has("swamp") || hex.quicksand;
+  hex.hazard = has("hazardousLiquid");
+  hex.bridge = deck ?? null;
+  hex.paved = has("paved") || !!deck;
+  hex.ice = has("ice") && !has("brokenIce");
   return hex;
 }
+
+/** How many levels woods, jungle and smoke rise above their ground. */
+export const foliageHeight = (hex) => hex?.woods === "ultra" ? 3 : hex?.woods || hex?.smoke ? 2 : 0;
 
 /** "Heavy woods · Level 1", "Water (depth 1)", "Clear". */
 export function describeHex(hex) {
   const b = hex.buildingRec;
   const parts = hex.terrains.filter(t => t !== "clear").map(t => t === "water" ? `Water (depth ${hex.depth})`
     : t === "building" && b ? `${b.buildingClass[0].toUpperCase()}${b.buildingClass.slice(1)} building (CF ${Math.max(0, b.cf - b.damage)}, ${b.height} level${b.height === 1 ? "" : "s"})`
+    : t === "bridge" && hex.bridge ? `Bridge (CF ${Math.max(0, hex.bridge.cf - hex.bridge.damage)})`
     : TERRAIN_TYPES[t].label);
   if (!parts.length) parts.push("Clear");
   if (hex.level) parts.push(`Level ${hex.level}`);
@@ -155,7 +203,10 @@ export function stretchHexes(px, pxPerHex) {
  *   units, or higher than the unit it stands next to.
  * - Woods and smoke rise 2 levels above their ground: they only count (and
  *   only add to the to-hit number) where that top would block by the same test.
- *   3+ points of woods / smoke (light 1, heavy 2) block line of sight.
+ *   3+ points of woods / smoke (light 1, heavy 2) block line of sight. Ultra-heavy
+ *   woods and jungle rise 3 levels and block it by themselves; planted fields rise 1
+ *   and count +1 per 2 hexes (6 block); heavy industrial zones are as tall as they
+ *   are set and count +1 each (3 block).
  * - Partial cover: terrain in the hex next to a 'Mech exactly as high as the
  *   'Mech's hip line (its ground + 1) when the other unit is no higher. For the
  *   target that is +1 to-hit (leg hits strike the cover); an attacker with it
@@ -168,7 +219,7 @@ export function stretchHexes(px, pxPerHex) {
  */
 export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M,
   attackerAbs = 1, targetAbs = 1, attackerMech = false, targetMech = false, sameBuilding = null } = {}) {
-  const out = { lightWoods: 0, heavyWoods: 0, lightSmoke: 0, heavySmoke: 0, points: 0, woodsBlocked: false,
+  const out = { lightWoods: 0, heavyWoods: 0, ultraWoods: 0, lightSmoke: 0, heavySmoke: 0, fields: 0, industrial: 0, points: 0, thickWhy: "", woodsBlocked: false,
     heightBlocked: false, blockedBy: "", blocked: false, targetCover: false, attackerCover: false };
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   const start = pxPerHex / 2, end = d - pxPerHex / 2;
@@ -176,12 +227,13 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
   const step = Math.max(pxPerHex / GROUND_HEX_M, (end - start) / 4000); // ~1 m
   const maxAbs = Math.max(attackerAbs, targetAbs);
   // Stretches: [class, length] per feature.
-  const runs = { woods: [null, 0], smoke: [null, 0], wall: [null, 0], tcover: [null, 0], acover: [null, 0] };
+  const runs = { woods: [null, 0], smoke: [null, 0], wall: [null, 0], fields: [null, 0], industrial: [null, 0], tcover: [null, 0], acover: [null, 0] };
   const close = (k) => {
     const [cls, len] = runs[k];
     const n = cls ? stretchHexes(len, pxPerHex) : 0;
     if (n) {
       if (k === "woods" || k === "smoke") out[`${cls}${k === "woods" ? "Woods" : "Smoke"}`] += n;
+      else if (k === "fields" || k === "industrial") out[k] += n;
       else if (k === "wall") { out.heightBlocked = true; out.blockedBy ||= cls; }
       else if (k === "tcover") out.targetCover = true;
       else out.attackerCover = true;
@@ -202,15 +254,18 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
     const walls = hex.building && !(sameBuilding && hex.buildingRec?.behavior === sameBuilding);
     const top = hex.level + (walls ? hex.buildingHeight : 0);
     track("wall", affects(top) ? (walls ? "building" : "hill") : null, seg);
-    const foliage = affects(hex.level + 2);
-    track("woods", foliage ? hex.woods : null, seg);
-    track("smoke", foliage ? hex.smoke : null, seg);
+    track("woods", affects(hex.level + (hex.woods === "ultra" ? 3 : 2)) ? hex.woods : null, seg);
+    track("smoke", affects(hex.level + 2) ? hex.smoke : null, seg);
+    track("fields", hex.fields && affects(hex.level + 1) ? "fields" : null, seg);
+    track("industrial", hex.industrial && affects(hex.level + hex.industrial) ? "industrial" : null, seg);
     track("tcover", targetMech && nextToTarget && top === targetAbs && attackerAbs <= targetAbs ? "cover" : null, seg);
     track("acover", attackerMech && nextToAttacker && top === attackerAbs && attackerAbs >= targetAbs ? "cover" : null, seg);
   }
   for (const k of Object.keys(runs)) close(k);
   out.points = out.lightWoods + out.lightSmoke + 2 * (out.heavyWoods + out.heavySmoke);
-  out.woodsBlocked = out.points >= 3;
+  out.thickWhy = out.ultraWoods ? "ultra-heavy woods or jungle" : out.points >= 3 ? `${out.points} woods / smoke points; 3 block`
+    : out.fields > 5 ? `${out.fields} hexes of planted fields; 6 block` : out.industrial > 2 ? `${out.industrial} hexes of industrial zone; 3 block` : "";
+  out.woodsBlocked = !!out.thickWhy;
   out.blocked = out.woodsBlocked || out.heightBlocked;
   if (out.heightBlocked) out.targetCover = out.attackerCover = false;
   return out;
@@ -245,7 +300,7 @@ export function unitBase(actor, hex, elevation = 0) {
 
 /** Is conventional infantry in this hex in the open (double damage)? */
 export function inTheOpen(hex) {
-  return !hex?.woods && !hex?.rough && !hex?.rubble && !hex?.swamp && !hex?.building;
+  return !hex?.woods && !hex?.rough && !hex?.rubble && !hex?.swamp && !hex?.building && !hex?.fortified;
 }
 
 const LEG_LOC = /^(ll|rl|left leg|right leg)\b/;
@@ -273,7 +328,7 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     attackerAbs: attackerBase + unitHeight(actor), targetAbs: targetBase + unitHeight(targetActor),
     attackerMech: mech(actor) && unitHeight(actor) > 0, targetMech: mech(targetActor) && unitHeight(targetActor) > 0,
     sameBuilding: sameBuilding ? tIn.behavior : null });
-  const cover = (h) => (h.woods === "heavy" || h.smoke === "heavy") ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
+  const cover = (h) => h.woods === "ultra" ? "ultra" : (h.woods === "heavy" || h.smoke === "heavy") ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
   const waterCover = mech(targetActor) && targetHex.water && targetHex.depth === 1 && !targetHex.ice;
   const res = {
     line, attackerHex, targetHex, attackerBase, targetBase, levelDiff: targetBase - attackerBase,
@@ -283,6 +338,13 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     partialCover: waterCover || line.targetCover,
     coverWhy: waterCover ? "depth 1 water" : line.targetCover ? "terrain in front of it" : "",
     attackerCover: line.attackerCover,
+    // Whatever else counts: { label, value }.
+    extras: [
+      line.fields > 1 && { label: `Planted fields between ×${line.fields}`, value: Math.floor(line.fields / 2) },
+      line.industrial && { label: `Industrial zone between ×${line.industrial}`, value: line.industrial },
+      targetHex.fields && ["infantry", "battle_armor"].includes(targetActor?.type) && { label: "Target in planted fields", value: 1 }
+    ].filter(Boolean),
+    targetFortified: targetHex.fortified,
     inOpen: inTheOpen(targetHex),
     targetBuilding: tIn, sameBuilding,
     attackerDepth: mech(actor) && attackerHex.water && !attackerHex.ice ? attackerHex.depth : 0,
@@ -292,7 +354,8 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
   const s = [];
   const between = [
     line.lightWoods && `${line.lightWoods} light woods`, line.heavyWoods && `${line.heavyWoods} heavy woods`,
-    line.lightSmoke && `${line.lightSmoke} light smoke`, line.heavySmoke && `${line.heavySmoke} heavy smoke`
+    line.lightSmoke && `${line.lightSmoke} light smoke`, line.heavySmoke && `${line.heavySmoke} heavy smoke`,
+    line.ultraWoods && `${line.ultraWoods} ultra-heavy woods`, line.fields && `${line.fields} planted fields`, line.industrial && `${line.industrial} industrial zone`
   ].filter(Boolean);
   s.push(between.length ? `${between.join(", ")} between` : "open ground between");
   s.push(`target in ${describeHex(targetHex).toLowerCase()}`);
@@ -309,7 +372,7 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
   }
   if (res.attackerCover) s.push("attacker in partial cover (leg weapons can't fire)");
   if (line.heightBlocked) s.push(`line of sight blocked by a ${line.blockedBy}`);
-  else if (line.woodsBlocked) s.push(`line of sight blocked (${line.points} woods / smoke points; 3 block)`);
+  else if (line.woodsBlocked) s.push(`line of sight blocked (${line.thickWhy})`);
   res.summary = s;
   return res;
 }
@@ -321,9 +384,11 @@ export function terrainRowBlock(map, actor, weapon) {
   if (map.targetSubmerged && !map.attackerSubmerged) return `the target is submerged (depth ${map.targetHex.depth} water)`;
   const underwater = map.attackerSubmerged && map.targetSubmerged;
   if (map.line.heightBlocked && !underwater) return `no line of sight (a ${map.line.blockedBy} between is too high)`;
-  if (map.line.woodsBlocked && !underwater) return `no line of sight (${map.line.points} woods / smoke points between; 3 block)`;
+  if (map.line.woodsBlocked && !underwater) return `no line of sight (between: ${map.line.thickWhy})`;
   const leg = LEG_LOC.test(String(weapon?.location ?? "").trim().toLowerCase());
   if (leg && map.attackerDepth === 1) return "leg weapons can't fire from depth 1 water";
+  if (leg && actor?.type === "mech" && actor.system?.conditions?.hullDown) return "leg weapons can't fire while hull down";
+  if (actor?.type === "ground_vehicle" && actor.system?.conditions?.hullDown && /^(f|front|fr)$/i.test(String(weapon?.location ?? "").trim())) return "a hull-down vehicle's front weapons can't fire";
   if (leg && map.attackerCover) return "leg weapons can't fire from partial cover";
   return "";
 }
@@ -349,45 +414,126 @@ const BUILDING_MP = { light: 1, medium: 2, heavy: 3, hardened: 4 };
 const AIRBORNE = new Set(["vtol", "wige", "aero"]);
 const NAVAL = new Set(["naval", "hydrofoil", "submarine"]);
 
+/** How a unit's infantry ride matters to terrain: { mechanized, foot (walks, rides motorcycles or jumps), suits, ride }. */
+export function infantryRide(actor) {
+  if (actor?.type === "battle_armor") return { mechanized: false, foot: true, suits: true, ride: "" };
+  if (actor?.type !== "infantry") return {};
+  const mechanized = actor.system?.platoonType === "mechanized";
+  return { mechanized, foot: !mechanized, suits: false, ride: mechanized ? actor.system?.mechanizedType || "tracked" : "" };
+}
+
 /**
  * Entering one hex (Total Warfare Movement Costs Table; MegaMek Terrain /
- * MoveStep / Tank.isLocationProhibited): { mp, parts: [[label, mp]], prohibited }.
- * A road (paved) through woods, rough or rubble removes their cost and ban.
+ * MoveStep / isLocationProhibited): { mp, parts: [[label, mp]], prohibited }.
+ * A road (paved) through woods, rough, rubble and the like removes their cost and ban.
+ * @param {object} who  infantryRide() of the unit
  */
-export function hexCost(motive, hex, { mechanized = false } = {}) {
+export function hexCost(motive, hex, { mechanized = false, foot = false, suits = false, ride = "" } = {}) {
   const out = { mp: 0, parts: [], prohibited: "" };
   if (AIRBORNE.has(motive)) return out;
   const add = (label, mp) => { if (mp > 0) { out.mp += mp; out.parts.push([label, mp]); } };
   const ban = (why) => { if (!out.prohibited) out.prohibited = why; };
-  const road = !!hex.paved;
+  const road = !!hex.paved, walker = motive === "mech" || motive === "proto", trooper = motive === "infantry" || motive === "umu";
   const water = hex.water && hex.depth > 0 && !hex.ice;
-  if (NAVAL.has(motive)) { if (!water) ban(`${motive} vessels can't leave the water`); return out; }
-  if (hex.woods && !road) {
-    add(`${hex.woods} woods`, hex.woods === "heavy" ? 2 : 1);
-    if (motive === "wheeled" || motive === "hover") ban(`${motive} vehicles can't enter woods`);
-    if (motive === "tracked" && hex.woods === "heavy") ban("tracked vehicles can't enter heavy woods");
+  if (NAVAL.has(motive)) {
+    if (!water) ban(`${motive} vessels can't leave the water`);
+    else add(hex.rapids === 2 ? "torrent" : "rapids", hex.rapids);
+    return out;
   }
-  if (hex.rough && !road) {
-    add("rough", 1);
-    if (motive === "wheeled") ban("wheeled vehicles can't enter rough");
+  // What rolls: vehicles, and mechanized infantry by what it rides in.
+  const roll = ride || motive, on = ride ? `${ride} infantry` : `${motive} vehicles`;
+  if (!road) {
+    if (hex.woods) {
+      const n = WOODS_POINTS[hex.woods] ?? 1, name = hex.jungle ? "jungle" : "woods", full = `${{ light: "light", heavy: "heavy", ultra: "ultra-heavy" }[hex.woods]} ${name}`;
+      // Troopers on foot slip through woods, not through jungle.
+      add(full, n + (hex.jungle ? 1 : 0) - (foot && !hex.jungle ? 1 : 0));
+      if (roll === "wheeled" || roll === "hover") ban(`${on} can't enter ${name}`);
+      else if (roll === "tracked" && (hex.jungle || n > 1)) ban(`${on} can't enter ${hex.jungle ? name : full}`);
+      else if (walker && n > 2) ban(`${motive === "mech" ? "'Mechs" : "ProtoMechs"} can't enter ${full}`);
+    }
+    for (const [key, ultra] of [["rough", "ultraRough"], ["rubble", "ultraRubble"]]) {
+      if (!hex[key]) continue;
+      const name = hex[ultra] ? `ultra-${key}` : key;
+      add(name, hex[ultra] ? 2 : 1);
+      if (roll === "wheeled" || (hex[ultra] && ["tracked", "hover"].includes(roll))) ban(`${on} can't enter ${name}`);
+    }
+    if (hex.swamp && roll !== "hover") add(hex.quicksand ? "quicksand" : "swamp", walker ? 1 : 2);
+    if (hex.mud && roll !== "hover") add("mud", 1);
+    if (hex.sand && (roll === "wheeled" || foot)) add("sand", 1);
+    if (hex.snow === "deep" && roll !== "hover") { add("deep snow", 1); if (roll === "wheeled") ban(`${on} can't enter deep snow`); }
+    else if (hex.snow === "thin" && (roll === "wheeled" || (foot && !suits))) add("thin snow", 1);
+    if (hex.industrial && walker) add("industrial zone", 1);
+    if (hex.magma) {
+      add("liquid magma", hex.magma === "liquid" ? 1 : 0);
+      if (trooper || roll === "wheeled" || (hex.magma === "liquid" && ["tracked", "hover"].includes(roll))) ban(`${trooper ? "infantry" : on} can't enter ${hex.magma === "liquid" ? "liquid magma" : "magma crust"}`);
+    }
   }
-  if (hex.rubble && !road) {
-    add("rubble", 1);
-    if (motive === "wheeled") ban("wheeled vehicles can't enter rubble");
-  }
-  if (hex.swamp && motive !== "hover") add("swamp", ["mech", "proto"].includes(motive) ? 1 : 2);
   // Entering a building: 'Mechs and vehicles pay by its class (light 1 … hardened 4); ProtoMechs pay 1, infantry nothing (mechanized 1).
   if (hex.building && motive === "proto") add("building", 1);
-  else if (hex.building && !["infantry", "umu"].includes(motive)) add(`${hex.buildingRec?.buildingClass ?? "medium"} building`, BUILDING_MP[hex.buildingRec?.buildingClass] ?? 2);
+  else if (hex.building && !trooper) add(`${hex.buildingRec?.buildingClass ?? "medium"} building`, BUILDING_MP[hex.buildingRec?.buildingClass] ?? 2);
   else if (hex.building && mechanized) add("building (mechanized)", 1);
-  if (hex.ice && motive !== "hover") add("ice", 1);
+  if (hex.ice && roll !== "hover") add("ice", 1);
   if (water) {
-    if (["mech", "proto"].includes(motive)) add(`depth ${hex.depth} water`, hex.depth >= 2 ? 3 : 1);
+    if (walker) add(`depth ${hex.depth} water`, hex.depth >= 2 ? 3 : 1);
     else if (motive === "tracked" || motive === "wheeled") ban(`${motive} vehicles can't enter water`);
     else if (motive === "infantry") ban("infantry can't enter water (without UMU)");
+    if (hex.rapids && motive !== "hover") add(hex.rapids === 2 ? "torrent" : "rapids", hex.rapids);
   }
   return out;
 }
+
+/** What the ground adds to every Piloting / Driving Skill Roll made on it (MegaMek applyPilotingModifier): [{ label, value }]. */
+export function groundRollMods(motive, hex) {
+  const out = [], add = (label, value) => out.push({ label, value }), floats = motive === "hover" || AIRBORNE.has(motive);
+  if (!hex || motive === "aero") return out;
+  if (!hex.paved) {
+    if (hex.jungle) add("Jungle", WOODS_POINTS[hex.woods] ?? 1);
+    if (hex.magma) add(hex.magma === "liquid" ? "Liquid magma" : "Magma crust", hex.magma === "liquid" ? 4 : 1);
+    if (hex.tundra) add("Tundra", 1);
+    if (hex.sand) add("Sand", 1);
+    if (hex.snow === "deep") add("Deep snow", 1);
+    if (hex.swamp) add("Swamp", motive === "mech" ? 1 : 2);
+    if (hex.mud && !floats) add("Mud", 1);
+    if (hex.ultraRubble) add("Ultra-rubble", 1);
+    if (hex.industrial) add("Industrial zone", 1);
+  }
+  if (hex.water && hex.depth > 0 && !hex.ice && hex.rapids) add(hex.rapids === 2 ? "Torrent" : "Rapids", hex.rapids + 1);
+  if (hex.ice && !floats) add("Ice", 4);
+  return out;
+}
+/** The same for a unit where its token stands (or stood: `at`). */
+export function groundMods(actor, at = null) {
+  const token = actor?.getActiveTokens?.()[0], doc = token?.document;
+  if (!token?.center) return [];
+  const regions = terrainRegions(doc?.parent ?? globalThis.canvas?.scene);
+  return !regions.length || unitElevation(actor, doc) > 0 ? [] : groundRollMods(motiveOf(actor), hexAt(at ?? token.center, regions));
+}
+
+/** The modifier of the roll to avoid bogging down here, 'auto' (quicksand), or null when the ground holds (MegaMek getBogDownModifier). */
+export function bogMod(motive, hex) {
+  if (!hex || hex.paved || motive === "hover" || AIRBORNE.has(motive) || NAVAL.has(motive)) return null;
+  if (hex.quicksand) return "auto";
+  const mods = [];
+  if (hex.swamp) mods.push(0);
+  if (hex.mud && motive !== "mech" && motive !== "proto") mods.push(motive === "infantry" || motive === "umu" ? 0 : -1);
+  if (hex.tundra || hex.snow === "deep") mods.push(-1);
+  return mods.length ? Math.max(...mods) : null;
+}
+/** What a hex does to a unit coming into it, in order (tw-ground.mjs resolveHazards): [{ type, … }]. `landing`: it comes down there from a jump. */
+export function groundHazards(motive, hex, { landing = false } = {}) {
+  const out = [], trooper = motive === "infantry" || motive === "umu", wet = hex.water && hex.depth > 0;
+  if (AIRBORNE.has(motive)) return out;
+  if (hex.fire && !wet) out.push({ type: "fire" });
+  if (wet && hex.ice && !trooper && motive !== "hover") out.push({ type: "ice", depth: hex.depth });
+  if (hex.magma && !hex.paved && motive !== "hover") out.push({ type: hex.magma === "liquid" ? "magma" : "crust", landing });
+  if (hex.hazard && !hex.paved) out.push({ type: "liquid", depth: hex.depth });
+  const mod = bogMod(motive, hex);
+  if (mod !== null && !(landing && trooper)) out.push({ type: "bog", mod, why: bogName(hex), landing });
+  if (hex.bridge && !trooper) out.push({ type: "bridge", uuid: hex.bridge.behavior?.uuid ?? "" });
+  return out;
+}
+/** The ground a unit bogs down in, in words. */
+export const bogName = (hex) => hex.quicksand ? "quicksand" : hex.swamp ? "swamp" : hex.mud ? "mud" : hex.tundra ? "tundra" : "deep snow";
 
 /** Point `d` pixels along a polyline. */
 function pointAlong(points, d) {
@@ -421,10 +567,13 @@ export function waterPSR(depth, verb = "Entered") {
  * - 'Mech Piloting Skill Rolls for entering rubble (+0) or water (depth 1 −1,
  *   2 +0, 3+ +1), each hex entered; a jump only checks where it lands (rubble:
  *   `landing`, worked out for every move in case it is declared a jump later);
+ * - `hazards`: what the ground does to it, in order and with the Piloting Skill Rolls
+ *   ('psr') in their place, for tw-ground.mjs: { type, p, … };
+ * - `road`: the whole move was on pavement (vehicles gain 1 MP for a turn of that).
  * Jumping and flying units pay no terrain costs.
  */
 export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null } = {}) {
-  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [],
+  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [], hazards: [], road: false,
     open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
   if (!regions.length || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
@@ -438,13 +587,29 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
   const jumped = mode === "jumped";
   const mech = motive === "mech";
   const ban = (why) => { if (why && !out.prohibited.includes(why)) out.prohibited.push(why); };
+  const who = infantryRide(actor);
+  out.road = L > 0;
   if (mech && end.rubble && !end.paved) out.landing.push({ key: "rubble", label: "Landed in rubble", mod: 0 });
   let prev = hexAt(points[0], regions);
   // Still partway through the last hex: look at it again before the new ones.
   const partway = L > 0 && H0 > 0 && before < H0 * pxPerHex - 1e-6;
   for (let k = partway ? H0 : H0 + 1; k <= H1; k++) {
-    const hex = k === H1 ? end : hexAt(pointAlong(points, k * pxPerHex - before), regions);
+    const at = k === H1 ? points[points.length - 1] : pointAlong(points, k * pxPerHex - before), hex = k === H1 ? end : hexAt(at, regions);
     if (k > H0) out.open = { parts: {}, psr: [] };
+    if (!hex.paved) out.road = false;
+    // What the ground does to a unit coming into this hex, once a hex.
+    const hazard = (type, more = {}) => {
+      if (out.open.psr.includes(`!${type}`)) return;
+      out.open.psr.push(`!${type}`);
+      out.hazards.push({ type, p: { x: at.x, y: at.y }, ...more });
+    };
+    const flying = AIRBORNE.has(motive), landing = jumped && k === H1;
+    if (!flying && !jumped && k > H0) {
+      if (prev.fire || prev.magma) hazard("heat", { heat: (prev.fire ? 2 : 0) + (prev.magma === "liquid" ? 5 : prev.magma ? 2 : 0), why: prev.fire && prev.magma ? "fire and magma" : prev.fire ? "fire" : "magma" });
+    }
+    if (!flying && (!jumped || landing)) {
+      for (const { type, ...more } of groundHazards(motive, hex, { landing })) hazard(type, more);
+    }
     // Passing a building wall: entering one, leaving one ('Mechs and vehicles; MegaMek passBuildingWall).
     if (!jumped && !AIRBORNE.has(motive) && !["infantry", "umu", "proto"].includes(motive) && !NAVAL.has(motive)) {
       // (plain data: this rides in the token update's options)
@@ -453,10 +618,10 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       else if (prev.buildingRec && !hex.buildingRec) w(prev.buildingRec, false);
     }
     if (jumped || AIRBORNE.has(motive)) {
-      if (jumped && k === H1) out.psr.push(...out.landing);
+      if (jumped && k === H1) { out.psr.push(...out.landing); out.hazards.push(...out.landing.map(r => ({ type: "psr", p: { x: at.x, y: at.y }, ...r }))); }
       prev = hex; continue;
     }
-    const c = hexCost(motive, hex, { mechanized: actor?.type === "infantry" && actor.system?.platoonType === "mechanized" });
+    const c = hexCost(motive, hex, who);
     for (const [label, mp] of c.parts) {
       const more = mp - (out.open.parts[label] ?? 0);
       if (more <= 0) continue;
@@ -473,8 +638,8 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.parts["level changes"] = (out.parts["level changes"] ?? 0) + delta * per;
       if (delta > max) ban(`${mech ? "'Mechs" : "vehicles, ProtoMechs and infantry"} can't climb or drop more than ${max} level${max === 1 ? "" : "s"} in one hex (${delta} here)`);
     }
-    const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); } };
-    if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: "Entered rubble", mod: 0 });
+    const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); out.hazards.push({ type: "psr", p: { x: at.x, y: at.y }, ...r }); } };
+    if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: hex.ultraRubble ? "Entered ultra-rubble" : "Entered rubble", mod: 0 });
     if (mech && hex.water && hex.depth > 0 && !hex.ice) roll(waterPSR(hex.depth));
     prev = hex;
   }

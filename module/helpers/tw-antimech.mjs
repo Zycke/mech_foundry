@@ -23,7 +23,7 @@ import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } fr
 import { MECH_LOC_LABEL, actorToken, clusterHits, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
 import { actuatorEffects, physicalDamage, physicalThisTurn, rollKickLocation, rollPunchLocation } from "./tw-physical.mjs";
 import { isAero } from "./tw-aero.mjs";
-import {
+import { crewedGuns,
   BA_WEIGHTS, TRANSPORT_POSITIONS, attachedCarrier, attachment, baTroopers, baWeaponKind, infantryAttackDamage, isInfantry, knockOff, liveTroopers, manipulatorCount, platoonAttackDamage, ridersOf, swarmersOf, vibroBonus
 } from "./tw-infantry.mjs";
 import { crewConditionMods, pilotingMods, skillMod } from "./tw-skills.mjs";
@@ -103,7 +103,11 @@ export const antiMechThisTurn = (actor) => turnFlag(actor, 'antiMech');
  * conventional infantry can't.
  */
 export function antiMechCapability(actor) {
-  if (actor?.type === 'infantry') return actor.system?.platoonType === 'mechanized' ? "Mechanized infantry cannot make anti-'Mech attacks." : null;
+  if (actor?.type === 'infantry') {
+    if (actor.system?.platoonType === 'mechanized') return "Mechanized infantry cannot make anti-'Mech attacks.";
+    if (actor.system?.kit?.encumbering) return "A platoon in encumbering armor cannot make anti-'Mech attacks.";
+    return crewedGuns(actor).size ? "A platoon with field guns cannot make anti-'Mech attacks." : null;
+  }
   const sys = actor?.system || {};
   if (sys.chassis === 'quad') return "Quad battle armor cannot make anti-'Mech attacks.";
   if (['heavy', 'assault'].includes(sys.weightClass)) return `${BA_WEIGHTS[sys.weightClass]} battle armor cannot make anti-'Mech attacks.`;
@@ -199,7 +203,7 @@ export async function antiMechAttack(actor) {
       <div class="tw-attack-dialog">
         <p class="tw-atk-target">Target: <strong>${esc(target?.name || '')}</strong> (same hex)</p>
         <div class="form-group"><label>Attack</label><select name="type">${opts}</select></div>
-        <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)'], ['ultra', 'Ultra-heavy woods (+3)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. −1 vs an IndustrialMech)</span></label><input type="number" name="other" value="0" /></div>
       </div>`,
     buttons: [
@@ -226,6 +230,7 @@ export async function resolveAntiMech(actor, target, { type = 'leg', targetWoods
   const mods = antiMechMods(actor, type, targetActor);
   if (targetWoods === 'light') mods.push({ label: 'Target in light woods', value: 1 });
   if (targetWoods === 'heavy') mods.push({ label: 'Target in heavy woods', value: 2 });
+  if (targetWoods === 'ultra') mods.push({ label: 'Target in ultra-heavy woods', value: 3 });
   if (other) mods.push({ label: 'Other', value: other });
   const tn = sum(mods);
 
@@ -656,7 +661,7 @@ export async function dismountCarrier(actor) {
   if (a?.mode !== 'ride') { ui.notifications.info(`${actor.name} isn't riding a unit.`); return null; }
   const carrier = attachedCarrier(actor);
   beginRecording();
-  await writeDoc(actor, { 'system.attached': { uuid: '', mode: '', key: '' } });
+  await writeDoc(actor, { 'system.attached': { uuid: '', mode: '', key: '' }, ...(currentTurnKey() ? { 'flags.mech-foundry.dismounted': { key: currentTurnKey() } } : {}) });
   await postCard(actor, 'Dismount', { results: [], notes: [`${actor.name} dismounts${carrier ? ` from ${carrier.name}` : ''} into its hex: it can't move or attack this turn; attacks against it count it as having moved 0 hexes.`] }, []);
   return true;
 }

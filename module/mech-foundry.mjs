@@ -54,6 +54,7 @@ import { SocketHandler } from "./helpers/socket-handler.mjs";
 import { initGMRelay } from "./helpers/gm-relay.mjs";
 import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
+import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
 import { redrawAllFacing, registerFacingDisplay, registerFacingKeys } from "./helpers/tw-facing-ui.mjs";
@@ -520,6 +521,31 @@ function _registerSystemSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register("mech-foundry", "autoMoveRolls", {
+    name: "MECHFOUNDRY.SettingAutoMoveRolls",
+    hint: "MECHFOUNDRY.SettingAutoMoveRollsHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  game.settings.register("mech-foundry", "weaponFires", {
+    name: "MECHFOUNDRY.SettingWeaponFires",
+    hint: "MECHFOUNDRY.SettingWeaponFiresHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  game.settings.register("mech-foundry", "fireSpread", {
+    name: "MECHFOUNDRY.SettingFireSpread",
+    hint: "MECHFOUNDRY.SettingFireSpreadHint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: { off: "Fires don't spread", 0: "Wind blows north", 45: "Wind blows north-east", 90: "Wind blows east", 135: "Wind blows south-east", 180: "Wind blows south", 225: "Wind blows south-west", 270: "Wind blows west", 315: "Wind blows north-west" },
+    default: "off"
+  });
   game.settings.register("mech-foundry", "autoDisplace", {
     name: "MECHFOUNDRY.SettingAutoDisplace",
     hint: "MECHFOUNDRY.SettingAutoDisplaceHint",
@@ -562,6 +588,7 @@ function _registerSystemSettings() {
 
 // Total Warfare: per-turn hexes moved, from token moves during combat.
 registerMovementTracking();
+registerCarriedTokens();
 registerPhaseEnforcement(); // after movement tracking: reads its measured distance
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.

@@ -10,7 +10,7 @@ const { ok, eq, done } = checks();
 /* A hook registry and a metric gridless scene (10 px = 1 m, 30 m hexes = 300 px). */
 const hooks = {};
 globalThis.Hooks = { on: (n, f) => (hooks[n] ??= []).push(f), once() {}, callAll: (n, ...a) => (hooks[n] ?? []).forEach(f => f(...a)) };
-const settings = { tokenFacingOffset: 0 };
+const settings = { tokenFacingOffset: 0, autoMoveRolls: false }; // rolls queued, not made (tests/move-rolls.test.mjs has them on)
 game.settings.get = (scope, key) => settings[key] ?? true;
 const measurePath = (p) => ({ distance: p.slice(1).reduce((t, b, i) => t + Math.hypot(b.x - p[i].x, b.y - p[i].y), 0) / 10 });
 globalThis.canvas = { scene: { grid: { units: 'm' }, regions: [], tokens: [] }, grid: { size: 10, distance: 1, measurePath }, tokens: { controlled: [], placeables: [] } };

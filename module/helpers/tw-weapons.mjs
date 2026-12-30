@@ -48,6 +48,8 @@ const num = (v) => Number(v) || 0;
 /** Rules family of a weapon, by name. */
 export function weaponKind(w) {
   const n = String(w?.name ?? '');
+  // A platoon's attack: flame-based weapons can heat a target up; nothing else about its name counts.
+  if (w?.id === 'platoon') return w.flame ? 'flamer' : 'plain';
   if (/\brotary\b|\bRAC\s*\/?\s*\d/i.test(n)) return 'rotary';
   if (/\bultra\b|\bUAC\s*\/?\s*\d/i.test(n)) return 'ultra';
   if (/\bLB\s*-?\s*\d+\s*-?\s*X\b/i.test(n)) return 'lbx';

@@ -30,7 +30,7 @@ const ANTI_MECH_FLAGS = ['flags.mech-foundry.legAttacked', 'flags.mech-foundry.s
 /** Fields a relayed `update` may write, per actor type. */
 // Weapon effects written onto the target: Narc pods, TAG, flamer heat, its AMS firing.
 const WEAPON_EFFECT_FLAGS = ['flags.mech-foundry.narc', 'flags.mech-foundry.tagged', 'flags.mech-foundry.externalHeat',
-  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop'];
+  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned', 'flags.mech-foundry.dismounted'];
 
 const UPDATE_WHITELIST = {
   mech: ['system.armor', 'system.structure', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
@@ -42,7 +42,7 @@ const UPDATE_WHITELIST = {
   small_craft: ['system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
-  battle_armor: ['system.troopers', 'system.attached', 'system.weapons', ...WEAPON_EFFECT_FLAGS],
+  battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
   infantry: ['system.troopers', 'system.attached', ...WEAPON_EFFECT_FLAGS],
   character: ['system.unconscious'],
   npc: ['system.unconscious']
@@ -267,7 +267,7 @@ async function handleCardState({ id, key, value } = {}) {
 }
 
 /** Map terrain: damage to a building region (its CF lost) and its collapse into rubble. */
-const BUILDING_FIELDS = ['system.damage', 'system.terrain'];
+const BUILDING_FIELDS = ['system.damage', 'system.terrain', 'system.level'];
 
 async function handleUpdate(payload) {
   const doc = await fromUuid(payload?.uuid);
@@ -330,11 +330,13 @@ function checkBuildingUpdate(doc, data) {
   if (!keys.length) throw new Error("Empty update");
   const bad = keys.filter(k => !BUILDING_FIELDS.includes(k));
   if (bad.length) throw new Error(`Field(s) not allowed: ${bad.join(", ")}`);
-  const isBuilding = doc.system?.terrain === "building" || (doc.system?.terrain === "rubble" && Number(doc.system?.damage) > 0);
+  const isBuilding = ["building", "bridge"].includes(doc.system?.terrain) || (doc.system?.terrain === "rubble" && Number(doc.system?.damage) > 0);
   if (!isBuilding) throw new Error("Not a building");
   if ("system.damage" in data) {
     const d = data["system.damage"];
     if (!Number.isInteger(d) || d < 0 || d > Number(doc.system?.cf ?? 0)) throw new Error("Building damage out of range");
   }
-  if ("system.terrain" in data && !["rubble", "building"].includes(data["system.terrain"])) throw new Error("A building can only collapse to rubble");
+  if ("system.terrain" in data && !["rubble", "building", "bridge"].includes(data["system.terrain"])) throw new Error("A building can only collapse to rubble");
+  // A bridge's deck comes down with it (and back up with Undo).
+  if ("system.level" in data && !(Number.isInteger(data["system.level"]) && Math.abs(data["system.level"]) <= 50 && "system.terrain" in data)) throw new Error("Not a bridge coming down");
 }

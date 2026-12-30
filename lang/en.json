@@ -180,6 +180,12 @@
   "MECHFOUNDRY.SettingShowFiringArcsHint": "Draw the firing arcs around a selected 'Mech, vehicle or aerospace unit: front and rear shaded, a 'Mech's left and right arm as lines around the edge. Toggle quickly with Shift+F or the token HUD button.",
   "MECHFOUNDRY.SettingFiringArcLength": "Firing Arc Length",
   "MECHFOUNDRY.SettingFiringArcLengthHint": "How far the firing arcs reach beyond the token's edge, in token widths (1 = one token width).",
+  "MECHFOUNDRY.SettingAutoMoveRolls": "Roll Movement Checks Automatically",
+  "MECHFOUNDRY.SettingAutoMoveRollsHint": "Piloting Skill Rolls for rubble and water, skids and sideslips are rolled as the token moves, and a failure stops it where it happens. A unit with jump jets is asked whether it jumped. Off: they are queued or announced for the players to roll.",
+  "MECHFOUNDRY.SettingWeaponFires": "Missed Shots Start Fires",
+  "MECHFOUNDRY.SettingWeaponFiresHint": "A shot that misses a unit in woods, jungle or fields may set them alight (Tactical Operations). Setting fires on purpose with Set fire… on the sheet works either way.",
+  "MECHFOUNDRY.SettingFireSpread": "Fire and Wind",
+  "MECHFOUNDRY.SettingFireSpreadHint": "In the End Phase, terrain regions of type Fire spread downwind through woods, fields and buildings, and their smoke drifts one hex. New fires are drawn as regions of their own.",
   "MECHFOUNDRY.SettingAutoDisplace": "Move Displaced Units",
   "MECHFOUNDRY.SettingAutoDisplaceHint": "Pushes, charges, deaths from above, skids and sideslips move the tokens themselves, one hex (30 m) at a time, and settle what they run into. Off: the chat card says what to move.",
   "MECHFOUNDRY.SettingEnforceMovementPhase": "Hold Units to the Phases",
@@ -570,13 +576,13 @@
   "TYPES.HINTS.RegionBehavior.mech-foundry.terrain": "Mark the region as Total Warfare terrain (woods, water, rough, buildings, smoke …) with its ground level. Attacks read woods, smoke, water and cover from it.",
   "MFTERRAIN": {
     "FIELDS": {
-      "terrain": { "label": "Terrain", "hint": "What covers this area. Regions can overlap: woods on a hill, smoke over rubble." },
-      "level": { "label": "Ground level", "hint": "Hills and hollows in levels (1 level = 6 m). Leave 0 for flat ground; used for levels and line of sight." },
+      "terrain": { "label": "Terrain", "hint": "What covers this area. Regions can overlap: woods on a hill, rapids or ice on water, fire in woods. A bridge covers whatever lies below it." },
+      "level": { "label": "Ground level", "hint": "Hills and hollows in levels (1 level = 6 m). Leave 0 for flat ground; used for levels and line of sight. For a bridge: the level of its deck." },
       "depth": { "label": "Water depth", "hint": "Water only: depth in levels. Depth 1 gives a 'Mech partial cover and stops its leg weapons; depth 2+ submerges it." },
-      "height": { "label": "Building height", "hint": "Buildings only: how many levels tall (6 m a level). A building blocks line of sight where its top is higher than both units." },
+      "height": { "label": "Building height", "hint": "Buildings and industrial zones only: how many levels tall (6 m a level). A building blocks line of sight where its top is higher than both units." },
       "buildingClass": { "label": "Building class", "hint": "Buildings only: sets the MP to enter (light 1, medium 2, heavy 3, hardened 4) and the wall roll modifier (+0 / +1 / +2 / +5)." },
-      "cf": { "label": "Construction Factor (CF)", "hint": "Buildings only: its full CF (light up to 15, medium 16–40, heavy 41–90, hardened 91–150). Draw one region per building block — one region is one building." },
-      "damage": { "label": "CF lost", "hint": "Buildings only: damage taken so far (kept up to date by attacks and units crashing through). At the full CF the building collapses into rubble." }
+      "cf": { "label": "Construction Factor (CF)", "hint": "Buildings and bridges only: its full CF (light up to 15, medium 16–40, heavy 41–90, hardened 91–150). A bridge, an upper floor or a roof bears that many tons. Draw one region per building block — one region is one building." },
+      "damage": { "label": "CF lost", "hint": "Buildings and bridges only: damage taken so far (kept up to date by attacks and units crashing through). At the full CF the building collapses into rubble." }
     }
   }
 }

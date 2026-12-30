@@ -165,6 +165,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
 
   // Clubs include swung physical weapons, as in MegaMek. Punches stay possible at +2.
   if (isMech && sys.conditions?.prone && ['kick', 'club', 'push', 'weapon'].includes(type)) return `${actor.name} is prone: it can only punch.`;
+  if (isMech && sys.conditions?.hullDown && type === 'kick') return `${actor.name} is hull down: it can't kick.`;
 
   const tt = target?.type;
   if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt)) return 'Aerospace units cannot be targeted by physical attacks.';
@@ -360,7 +361,7 @@ export async function physicalAttack(actor) {
   const typeOpts = choices.map(c => `<option value="${c.value}"${c === first ? ' selected' : ''}${c.why ? ` disabled title="${esc(c.why)}"` : ''}>${esc(c.label)}${c.why ? ' — not now' : ''}</option>`).join('');
   const blocked = choices.filter(c => c.why);
   const wpnOpts = Object.entries(PHYSICAL_WEAPONS).map(([k, w]) => `<option value="${k}">${w.label} (${signed(w.mod)})</option>`).join('');
-  const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid'].includes(m.key));
+  const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid', 'targetStuck'].includes(m.key));
   const modRows = auto.map(x => `
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   // Facing: which attacks can reach the target (arcs), and the side it's hit on.
@@ -390,7 +391,7 @@ export async function physicalAttack(actor) {
       <fieldset class="tw-terrain"><legend>Terrain (not used for death from above)</legend>
         <div class="form-group"><label>Light woods hexes between</label><input type="number" name="lightWoods" value="0" min="0" /></div>
         <div class="form-group"><label>Heavy woods hexes between</label><input type="number" name="heavyWoods" value="0" min="0" /></div>
-        <div class="form-group"><label>Target standing in${fromMap}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Target standing in${fromMap}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)'], ['ultra', 'Ultra-heavy woods / jungle (+3)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="form-group"><label>Partial cover (+1)${map?.partialCover ? ` <span class="tw-hint">(from map: ${esc(map.coverWhy)})</span>` : ''}</label><input type="checkbox" name="partialCover"${map?.partialCover ? ' checked' : ''} /></div>
       </fieldset>
       <div class="form-group"><label>Other modifier <span class="tw-hint">+ makes the roll harder, − easier</span></label><input type="number" name="other" value="0" /></div>
@@ -641,6 +642,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     if (d?.stay) notes.push(d.stay);
     else if (d) {
       notes.push(...d.notes);
+      if (type === 'dfa') for (const m of d.moves) if (m.actor === actor) m.landing = true;
       after = await carryOut(d.moves, { notes, rolls });
       if (d.choice?.length) notes.push(`${d.choice[0].name} may choose another hex: move its token once`);
     } else notes.push(...byHand(type, hit, actor.name, target?.name || 'the target'));

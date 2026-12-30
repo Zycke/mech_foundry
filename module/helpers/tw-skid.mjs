@@ -15,7 +15,7 @@ import { currentTurnKey } from "./tw-turn.mjs";
 import { autoAttackMods, lastHeading, movedThisTurn, pilotUnconscious, setMovement, vehicleDrivingMods } from "./tw-movement.mjs";
 import { ANYWHERE, carryOut, compass, displaceOn, displacement, displacementCards, flies, groundAlong, mapOf, onMap, restIn, stepPoint, unitsBetween } from "./tw-displace.mjs";
 import { attackSide, HEXSIDE, tokenFacing } from "./tw-facing.mjs";
-import { hexAt, hexCost, motiveOf, stretchHexes, tokenCenter, unitBase, unitElevation, unitHeight } from "./tw-terrain.mjs";
+import { bogMod, bogName, foliageHeight, groundMods, hexAt, hexCost, infantryRide, motiveOf, stretchHexes, tokenCenter, unitBase, unitElevation, unitHeight } from "./tw-terrain.mjs";
 import { chargeDamage } from "./tw-physical.mjs";
 import { collapseBuilding, currentCF, damageBuilding } from "./tw-buildings.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -89,7 +89,7 @@ async function askHexes(actor, title, hint) {
  */
 async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
   const out = { hexes: 0, notes: [], frags: [], fall: null, crash: null, after: { falls: [], walls: [] }, collapse: null };
-  const motive = motiveOf(actor), elev = unitElevation(actor, doc), air = flies(actor) && elev > 0, tons = num(actor.system.tonnage);
+  const motive = motiveOf(actor), who = infantryRide(actor), elev = unitElevation(actor, doc), air = flies(actor) && elev > 0, tons = num(actor.system.tonnage);
   const start = tokenCenter(doc);
   let at = start, hex = hexAt(at, map.regions), left = hexes;
   const say = (t) => out.notes.push(t);
@@ -107,13 +107,14 @@ async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
   /** What stops it at this point of the ground, coming from `prev`. */
   const obstacle = (h, prev) => {
     if (air) {
-      const top = h.level + (h.buildingRec ? h.buildingHeight : h.woods ? 2 : 0), altitude = prev.level + elev;
+      const top = h.level + (h.buildingRec ? h.buildingHeight : h.woods ? foliageHeight(h) : 0), altitude = prev.level + elev;
       return h.level >= altitude || ((h.buildingRec || h.woods) && top >= altitude) || (h.woods && motive === 'wige') ? 'crash' : '';
     }
     if (h.buildingRec && h.buildingRec.behavior !== prev.buildingRec?.behavior) return 'building';
     if (level(h) > level(prev)) return 'higher';
     if (level(prev) - level(h) > most) return 'drop';
-    if (hexCost(motive, h).prohibited) return 'ban';
+    if (hexCost(motive, h, who).prohibited) return 'ban';
+    if (!air && bogMod(motive, h) !== null && bogMod(motive, prev) === null) return 'bog';
     return wet(h) ? 'water' : '';
   };
 
@@ -121,7 +122,7 @@ async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
     const next = stepPoint(at, heading, 1, map.px);
     if (!onMap(next, map.scene)) { say('Stops at the edge of the map.'); break; }
     const ground = groundAlong(at, next, map), end = ground.at(-1).hex;
-    left -= 1 + (air ? 0 : hexCost(motive, end).mp);
+    left -= 1 + (air ? 0 : hexCost(motive, end, who).mp);
     const i = ground.findIndex((g, k) => obstacle(g.hex, k ? ground[k - 1].hex : hex));
     const g = ground[i], clear = i > 0 ? ground[i - 1].p : at, before = i > 0 ? ground[i - 1].hex : hex, what = g ? obstacle(g.hex, before) : '';
     const reach = g ? Math.hypot(g.p.x - at.x, g.p.y - at.y) : Infinity;
@@ -169,12 +170,16 @@ async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
       if (actor.type === 'mech') out.fall = await resolveFall(actor, { levels: drop, rolls });
       else await strike(side, Math.ceil(tons / 10) * (drop + 1));
     } else if (what === 'ban') {
-      const ban = hexCost(motive, g.hex).prohibited, damage = Math.ceil(tons / 5), r = restIn(ground, i, x => !!hexCost(motive, x.hex).prohibited);
+      const ban = hexCost(motive, g.hex, who).prohibited, damage = Math.ceil(tons / 5), r = restIn(ground, i, x => !!hexCost(motive, x.hex, who).prohibited);
       enter(r.p, r.hex);
       say(`Ends in terrain it can't enter (${ban}): ${damage} damage${actor.type === 'ground_vehicle' ? ' and it is immobilized' : ''}.`);
       await strike('front', damage);
       if (actor.type === 'ground_vehicle') await writeDoc(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), immobile: true } });
       if (wet(g.hex) && actor.type === 'ground_vehicle') say('It is in water: by the rules a vehicle that skids into water is destroyed.');
+    } else if (what === 'bog') {
+      const r = restIn(ground, i, x => bogMod(motive, x.hex) !== null);
+      enter(r.p, r.hex);
+      say(`The ${bogName(g.hex)} ends the skid.`);
     } else {
       const r = restIn(ground, i, x => wet(x.hex));
       enter(r.p, r.hex);
@@ -185,7 +190,7 @@ async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
 
   // Half a hex or more counts as one.
   out.hexes = stretchHexes(Math.hypot(at.x - start.x, at.y - start.y), map.px);
-  if (at !== start) moves.unshift({ actor, doc, from: start, to: at, drop: 0, hex: null });
+  if (at !== start) moves.unshift({ actor, doc, from: start, to: at, drop: 0, hex: null, slid: true });
   if (moves.length) {
     const after = await carryOut(moves, { notes: out.notes, rolls });
     out.after = after;
@@ -237,8 +242,9 @@ async function aftermath(actor, { after, crash, collapse }) {
  * of travel and ends its movement. A 'Mech falls first (normal falling damage),
  * then takes half its falling damage per hex skidded, in 5-point groups on the
  * fall's column. A vehicle rolls once on the Motive System Damage Table.
+ * `at`: where it turned; `onFail`: runs before it slides (tw-movement.mjs puts the token back there).
  */
-export async function skidCheck(actor, { hexes = null, other = 0, heading = null } = {}) {
+export async function skidCheck(actor, { hexes = null, other = 0, heading = null, at = null, onFail = null } = {}) {
   if (!actor) return null;
   if (sideslips(actor)) { ui.notifications.warn(`${actor.name} sideslips rather than skids — use Sideslip.`); return null; }
   if (hexes === null) {
@@ -253,6 +259,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   const mods = [...pilotingMods(actor)];
   if (isMech) mods.push(...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed));
   else mods.push(...drivingMods(actor));
+  mods.push(...groundMods(actor, at));
   mods.push({ label: `Skid (${hexes} hex${hexes === 1 ? '' : 'es'})`, value: skidModifier(hexes) });
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   if (other) mods.push({ label: 'Other', value: other });
@@ -268,6 +275,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   if (res.success) {
     ctx.notes = [`${actor.name} holds the turn and may continue moving.`];
   } else {
+    await onFail?.();
     let skid = Math.ceil(hexes / 2);
     await writeDoc(actor, { 'flags.mech-foundry.skid': { key: currentTurnKey() } });
     ctx.notes = ['Its movement ends. This turn: +1 to its attacks, +2 to attacks against it.'];
@@ -305,7 +313,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
  * toward the hex it would have entered without the turn. No damage unless it
  * runs into something; the slipped hexes count toward its target movement.
  */
-export async function sideslipCheck(actor, { hexes = null, other = 0, heading = null } = {}) {
+export async function sideslipCheck(actor, { hexes = null, other = 0, heading = null, at = null, onFail = null } = {}) {
   if (!actor) return null;
   if (!sideslips(actor)) { ui.notifications.warn(`Only hover vehicles, VTOLs and WiGEs sideslip — use Skid.`); return null; }
   if (hexes === null) {
@@ -315,7 +323,7 @@ export async function sideslipCheck(actor, { hexes = null, other = 0, heading = 
   }
   beginRecording();
   const rolls = [];
-  const mods = [...pilotingMods(actor), ...drivingMods(actor)];
+  const mods = [...pilotingMods(actor), ...drivingMods(actor), ...groundMods(actor, at)];
   if (other) mods.push({ label: 'Other', value: other });
   const res = { label: 'Avoid sideslipping', mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'crew unconscious — automatic failure'; res.success = false; res.total = 0; }
@@ -327,6 +335,7 @@ export async function sideslipCheck(actor, { hexes = null, other = 0, heading = 
   const ctx = { results: [res] };
   if (res.success) ctx.notes = [`${actor.name} follows its course.`];
   else {
+    await onFail?.();
     const mof = res.tn - num(res.total);
     let slip = Math.max(0, Math.min(mof, hexes - 1));
     const token = slip ? mover(actor) : null, way = heading ?? lastHeading(actor) ?? (token ? tokenFacing(token.doc) * HEXSIDE : 0);
