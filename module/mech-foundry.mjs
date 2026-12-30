@@ -27,6 +27,7 @@ import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
 import { isLocation } from "./helpers/locations.mjs";
 import { registerRosterSync, upgradeCompanies } from "./helpers/roster.mjs";
+import { registerRanks } from "./helpers/ranks.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
@@ -660,6 +661,7 @@ registerWorkshop();
 registerCasualties();
 registerCoreTheme();
 registerRosterSync();
+registerRanks();
 
 // Actors tab: build a new character with the creation wizard.
 Hooks.on("renderActorDirectory", (app, element) => {

@@ -8,6 +8,7 @@
  */
 import { unitDestroyed } from "./tw-status.mjs";
 import { wrecked } from "./tw-upkeep.mjs";
+import { coverOf, peopleOf, strength, troopActors } from "./ranks.mjs";
 import { PLATOON_TYPES, cargoUse, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
 
 /** Ship-supply categories (numeric, tons). */
@@ -271,15 +272,16 @@ export function mtoeVehiclesAtShip(shipId) {
 /** People in a full platoon (mechanized: a squad), [Inner Sphere, Clan]. */
 const PLATOON_SIZE = { foot: [28, 25], jump: [21, 20], motorized: [28, 25], mechanized: [7, 5] };
 
-/** Tons of infantry compartment a conventional infantry unit takes, by its tokens, else as foot infantry by its people. */
-function infantryTons(box, clan) {
-  const actors = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean);
-  const share = (kind, people) => {
-    const type = PLATOON_TYPES.find(p => p.key === kind) ?? PLATOON_TYPES[0];
-    return type.tons * people / (PLATOON_SIZE[type.key][clan ? 1 : 0]);
-  };
-  if (actors.length) return actors.filter(a => a.type === 'infantry').reduce((t, a) => t + share(a.system.platoonType, Number(a.system.troopers?.max) || 0), 0);
-  return share('foot', (box.personnel || []).filter(p => p.status !== 'KIA').length);
+/**
+ * Tons of infantry compartment an infantry unit takes: by its people, of the kind its platoon is (else on foot); without people, by
+ * the troopers of its platoons. People in battle armor are in their squad bays. `boxes`: the units of its company.
+ */
+function infantryTons(box, clan, boxes) {
+  const share = (kind, people) => { const type = PLATOON_TYPES.find(p => p.key === kind) ?? PLATOON_TYPES[0]; return type.tons * people / (PLATOON_SIZE[type.key][clan ? 1 : 0]); };
+  const cover = coverOf(boxes, box), actors = troopActors(cover), platoons = actors.filter(a => a.type === 'infantry'), people = (box.personnel || []).filter(p => p.status !== 'KIA').length;
+  if (cover === box && !peopleOf(boxes, box).length) return platoons.reduce((t, a) => t + share(a.system.platoonType, strength(a).max), 0);
+  const all = actors.reduce((t, a) => t + strength(a).max, 0), onFoot = all ? platoons.reduce((t, a) => t + strength(a).max, 0) / all : 1;
+  return share(platoons[0]?.system.platoonType ?? 'foot', people * onFoot);
 }
 
 const SPACES = {
@@ -300,6 +302,7 @@ export function spaceLacking(place, boxes) {
   // A cubicle with a unit put in it by hand is taken (by that unit, should it be in one of these blocks).
   const byHand = new Set(parts.map(c => game.actors.get(c.unitId)?.id).filter(Boolean));
   const have = (...types) => parts.filter(c => types.includes(c.type) && !game.actors.get(c.unitId)).length;
+  const companies = [...game.actors].filter(c => c.type === 'company').map(c => (c.system.mtoe || []).map(b => boxes.find(x => x.id === b.id) ?? b)), family = (box) => companies.find(l => l.includes(box)) ?? boxes;
   const count = (list) => {
     const n = { mech: 0, protomech: 0, aerospace_fighter: 0, battle_armor: 0, super: 0, heavy: 0, light: 0, infantry: 0 };
     for (const box of list) {
@@ -310,7 +313,7 @@ export function spaceLacking(place, boxes) {
         const kind = a.type === 'ground_vehicle' ? (tons > 100 ? 'super' : tons > 50 ? 'heavy' : 'light') : a.type;
         if (kind !== 'infantry' && kind in n) n[kind]++;
       }
-      if (!box.type || box.type === 'infantry') n.infantry += infantryTons(box, clan);
+      if (!box.type || box.type === 'infantry') n.infantry += infantryTons(box, clan, family(box));
     }
     return n;
   };

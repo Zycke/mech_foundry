@@ -9,8 +9,8 @@
  */
 import { boxAnchor, blockType, companyLocations, departmentType, living, STAFF_TYPES, TROOP_TYPES } from "./locations.mjs";
 import { inTurn } from "./shared-writes.mjs";
-import { casualties, reinforced } from "./tw-upkeep.mjs";
-import { squadSize } from "./tw-infantry.mjs";
+import { casualties } from "./tw-upkeep.mjs";
+import { coverOf, syncRanks } from "./ranks.mjs";
 import { randomName } from "../data/names.mjs";
 
 export const MEDICAL = ['Healthy', 'Wounded', 'KIA'];
@@ -156,13 +156,13 @@ export function fallenJob(box, actor = null) {
 }
 /** A line of the memorial (`system.memorial`): { id, name, job, unit, vehicle, date, note }. */
 export const memorialEntry = ({ name, job = '', unit = '', vehicle = '' }) => ({ id: foundry.utils.randomID(), name: name || 'Unknown', job, unit, vehicle, date: new Date().toISOString(), note: '' });
-const fallen = (p, box) => { const actor = p.vehicleId ? game.actors.get(p.vehicleId) : null; return memorialEntry({ name: p.name, job: fallenJob(box, actor), unit: box.callsign || box.name, vehicle: actor?.name }); };
+const fallen = (p, box, cover = null) => { const actor = p.vehicleId ? game.actors.get(p.vehicleId) : null; return memorialEntry({ name: p.name, job: fallenJob(cover ?? box, actor), unit: box.callsign || box.name, vehicle: actor?.name }); };
 
 /** A company's killed who are still on the MTOE: [{ id, name, boxId, unit, job, open }]. `open`: a vehicle's crew nobody has looked for yet, who may still be alive. A character killed in a unit nobody else crews has the id `sheet:<actor id>`. */
 export function awaitingMemorial(company) {
   return (company.system.mtoe || []).flatMap(box => {
     const crewed = new Set((box.personnel || []).map(p => p.vehicleId).filter(Boolean)), about = (p) => ({ ...p, boxId: box.id, unit: box.callsign || box.name });
-    return [...(box.personnel || []).filter(p => p.status === 'KIA').map(p => about({ id: p.id, name: p.name, job: fallenJob(box, game.actors.get(p.vehicleId)), open: !!casualties(game.actors.get(p.vehicleId))?.open && game.actors.get(p.vehicleId).type === 'ground_vehicle' })),
+    return [...(box.personnel || []).filter(p => p.status === 'KIA').map(p => about({ id: p.id, name: p.name, job: fallenJob(coverOf(company.system.mtoe, box) ?? box, game.actors.get(p.vehicleId)), open: !!casualties(game.actors.get(p.vehicleId))?.open && game.actors.get(p.vehicleId).type === 'ground_vehicle' })),
       ...(blockType(box).paired ? box.units || [] : []).filter(u => !crewed.has(u.actorId)).map(u => game.actors.get(u.actorId)).filter(a => { const c = crewState(a); return c?.linked && c.status === 'KIA'; }).map(a => about({ id: `sheet:${a.id}`, name: crewState(a).name, job: fallenJob(box, a), actor: a }))];
   });
 }
@@ -179,37 +179,21 @@ export async function toMemorial(company, ids = null) {
 }
 
 /** Take people (default: all) out of a block. The living go back to the reserves, the killed to the memorial. */
-export function dischargePeople({ reserves, memorial }, box, ids = null) {
+export function dischargePeople({ boxes = [], reserves, memorial }, box, ids = null) {
   const { troop } = blockType(box), leaves = (p) => !ids || ids.includes(p.id);
   if (troop) reserves[troop] = count(reserves[troop]) + living(box).filter(leaves).length;
-  memorial?.push(...(box.personnel || []).filter(p => leaves(p) && p.status === 'KIA').map(p => fallen(p, box)));
+  memorial?.push(...(box.personnel || []).filter(p => leaves(p) && p.status === 'KIA').map(p => fallen(p, box, coverOf(boxes, box))));
   box.personnel = (box.personnel || []).filter(p => !leaves(p));
-}
-
-/** New people of a platoon or squad take the places of its dead: the troopers on its sheet go up. A new trooper of battle armor has a suit without armor left. */
-async function fillRanks(before, after) {
-  for (const box of after) {
-    const old = new Set((before.find(b => b.id === box.id)?.personnel || []).map(p => p.id)), units = (box.units || []).map(u => game.actors.get(u.actorId)).filter(a => ['infantry', 'battle_armor'].includes(a?.type));
-    let fresh = living(box).filter(p => !old.has(p.id)).length;
-    if (!fresh || !units.length) continue;
-    const slots = units.reduce((t, a) => t + (a.type === 'infantry' ? count(a.system.troopers?.max) : squadSize(a)), 0);
-    for (const actor of units) {
-      const c = casualties(actor), n = Math.min(fresh, c.dead + (living(box).length <= slots ? c.open : 0));
-      if (!n) continue;
-      fresh -= n;
-      if (!actor.isOwner) { ui.notifications.warn(`You can't change the troopers on the sheet of ${actor.name}.`); continue; }
-      await actor.update(reinforced(actor, n, box.personnel.filter(p => p.status === 'KIA').map(p => p.id)));
-    }
-  }
 }
 
 /**
  * Change a company's units and reserves together. `mutator` gets copies to
  * change, { boxes, reserves, memorial }; return false to cancel. Changes take turns, so
  * a quick second one starts from the result of the first. Afterwards the
- * sheets of vehicles that have other or changed crew are brought in line.
+ * sheets of vehicles that have other or changed crew are brought in line, and
+ * those of platoons and squads (not with `ranks` false; ranks.mjs).
  */
-export function updateRoster(company, mutator) {
+export function updateRoster(company, mutator, { ranks = true } = {}) {
   return inTurn(company, async () => {
     const before = company.system.mtoe || [], boxes = clone(before), reserves = { ...company.system.personnel }, memorial = clone(company.system.memorial || []), buried = memorial.length;
     if (mutator({ boxes, reserves, memorial }) === false) return false;
@@ -223,7 +207,7 @@ export function updateRoster(company, mutator) {
     if (memorial.length !== buried) data['system.memorial'] = memorial;
     await company.update(data);
     await writeCrews(before, boxes);
-    await fillRanks(before, boxes);
+    if (ranks) await syncRanks(before, boxes);
     return true;
   });
 }

@@ -18,6 +18,7 @@ import { ammoPools } from "./tw-weapons.mjs";
 import { baTroopers, squadSize } from "./tw-infantry.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
+import { coverOf, peopleOf, troopActors, unitOf } from "./ranks.mjs";
 import { QUALITY, RANKS, equip, hopeless, beyond, placeState, recordOf, siteMods, storeRecord, techOf, way, weaponTons } from "./tw-workshop.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -278,30 +279,22 @@ export function patientsAt(location, units) {
   for (const { company, box } of unitsAt(location)) for (const p of box.personnel ?? []) if (p.status === 'Wounded' && !p.vehicleId) out.push({ id: `p|${company.id}|${box.id}|${p.id}`, name: p.name, of: box.name, hits: Math.max(1, num(p.hits)), linked: false });
   return out;
 }
-/** The MTOE units a platoon, squad or vehicle is in: [{ company, box }]; and the people of a platoon's or squad's. */
-const boxesOf = (actor) => [...game.actors].filter(c => c.type === 'company').flatMap(company => (company.system.mtoe || []).filter(b => (b.units || []).some(u => u.actorId === actor.id)).map(box => ({ company, box })));
-const namesIn = (actor) => boxesOf(actor).slice(0, 1).flatMap(({ box }) => box.personnel ?? []);
+/** The people a platoon or squad stands for on the MTOE (ranks.mjs). */
+const namesIn = (actor) => { const at = unitOf(actor); return at ? peopleOf(at.company.system.mtoe, at.box) : []; };
 /**
- * Whose names go with `found` wounded and `dead` of a platoon or squad: { company, box (id), wounded: [person ids], dead: [person ids], who (all the wounded), named (all the dead) }, or
+ * Whose names go with `found` wounded and `dead` of a platoon or squad: { company, wounded: [person ids], dead: [person ids], who (all the wounded), named (all the dead) }, or
  * null when its MTOE unit names nobody. Those the GM already marked there come first.
  */
 export function nameLosses(actor, found, dead) {
-  const [at] = boxesOf(actor);
-  if (!at?.box.personnel?.length || !(found + dead)) return null;
-  const { box, company } = at, mates = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean), taken = new Set(mates.flatMap(a => recordOf(a).lost.who)), free = box.personnel.filter(p => !p.vehicleId && !taken.has(p.id));
+  const at = unitOf(actor), people = namesIn(actor);
+  if (!people.length || !(found + dead)) return null;
+  const { box, company } = at, mates = troopActors(box), taken = new Set(mates.flatMap(a => recordOf(a).lost.who)), free = people.filter(p => !p.vehicleId && !taken.has(p.id));
   // `named`: the killed who are already accounted for.
-  const told = new Set(mates.flatMap(a => recordOf(a).lost.named)), marked = box.personnel.filter(p => p.status === 'KIA' && !told.has(p.id)).map(p => p.id).slice(0, dead);
+  const told = new Set(mates.flatMap(a => recordOf(a).lost.named)), marked = people.filter(p => p.status === 'KIA' && !told.has(p.id)).map(p => p.id).slice(0, dead);
   const mix = free.filter(p => p.status === 'Healthy').map(p => [Math.random(), p.id]).sort((a, b) => a[0] - b[0]).map(x => x[1]), hurt = free.filter(p => p.status === 'Wounded').map(p => p.id).slice(0, found);
   const wounded = mix.splice(0, found - hurt.length);
   const lost = mix.splice(0, dead - marked.length);
-  return { company, box: box.id, wounded, dead: lost, who: [...hurt, ...wounded], named: [...marked, ...lost] };
-}
-/** What a unit's sheet gets when `n` new people take the places of its dead. `killed`: those still listed as such on the MTOE, who are accounted for now. */
-export function reinforced(actor, n, killed = []) {
-  const record = recordOf(actor);
-  record.lost.named = [...new Set([...record.lost.named.filter(id => killed.includes(id)), ...killed])];
-  record.lost.dead = Math.max(0, num(record.lost.dead) - n);
-  return { 'flags.mech-foundry.workshop': storeRecord(record), ...backUp(actor, n) };
+  return { company, wounded, dead: lost, who: [...hurt, ...wounded], named: [...marked, ...lost] };
 }
 /** `n` more troopers up: in battle armor, in a suit without armor left. */
 function backUp(a, n) {
@@ -351,7 +344,7 @@ export function healing(healed) {
     else if (kind === 't') back.set(a, num(back.get(a)) + 1);
     else if (kind === 'p') {
       // A named trooper who is well again is back in the ranks.
-      const box = a.system.mtoe?.find(b => b.id === x), p = box?.personnel?.find(q => q.id === y), unit = p && (num(p.hits) || 1) <= n && (box.units || []).map(u => game.actors.get(u.actorId)).find(u => u && recordOf(u).lost.who.includes(y));
+      const box = a.system.mtoe?.find(b => b.id === x), p = box?.personnel?.find(q => q.id === y), unit = p && (num(p.hits) || 1) <= n && troopActors(coverOf(a.system.mtoe, box)).find(u => recordOf(u).lost.who.includes(y));
       if (unit) { back.set(unit, num(back.get(unit)) + 1); gone.set(unit, [...(gone.get(unit) ?? []), y]); }
       roster.set(uid, [...(roster.get(uid) ?? []), { box: x, person: y, n }]);
     }

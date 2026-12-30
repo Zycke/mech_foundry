@@ -236,9 +236,9 @@ async function dayPasses(from, days) {
   if (healed.size) await writeHealing(healed);
 }
 /** Mark the wounded and the dead of a platoon or squad on the MTOE. */
-const nameThem = ({ company, box, wounded, dead }) => inTurn(company, () => {
+const nameThem = ({ company, wounded, dead }) => inTurn(company, () => {
   const boxes = foundry.utils.deepClone(company.system.mtoe || []);
-  for (const p of boxes.find(b => b.id === box)?.personnel ?? []) if (wounded.includes(p.id)) Object.assign(p, { status: 'Wounded', hits: 1 }); else if (dead.includes(p.id)) Object.assign(p, { status: 'KIA', hits: 6 });
+  for (const p of boxes.flatMap(b => b.personnel ?? [])) if (wounded.includes(p.id)) Object.assign(p, { status: 'Wounded', hits: 1 }); else if (dead.includes(p.id)) Object.assign(p, { status: 'KIA', hits: 6 });
   return company.update({ 'system.mtoe': boxes });
 });
 async function writeHealing(healed) {

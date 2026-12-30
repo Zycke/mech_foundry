@@ -7030,3 +7030,8 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-deploy .form-group input[type="checkbox"] { flex: 0 0 16px; width: 16px; height: 16px; }
 .mech-foundry.company-sheet .mtoe-panel-head .mtoe-panel-close { margin-left: auto; }
 .mech-foundry.company-sheet .mtoe-panel-head :is(.mtoe-box-name, .mtoe-callsign) { flex: 1 1 110px; min-width: 90px; }
+.mech-foundry.company-sheet .mtoe-panel .muster { display: flex; align-items: center; gap: 10px; }
+.mech-foundry.company-sheet .mtoe-panel .muster span { flex: 1; }
+.mech-foundry.company-sheet .mtoe-panel .muster button { flex: 0 0 auto; width: auto; }
+.mf-muster .list { max-height: 280px; overflow-y: auto; margin-top: 8px; }
+.mf-muster .form-group select { flex: 0 1 300px; min-width: 0; }

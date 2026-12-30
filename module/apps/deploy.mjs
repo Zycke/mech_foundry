@@ -8,6 +8,8 @@ import { crewState } from "../helpers/roster.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { wrecked } from "../helpers/tw-upkeep.mjs";
 import { unitDamageStatus } from "../helpers/cargo.mjs";
+import { unmustered } from "../helpers/ranks.mjs";
+import { lacking, mayMuster, musterUnit } from "./muster.mjs";
 
 const num = (v) => Number(v) || 0, PER_ROW = 6;
 const esc = (t) => foundry.utils.escapeHTML(String(t ?? ''));
@@ -19,9 +21,10 @@ const TROOPS = ['infantry', 'battle_armor'], PLACES = ['naval_ship', 'installati
  */
 export function deployable(company, boxId, scene) {
   const rows = [], empty = [], here = new Set([...(scene?.tokens ?? [])].filter(t => t.actorLink).map(t => t.actorId));
-  for (const box of blockTree(company.system.mtoe || [], boxId)) {
+  const all = company.system.mtoe || [];
+  for (const box of blockTree(all, boxId)) {
     const def = blockType(box), actors = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean), unit = box.callsign || box.name || 'Unit';
-    if (!actors.length && (box.personnel || []).some(p => p.status !== 'KIA') && !def.anchored) empty.push(unit);
+    if (def.troop === 'infantry' ? unmustered(all, box) > 0 : !actors.length && !def.anchored && (box.personnel || []).some(p => p.status !== 'KIA')) empty.push(unit);
     for (const actor of actors) {
       const crew = crewState(actor), alone = def.paired && !crew?.linked && !(box.personnel || []).some(p => p.vehicleId === actor.id && p.status !== 'KIA');
       const lost = TROOPS.includes(actor.type) ? unitDestroyed(actor) : !PLACES.includes(actor.type) && wrecked(actor), there = here.has(actor.id), aside = PLACES.includes(actor.type) && box.id !== boxId;
@@ -66,8 +69,11 @@ export async function deployUnit(company, boxId) {
   const scene = canvas.scene, box = (company.system.mtoe || []).find(b => b.id === boxId);
   if (!box) return null;
   if (!scene || !canvas.ready) return void ui.notifications.warn("Open the map they go to first.");
-  const { rows, empty } = deployable(company, boxId, scene), name = box.callsign || box.name || 'Unit';
-  const hint = empty.length ? `<p class="hint">${esc(empty.join(', '))}: people but no actor. Drag an actor into ${empty.length === 1 ? 'it' : 'them'} on the MTOE first.</p>` : '';
+  let { rows, empty } = deployable(company, boxId, scene);
+  // Nobody there has an actor: make them first.
+  if (!rows.length && lacking(company, boxId).length && mayMuster()) { if (!await musterUnit(company, boxId)) return null; ({ rows, empty } = deployable(company, boxId, scene)); }
+  const name = box.callsign || box.name || 'Unit';
+  const hint = empty.length ? `<p class="hint">${esc(empty.slice(0, 6).join(', '))}${empty.length > 6 ? ` and ${empty.length - 6} more` : ''}: people without an actor. "Make actors" in the unit's details on the MTOE makes them for infantry.</p>` : '';
   if (!rows.length) return void ui.notifications.warn(empty.length ? `${name} has people but no actors: drag a 'Mech, vehicle, fighter, platoon or squad into it on the MTOE first.` : `${name} has nothing to put on a map.`);
   const mine = (a) => a.isOwner, combat = game.combat, may = game.user.isGM || !!combat, enemy = !company.hasPlayerOwner && game.user.isGM;
   const pick = await askForm({

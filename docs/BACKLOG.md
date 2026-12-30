@@ -395,6 +395,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       map being viewed as linked tokens, in rows around the middle of the view, and into the encounter. A vehicle keeps one
       named person for its crew (the book has 1 for each 15 tons); looked for after the battle they are dead, wounded (7-9) or
       uninjured (10+), and a vehicle that was immobile only for want of a crew moves again with one.
+- [x] **Infantry actors from the MTOE, and both kept the same** (0.10.94, `helpers/ranks.mjs`, `apps/muster.mjs`,
+      `tests/ranks.test.mjs`): "Make actors" makes platoons from a unit's people and loadout (battle armor by copying a squad), one
+      for each unit or one for a unit with all its sub-units. People, their condition, name, veterancy and loadout follow from
+      either side. Infantry takes room aboard by its people, so an actor for them takes none. Decided: losses in a battle stay
+      numbers until the wounded are looked for; battle armor's equipment is changed on its sheet only.
+- [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).
