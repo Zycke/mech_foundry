@@ -8,7 +8,7 @@ import {
 import { matchCompanyUnit, openCamoPicker } from '../apps/camo-picker.mjs';
 import { boxActors, camoDue, paintable } from '../helpers/camo-paint.mjs';
 import { boxCamo } from '../helpers/unit-camo.mjs';
-import { MEDICAL, addPeople, crewState, crewVehicle, dischargePeople, pairUp, updateRoster } from '../helpers/roster.mjs';
+import { MEDICAL, addPeople, crewState, crewVehicle, dischargePeople, moveVehicle, pairUp, updateRoster } from '../helpers/roster.mjs';
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
@@ -35,6 +35,9 @@ const esc = (t) => foundry.utils.escapeHTML(String(t ?? ''));
 const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
 
+/** The character piloting a vehicle whom nobody of the company's own crews: { name, status }, or null. */
+const linkedPilot = (actorId) => { const c = crewState(game.actors.get(actorId)); return c?.linked ? { name: c.name, status: c.status } : null; };
+
 /**
  * Company Actor Sheet.
  * Tabs: Locations, Logistics, Personnel, Status, MTOE, Assets, Finances.
@@ -49,6 +52,7 @@ const { ActorSheetV2 } = foundry.applications.sheets;
 export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplicationMixin(ActorSheetV2)) {
 
   #dragDrop;
+  #drops = new WeakSet();
   #boundElement = null;
   /** Ids of location cards currently expanded (collapsed by default). */
   #locExpanded = new Set();
@@ -357,7 +361,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     }));
     // The people with what they crew, then the vehicles nobody crews.
     const crewed = new Set(people.map(p => p.vehicle?.actorId));
-    const roster = def.paired ? [...people.map(person => ({ person, vehicle: person.vehicle })), ...vehicles.filter(v => !crewed.has(v.actorId)).map(vehicle => ({ vehicle }))]
+    const roster = def.paired ? [...people.map(person => ({ person, vehicle: person.vehicle })), ...vehicles.filter(v => !crewed.has(v.actorId)).map(vehicle => ({ vehicle, pilot: linkedPilot(vehicle.actorId) }))]
       : people.map(person => ({ person }));
 
     // Supply usage: ammo types from assigned vehicles' + infantry loadout weapons.
@@ -506,6 +510,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   _onDragOver(event) {}
 
   async _onDrop(event) {
+    // Foundry's own sheet class hears the drop as well as our handler: act on it once.
+    if (this.#drops.has(event)) return;
+    this.#drops.add(event);
     const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
     const allowed = Hooks.call("dropActorSheetData", this.actor, this, data);
     if (allowed === false) return;
@@ -568,9 +575,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     if (!def) { ui.notifications.warn(`${actor.name} can't be part of an MTOE unit.`); return; }
     const all = this.actor.system.mtoe || [];
     const holder = all.find(b => (b.units || []).some(u => u.actorId === actor.id));
-    if (holder) { ui.notifications.warn(`${actor.name} is already in ${holder.name || 'another unit'}.`); return; }
-
     const el = event.target.closest('.mtoe-box[data-box-id], .mtoe-panel[data-box-id]');
+    // From one unit into another it moves; a ship or installation is its unit.
+    if (holder && (!el || def.anchored)) { ui.notifications.warn(`${actor.name} is already in ${holder.name || 'another unit'}.${def.anchored ? '' : ' Drop it on another unit to move it there.'}`); return; }
+
     const ids = el?.dataset.boxIds?.split(' ') ?? (el ? [el.dataset.boxId] : []);
     if (ids.length > 1) {
       this.#mtoeSelected = ids.includes(this.#mtoeSelected) ? this.#mtoeSelected : ids[0];
@@ -592,6 +600,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         ui.notifications.warn(`${box.name || 'That unit'} is a unit of type ${want.label} and takes ${want.vehicles.map(unitTypeLabel).join(' or ')} actors. Change its type, or drop ${actor.name} beside the units for a new one.`);
         return;
       }
+      if (holder === box) { ui.notifications.info(`${actor.name} is already in ${box.name || 'that unit'}.`); return; }
       if (def.key === 'installation' && boxAnchor(box)) {
         ui.notifications.warn(`${box.name || 'That unit'} already stands for ${boxAnchor(box).name}. Remove that first.`);
         return;
@@ -605,9 +614,12 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       await updateRoster(this.actor, ({ boxes }) => {
         const b = boxes.find(x => x.id === box.id);
         if (!b || (b.units || []).some(u => u.actorId === actor.id)) return false;
-        (b.units ??= []).push({ actorId: actor.id, status: 'Undamaged' });
+        const from = boxes.find(x => (x.units || []).some(u => u.actorId === actor.id));
+        if (from) moveVehicle(boxes, from, b, actor.id);
+        else (b.units ??= []).push({ actorId: actor.id, status: 'Undamaged' });
         pairUp(b);
       });
+      if (holder) ui.notifications.info(`${actor.name} moved from ${holder.name || 'its unit'} to ${box.name || 'the unit'}.`);
     }
     // Its crew and people are read from the location.
     if (def.anchored) await this._addLocation(actor, { quiet: true });
@@ -825,8 +837,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    * headquarters: the one unit at the top, once that has sub-units.
    */
   async _addBlock({ name, parentId, ...data }) {
-    const id = foundry.utils.randomID();
-    await updateRoster(this.actor, ({ boxes }) => {
+    const id = foundry.utils.randomID(), actors = (data.units ?? []).map(u => u.actorId);
+    const added = await updateRoster(this.actor, ({ boxes }) => {
+      if (boxes.some(b => (b.units || []).some(u => actors.includes(u.actorId)))) return false; // it got into a unit meanwhile
       const ids = new Set(boxes.map(b => b.id)), top = boxes.filter(b => !ids.has(b.parentId));
       if (!parentId && top.length === 1 && boxes.length > 1) parentId = top[0].id;
       // Units with the same name become a stack, so give each a new one.
@@ -835,6 +848,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       for (let n = 2; boxes.some(b => b.name === unique); n++) unique = `${base} ${n}`;
       boxes.push({ id, name: unique, callsign: '', type: 'mech', parentId: parentId || '', status: UNIT_STATUSES[0].key, xp: 0, locationId: '', personnel: [], units: [], ...data });
     });
+    if (added === false) return;
     if (parentId) this.#mtoeCollapsed.delete(parentId); // reveal it
     this._selectUnit(id);
   }

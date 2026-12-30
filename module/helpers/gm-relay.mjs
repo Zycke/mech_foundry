@@ -14,6 +14,7 @@
  *  - `cardState`: which buttons of a personal combat card were used.
  *  - `cbills`, `ledgerDelete`, `transfer`: money, cargo and people, one at a time
  *    (shared-writes.mjs, which checks the sender owns the actors).
+ *  - `camoRequest`: a player asks for camouflage; the GM decides (apps/camo-request.mjs).
  *  - other ops (e.g. `crewDamage`) are registered by the modules that own them
  *    and must validate their own payloads.
  * A world setting ("gmDamageRelay") lets the GM disable the relay entirely.

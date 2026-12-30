@@ -1785,6 +1785,7 @@ export function weaponBlock(actor, weapon) {
   if (weapon.jammed) return `${wName} is jammed${kind === 'rotary' ? ' — use Unjam on the Combat tab instead of attacking' : ' for the rest of the battle'}.`;
   if (weapon.oneShot && weapon.spent) return `${wName} is a one-shot weapon and has been fired.`;
   if (currentTurnKey() && actor.flags?.['mech-foundry']?.unjam?.key === currentTurnKey()) return `${actor.name} is unjamming a rotary autocannon this turn and can't attack.`;
+  if (currentTurnKey() && actor.flags?.['mech-foundry']?.findingClub?.key === currentTurnKey()) return `${actor.name} is picking up a club this turn and can't fire.`;
   if (weaponTracksAmmo(actor, weapon) && !hasAnyAmmo(weapon)) return `${wName} is out of ammunition (set its Rds on the Combat tab to reload).`;
   if (currentTurnKey() && firedThisTurn(actor)[weapon.id] !== undefined) return `${wName} has already fired this turn.`;
   return null;

@@ -114,4 +114,45 @@ console.log('W A S D');
   canvas.tokens.controlled = [{ document: { isOwner: true }, actor: { type: 'character' } }];
   eq(keys.stepForward.onDown(), false, 'people keep Foundry’s own keys');
 }
+
+console.log('Turning');
+{
+  game.user.isGM = false; combat(); warnings.length = 0;
+  let confirms = 0; foundry.applications.api.DialogV2.confirm = async () => { confirms++; return true; };
+  const wire = (t) => {
+    t.update = async (d, options = {}) => {
+      const c = { ...d };
+      for (const f of hooks.preUpdateToken) if (f(t, c, options, 'gm') === false) return;
+      Object.assign(t._source, c); Object.assign(t, c);
+      if ('rotation' in c) for (const f of hooks.updateToken) f(t, c, options, 'gm');
+      await drain();
+    };
+    canvas.scene.tokens = { get: (id) => id === t.id ? t : null };
+    return t;
+  };
+  const a = unit(), t = wire(token(a)); // Run 6
+  await go(t, north(4));
+  for (const r of [60, 120, 180, 240]) await t.update({ rotation: r });
+  eq([t.rotation, mv.movedThisTurn(a).mp, warnings.length], [120, 6, 2], 'four hexes and two turns: no MP for a third');
+  eq(mv.lastTurns(a).length, 2, 'the turns since it moved');
+  await mv.undoTurns(a);
+  eq([t.rotation, mv.movedThisTurn(a).mp, at(t)], [0, 4, [0, -1200]], 'undone: back to how it faced, two MP back, still where it is');
+  eq(await mv.undoTurns(a), false, 'and then there is nothing more to undo');
+  const w = unit(), tw = wire(token(w)); await mv.setMovement(w, { mode: 'walked' });
+  await go(tw, north(4)); await tw.update({ rotation: 60 });
+  eq(tw.rotation, 0, 'declared as walking, it has only its Walking MP');
+  const j = unit('mech', { jump: 5 }), tj = wire(token(j)); await mv.setMovement(j, { mode: 'jumped' });
+  await go(tj, north(5)); await tj.update({ rotation: 180 });
+  eq(tj.rotation, 180, 'a jump turns for free');
+  const i = unit('infantry'), ti = wire(token(i)); await go(ti, north(1)); await ti.update({ rotation: 180 });
+  eq(ti.rotation, 180, 'and so do infantry');
+  game.user.isGM = true;
+  const g = unit(), tg = wire(token(g)); await go(tg, north(6)); await tg.update({ rotation: 60 }); await drain();
+  eq([confirms, tg.rotation, mv.movedThisTurn(g).mp], [1, 60, 6], 'the GM is asked, and it costs nothing');
+  await mv.setMovement(g, { turns: 3 });
+  eq([mv.movedThisTurn(g).turns, mv.movedThisTurn(g).mp], [3, 9], 'the GM can set the turns');
+  answer = 'back'; await mv.askResetMovement(g); await drain();
+  eq([at(tg), tg.rotation, mv.movedThisTurn(g).mp, mv.movedThisTurn(g).mode], [[0, 0], 0, 0, 'stationary'], 'or give everything back and put it where it started');
+  answer = 'stay';
+}
 done('movement range');

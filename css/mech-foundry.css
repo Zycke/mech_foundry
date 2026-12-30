@@ -6684,3 +6684,129 @@
 .tw-attack-dialog details.tw-fold[open] > summary { margin-bottom: 5px; }
 .tw-attack-dialog details.tw-fold > :not(summary) { margin-left: 8px; margin-right: 8px; }
 .tw-attack-dialog details.tw-fold > table { width: calc(100% - 16px) !important; }
+
+/* This turn's movement: undo and reset. */
+.mech-foundry .mf-turnmove button { height: 24px; padding: 0 7px; font-size: 0.72rem; line-height: 1; width: auto; flex: none; }
+.mf-facing-hud .mf-undo { color: #f0a429; }
+
+/* The check boxes of the combat windows: light and large, amber with a dark tick when chosen; so is the row. */
+.tw-attack-dialog input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; min-width: 20px; margin: 0; padding: 0; border: 2px solid #f0a429; border-radius: 4px; background: #f3efe6 center / 14px 14px no-repeat; cursor: pointer; opacity: 1; }
+.tw-attack-dialog input[type="checkbox"]::before, .tw-attack-dialog input[type="checkbox"]::after { content: none; display: none; }
+.tw-attack-dialog input[type="checkbox"]:checked { background-color: #ffa62b; border-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.5l3.6 3.7L13.5 4' fill='none' stroke='%2314181d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.tw-attack-dialog input[type="checkbox"]:focus-visible { outline: 2px solid #5fd3e6; outline-offset: 2px; }
+.tw-fire-dialog table.tw-fire-weapons tr:has(input[type="checkbox"]:checked) { background: rgba(255, 166, 43, 0.16); box-shadow: inset 3px 0 0 #ffa62b; }
+.tw-fire-dialog table.tw-fire-weapons td:first-child { width: 34px; padding-left: 8px; }
+
+/* A player's camouflage request, as the GM sees it. */
+.mf-camo-ask .mf-camo-ask-units { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0; }
+.mf-camo-ask .mf-camo-ask-units figure { margin: 0; width: 128px; text-align: center; font-size: 0.78rem; }
+.mf-camo-ask .mf-camo-ask-units img { width: 126px; height: 108px; object-fit: contain; image-rendering: pixelated; border: none; border-radius: 4px; background: #6f7b59; }
+
+/* ---- The command bar and token cards (apps/combat-hud.mjs) ---- */
+.mf-doll { display: block; width: 100%; height: 100%; }
+/* Armor: the band around a location, over a dark track that shows what is lost. Structure: what it encloses. */
+.mf-doll polygon, .mf-doll circle, .mf-doll path { stroke-linejoin: miter; vector-effect: none; }
+.mf-doll .mf-d-track, .mf-doll .mf-a-full, .mf-doll .mf-a-worn, .mf-doll .mf-a-thin { fill: none; }
+.mf-doll .mf-d-track { stroke: #05090c; }
+.mf-doll .mf-a-full { stroke: #3fd6c4; }
+.mf-doll .mf-a-worn { stroke: #f4d35e; }
+.mf-doll .mf-a-thin { stroke: #ff8a1c; }
+.mf-doll .mf-s-sound { fill: #5d7480; }
+.mf-doll .mf-s-damaged { fill: #d9822b; }
+.mf-doll .mf-s-critical { fill: #e5352b; }
+.mf-doll .mf-s-gone { fill: #161b20; stroke: #6a7077; stroke-width: 2; stroke-dasharray: 5 4; }
+.mf-doll .mf-d-cross { stroke: #9aa1a8; stroke-width: 3; fill: none; }
+.mf-doll .mf-p-up { fill: #5fcbbd; stroke: none; }
+.mf-doll .mf-p-gone { fill: none; stroke: #59636b; stroke-width: 1.6; stroke-dasharray: 3 2.5; }
+.mf-doll .mf-p-count { font: 700 26px "Roboto Condensed", Roboto, sans-serif; fill: #8fe3b0; }
+.mf-doll .mf-p-count.worn { fill: #f4d35e; } .mf-doll .mf-p-count.thin { fill: #ff9f1c; } .mf-doll .mf-p-count.low { fill: #ff6a5e; }
+body.mf-hud-on #hotbar { display: none !important; }
+.mf-hud, .mf-token-card { font-family: "Roboto Condensed", Signika, Roboto, sans-serif; color: #e4eeed; line-height: 1.25; }
+.mf-hud { position: fixed; bottom: 8px; z-index: 60; background: rgba(15, 19, 24, 0.95); border: 1px solid #000; border-top: 3px solid #ffa62b; border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6); font-size: 13px; pointer-events: auto; }
+.mf-hud button { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 26px; height: 24px; padding: 0 7px; border: 1px solid transparent; border-radius: 4px; font-size: 12px; white-space: nowrap; color: #cfdcda; }
+.mf-hud button:hover { background: rgba(255, 255, 255, 0.12); }
+.mf-hud button:focus-visible, .mf-hud select:focus-visible, .mf-hud input:focus-visible { outline: 2px solid #59e0d0; outline-offset: 1px; }
+.mf-hud button.on { background: #ffa62b; color: #14181d; font-weight: 700; }
+.mf-hud button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mf-hud-top { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.mf-hud.folded .mf-hud-top { border-bottom: none; }
+.mf-hud-top strong { font-size: 15px; }
+.mf-hud-top select { width: auto; max-width: 260px; height: 25px; padding: 0 6px; background: #071014; border: 1px solid rgba(89, 224, 208, 0.5); border-radius: 4px; color: #e4eeed; font-family: inherit; font-size: 14px; font-weight: 700; }
+.mf-hud-state { padding: 1px 7px; border-radius: 9px; background: #5a201c; color: #ffd7d2; font-size: 11px; }
+.mf-hud-brief { padding-left: 8px; font-weight: 600; }
+.mf-hud-gap { flex: 1; }
+.mf-hud .foe, .mf-token-card .foe { color: #ff9a8c; }
+.mf-hud .bad, .mf-token-card .bad { color: #ff9a8c; font-weight: 600; }
+.mf-token-card .good { color: #8fe3b0; }
+.mf-hud-row { display: grid; grid-template-columns: auto 200px minmax(220px, 1fr) auto auto; height: 152px; }
+.mf-hud-row > * { padding: 7px 11px; border-right: 1px solid rgba(255, 255, 255, 0.12); min-height: 0; }
+.mf-hud-row > :last-child { border-right: none; }
+.mf-hud-doll, .mf-hud-foe { display: flex; align-items: center; gap: 6px; }
+.mf-hud-doll > .mf-doll, .mf-hud-foe > .mf-doll { width: 116px; height: 134px; }
+.mf-hud-rear { width: 74px; text-align: center; }
+.mf-hud-rear .mf-doll { height: 52px; }
+.mf-hud-rear small, .mf-hud-foe-text small { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
+.mf-hud-gauges { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+.mf-gauge-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; }
+.mf-gauge-head b { font-size: 14px; }
+.mf-gauge-head em { font-style: normal; color: #ffa62b; }
+.mf-gauge-bar { position: relative; height: 13px; margin-top: 2px; border: 1.5px solid rgba(89, 224, 208, 0.8); background: #04101a; }
+.mf-gauge-bar i { position: absolute; top: 1px; bottom: 1px; left: 0; }
+.mf-gauge-bar .green { background: #5fc46a; } .mf-gauge-bar .amber { background: #f4d35e; } .mf-gauge-bar .orange { background: #ff9f1c; } .mf-gauge-bar .red { background: #ff4b3e; } .mf-gauge-bar .jump { background: #5fd3e6; }
+.mf-gauge-bar .add { background: repeating-linear-gradient(45deg, #ffa62b 0 4px, transparent 4px 7px); }
+.mf-gauge-bar u { position: absolute; top: -4px; bottom: -4px; border-left: 2px solid #fff; margin-left: -1px; }
+.mf-gauge-foot { position: relative; height: 13px; margin-top: 3px; font-size: 10.5px; opacity: 0.85; }
+.mf-gauge-foot span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.mf-gauge-foot .end { transform: translateX(-100%); }
+.mf-hud-weapons { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1px 14px; align-content: start; scrollbar-width: thin; }
+.mf-hud-weapons label { display: grid; grid-template-columns: 20px minmax(0, 1fr) 28px 58px 28px 30px 38px; align-items: center; gap: 5px; height: 25px; padding: 0 5px; border-radius: 3px; cursor: pointer; }
+.mf-hud-weapons label:hover { background: rgba(255, 255, 255, 0.08); }
+.mf-hud-weapons label.chosen { background: rgba(255, 166, 43, 0.18); box-shadow: inset 3px 0 0 #ffa62b; }
+.mf-hud-weapons label.off { opacity: 0.45; cursor: not-allowed; }
+.mf-hud-weapons .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-hud-weapons .p, .mf-hud-weapons .r, .mf-hud-weapons .h, .mf-hud-weapons .a { font-size: 12px; white-space: nowrap; }
+.mf-hud-weapons .t { font-weight: 700; font-size: 14px; text-align: right; }
+.mf-hud-weapons .t.bad { font-size: 11px; }
+.mf-hud-weapons input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; min-width: 16px; margin: 0; border: 2px solid #59e0d0; border-radius: 3px; background: #04101a center / 12px 12px no-repeat; cursor: inherit; }
+.mf-hud-weapons input[type="checkbox"]::before, .mf-hud-weapons input[type="checkbox"]::after { content: none; }
+.mf-hud-weapons input[type="checkbox"]:checked { background-color: #ffa62b; border-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.5l3.6 3.7L13.5 4' fill='none' stroke='%2314181d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.mf-hud-actions { display: flex; flex-direction: column; justify-content: center; gap: 7px; }
+.mf-hud-actions button { height: 36px; padding: 0 14px; border: 1px solid #59e0d0; background: #0d2326; font-size: 14px; font-weight: 700; }
+.mf-hud-actions button.fire { background: #ffa62b; border-color: #ffa62b; color: #14181d; }
+.mf-hud-actions button.fire:hover { background: #ffbb5c; }
+.mf-hud-actions button.late { opacity: 0.55; }
+.mf-hud-actions button.plain { height: 22px; border-color: transparent; background: none; font-size: 11.5px; font-weight: 400; }
+.mf-hud-foe { background: rgba(70, 24, 22, 0.45); border-radius: 0 0 6px 0; min-width: 190px; }
+.mf-hud-foe.none { background: none; justify-content: center; text-align: center; opacity: 0.75; }
+.mf-hud-foe-text { display: flex; flex-direction: column; width: 124px; max-height: 100%; overflow: hidden; font-size: 12px; }
+.mf-hud-foe-text strong { font-size: 14px; color: #ff9a8c; overflow-wrap: anywhere; }
+.mf-hud p { margin: 0; }
+.mf-gauge-head { white-space: nowrap; }
+/* Less room: smaller dolls. */
+.mf-hud.tight .mf-hud-row { grid-template-columns: auto 156px minmax(0, 1fr) auto auto; }
+.mf-hud.tight .mf-hud-row > * { padding-inline: 8px; }
+.mf-hud.tight .mf-hud-doll > .mf-doll, .mf-hud.tight .mf-hud-foe > .mf-doll { width: 98px; }
+.mf-hud.tight .mf-hud-doll, .mf-hud.tight .mf-hud-foe { gap: 4px; }
+.mf-hud.tight .mf-hud-rear { width: 58px; }
+.mf-hud.tight .mf-hud-rear .mf-doll { height: 41px; }
+.mf-hud.tight .mf-hud-foe-text { width: 108px; }
+.mf-hud.tight .mf-hud-foe { min-width: 0; }
+.mf-hud.tight .mf-hud-weapons { grid-template-columns: 1fr; padding-inline: 4px; }
+.mf-hud.tight:not(.narrow) .mf-hud-weapons label { grid-template-columns: 18px minmax(0, 1fr) 20px 47px 24px 30px; gap: 4px; padding: 0 3px; }
+.mf-hud.tight:not(.narrow) .mf-hud-weapons .h, .mf-hud.tight:not(.narrow) .mf-gauge-head .long { display: none; } /* the heat gauge adds it up; the tooltip has it */
+.mf-hud.tight:not(.narrow) .mf-hud-weapons .n { font-size: 12.5px; letter-spacing: -0.01em; }
+.mf-hud.tight .mf-hud-actions button { padding: 0 9px; }
+/* Hardly any: the weapons get a row of their own. */
+.mf-hud.narrow .mf-hud-row { grid-template: "doll gauges foe" 138px "weapons weapons actions" 112px / auto minmax(130px, 1fr) minmax(0, auto); height: auto; }
+.mf-hud.narrow .mf-hud-doll { grid-area: doll; } .mf-hud.narrow .mf-hud-gauges { grid-area: gauges; } .mf-hud.narrow .mf-hud-foe { grid-area: foe; }
+.mf-hud.narrow .mf-hud-weapons { grid-area: weapons; border-top: 1px solid rgba(255, 255, 255, 0.12); } .mf-hud.narrow .mf-hud-actions { grid-area: actions; border-top: 1px solid rgba(255, 255, 255, 0.12); gap: 3px; }
+.mf-hud.narrow .mf-hud-actions button:not(.plain) { height: 31px; }
+.mf-token-card { position: fixed; top: 0; left: 0; z-index: 55; width: max-content; max-width: 280px; padding: 6px 9px; background: rgba(15, 19, 24, 0.94); border: 1px solid #000; border-top: 2px solid #59e0d0; border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55); font-size: 12px; pointer-events: none; }
+.mf-token-card:has(> .foe) { border-top-color: #ff4b3e; }
+.mf-token-card > strong { display: block; font-size: 13.5px; }
+.mf-token-card p { margin: 0; }
+.mf-card-row { display: flex; align-items: center; gap: 7px; margin-top: 3px; }
+.mf-card-row > .mf-doll { width: 84px; height: 96px; flex: none; }
+.mf-card-row .mf-hud-rear { width: 52px; flex: none; }
+.mf-card-row .mf-hud-rear .mf-doll { height: 37px; }
+.mf-card-text { display: flex; flex-direction: column; }

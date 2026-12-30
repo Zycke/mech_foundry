@@ -7,9 +7,10 @@
     {{#if boxes}}<select name="box" aria-label="{{localize 'MECHFOUNDRY.Camo.CompanyUnit'}}">{{#each boxes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
     {{#if skipped}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.Skipped" count=skipped}}</p>{{/if}}
   </fieldset>
+  {{#if asks}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.AskHint"}}</p>{{/if}}
   <p class="mf-camo-credit">{{localize "MECHFOUNDRY.Camo.Credit"}}</p>
   <div class="mf-camo-foot">
     <button type="button" data-action="cancel">{{localize "MECHFOUNDRY.Camo.Cancel"}}</button>
-    <button type="button" data-action="apply" class="mf-camo-apply" {{#unless ready}}disabled{{/unless}}><i class="fas {{#if busy}}fa-spinner fa-spin{{else}}fa-check{{/if}}"></i> {{localize "MECHFOUNDRY.Camo.Apply"}}</button>
+    <button type="button" data-action="apply" class="mf-camo-apply" {{#unless ready}}disabled{{/unless}}><i class="fas {{#if busy}}fa-spinner fa-spin{{else}}fa-check{{/if}}"></i> {{#if asks}}{{localize "MECHFOUNDRY.Camo.Ask"}}{{else}}{{localize "MECHFOUNDRY.Camo.Apply"}}{{/if}}</button>
   </div>
 </aside>

@@ -1,0 +1,3 @@
+<div class="mf-gauge" title="Heat now{{#if h.adding}}; the chosen weapons add {{h.adding}}{{/if}}. Heat sinks take off {{h.sinks}} in the Heat Phase"><div class="mf-gauge-head"><span>Heat</span><b>{{h.heat}}{{#if h.adding}} <em>+{{h.adding}}</em>{{/if}}</b></div>
+  <div class="mf-gauge-bar"><i class="{{h.level}}" style="width: {{h.at}}"></i><i class="add" style="left: {{h.at}}; width: {{h.add}}"></i><u style="left: {{h.shutdown}}"></u></div>
+  <div class="mf-gauge-foot"><span style="left: {{h.shutdown}}">shutdown 14</span><span class="end" style="left: 100%">sinks {{h.sinks}}</span></div></div>

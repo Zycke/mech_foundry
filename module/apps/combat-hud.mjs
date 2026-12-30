@@ -1,0 +1,335 @@
+/**
+ * The combat HUD: a command bar along the bottom of the screen for one of this
+ * user's units (paper doll, MP, heat, weapons with Fire and Physical) and the
+ * unit they are targeting; and, when switched on in the bar, small cards over
+ * the tokens they select, for reference.
+ *
+ * What it shows of units that aren't the user's is their condition by colour,
+ * never a number (world setting `hudCondition`: or not even that).
+ *
+ * It is plain HTML over the page rather than a Foundry window, so that it can
+ * stay put, follow tokens and give way to the sidebar and the players' list.
+ */
+import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
+import { aeroTurnState } from "../helpers/tw-aero.mjs";
+import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { physicalAttack } from "../helpers/tw-physical.mjs";
+import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
+import { movementLimit } from "../helpers/tw-phase.mjs";
+import { phaseBlock } from "../helpers/tw-phase-lock.mjs";
+import { measureMeters } from "../helpers/tw-scale.mjs";
+import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-terrain.mjs";
+import { onUnitUpdate } from "../helpers/unit-updates.mjs";
+import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
+import { isArtillery } from "../helpers/tw-weapons.mjs";
+
+const T = "systems/mech-foundry/templates/hud";
+const OWN = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
+const num = (v) => Number(v) || 0;
+const get = (key, fallback) => { try { return game.settings.get("mech-foundry", key); } catch { return fallback; } };
+const set = (key, value) => game.settings.set("mech-foundry", key, value);
+const render = (name, data) => foundry.applications.handlebars.renderTemplate(`${T}/${name}.hbs`, data);
+const controlled = () => globalThis.canvas?.tokens?.controlled ?? [];
+const isUnit = (t) => OWN.has(t?.actor?.type);
+const pct = (v, max) => `${Math.round(Math.max(0, Math.min(1, max > 0 ? v / max : 0)) * 1000) / 10}%`;
+
+/** May this user see how a unit is doing? */
+const mayRead = (actor) => !!actor?.isOwner || get("hudCondition", true) !== false;
+
+/* ------------------------------------------------------------------ */
+/*  What the bar and the cards show                                     */
+/* ------------------------------------------------------------------ */
+
+/** Short names for where a weapon is, like a 'Mech's LA and RT: "Left Wing" → LW. */
+const PLACES = { nose: 'N', aft: 'AFT', leftwing: 'LW', rightwing: 'RW', front: 'F', rear: 'R', left: 'L', right: 'R', leftside: 'LS', rightside: 'RS', turret: 'T', rotor: 'ROT', body: 'BD', fuselage: 'FUS' };
+const placeOf = (p) => { const t = String(p ?? '').trim(); return t.length <= 3 ? t : PLACES[t.toLowerCase().replace(/[^a-z]/g, '')] ?? t.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 3); };
+
+/** The movement gauge: MP spent against Walking and Running MP (aerospace units: thrust, safe and maximum). Null for units without. */
+export function moveGauge(actor) {
+  if (['aerospace_fighter', 'small_craft'].includes(actor?.type)) {
+    const safe = num(actor.system?.thrust?.safe), max = Math.ceil(safe * 1.5), spent = num(aeroTurnState(actor).thrust), most = Math.max(safe, max), full = Math.max(most, spent, 1);
+    return {
+      title: `Thrust · velocity ${num(actor.system?.flight?.velocity)}`, mp: spent, max: most, unit: '', over: spent > most, mode: '',
+      green: pct(Math.min(spent, safe), full), amberAt: pct(safe, full), amber: pct(Math.max(0, Math.min(spent, most) - safe), full), jump: '0%', red: pct(Math.max(0, spent - most), full), redAt: pct(most, full),
+      walk: safe && safe < most ? { at: pct(safe, full), label: `safe ${safe}` } : null, run: { at: pct(most, full), label: `max ${most}` }
+    };
+  }
+  const mv = movedThisTurn(actor), lim = movementLimit(actor, mv.mode === 'jumped' ? 'jumped' : '');
+  if (!lim) return null;
+  const jumped = mv.mode === 'jumped', most = jumped ? num(lim.jump) : num(lim.run), walk = jumped ? 0 : Math.min(num(lim.walk), most), full = Math.max(most, mv.mp, 1);
+  const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode);
+  return {
+    title: 'Movement', unit: 'MP', mp: mv.mp, max: most, over: mv.mp > most, mode: moveCounts(actor) || mv.mp ? (vehicle ? name?.vlabel : name?.label) ?? '' : '',
+    green: pct(jumped ? 0 : Math.min(mv.mp, walk), full), amberAt: pct(walk, full), amber: pct(jumped ? 0 : Math.max(0, Math.min(mv.mp, most) - walk), full), jump: pct(jumped ? mv.mp : 0, full), red: pct(Math.max(0, mv.mp - most), full), redAt: pct(most, full),
+    walk: walk && walk < most ? { at: pct(walk, full), label: `${vehicle ? 'cruise' : 'walk'} ${walk}` } : null, run: { at: pct(most, full), label: `${jumped ? 'jump' : walk < most ? vehicle ? 'flank' : 'run' : ''} ${most}`.trim() }
+  };
+}
+
+/** The heat gauge (30 points), with what the chosen weapons would add. Null for units that don't track heat. */
+export function heatGauge(actor, adding = 0) {
+  if (!['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type)) return null;
+  const heat = num(actor.system?.heat?.value), s = actor.system?.heatSinks ?? {}, sinks = num(s.count) * (s.type === 'double' ? 2 : 1);
+  return { heat, sinks, adding, at: pct(heat, 30), add: pct(Math.min(adding, Math.max(0, 30 - heat)), 30), level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30) };
+}
+
+/** The weapon rows: name, place, range, heat, rounds, and the number needed against the target. */
+export function weaponRows(actor, chosen = new Set()) {
+  const toHit = weaponToHitPreview(actor);
+  return unitWeapons(actor).map(w => {
+    const why = isArtillery(w) ? 'Use Artillery… on the sheet' : weaponBlock(actor, w), hit = toHit[w.id];
+    const r = [w.rangeS ?? w.short, w.rangeM ?? w.medium, w.rangeL ?? w.long].map(num);
+    return { id: w.id, name: w.name || 'Weapon', place: placeOf(w.location || w.arc), where: w.location || w.arc || '', range: r.some(Boolean) ? r.join('/') : '', heat: num(w.heat), rounds: usesAmmo(w) ? num(w.ammo) : null,
+      hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: `${num(w.heat) ? `Heat ${num(w.heat)}. ` : ''}${why || hit?.title || 'Target a unit (T) to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(w.id) };
+  });
+}
+
+/** Condition words for a unit: Prone, Shut Down … (its owner also sees pending rolls). */
+const states = (actor) => {
+  const on = desiredStatuses(actor);
+  return [...(on.dead ? ['Destroyed'] : []), ...UNIT_STATUSES.filter(s => on[s.id] && (s.id !== 'mfPSR' || actor.isOwner)).map(s => s.name)];
+};
+
+/** What a player may see of a token's unit. */
+export function readout(token) {
+  const actor = token.actor, own = !!actor.isOwner, read = mayRead(actor), doll = read ? unitDoll(actor) : null, mv = OWN.has(actor.type) ? movedThisTurn(actor) : null;
+  const scene = token.document.parent ?? canvas.scene, regions = terrainRegions(scene), hex = regions.length ? hexAt(tokenCenter(token.document), regions) : null;
+  const name = mv && MOVE_MODES.find(m => m.key === mv.mode);
+  return {
+    name: token.document.name || actor.name, own, unread: !read,
+    front: dollSVG(doll, { numbers: own }), rear: doll?.rear ? dollSVG(doll, { numbers: own, rear: true }) : '',
+    worst: worstOf(doll, 3, { numbers: own }), sound: !!doll && !worstOf(doll, 1).length, states: read ? states(actor) : [],
+    moved: mv ? mv.mp || mv.modeSet ? `${actor.type === 'ground_vehicle' ? name?.vlabel : name?.label} ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}` : 'Hasn\'t moved' : '',
+    ground: hex ? describeHex(hex) : ''
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  The bar                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Out of phase a player is told no and the GM asked. */
+async function inPhase(actor, phase) {
+  const why = phaseBlock(actor, phase);
+  if (!why) return true;
+  if (!game.user.isGM) { ui.notifications.warn(why); return false; }
+  return !!await foundry.applications.api.DialogV2.confirm({ window: { title: 'Out of phase' }, content: `<p>${foundry.utils.escapeHTML(why)}</p><p>Do it anyway?</p>`, rejectClose: false });
+}
+
+class CombatHud {
+  #el = null; #unit = null; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
+
+  /** This user's units on the scene (the GM: those in the encounter, and the one selected). */
+  units() {
+    const all = (canvas?.tokens?.placeables ?? []).filter(t => isUnit(t) && t.actor.isOwner);
+    if (!game.user.isGM) return all;
+    const fighting = new Set([...(game.combat?.combatants ?? [])].map(c => c.tokenId));
+    return all.filter(t => fighting.has(t.document.id) || t.controlled || t.document.id === this.#unit);
+  }
+
+  /** Shown: while an encounter runs, unless this user has switched it on or off. */
+  get wanted() {
+    const mode = get("combatHud", "auto");
+    return this.#forced ?? (mode === "always" || (mode === "auto" && !!game.combat?.started));
+  }
+  get shown() { return !!this.#el; }
+
+  toggle() {
+    this.#forced = !this.shown;
+    if (this.#forced && !this.units().length) { ui.notifications.info(game.user.isGM ? "The command bar has no unit to show: select one, or start an encounter." : "None of your units is on this scene."); this.#forced = null; return; }
+    this.refresh();
+  }
+
+  /** The unit in the bar: the one selected last, unless the bar is pinned to one. */
+  token() {
+    const units = this.units(), pinned = get("hudPinned", false), selected = controlled().filter(t => units.includes(t));
+    if (!pinned && selected.length === 1) this.#unit = selected[0].document.id;
+    const t = units.find(x => x.document.id === this.#unit) ?? selected[0] ?? units[0] ?? null;
+    this.#unit = t?.document.id ?? null;
+    return t;
+  }
+
+  refresh() { clearTimeout(this.#timer); this.#timer = setTimeout(() => this.draw().catch(err => console.error("mech-foundry | command bar", err)), 60); }
+
+  async draw() {
+    const token = canvas?.ready && this.wanted ? this.token() : null;
+    if (!token) { this.#remove(); return; }
+    // Not while a list is open in it: that would close it.
+    if (this.#el?.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') { this.#waiting = true; return; }
+    const run = ++this.#run, html = await render('command-bar', this.context(token));
+    if (run !== this.#run || !this.wanted) return;
+    const scroll = this.#el?.querySelector('.mf-hud-weapons')?.scrollTop ?? 0;
+    if (!this.#el) {
+      this.#el = Object.assign(document.createElement('section'), { id: 'mf-hud', className: 'mf-hud' });
+      this.#el.setAttribute('aria-label', 'Command bar');
+      document.body.append(this.#el);
+      document.body.classList.add('mf-hud-on');
+      this.#listen(this.#el);
+    }
+    this.#el.classList.toggle('folded', get("hudFolded", false));
+    this.#el.innerHTML = html;
+    const list = this.#el.querySelector('.mf-hud-weapons');
+    if (list) list.scrollTop = scroll;
+    this.place();
+  }
+
+  context(token) {
+    const actor = token.actor, key = token.document.id, chosen = this.#choices.get(key) ?? new Set(), weapons = weaponRows(actor, chosen);
+    const picked = weapons.filter(w => w.on), heat = picked.reduce((t, w) => t + w.heat, 0), target = [...(game.user.targets ?? [])][0] ?? null, units = this.units();
+    let foe = null;
+    if (target?.actor && target !== token) {
+      const m = measureMeters([token.center, target.center])?.meters;
+      const seen = readout(target);
+      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
+    }
+    return {
+      unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })), several: units.length > 1,
+      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle'].includes(actor.type), foe,
+      // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
+      fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
+      more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)
+    };
+  }
+
+  #listen(el) {
+    const choices = () => { const t = this.token(), id = t.document.id; if (!this.#choices.has(id)) this.#choices.set(id, new Set()); return this.#choices.get(id); };
+    el.addEventListener('change', (ev) => {
+      const { hud, id } = ev.target.dataset;
+      if (hud === 'unit') { this.#unit = ev.target.value; ev.target.blur(); const t = this.units().find(x => x.document.id === this.#unit); if (!get("hudPinned", false)) t?.control?.({ releaseOthers: true }); this.refresh(); }
+      if (hud === 'weapon') { choices()[ev.target.checked ? 'add' : 'delete'](id); this.refresh(); }
+    });
+    el.addEventListener('focusout', () => { if (this.#waiting) { this.#waiting = false; this.refresh(); } });
+    el.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button[data-hud]');
+      if (!b || b.disabled) return;
+      const token = this.token(), actor = token?.actor;
+      switch (b.dataset.hud) {
+        case 'cards': await set("hudCards", !get("hudCards", false)); cards.refresh(); break;
+        case 'pin': await set("hudPinned", !get("hudPinned", false)); break;
+        case 'fold': await set("hudFolded", !get("hudFolded", false)); break;
+        case 'close': this.toggle(); ui.notifications.info("Command bar off. Bring it back with the gauge button in the token controls, or Shift+B."); return;
+        case 'all': { const c = choices(), free = weaponRows(actor).filter(w => !w.off); if (free.every(w => c.has(w.id))) c.clear(); else for (const w of free) c.add(w.id); break; }
+        case 'sheet': actor.sheet.render(true); return;
+        case 'find': globalThis.canvas.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 }); return;
+        case 'fire': {
+          // The Fire window opens with them checked; weapons that can no longer fire are left out.
+          if (!await inPhase(actor, 'Weapon Attack')) return;
+          await fireWeapons(actor, weaponRows(actor, choices()).filter(w => w.on).map(w => w.id));
+          break;
+        }
+        case 'physical': if (await inPhase(actor, 'Physical Attack')) await physicalAttack(actor); break;
+      }
+      this.refresh();
+    });
+  }
+
+  /** Between the players' list and the sidebar. */
+  place() {
+    if (!this.#el) return;
+    const box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width && r.height ? r : null; }, W = window.innerWidth;
+    const players = box('players'), side = box('sidebar'), left = players && players.right < W * 0.4 && players.bottom > window.innerHeight - 260 ? players.right + 8 : 10;
+    const right = side && side.left > W * 0.5 ? W - side.left + 8 : 10;
+    Object.assign(this.#el.style, { left: `${Math.round(left)}px`, right: `${Math.round(right)}px` });
+    const room = W - left - right;
+    this.#el.classList.toggle('tight', room < 1240);
+    this.#el.classList.toggle('narrow', room < 900);
+  }
+
+  #remove() {
+    this.#run++;
+    this.#el?.remove();
+    this.#el = null;
+    document.body.classList.remove('mf-hud-on');
+  }
+}
+export const hud = new CombatHud();
+
+/* ------------------------------------------------------------------ */
+/*  Reference cards over tokens                                         */
+/* ------------------------------------------------------------------ */
+
+class ReferenceCards {
+  #cards = new Map(); #frame = 0; #timer = 0; #hover = null;
+
+  /** The selected tokens, and one under the mouse that this user can't select. */
+  tokens() {
+    if (!get("hudCards", false) || !hud.shown) return [];
+    const seen = (t) => t && !t.destroyed && t.visible !== false && unitDoll(t.actor);
+    return [...new Set([...controlled(), ...(this.#hover && !this.#hover.actor?.isOwner ? [this.#hover] : [])])].filter(seen).slice(0, 12);
+  }
+
+  hover(token, over) { this.#hover = over ? token : this.#hover === token ? null : this.#hover; this.refresh(); }
+  refresh() { clearTimeout(this.#timer); this.#timer = setTimeout(() => this.draw().catch(err => console.error("mech-foundry | reference cards", err)), 60); }
+
+  async draw() {
+    const now = this.tokens(), ids = new Set(now.map(t => t.document.id));
+    for (const [id, c] of this.#cards) if (!ids.has(id)) { c.el.remove(); this.#cards.delete(id); }
+    for (const token of now) {
+      const id = token.document.id, own = token.actor.isOwner;
+      const html = await render('token-card', { ...readout(token), move: own ? moveGauge(token.actor) : null, heat: own ? heatGauge(token.actor) : null });
+      if (!this.tokens().includes(token)) continue;
+      let c = this.#cards.get(id);
+      if (!c) {
+        c = { el: Object.assign(document.createElement('div'), { className: 'mf-token-card' }) };
+        document.body.append(c.el);
+        this.#cards.set(id, c);
+      }
+      c.token = token;
+      c.el.innerHTML = html;
+    }
+    if (this.#cards.size && !this.#frame) this.#follow();
+  }
+
+  /** Keep each card over its token while the map or the token moves. */
+  #follow() {
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = 0;
+      const placed = [];
+      for (const [id, { el, token }] of this.#cards) {
+        if (token.destroyed || !canvas?.ready) { el.remove(); this.#cards.delete(id); continue; }
+        const top = canvas.clientCoordinatesFromCanvas({ x: token.center.x, y: token.center.y - token.h / 2 }), low = canvas.clientCoordinatesFromCanvas({ x: token.center.x, y: token.center.y + token.h / 2 });
+        const w = el.offsetWidth, h = el.offsetHeight, x = Math.max(4, Math.min(window.innerWidth - w - 4, Math.round(top.x - w / 2)));
+        // Over the token, or under it at the top of the screen; past the cards already there.
+        const clash = (y) => placed.find(p => x < p.x + p.w + 4 && p.x < x + w + 4 && y < p.y + p.h + 4 && p.y < y + h + 4);
+        let y = Math.round(top.y - h - 12), hit;
+        for (let i = 0; i < 12 && y >= 4 && (hit = clash(y)); i++) y = hit.y - h - 4;
+        if (y < 4) { y = Math.round(low.y + 12); for (let i = 0; i < 12 && (hit = clash(y)); i++) y = hit.y + hit.h + 4; }
+        placed.push({ x, y, w, h });
+        const pos = `translate(${x}px, ${y}px)`;
+        if (el.style.transform !== pos) el.style.transform = pos;
+      }
+      if (this.#cards.size) this.#follow();
+    });
+  }
+}
+export const cards = new ReferenceCards();
+
+/* ------------------------------------------------------------------ */
+/*  Settings, keys and hooks                                            */
+/* ------------------------------------------------------------------ */
+
+const refresh = () => { hud.refresh(); cards.refresh(); };
+
+/** During init. */
+export function registerHudSettings() {
+  const reg = (key, o) => game.settings.register("mech-foundry", key, { ...o, onChange: refresh });
+  reg("combatHud", { name: "MECHFOUNDRY.SettingHud", hint: "MECHFOUNDRY.SettingHudHint", scope: "client", config: true, type: String, default: "auto",
+    choices: { auto: "MECHFOUNDRY.SettingHudAuto", always: "MECHFOUNDRY.SettingHudAlways", off: "MECHFOUNDRY.SettingHudOff" } });
+  reg("hudCondition", { name: "MECHFOUNDRY.SettingHudCondition", hint: "MECHFOUNDRY.SettingHudConditionHint", scope: "world", config: true, type: Boolean, default: true });
+  for (const key of ["hudCards", "hudPinned", "hudFolded"]) reg(key, { scope: "client", config: false, type: Boolean, default: false });
+  game.keybindings.register("mech-foundry", "toggleHud", { name: "MECHFOUNDRY.SettingHud", editable: [{ key: "KeyB", modifiers: ["Shift"] }], onDown: () => { hud.toggle(); cards.refresh(); return true; }, precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
+}
+
+export function registerCombatHud() {
+  for (const name of ["controlToken", "canvasReady", "createToken", "deleteToken", "updateToken", "createCombat", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant"]) Hooks.on(name, refresh);
+  Hooks.on("targetToken", (user) => { if (user === game.user) refresh(); });
+  Hooks.on("canvasTearDown", refresh);
+  Hooks.on("hoverToken", (token, over) => cards.hover(token, over));
+  onUnitUpdate(refresh);
+  for (const name of ["collapseSidebar", "renderPlayers", "renderSidebar"]) Hooks.on(name, () => { hud.place(); setTimeout(() => hud.place(), 400); }); // (they slide)
+  Hooks.once("ready", () => { window.addEventListener("resize", () => hud.place()); refresh(); });
+  Hooks.on("getSceneControlButtons", (controls) => {
+    const tools = controls?.tokens?.tools;
+    if (!tools) return;
+    tools.mfHud = { name: "mfHud", title: "MECHFOUNDRY.HudToggle", icon: "fa-solid fa-gauge-high", order: Object.keys(tools).length, button: true, onChange: () => { hud.toggle(); cards.refresh(); } };
+  });
+}
