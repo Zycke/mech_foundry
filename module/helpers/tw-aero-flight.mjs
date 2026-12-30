@@ -14,7 +14,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, isAero, safeThrust } from "./tw-aero.mjs";
+import { aeroTurnState, burnFuel, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -411,8 +411,11 @@ export async function aeroManeuver(actor, preset = null) {
   if (num(r.descended) >= 3) reasons.push({ key: 'descend', label: `Descended ${num(r.descended)} altitudes`, mod: 0 });
   if (r.ceiling) reasons.push({ key: 'ceiling', label: 'Exceeded operational ceiling', mod: 0 });
 
-  const update = { 'system.flight.velocity': num(r.velocity), 'system.flight.thrustSpent': thrust };
-  if (currentTurnKey()) update['flags.mech-foundry.aeroTurn'] = { ...aeroTurnState(actor), thrust, evading: !!r.evading, key: currentTurnKey() };
+  const fuel = burnFuel(actor, thrust);
+  if (fuel) notes.push(`Fuel: ${fuel.burned} burned, ${fuel.left} left.${fuelFor(sys, thrust) > fuel.burned ? ' — MORE THRUST THAN IT HAD FUEL FOR' : !fuel.left ? ' The tank is empty: no more thrust.' : ''}`);
+
+  const update = { 'system.flight.velocity': num(r.velocity), 'system.flight.thrustSpent': thrust, ...(fuel?.update ?? {}) };
+  if (currentTurnKey()) update['flags.mech-foundry.aeroTurn'] = { ...aeroTurnState(actor), thrust, evading: !!r.evading, burned: fuel?.burned ?? 0, key: currentTurnKey() };
   if (reasons.length) update['flags.mech-foundry.psr'] = queuePSR(actor, reasons);
   beginRecording();
   await writeDoc(actor, update);

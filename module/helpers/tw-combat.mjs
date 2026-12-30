@@ -29,6 +29,7 @@ import { unitGear } from "./tw-gear.mjs";
 import { formOf } from "./form-dialog.mjs";
 import { airBattle, airShot, airState, airTarget, airborne } from "./tw-air.mjs";
 import { skyShot } from "./tw-air-runs.mjs";
+import { flakFrom, skyMod, wingHit, wingOf } from "./tw-wings.mjs";
 import { arrayGuns, arrayReady, behindShield, capacitor, capacitorHeat, capacitorSlot, fittedWeapon, hurtStructure, isArray, isCapacitor, isIndustrial, raisedShield, shieldState, shielded, spikesIn, structureCrit, structureKind } from "./tw-mech-gear.mjs";
 import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
@@ -1483,6 +1484,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   noShield = false, spikesOut = false, sameSpot = false, shake = null, fell = null
 } = {}) {
   targetActor = unitNow(targetActor);
+  // A squadron of the quick air battle: Destroy Checks at the end of the phase.
+  if (wingOf(targetActor)) return wingHit(targetActor, groupSizes);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
   if (!targetActor && activeBuildingTarget()) return buildingTargetHit(groupSizes);
   const tt = targetActor?.type;
@@ -2197,7 +2200,7 @@ function situationalMods(r, mode, actor, targetActor) {
     return [...airToGroundMods(actor, r.a2gType), ...(r.a2gType === 'bomb' ? [] : terrainMods(r.terrain || {}))];
   }
   // Fired at from the ground, a fighter shows its nose, tail or side too.
-  const angle = airborne(targetActor) ? aeroAngleMod(targetActor, r.direction) : null;
+  const angle = airborne(targetActor) ? skyMod(targetActor, r.direction) : null;
   return [...terrainMods(r.terrain || {}), ...hullDownMods(targetActor, r.terrain || {}, r.direction), ...probeMods(r), ...(angle ? [angle] : [])];
 }
 
@@ -2241,7 +2244,7 @@ export function weaponToHitPreview(actor) {
   const mapMods = map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facingContext(actor, attackerToken, target, targetActor)?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
   const out = {};
-  const facing = facingContext(actor, attackerToken, sky ? { document: target.document, center: sky.at } : target, targetActor), angle = shot || sky ? aeroAngleMod(targetActor, (shot ?? sky).side) : null;
+  const facing = facingContext(actor, attackerToken, sky ? { document: target.document, center: sky.at } : target, targetActor), angle = shot || sky ? skyMod(targetActor, (shot ?? sky).side) : null;
   if (angle) v.terrain += angle.value;
   for (const w of unitWeapons(actor)) {
     const wet = mode === 'ground' ? waterShot(map, actor, w) : null, row = weaponPreviewRow(actor, wet?.weapon ?? w, targetActor, mode);
@@ -2374,6 +2377,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   const tb = targetBlock(actor, targetActor);
   if (tb) { ui.notifications.warn(tb); return; }
   const mode = attackMode(actor, targetActor);
+  // Squadrons fight in the quick air battle; only the ground fires at their tokens.
+  if (wingOf(actor) || (isAero(actor) && wingOf(targetActor))) { ui.notifications.warn(`${(wingOf(actor) ? actor : targetActor).name} is a squadron: its fights are settled in the air battle's window.`); return; }
   // A fighter on the air map attacks the ground in a run.
   if (mode === 'a2g' && !run && airState(actor) && airBattle().mode === 'fly') { ui.notifications.warn(`${actor.name} attacks the ground in a run: strafe, strike or bomb from the air map.`); return; }
   const autoDist = run ? null : shot ? shot.range : sky ? sky.range : attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
@@ -2426,7 +2431,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0,
     terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, facing?.side ?? 'front')?.value) : mode === 'a2g' ? [...airToGroundMods(actor, run?.type ?? 'strafe'), ...(map && run?.type !== 'bomb' ? terrainMods(map) : [])].reduce((t, m) => t + m.value, 0)
-      : sky ? num(aeroAngleMod(targetActor, sky.side)?.value)
+      : sky ? num(skyMod(targetActor, sky.side)?.value)
       : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Indirect fire (tw-indirect.mjs): offered whenever a weapon can, and picked when nothing else reaches.
   const lobs = mode === 'ground' && attackerToken?.center && target?.center && !building ? ready.filter(firesIndirectly) : [];
@@ -2606,6 +2611,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   const shots = [];
   const fired = []; // { weapon, shot } for the animations (tw-animate.mjs)
   let shielded = null, hitBuilding = null, recorded = {};
+  flakFrom(actor);
   beginUnsaved(beginRecording());
   try {
     // A target inside a building is shielded by it (ground attacks).

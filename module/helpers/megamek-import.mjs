@@ -654,7 +654,7 @@ function parseAero(b, warnings, type) {
       thrust: { safe, max: Math.ceil(safe * 1.5) }, structuralIntegrity: { value: si, max: si },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '',
       heatSinks: { count: num(first(b, 'heatsinks')), type: num(first(b, 'sink_type')) === 1 ? 'double' : 'single' },
-      fuel: num(first(b, 'fuel')),
+      fuel: num(first(b, 'fuel')), fuelMax: num(first(b, 'fuel')),
       // The file lists nose, right wing, left wing, aft.
       armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).

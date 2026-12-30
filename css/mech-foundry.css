@@ -6927,3 +6927,4 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-mode button:first-child { border-radius: 4px 0 0 4px; }
 .mf-air-mode button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
 .mf-air-mode button.on, .mf-air-mode button.on:disabled { background: #59e0d0; color: #0d2326; opacity: 1; cursor: default; }
+.mf-air-entry small.low, .mf-air-side .line.low { color: #ffb070; }

@@ -32,6 +32,7 @@ import { metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
 import { onMap } from "./tw-displace.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { wingOf } from "./tw-wings.mjs";
 import { postCard } from "./tw-falls.mjs";
 import { askForm } from "./form-dialog.mjs";
 
@@ -43,13 +44,13 @@ const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
 
 /* ---------------- Over the battle map ---------------- */
 
-const rectOf = (scene) => { const d = scene?.dimensions ?? globalThis.canvas?.dimensions ?? {}; return { x: num(d.sceneX ?? d.sceneRect?.x), y: num(d.sceneY ?? d.sceneRect?.y), w: num(d.sceneWidth ?? d.sceneRect?.width), h: num(d.sceneHeight ?? d.sceneRect?.height) }; };
+export const sceneRect = (scene) => { const d = scene?.dimensions ?? globalThis.canvas?.dimensions ?? {}; return { x: num(d.sceneX ?? d.sceneRect?.x), y: num(d.sceneY ?? d.sceneRect?.y), w: num(d.sceneWidth ?? d.sceneRect?.width), h: num(d.sceneHeight ?? d.sceneRect?.height) }; };
 /** One step of a heading, in the scene's directions. */
 const along = (head) => ({ x: Math.sin(num(head) * Math.PI / 3), y: -Math.cos(num(head) * Math.PI / 3) });
 
 /** The line a fighter flies over the scene on this heading, through a point (the middle): { a: where it comes in, b: where it leaves }. */
 export function runLine(scene, head, through = null) {
-  const r = rectOf(scene), p = through ?? { x: r.x + r.w / 2, y: r.y + r.h / 2 }, d = along(head);
+  const r = sceneRect(scene), p = through ?? { x: r.x + r.w / 2, y: r.y + r.h / 2 }, d = along(head);
   const reach = (sx) => Math.min(...[d.x * sx > 1e-6 ? (r.x + r.w - p.x) / (d.x * sx) : d.x * sx < -1e-6 ? (r.x - p.x) / (d.x * sx) : Infinity, d.y * sx > 1e-6 ? (r.y + r.h - p.y) / (d.y * sx) : d.y * sx < -1e-6 ? (r.y - p.y) / (d.y * sx) : Infinity]);
   const at = (t) => ({ x: Math.round(p.x + d.x * t), y: Math.round(p.y + d.y * t) });
   return { a: at(-Math.max(0, reach(-1))), b: at(Math.max(0, reach(1))) };
@@ -68,7 +69,7 @@ export async function settleToken(actor, line = null) {
   const over = !!state.over, way = over ? line ?? runLine(scene ?? globalThis.canvas?.scene, state.head) : null;
   if (over) await writeDoc(actor, { 'flags.mech-foundry.air': { ...airState(actor), line: way } });
   if (!doc || !scene) return;
-  const size = num(scene.grid?.size) || 100, w = num(doc.width || 1) * size, h = num(doc.height || 1) * size, r = rectOf(scene);
+  const size = num(scene.grid?.size) || 100, w = num(doc.width || 1) * size, h = num(doc.height || 1) * size, r = sceneRect(scene);
   let at;
   if (over) { const f = 0.12; at = { x: way.a.x + (way.b.x - way.a.x) * f - w / 2, y: way.a.y + (way.b.y - way.a.y) * f - h / 2 }; }
   else {
@@ -97,7 +98,7 @@ export function skyShot(attackerToken, target) {
     at = { x: line.a.x + dx * t, y: line.a.y + dy * t };
   }
   const scene = target.document?.parent ?? globalThis.canvas?.scene, d = Math.hypot(at.x - from.x, at.y - from.y), ground = metersToHexes(d / sceneHexPixels(scene) * 30);
-  return { why: '', at, range: ground + 2 * altitudeOf(actor), side: attackSide(actor, state ? state.head : tokenFacing(target.document ?? target), at, from) };
+  return { why: '', at, range: ground + 2 * altitudeOf(actor), side: wingOf(actor) ? 'front' : attackSide(actor, state ? state.head : tokenFacing(target.document ?? target), at, from) };
 }
 
 /* ---------------- May it? ---------------- */

@@ -66,6 +66,6 @@ console.log('Squadrons');
   const type = STUKA(-1), t = new MockDocument({ type: 'mech', name: 'Atlas', statuses: new Set(), system: Object.assign(templateData('Actor', 'mech'), { tonnage: 100, armor: Object.fromEntries(['head', 'ct', 'ctRear', 'lt', 'ltRear', 'rt', 'rtRear', 'la', 'ra', 'll', 'rl'].map(k => [k, L(40)])), structure: Object.fromEntries(['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl'].map(k => [k, L(20)])) }) });
   globalThis.fromUuidSync = () => type; battle([]); const id = await Q.addWing(type, { count: 1 }); game.combat.flags['mech-foundry'].air.wings[id].through = true;
   dice.push(6, MISS, MISS, MISS, MISS, 7); // Skill 6 at a unit that stands still
-  eq([await Q.wingStrike(entries()[0], { name: 'Atlas', actor: t, document: { x: 0, y: 0, width: 1, height: 1, parent: { grid: { size: 100 }, regions: [] } } }), t.system.armor.ct.value, game.combat.flags['mech-foundry'].air.wings[id].through], [1, 33, false], 'a squadron that got through strikes a unit on the map, once');
+  eq([await Q.wingStrike(entries()[0], { name: 'Atlas', actor: t, document: { x: 0, y: 0, width: 1, height: 1, parent: { grid: { size: 100 }, regions: [] } } }), t.system.armor.ct.value, game.combat.flags['mech-foundry'].air.wings[id].struck], [1, 33, true], 'a squadron that got through strikes a unit on the map, once');
 }
 done('quick air battle');

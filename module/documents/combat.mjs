@@ -16,6 +16,7 @@ import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
 import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
 import { airBattle, airEndPhase } from "../helpers/tw-air.mjs";
+import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
@@ -93,6 +94,7 @@ export class MechFoundryCombat extends Combat {
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); }
     await consciousnessChecks(this);
+    if (airBattle(this).on) await flakChecks(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;

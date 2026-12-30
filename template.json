@@ -679,6 +679,7 @@
         "count": 0,
         "type": "single"
       },
+      "fuelMax": 0,
       "fuel": 0,
       "cost": 0,
       "bv": 0,
@@ -773,6 +774,7 @@
         "count": 0,
         "type": "single"
       },
+      "fuelMax": 0,
       "fuel": 0,
       "cost": 0,
       "bv": 0,

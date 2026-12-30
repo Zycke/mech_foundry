@@ -13,6 +13,7 @@ import {
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { JOBS, addWing, cardLine, jobTargets, quickEntries, resolveQuick, setJob, wingStrike } from "../helpers/tw-air-quick.mjs";
+import { placeWing, removeWings, wingOf } from "../helpers/tw-wings.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
@@ -74,7 +75,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       resolve: async function () { await this.#settle(1); },
       finish: async function () { await this.#settle(30); },
       wing: function () { return this.#addWing(); },
-      unwing: function (_e, el) { return game.user.isGM && game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
+      unwing: async function (_e, el) { if (!game.user.isGM) return; await removeWings(game.combat, [el.dataset.id]); await game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
       strike: async function (_e, el) { const e = quickEntries().find(x => x.id === el.dataset.id); if (e) await wingStrike(e, [...(game.user.targets ?? [])][0]); },
       go: function (_e, el) { this.#uuid = el.dataset.id; return this.#run(el.dataset.type); },
       hold: async function () { await holdFire(this.actor); this.render(); }
@@ -162,20 +163,22 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     try { await resolveQuick({ rounds }); } finally { this.#busy = false; this.render(); }
   }
   async #addWing() {
-    const types = (game.actors ?? []).filter(a => isAero(a)).sort((a, b) => a.name.localeCompare(b.name));
+    const types = (game.actors ?? []).filter(a => isAero(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name));
     if (!types.length) { ui.notifications.warn('There are no fighters among the actors: import one first.'); return; }
     const r = await askForm({ title: 'Add a squadron', label: 'Add', icon: 'fa-solid fa-plus',
       content: `<div class="tw-attack-dialog"><div class="form-group"><label>Fighter</label><select name="uuid">${types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join('')}</select></div>
         <div class="form-group"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
         <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div>
+        <div class="form-group"><label>Fuel, in rounds <span class="tw-hint">blank: a full tank</span></label><input type="number" name="fuel" value="" min="1" /></div>
         <div class="form-group"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
-      read: (f) => ({ uuid: f.uuid.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), name: f.name.value.trim() }) });
+      read: (f) => ({ uuid: f.uuid.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), fuel: num(f.fuel?.value) || null, name: f.name.value.trim() }) });
     const actor = r && types.find(a => a.uuid === r.uuid);
     if (actor) await addWing(actor, r);
   }
 
   async #stop() {
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'End the air battle' }, content: '<p>Take every fighter off the air map?</p>', rejectClose: false })) return;
+    await removeWings(game.combat);
     await this.#battle({ on: false, wings: Object.fromEntries(Object.entries(game.combat.flags?.['mech-foundry']?.air?.wings ?? {}).map(([id, w]) => [id, { ...w, uuid: '' }])) });
     for (const u of airUnits()) if (u.actor.flags?.['mech-foundry']?.air?.combat) await u.actor.update({ 'flags.mech-foundry.air': { combat: '' } });
   }
@@ -219,13 +222,13 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   #quickContext(combat, units) {
     const gm = game.user.isGM, entries = quickEntries(combat), air = combat.flags?.['mech-foundry']?.air ?? {}, phase = combat.started ? combat.phaseName : '', drop = (e) => Math.min(MOST_BOMBS, num(e.actor.system.bombs));
     const rows = (foe) => entries.filter(e => (e.side < 0) === foe).map(e => {
-      const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0;
+      const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0, there = e.planes > 0 && !e.home;
       return {
-        id: e.id, name: e.name, wing: e.wing, lost: !e.planes, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: cardLine(e.card, e.worn), worn: e.worn, own: own && e.planes > 0, gm, through,
-        jobText: !e.planes ? 'shot down' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
+        id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: cardLine(e.card, e.worn), worn: e.worn, own: own && there, gm, through,
+        jobText: !e.planes ? 'shot down' : e.home ? 'out of fuel, gone home' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
         targets: ['intercept', 'escort'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
-        ways: through && own && !e.wing ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === airState(e.actor)?.head })) : null, strikes: through && e.wing && gm
+        ways: through && own ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === (e.wing ? e.head : airState(e.actor)?.head) })) : null, strikes: through && e.wing && gm && !e.struck
       };
     });
     return {
@@ -249,6 +252,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     return {
       ...f, flight: f, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
       canTurn: cost !== null, turnText: cost ? `Turn −${cost}` : 'Turn', turnTip: cost === null ? 'not here' : cost ? `${cost} thrust` : 'free', canSlip: f.next.slip, any: p.moves.length > 0, evade: p.evade, seen, run: p.run ?? !p.evade,
+      fuelText: f.fuel === null ? '' : f.burn ? `Fuel ${f.fuel} → ${Math.max(0, f.fuel - f.burn)}` : `Fuel ${f.fuel}`, fuelLow: f.fuel !== null && f.fuel - f.burn < 3 * f.safe,
       green: pc(Math.min(f.thrust, f.safe)), amber: pc(Math.max(0, Math.min(f.thrust, f.max) - f.safe)), safeAt: pc(f.safe), stop: !!f.error || f.left > 0,
       maneuvers: MANEUVERS.map(k => ({ key: k, label: SPECIAL_MANEUVERS[k].label, selected: k === p.maneuver, disabled: p.velocity < SPECIAL_MANEUVERS[k].minVel || (opts.space && !['halfRoll', 'barrelRoll'].includes(k)) })),
       maneuverTip: p.maneuver ? SPECIAL_MANEUVERS[p.maneuver].effect : 'Special maneuvers come first and need a Control Roll',
@@ -384,6 +388,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   async #quickField(el) {
     const e = quickEntries().find(x => x.id === el.dataset.id);
     if (!e) return;
+    if (el.dataset.quick === 'way' && e.wing) { if (!game.user.isGM) return; await game.combat.update({ [`flags.mech-foundry.air.wings.${e.id}.head`]: Number(el.value) }); await placeWing(game.combat, e.id); return; }
     if (el.dataset.quick === 'way') { const s = airState(e.actor); if (s) await e.actor.update({ 'flags.mech-foundry.air': { ...s, head: Number(el.value) } }); return; }
     await setJob(e, el.dataset.quick === 'job' ? el.value : e.job, el.dataset.quick === 'target' ? el.value : '');
   }
@@ -419,6 +424,8 @@ export function registerAirMap() {
   Hooks.on("updateCombat", (combat, changed) => {
     if (combat === game.combat && foundry.utils.getProperty(changed, 'flags.mech-foundry.air.on') === true && !AirMap.open && airUnits(combat).some(u => u.actor.isOwner && !unitDestroyed(u.actor))) openAirMap();
   });
+  // An encounter deleted takes its squadrons' tokens along.
+  Hooks.on("deleteCombat", (combat) => { if (game.users?.activeGM?.isSelf) removeWings(combat, null, { gone: true }); });
   Hooks.on("getSceneControlButtons", (controls) => {
     const tools = controls?.tokens?.tools;
     if (tools) tools.mfAir = { name: "mfAir", title: "MECHFOUNDRY.AirMap", icon: "fa-solid fa-plane", order: Object.keys(tools).length, button: true, onChange: () => openAirMap() };

@@ -343,11 +343,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 **Aerospace**
 - [~] **Air map** (0.10.70, `apps/air-map.mjs`, `helpers/tw-air.mjs`, `tests/air-map.test.mjs`): fighters fly on 500 m hexes in
       a window of their own, by velocity, thrust, altitude and special maneuvers; dogfights are fired from there. In space
-      too. Not in: fuel, the high-altitude map, re-entry, stalls ending other than by a Control Roll. Needs a live look.
+      too. Not in: the high-altitude map, re-entry, stalls ending other than by a Control Roll. Needs a live look.
 - [x] **Quick air battle** (0.10.72, `helpers/tw-air-quick.mjs`, `tests/air-quick.test.mjs`): the other way to run the air map, by
       jobs and Destroy Checks (core rulebook pp. 160-177), with whole squadrons; the GM switches between the two. The numbers
-      are worked out from the sheets, not the book's cards. Not in: fuel, choosing to turn on an escort, ground fire at a
-      squadron (at a fighter with a token it works as usual), dropping troops.
+      are worked out from the sheets, not the book's cards. Not in: choosing to turn on an escort, dropping troops.
+- [x] **Fuel, and ground fire at squadrons** (0.10.75, `helpers/tw-aero.mjs`, `helpers/tw-wings.mjs`, `tests/air-fuel.test.mjs`):
+      thrust burns fuel on the air map (MegaMek's rates), a round of the quick battle a turn at Safe Thrust; an empty tank
+      coasts, or goes home. A squadron on an attack run has a token to fire at, with Destroy Checks when the phase ends
+      (core rulebook pp. 173-175). Not in: fuel tank critical hits (reported only), underwing tanks, refueling from the
+      company's stores, +1 on a squadron's attack for each flak unit firing at it.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

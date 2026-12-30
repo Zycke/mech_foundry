@@ -21,7 +21,7 @@
  * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode ('fly', or
  * 'quick': tw-air-quick.mjs), space }.
  */
-import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, isAero, safeThrust } from "./tw-aero.mjs";
+import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelFor, fuelTank, isAero, roundFuel, safeThrust, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -149,6 +149,8 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (man && slips) error ||= 'One special maneuver a turn: no side-slip with it.';
   if (slips > 1) error ||= 'One side-slip a turn.';
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
+  const fuel = tracksFuel(sys) ? num(sys.fuel) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
+  if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only coast.';
   if (!space && aEnd < 1) error ||= 'It would fly into the ground.';
   if (!space && aEnd > CEILING) error ||= `Altitude ${CEILING} is the highest.`;
   const si = num(sys.structuralIntegrity?.value), stalled = !space && vEnd === 0;
@@ -157,7 +159,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (why.length) warn.push(`Control Roll: ${why.join(', ')}.`);
   if (stalled) warn.push('Standing still it stalls and loses an altitude.');
   return {
-    path, end: at, moved, left, hexes, thrust, safe, max, velocity: vEnd, altitude: aEnd, turns, error, warn, over: !space && path.some(h => inField(h, field)),
+    path, end: at, moved, left, hexes, thrust, safe, max, fuel, burn, velocity: vEnd, altitude: aEnd, turns, error, warn, over: !space && path.some(h => inField(h, field)),
     next: { turn: mayTurn() ? turnCost() : null, slip: !man && !slips && left > 0 },
     preset: { accel: 0, facings: 0, maneuver: man || (slips ? 'sideSlip' : ''), velocity: vEnd, descended: space ? 0 : dive, rolls: 0, stalled, ceiling: false, evading: !!plan.evade, thrust }
   };
@@ -225,6 +227,7 @@ export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid
 
 /** A fighter joins the air map: its side's edge, nose to the battle map, until it is placed somewhere else (`entering`). */
 export async function launch(actor, { side = 0, index = 0, combat = game.combat } = {}) {
+  if (tracksFuel(actor.system) && !num(actor.system.fuel)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
@@ -282,16 +285,31 @@ export async function flyRandom(actor) {
   return at;
 }
 
-/** End Phase (GM): velocity halves in an atmosphere, and the turn's runs are over. */
+/** End Phase (GM): velocity halves in an atmosphere, the turn's runs are over, and the quick battle's fighters burn a round's fuel. */
 export async function airEndPhase(combat) {
   const battle = airBattle(combat);
   if (!battle.on || !game.user.isGM) return;
-  for (const { actor, state, lost } of airUnits(combat)) {
+  const { flakChecks, removeWings } = await import("./tw-wings.mjs"), air = combat.flags['mech-foundry'].air, key = currentTurnKey(), home = [];
+  await flakChecks(combat);
+  await removeWings(combat);
+  // Every committed fighter burns fuel, one that did nothing too (core rulebook p. 175).
+  const rounds = battle.mode !== 'quick' || (key && air.burned === key) ? 0 : key && air.resolved === key ? Math.max(1, num(air.fought)) : 1;
+  for (const { actor, state, lost, name } of airUnits(combat)) {
     if (!state || lost) continue;
-    const v = num(actor.system.flight?.velocity);
-    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}) });
+    const v = num(actor.system.flight?.velocity), sys = actor.system;
+    const left = rounds && tracksFuel(sys) && !num(aeroTurnState(actor).burned) ? Math.max(0, num(sys.fuel) - rounds * roundFuel(sys)) : null;
+    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}),
+      ...(left === null ? {} : { 'system.fuel': left, 'system.fuelMax': fuelTank(sys) }) });
     if (state.over) await settle(actor);
+    if (left === 0) { home.push(name); await actor.update({ 'flags.mech-foundry.air': { combat: '' } }); }
   }
-  const wings = combat.flags?.['mech-foundry']?.air?.wings ?? {};
-  for (const [id, w] of Object.entries(wings)) if (w?.through) await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...w, through: false } });
+  const wings = {};
+  for (const [id, w] of Object.entries(combat.flags['mech-foundry'].air.wings ?? {})) {
+    if (!w?.uuid) continue;
+    const up = num(w.count) > num(w.lost) && !w.home, fuel = up && rounds && Number.isFinite(w.fuel) ? Math.max(0, w.fuel - rounds) : w.fuel ?? null;
+    wings[id] = { ...w, through: false, struck: false, fuel, home: !!w.home || (up && fuel === 0) };
+    if (up && fuel === 0) home.push(w.name);
+  }
+  if (Object.keys(wings).length) await combat.update({ 'flags.mech-foundry.air.wings': wings });
+  if (home.length) await ChatMessage.create({ content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-gas-pump"></i> Out of fuel, heading home: ${home.map(n => foundry.utils.escapeHTML?.(n) ?? n).join(', ')}.</div>` });
 }
