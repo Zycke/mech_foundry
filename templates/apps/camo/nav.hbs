@@ -1,6 +1,6 @@
 <nav class="mf-camo-nav">
   <div class="mf-camo-tabs">
-    {{#each tabs}}<button type="button" data-action="tab" data-tab="{{id}}" class="{{#if active}}active{{/if}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{label}}</button>{{/each}}
+    {{#each tabs}}<button type="button" data-action="showTab" data-tab="{{id}}" class="{{#if active}}active{{/if}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{label}}</button>{{/each}}
     {{#if camo}}<input type="search" class="mf-camo-search" value="{{search}}" placeholder="{{localize 'MECHFOUNDRY.Camo.Search'}}" aria-label="{{localize 'MECHFOUNDRY.Camo.Search'}}" />{{/if}}
   </div>
   {{#if camo}}

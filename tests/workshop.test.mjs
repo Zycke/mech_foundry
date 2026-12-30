@@ -97,4 +97,13 @@ console.log('At a base');
   await S.rearm(base, [{ uuid: world.Dervish.uuid, lines: ['a', 'b', 'c'].map(id => ({ weaponId: id, field: 'ammo', shots: 99, group: 'groundAmmo', id: id === 'c' ? 's' : 'a' })) }]);
   eq([world.Dervish.system.weapons.map(w => w.ammo), W.teamsAt(base)[0].left, /Time: 30 min/.test(messages.at(-1).content)], [[12, 12, 50], 450, true], 're-arming takes time too, as in the example');
 }
+
+console.log('The windows');
+{
+  // Foundry acts on these names itself, before an application's own actions ("tab" cost the workshop its tabs).
+  const { readFileSync, readdirSync } = await import('node:fs'), root = new URL('../', import.meta.url), files = (d) => readdirSync(new URL(d, root), { withFileTypes: true }).flatMap(f => f.isDirectory() ? files(`${d}${f.name}/`) : `${d}${f.name}`), taken = ['tab', 'close', 'toggleControls', 'attach', 'detach'];
+  const used = [...files('templates/'), ...files('module/')].filter(f => /\.(hbs|mjs)$/.test(f)).flatMap(f => [...readFileSync(new URL(f, root), 'utf8').matchAll(/data-action="([a-zA-Z]+)"/g)].map(m => [f, m[1]]));
+  eq(used.filter(([, a]) => taken.includes(a)), [], 'no button uses an action name Foundry keeps for itself');
+  const { WorkshopApplication } = await import('../module/apps/workshop.mjs'), own = Object.keys(WorkshopApplication.DEFAULT_OPTIONS.actions); eq(used.filter(([f, a]) => f.endsWith('apps/workshop.hbs') && !own.includes(a)), [], 'and every button of the workshop does something');
+}
 done('workshop');

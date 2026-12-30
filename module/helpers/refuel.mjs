@@ -54,13 +54,6 @@ export async function refuelUnit(actor) {
   return from.store ? refuel(places.find(p => p.uuid === from.store), [actor]) : fill();
 }
 
-/** Fill the tanks of everyone at a location, in order, as far as its fuel goes. */
-export function refuelHere(location, boxes = null) {
-  const list = thirsty(location, boxes).filter(a => a.isOwner);
-  if (!list.length) return ui.notifications.info(`No fighter of yours at ${location.name} needs fuel.`);
-  return refuel(location, list);
-}
-
 /** Fill one unit's bins: pick for each kind of round how many, and where they come from. */
 export async function rearmUnit(actor) {
   const needs = ammoNeeds(actor);
@@ -101,10 +94,13 @@ export async function rearmUnit(actor) {
   return lines;
 }
 
-/** Re-arm everyone at a location with what its stores hold for them. */
-export async function rearmHere(location, boxes = null) {
-  const stock = ammoStock(location), missing = new Set(), units = unarmed(location, boxes).filter(a => a.isOwner).map(a => ({ uuid: a.uuid, lines: ammoNeeds(a).flatMap(n => { const s = n.perTon ? stockFor(n.name, stock) : null; if (!s) { missing.add(n.name); return []; } return [{ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id }]; }) })).filter(u => u.lines.length);
-  if (missing.size) ui.notifications.warn(`${location.name} has no ${[...missing].join(', ')} in store.`);
-  if (!units.length && !missing.size) ui.notifications.info('Their bins are full.');
-  return units.length ? rearm(location, units) : null;
+/** What a unit's bins need from the stores of a location: { lines (as rearm takes them), needs: [{ name, shots, tons, held (tons in store, null: none) }] }. */
+export function rearmPlan(location, actor, stock = ammoStock(location)) {
+  const out = { uuid: actor.uuid, lines: [], needs: [] };
+  for (const n of ammoNeeds(actor)) {
+    const s = n.perTon ? stockFor(n.name, stock) : null;
+    out.needs.push({ name: n.name, shots: n.missing, tons: n.perTon ? ammoTons(n.missing, n.perTon) : null, held: s && s.tons > 0 ? s.tons : null });
+    if (s) out.lines.push({ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id });
+  }
+  return out;
 }

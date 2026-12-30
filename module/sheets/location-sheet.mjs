@@ -7,7 +7,7 @@ import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { openWorkshop } from "../apps/workshop.mjs";
 import { STORES, jobsOf } from "../helpers/tw-workshop.mjs";
-import { rearmHere, refuelHere, thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
+import { thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 
 /** The partials a location sheet's template uses. */
@@ -105,10 +105,12 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));
     html.on('change', '.supply-ammo-field', this._onSupplyAmmoChange.bind(this));
-    const boxes = (ev) => ev.currentTarget.dataset.boxes?.split(' ') ?? null;
-    html.on('click', '.rearm-here', (ev) => { ev.preventDefault(); rearmHere(this.actor, boxes(ev)); });
-    html.on('click', '.refuel-here', (ev) => { ev.preventDefault(); refuelHere(this.actor, boxes(ev)); });
-    html.on('click', '.repair-here', (ev) => { ev.preventDefault(); const ids = boxes(ev); openWorkshop(this.actor, ids ? unitsHere(this.actor, { boxes: ids }).find(a => a.isOwner && a.type in STORES && jobsOf(a).length) : null); });
+    // The workshop, at the page a button is for; one beside a unit picks that one.
+    html.on('click', '.open-workshop', (ev) => {
+      ev.preventDefault();
+      const { page, boxes } = ev.currentTarget.dataset, only = boxes ? unitsHere(this.actor, { boxes: boxes.split(' ') }).filter(a => a.isOwner) : null;
+      openWorkshop(this.actor, page === 'repair' ? only?.find(a => a.type in STORES && jobsOf(a).length) : null, page, page === 'supply' ? only : null);
+    });
     html.on('click', '.open-transfer', (ev) => {
       ev.preventDefault();
       openTransfer({ from: this.actor, tab: ev.currentTarget.dataset.kind });

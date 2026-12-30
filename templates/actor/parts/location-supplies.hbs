@@ -7,8 +7,8 @@
     <span>Used: <strong>{{s.used}}</strong> t</span>
     <span>Free: <strong>{{s.free}}</strong> t</span>
     {{#if canTransfer}}<button type="button" class="open-transfer" data-kind="supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
-    {{#if thirsty}}<button type="button" class="refuel-here" title="Fill the tanks of the fighters based here: 80 points a ton of ship fuel, 160 a ton of ground fuel for combustion engines"><i class="fas fa-gas-pump"></i> Refuel {{thirsty}} fighter{{#if (ne thirsty 1)}}s{{/if}}</button>{{/if}}
-    {{#if unarmed}}<button type="button" class="rearm-here" title="Fill the ammunition bins of the units based here with what is in store for them"><i class="fas fa-box-open"></i> Re-arm {{unarmed}} unit{{#if (ne unarmed 1)}}s{{/if}}</button>{{/if}}
+    {{#if thirsty}}<button type="button" class="open-workshop" data-page="supply" title="Fill the tanks of the fighters based here: 80 points a ton of ship fuel, 160 a ton of ground fuel for combustion engines"><i class="fas fa-gas-pump"></i> Refuel {{thirsty}} fighter{{#if (ne thirsty 1)}}s{{/if}}…</button>{{/if}}
+    {{#if unarmed}}<button type="button" class="open-workshop" data-page="supply" title="Fill the ammunition bins of the units based here with what is in store for them"><i class="fas fa-box-open"></i> Rearm {{unarmed}} unit{{#if (ne unarmed 1)}}s{{/if}}…</button>{{/if}}
   </div>
 
   <h4 class="category-title">Ship Supplies <small>tons</small></h4>

@@ -52,7 +52,7 @@ const as = async (user, fn) => { game.user = user; try { return await fn(); } fi
 const { MechFoundryCompanySheet: Sheet } = await import('../module/sheets/company-sheet.mjs');
 const { MechFoundryNavalShipSheet: ShipSheet } = await import('../module/sheets/naval-ship-sheet.mjs');
 const { MechFoundryInstallationSheet: BaseSheet } = await import('../module/sheets/installation-sheet.mjs');
-const { transfer } = await import('../module/helpers/shared-writes.mjs');
+const Sh = await import('../module/helpers/shared-writes.mjs'), { transfer } = Sh;
 const L = await import('../module/helpers/locations.mjs');
 const roster = await import('../module/helpers/roster.mjs');
 const { mtoeChart: chartOf } = await import('../module/helpers/mtoe.mjs');
@@ -210,7 +210,7 @@ console.log('Refueling');
   await check('a fighter of no company is just filled', [400], async () => { asked = ''; await R.refuelUnit(nobody); return asked ? 'asked' : fuelOf(nobody); });
   f1.system.fuel = 0; f2.system.fuel = 300;
   await check('everyone at a place at once, as far as it goes', [2, [380, 300], [0, 0], ['f1: 380 points (4.75 t), 20 short of full', 'f2: no ship fuel left']], async () => {
-    const n = R.thirsty(carrier).length; await R.refuelHere(carrier);
+    const n = R.thirsty(carrier).length; await Sh.refuel(carrier, R.thirsty(carrier));
     return [n, fuelOf(f1, f2), left(), [...messages.at(-1).content.matchAll(/<div>([^<]*)<\/div>/g)].map(m => m[1]).slice(0, 2)];
   });
   const { refuel } = await import('../module/helpers/shared-writes.mjs');
@@ -237,10 +237,10 @@ console.log('Re-arming');
   add('arms', 'company', { locations: [{ id: 'l', actorId: 'fort' }], mtoe: [{ id: 'm', type: 'aerospace', locationId: 'fort', units: [{ actorId: 'jet' }] }, { id: 'n', type: 'mech', locationId: 'fort', units: [{ actorId: 'walker' }] }] });
   const store = () => base.system.cargoSupplies.groundAmmo.map(a => a.value);
   await check('everyone at a base, a walker too, as far as the stores go', [2, [11, 0], [15], [0, 4.33], true], async () => {
-    const n = R.unarmed(base).length; await as(player, () => R.rearmHere(base));
+    const n = R.unarmed(base).length; await as(player, () => Sh.rearm(base, R.unarmed(base).map(a => R.rearmPlan(base, a)).filter(u => u.lines.length)));
     return [n, [jet, mech].map(a => a.system.weapons[0].ammo), [jet.system.weapons[1].infernoAmmo], store(), /jet: LRM 20 ×6 \(1 t\), SRM 6 Inferno ×10 \(0.67 t\)/.test(messages.at(-1).content)];
   });
-  eq(warnings.some(w => /fort has no Bomb in store/.test(w)), true, 'and what is missing is said');
+  eq(R.rearmPlan(base, jet).needs.filter(n => !n.held).map(n => n.name), ['LRM 20', 'Bomb'], 'and what is missing is known');
   let asked = ''; const answer = (f) => { DialogV2.wait = async (o) => { asked = o.content; return o.buttons[0].callback({}, { form: { elements: Object.fromEntries(Object.entries(f).map(([k, value]) => [k, { value }])) } }); }; };
   base.system.cargoSupplies.groundAmmo.push({ id: 'c', name: 'Bombs', value: 2 });
   answer({ shots_0: '1', from_0: 'free', shots_1: '9', from_1: 'fort|groundAmmo|c' });

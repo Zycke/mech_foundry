@@ -5489,12 +5489,12 @@
 
 /* ---- Logistics summary ------------------------------------- */
 .mech-foundry.company-sheet .logi-summary-head { display: flex; align-items: center; justify-content: space-between; }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .repair-here, .location-open, .post-personnel, .supply-ammo-add) {
+.mech-foundry.sheet :is(.open-transfer, .open-workshop, .location-open, .post-personnel, .supply-ammo-add) {
   padding: 3px 12px; background: var(--mf-panel-2); color: var(--mf-amber-2);
   border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.76em;
   text-transform: uppercase; cursor: pointer; width: auto;
 }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .repair-here, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
+.mech-foundry.sheet :is(.open-transfer, .open-workshop, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
 .mech-foundry.company-sheet .logi-summary { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .mech-foundry.company-sheet .logi-sum-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .mech-foundry.company-sheet .logi-sum-title {
@@ -7035,3 +7035,21 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.company-sheet .mtoe-panel .muster button { flex: 0 0 auto; width: auto; }
 .mf-muster .list { max-height: 280px; overflow-y: auto; margin-top: 8px; }
 .mf-muster .form-group select { flex: 0 1 300px; min-width: 0; }
+.wk-row.fill { grid-template-columns: 20px minmax(0, 1fr) 70px; align-items: start; }
+.wk-row.fill .line { display: grid; grid-template-columns: minmax(0, 1fr) 70px 190px; gap: 8px; margin-top: 2px; }
+.wk-row.fill > a { text-align: right; font-size: 13px; }
+.location-service { flex-wrap: wrap; }
+
+/* Buttons in a panel's heading: plain text on one line; together they go below the title when it gets narrow. */
+.mech-foundry.mech-sheet .mf-panel > h4 { flex-wrap: wrap; row-gap: 4px; }
+.mech-foundry.mech-sheet .mf-panel > h4 button { flex: 0 0 auto; white-space: nowrap; text-transform: none; letter-spacing: 0; font-family: var(--mf-font-body); font-weight: 600; }
+.mech-foundry .mf-panel > h4 .mf-h4-actions { flex: 0 0 auto; gap: 6px; }
+.mech-foundry .mf-panel > h4 .mf-h4-actions button i { margin-right: 3px; }
+/* A fighter's armor: facing, points, bar, threshold, all in line. */
+.mech-foundry.mech-sheet .facingrow.aero .fl { flex: 0 0 7.2rem; white-space: nowrap; }
+.mech-foundry.mech-sheet .facingrow.aero .fv { flex: 0 0 5.2rem; }
+.mech-foundry.mech-sheet .facingrow.aero .thr { flex: 0 0 3.4rem; text-align: right; font-size: 0.76rem; color: var(--mf-ink); font-variant-numeric: tabular-nums; }
+.mech-foundry.mech-sheet .facingrow.aero.head { margin-bottom: 3px; }
+.mech-foundry.mech-sheet .facingrow.aero.head :is(.fv, .thr) { font-family: var(--mf-font-body); font-size: 0.66rem; color: var(--mf-ink-dim); white-space: nowrap; }
+.mech-foundry.mech-sheet .facingrow.aero.head .fbar { visibility: hidden; height: 1px; }
+.mech-foundry.mech-sheet .mf-stat .k { white-space: nowrap; letter-spacing: 0; }

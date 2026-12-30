@@ -1,11 +1,12 @@
 <div class="wk">
-  <nav class="wk-tabs">{{#each tabs}}<button type="button" data-action="tab" data-tab="{{id}}" class="{{#if on}}on{{/if}}"><i class="fas {{icon}}"></i> {{label}}{{#if n}} <b>{{n}}</b>{{/if}}</button>{{/each}}</nav>
+  <nav class="wk-tabs">{{#each tabs}}<button type="button" data-action="showTab" data-tab="{{id}}" class="{{#if on}}on{{/if}}"><i class="fas {{icon}}"></i> {{label}}{{#if n}} <b>{{n}}</b>{{/if}}</button>{{/each}}</nav>
   <aside class="wk-units">
     {{#if is.repair}}<h5>Units here</h5>
     {{#each units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}{{#if lost}} lost{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">Nobody here is damaged.</p>{{/each}}{{/if}}
     {{#if salvage}}<h5>Wrecks</h5>
     {{#each salvage.wrecks}}<button type="button" data-action="wreck" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">None here.</p>{{/each}}
     {{#if salvage.gm}}<button type="button" class="wk-field" data-action="recover"><i class="fas fa-truck-pickup"></i> From the battlefield…</button>{{/if}}{{/if}}
+    {{#if supply}}<h5>Fuel &amp; ammo</h5><p class="hint">From the stores of this place, as far as they go. Fighters take ship fuel (80 points a ton), or ground fuel with a combustion engine (160).</p>{{#if supply.team}}<p class="hint">Re-arming takes the time of {{supply.team}}.</p>{{/if}}{{/if}}
     {{#if upkeep}}<h5>Maintenance</h5><p class="hint">Every {{upkeep.every}}. What it gets worse or better by is the unit's quality, which every repair counts too.</p>
     <label class="chk"><input type="checkbox" data-wk="garrison" {{checked upkeep.garrison}} /> In garrison: every four weeks. Else in the field, every week</label>{{/if}}
     {{#if medical}}<h5>Medical teams</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship, or those entered here.</p>{{/each}}
@@ -13,7 +14,7 @@
     {{#if medical.medics}}<label class="wk-add">Their experience <select data-wk="medrank">{{#each medical.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
   </aside>
   <section class="wk-main">
-    <div class="wk-set">
+    {{#unless supply}}<div class="wk-set">
       {{#if crews}}<label>Technicians <select data-wk="team">{{#each crews.teams}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
       {{#if crews.other}}<label>Their experience <select data-wk="as">{{#each crews.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
       {{#if rank}}<label title="Of those here who are in no department">Experience here <select data-wk="rank">{{#each rank}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
@@ -25,7 +26,7 @@
       {{#unless medical}}<label class="chk" title="+2"><input type="checkbox" data-wk="clan" {{checked clan}} /> Inner Sphere team on Clan technology</label>{{/unless}}
       {{#if crews.overtime}}<label class="chk" title="4 hours more today; what is begun after the first 8 is 3 harder"><input type="checkbox" data-wk="overtime" data-team="{{crews.overtime.id}}" {{checked crews.overtime.on}} /> Overtime today (+4 h, +3)</label>{{/if}}
       {{#if salvage}}{{#each salvage.help}}<label class="chk"><input type="checkbox" data-wk="{{key}}" {{checked on}} /> {{label}}</label>{{/each}}{{/if}}
-    </div>
+    </div>{{/unless}}
     {{#if noTeams}}<p class="hint">No Bay Techs here: 7 of them make a team (Personnel, or the Bay Maintenance department of a ship). {{#if upkeep}}Units without one are checked on 10.{{else}}Until then, pick what others would be.{{/if}}</p>{{/if}}
 
     {{#if is.repair}}{{#if unit}}
@@ -52,6 +53,17 @@
       <button type="button" class="go" data-action="go" {{#unless ready}}disabled{{/unless}}><i class="fas fa-screwdriver-wrench"></i> Do the work</button>
     </footer>
     {{else}}<p class="hint">Pick a unit.</p>{{/if}}{{/if}}
+
+    {{#if supply}}
+    <div class="wk-jobs">
+      {{#each supply.rows}}
+      <div class="wk-row fill"><input type="checkbox" data-off="{{id}}" aria-label="{{name}}: {{what}}" {{checked on}} />
+        <div class="what"><b><i class="fas {{icon}}"></i> {{name}}</b>{{#each lines}}<div class="line"><small>{{text}}</small><small>{{tons}}</small><small class="{{#if none}}warn{{/if}}">{{held}}</small></div>{{/each}}</div>
+        <a data-action="choose" data-id="{{actor}}" data-what="{{what}}" title="How much, and where it comes from">Choose…</a></div>
+      {{else}}<p class="hint">Every tank and every ammunition bin here is full. Units in a battle are left out.</p>{{/each}}
+    </div>
+    <footer><div><b>{{supply.n}}</b> picked · {{supply.fuel}} t of fuel · {{supply.ammo}} t of ammunition</div><button type="button" class="go" data-action="supply" {{#unless supply.ready}}disabled{{/unless}}><i class="fas fa-gas-pump"></i> Fill them up</button></footer>
+    {{/if}}
 
     {{#if upkeep}}
     <div class="wk-jobs">
