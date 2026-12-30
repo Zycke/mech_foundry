@@ -1,5 +1,7 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, VEHICLE_GUNNERY_SKILLS, VEHICLE_DRIVING_SKILLS } from "../helpers/atow-conversion.mjs";
+import { dive, submarineDepth } from "../helpers/tw-water.mjs";
+import { cruiseOnly } from "../helpers/tw-phase.mjs";
 import { crewStunnedNow, clearVehicleProblem } from "../helpers/tw-combat.mjs";
 import { vehicleEffectiveCruise } from "../helpers/tw-movement.mjs";
 
@@ -80,8 +82,11 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
       drivingMod: Number(sys.crits?.motiveDriving) || 0,
       sideslips: ['hover', 'vtol', 'wige'].includes(sys.movementType),
       canCrash: ['vtol', 'wige'].includes(sys.movementType),
-      effCruise, effFlank: Math.ceil(effCruise * 1.5)
+      effCruise, effFlank: cruiseOnly(this.actor) ? effCruise : Math.ceil(effCruise * 1.5)
     };
+    // How deep a submarine on the map is, and how deep the water.
+    const sub = submarineDepth(this.actor);
+    if (sub) context.submarine = { depth: sub.depth, bottom: sub.bottom, atTop: sub.depth <= 0, atBottom: sub.depth >= sub.bottom };
     context.movementTypes = MOVEMENT_TYPES;
     context.crits = sys.crits || {};
     context.conditions = sys.conditions || {};
@@ -130,6 +135,7 @@ export class MechFoundryGroundVehicleSheet extends MechFoundryUnitSheet {
     if (!this.isEditable) return;
     html.on('click', '.crit-pip', this._onCritPip.bind(this));
     html.on('change', '.crew-hit-flag', this._onCrewHitFlag.bind(this));
+    html.on('click', '.sub-dive', (ev) => { ev.preventDefault(); dive(this.actor, Number(ev.currentTarget.dataset.by)); });
     html.on('click', '.clear-jam', (ev) => { ev.preventDefault(); clearVehicleProblem(this.actor, { jam: true }); });
     html.on('click', '.clear-malfunction', (ev) => { ev.preventDefault(); clearVehicleProblem(this.actor, { weaponId: ev.currentTarget.dataset.weaponId }); });
   }

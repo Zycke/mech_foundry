@@ -11,9 +11,17 @@
  *   destroyed, a side torso takes its arm along, a flooded center torso ends the
  *   'Mech and a flooded head the warrior.
  * - Physical attacks do half their damage to a place under water.
+ * - Submarines (as deep as their token's elevation), troopers with UMU and ships on the
+ *   surface (Total Warfare; MegaMek): a ship's torpedo tubes are under water, and what
+ *   comes from below strikes its hull, never the turret. A hull breach sinks it: 4 or
+ *   less for one that has dived or is hit from below, 2 for a hit above the waterline;
+ *   at once with no armor left there.
  * - Without life support, a warrior under water takes a hit in every End Phase.
  */
-import { hexAt, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
+import { diveDepth, hexAt, motiveOf, shipAfloat, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
+import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
+import { movedThisTurn, spendMP } from "./tw-movement.mjs";
+import { currentTurnKey } from "./tw-turn.mjs";
 import { actorToken, resolveDamageAgainst } from "./tw-combat.mjs";
 import { damageKind } from "./tw-armor.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
@@ -46,12 +54,52 @@ const seaRanges = (w) => ({ ...w, rangeS: 0, rangeM: num(w.rangeS ?? w.short), r
  * { block: why it can't, weapon: as it fires there, legsOnly }, or null away from water.
  */
 export function waterShot(map, actor, weapon) {
-  if (!map || !(map.attackerDepth || map.targetDepth || map.attackerSubmerged || map.targetSubmerged || isTorpedo(weapon))) return null;
+  if (!map || !(map.attackerDepth || map.targetDepth || map.targetAfloat || map.attackerSubmerged || map.targetSubmerged || isTorpedo(weapon))) return null;
   const leg = actor?.type === 'mech' && LEGS.includes(mechWeaponLocation(weapon)), under = map.attackerSubmerged || (leg && map.attackerDepth === 1);
+  if (map.attackerAfloat && isTorpedo(weapon)) return map.targetSubmerged || map.targetDepth || map.targetAfloat ? { weapon, legsOnly: !map.targetSubmerged && !map.targetAfloat, hull: map.targetAfloat } : { block: 'torpedoes only strike what is in the water' };
   if (!under) return map.targetSubmerged ? { block: `the target is under water (depth ${map.targetHex.depth})` } : isTorpedo(weapon) ? { block: 'torpedoes are fired under water' } : null;
   if (!isTorpedo(weapon) && !seaEnergy(weapon)) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, where only energy weapons and torpedoes fire` };
-  if (!map.targetSubmerged && !map.targetDepth) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, and shots don't cross the surface` };
-  return { weapon: seaEnergy(weapon) ? seaRanges(weapon) : weapon, legsOnly: !map.targetSubmerged };
+  if (!map.targetSubmerged && !map.targetDepth && !map.targetAfloat) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, and shots don't cross the surface` };
+  return { weapon: seaEnergy(weapon) ? seaRanges(weapon) : weapon, legsOnly: !map.targetSubmerged && !map.targetAfloat, hull: !!map.targetAfloat };
+}
+
+/** Where a vehicle's hull may be breached: { need: 2D6 or less, turret: that too } or null; `below`: hit from under water. */
+export function hullAtRisk(actor, { below = false } = {}) {
+  const doc = actorToken(actor).token?.document;
+  if (!doc || !['naval', 'hydrofoil', 'submarine'].includes(motiveOf(actor))) return null;
+  const hex = hexAt(tokenCenter(doc), terrainRegions(doc.parent ?? undefined)), elev = unitElevation(actor, doc);
+  if (diveDepth(actor, hex, elev)) return { need: 4, turret: true };
+  return shipAfloat(actor, hex, elev) ? { need: below ? 4 : 2, turret: false } : null;
+}
+
+/** Is this unit over open water, where a hovercraft that can't move goes down? */
+export function overWater(actor) {
+  const doc = actorToken(actor).token?.document, hex = doc ? hexAt(tokenCenter(doc), terrainRegions(doc.parent ?? undefined)) : null;
+  return !!hex?.water && hex.depth > 0 && !hex.ice && !hex.bridge;
+}
+
+/** A submarine's depth now, and how much water it has: { doc, depth, bottom }, or null. */
+export function submarineDepth(actor) {
+  const doc = motiveOf(actor) === 'submarine' ? actorToken(actor).token?.document : null;
+  if (!doc) return null;
+  const hex = hexAt(tokenCenter(doc), terrainRegions(doc.parent ?? undefined));
+  return { doc, depth: diveDepth(actor, hex, unitElevation(actor, doc)), bottom: hex.water && !hex.bridge ? hex.depth : 0 };
+}
+
+/** Take a submarine one level down (1) or up (−1): 1 MP. */
+export async function dive(actor, by) {
+  const at = submarineDepth(actor), no = (why) => { ui.notifications.warn(why); return false; };
+  if (!at) return no(`${actor.name} has no token on this scene.`);
+  const to = at.depth + Math.sign(by), why = moveBlockReason(at.doc);
+  if (why) return no(why);
+  if (to < 0) return no(`${actor.name} is on the surface.`);
+  if (to > at.bottom) return no(at.bottom ? `The water is only ${at.bottom} deep here.` : `${actor.name} isn't in water (a terrain region with a depth).`);
+  if (actor.system.conditions?.immobile) return no(`${actor.name} can't move.`);
+  const spent = currentTurnKey() ? movedThisTurn(actor).mp : 0, limit = movementLimit(actor, '')?.limit ?? 0;
+  if (currentTurnKey() && spent + 1 > limit && !game.user.isGM) return no(`${actor.name} has no MP left to ${by > 0 ? 'dive' : 'rise'} with.`);
+  await at.doc.update({ elevation: -to * 6 }, { mfSystem: true });
+  await spendMP(actor, 'changing depth', 1);
+  return true;
 }
 
 /** Units whose unarmored places are under water flood; in the End Phase a warrior without air is hurt (GM's client). */

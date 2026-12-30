@@ -16,7 +16,7 @@
  */
 import { armorAt } from "./tw-armor.mjs";
 import { phaseRuleOn } from "./tw-phase-lock.mjs";
-import { currentTurnKey } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
 import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
@@ -836,7 +836,8 @@ export function isImmobile(actor) {
   if (taserDown(actor)) return true;
   if (!actor) return false;
   const c = actor.system?.conditions || {};
-  if (c.shutdown || c.immobile) return true;
+  // Damage that immobilizes a vehicle in an attack phase counts once the phase is over (TW p. 193).
+  if (c.shutdown || (c.immobile && !(c.immobileFrom && c.immobileFrom === currentPhaseKey()))) return true;
   if (['mech', 'protomech', 'ground_vehicle'].includes(actor.type) && pilotUnconscious(actor)) return true;
   if (legDamage(actor).gone > 1) return true;
   return false;

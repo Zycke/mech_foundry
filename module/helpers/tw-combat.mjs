@@ -32,7 +32,7 @@ import {
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
-import { LEGS, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
+import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
@@ -596,7 +596,7 @@ function vehicleCritColumn(facing) {
  * location, apply armor→structure damage, and roll motive/critical effects as
  * the location table dictates. Mutates and saves the target once.
  */
-export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false, fixed = '' } = {}) {
+export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false, fixed = '', below = false } = {}) {
   target = unitNow(target);
   const tracker = armorTracker('ground_vehicle', target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
@@ -635,7 +635,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
   };
 
   const icache = interceptCache(target);
-  const infantryLines = [];
+  const infantryLines = [], hull = hullAtRisk(target, { below }), breaches = [];
   for (const g0 of groupSizes) {
     // An aimed shot strikes where it was aimed on a 4+ (1D6); otherwise the hit location is rolled as usual.
     let onAim = false, locRoll = null;
@@ -650,7 +650,8 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     const [token, flags = ''] = onAim ? [aim] : hitTable[col][locRoll.total];
     // Hull down, everything but a shot from behind strikes the turret.
     const low = hullDown && hasTurret && direction !== 'rear';
-    const facing = fixed ? fixed : low ? 'turret' : resolveVehicleFacing(token, direction, hasTurret);
+    // … and what comes from under the water never does.
+    const facing = fixed ? fixed : low ? 'turret' : resolveVehicleFacing(token, direction, hasTurret && !below);
 
     // Swarming infantry (any location) and riding battle armor may be hit first.
     let g = g0;
@@ -683,6 +684,15 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       damage: g, rotorDamage: rotorHit ? dealt : null,
       facingLabel: VEHICLE_FACING_LABEL[facing] || facing, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], structureHit, notes
     });
+
+    // A ship's hull, breached (tw-water.mjs).
+    if (hull && dealt > 0 && !nothing && !destroyed && (hull.turret || facing !== 'turret')) {
+      const none = num(slot?.value) <= 0, br = none ? null : await new Roll("2d6").evaluate();
+      if (br) rolls.push(br);
+      const open = none || br.total <= hull.need;
+      if (open) { structure.value = 0; destroyed = true; }
+      breaches.push(`${VEHICLE_FACING_LABEL[facing] || facing}: ${none ? 'no armor left' : `${br.total}, ${hull.need} or less breaches it`}${open ? ' — HULL BREACHED, it sinks' : ''}`);
+    }
 
     // Motive system damage (†, ground vehicles). Not from a no-damage hit (infernos).
     if (flags.includes('M') && g0 > 0 && !nothing) await rollMotive();
@@ -732,11 +742,20 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     motives.push({ roll: '—', text: ['', 'Minor damage (+1 Driving)', 'Moderate damage (−1 Cruising MP, +2 Driving)', 'Heavy damage (½ Cruising MP, +3 Driving)', 'Immobilized'][level] });
   }
 
+  // Immobilized: a hovercraft over water goes down; anyone else counts as immobile once this attack phase is over.
+  if (conditions.immobile && !target.system.conditions?.immobile) {
+    if (target.system.movementType === 'hover' && !destroyed && overWater(target)) {
+      structure.value = 0; destroyed = true;
+      infantryLines.push(`${target.name} can't move and is over water: it SINKS.`);
+    } else if (!conditions.crewKilled && ['Weapon Attack', 'Physical Attack'].includes(game.combat?.phaseName)) conditions.immobileFrom = currentPhaseKey();
+  }
+
   // Cruising MP can't drop below 0: cap the MP loss at the vehicle's cruise
   // (never below the 3-hit motive track the sheet already shows).
   const cruise = Number(target.system.movement?.cruise) || 0;
   crits.motiveHits = Math.min(Math.max(3, cruise), Number(crits.motiveHits) || 0);
 
+  infantryLines.push(...breaches);
   if (destroyed && (icache.riders.length || icache.swarmers.length)) await carrierDestroyed(target, icache, rolls, infantryLines);
   await flushIntercepts(icache);
   const applied = await writeUnit(target, { 'system.armor': armor, 'system.structure': structure, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, 'system.weapons': weapons, 'system.elevation': ctx.elevation });
@@ -909,6 +928,18 @@ async function applyVehicleCrit(effect, c, rolls) {
     stunCrew(conditions);
     out.crewEvents.push(CREW_DAMAGE.vehicleStunned);
   };
+  /** An explosion inside: into the structure, or with CASE the rear armor (the crew is stunned). */
+  const blast = (total, what) => {
+    if (c.target.system.hasCASE) {
+      if (armor.rear) armor.rear.value = Math.max(0, num(armor.rear.value) - total);
+      stunCrew(conditions);
+      out.crewEvents.push(CREW_DAMAGE.vehicleStunned);
+      return `${what} (${total}); CASE: into the rear armor, excess ignored; crew stunned`;
+    }
+    structure.value = Math.max(0, num(structure.value) - total);
+    if (structure.value <= 0) out.destroyed = true;
+    return `${what}: ${total} to internal structure${out.destroyed ? ' — DESTROYED' : ''}`;
+  };
   switch (effect) {
     case 'Driver Hit':
       if (crew.driverHit) { out.effect = 'Crew Stunned'; out.note = 'second driver hit → Crew Stunned'; stunned(); break; }
@@ -994,16 +1025,7 @@ async function applyVehicleCrit(effect, c, rolls) {
           if (p.shots > 0) w[p.field] = 0;
         }
       }
-      if (c.target.system.hasCASE) {
-        if (armor.rear) armor.rear.value = Math.max(0, num(armor.rear.value) - total);
-        stunCrew(conditions);
-        out.crewEvents.push(CREW_DAMAGE.vehicleStunned);
-        out.note = `all ammunition explodes (${total}); CASE: into the rear armor, excess ignored; crew stunned`;
-      } else {
-        structure.value = Math.max(0, num(structure.value) - total);
-        if (structure.value <= 0) out.destroyed = true;
-        out.note = `all ammunition explodes: ${total} to internal structure${out.destroyed ? ' — DESTROYED' : ''}`;
-      }
+      out.note = blast(total, 'all ammunition explodes');
       break;
     }
     case 'Cargo/Infantry Hit': out.note = 'cargo destroyed / carried infantry take the attacking weapon\'s full damage — resolve manually'; break;
@@ -1018,10 +1040,17 @@ async function applyVehicleCrit(effect, c, rolls) {
     }
     case 'Weapon Destroyed': {
       const cands = weaponsInLocation(weapons, facing);
-      if (cands.length === 1) { cands[0].destroyed = true; out.note = `${cands[0].name || 'weapon'} destroyed`; break; }
-      const r = await new Roll("1d6").evaluate();
-      rolls.push(r);
-      out.note = `rolled ${r.total}: the ${r.total <= 3 ? "target's" : "attacker's"} player chooses which is destroyed — ${cands.map(w => w.name || 'weapon').join(' / ')} (mark it on the sheet)`;
+      let w = cands[0], who = '';
+      if (cands.length > 1) {
+        // 1-3 the target's player picks, 4-6 the attacker's: the weakest or the strongest (as MegaMek plays it).
+        const r = await new Roll("1d6").evaluate(), power = (x) => num(x.damage) * Math.max(1, num(x.clusterSize)), mine = r.total <= 3;
+        rolls.push(r);
+        w = cands.reduce((a, b) => (mine ? power(b) < power(a) : power(b) > power(a)) ? b : a);
+        who = ` (${r.total}: the ${mine ? "target's" : "attacker's"} player picks; change it on the sheet for ${cands.filter(x => x !== w).map(x => x.name || 'weapon').join(' / ')})`;
+      }
+      w.destroyed = true;
+      const boom = weaponExplosion(w);
+      out.note = `${w.name || 'weapon'} destroyed${who}${boom ? `; ${blast(boom, 'it explodes')}` : ''}`;
       break;
     }
     case 'Rotor Damage': crits.motiveHits = num(crits.motiveHits) + 1; out.note = '−1 more Cruising MP (with the rotor hit itself, −2)'; break;
@@ -1425,7 +1454,7 @@ export async function resolveMechHeat(actor, preset = null) {
 export async function resolveDamageAgainst(targetActor, direction, groupSizes, rolls, targetName = '', {
   noPSR = false, locationRoller = null, extraPSR = [], forceMotive = false, partialCover = false, explode = null,
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
-  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, lance = null, kind = areaEffect ? 'area' : '', aim = '', hullDown = false, fixed = ''
+  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, lance = null, kind = areaEffect ? 'area' : '', aim = '', hullDown = false, fixed = '', below = false
 } = {}) {
   targetActor = unitNow(targetActor);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
@@ -1821,7 +1850,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
-    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed });
+    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft') {
     return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind });
   }
@@ -2471,7 +2500,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       if (weaponTracksAmmo(actor, now) && !shotsLeft(now, fmode)) { ui.notifications.warn(`${weapon.name || 'Weapon'} has none of that ammunition left.`); continue; }
       let shot;
       const spotter = lob ? spotters.find(s => s.id === result.spotter && s.name === lob.by) ?? null : null;
-      const wet = sea(weapon), dry = wet?.legsOnly ? { legsOnly: true, terrain: { ...result.terrain, partialCover: false } } : {};
+      const wet = sea(weapon), dry = wet?.hull ? { hull: true } : wet?.legsOnly ? { legsOnly: true, terrain: { ...result.terrain, partialCover: false } } : {};
       try { shot = await resolveWeaponShot(actor, wet?.weapon ?? weapon, target, { ...result, ...dry, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
       catch (e) {
         // The other weapons' results (and their Undo) still get their card.
@@ -2821,6 +2850,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
+      below: !!result.hull,
       ...(result.legsOnly && targetActor?.type === 'mech' ? { locationRoller: (await import("./tw-physical.mjs")).rollKickLocation } : {}),
       hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : munition === 'tandem' ? TANDEM : null

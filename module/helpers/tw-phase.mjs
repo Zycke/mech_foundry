@@ -13,7 +13,7 @@ import { onlyTwists } from "./tw-facing.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { taserDown } from "./tw-taser.mjs";
-import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
+import { crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
@@ -47,6 +47,8 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
     const gear = unitGear(actor);
     run = boostedRun(walk, gear.masc.working && boostArmed(actor, 'masc'), gear.supercharger.working && boostArmed(actor, 'supercharger')) ?? Math.ceil(walk * 1.5);
     walkLabel = 'Cruising'; runLabel = 'Flanking';
+    // A stunned crew, or a VTOL without its flight stabilizer, goes no faster than Cruising (TW pp. 194, 197).
+    if (cruiseOnly(actor)) { run = walk; runLabel = walkLabel; }
     // A turn spent entirely on pavement: 1 MP more (tracked, wheeled and hover vehicles).
     if (['tracked', 'wheeled', 'hover'].includes(actor.system?.movementType) && movedThisTurn(actor).road) { walk += 1; run += 1; }
   } else if (isProto(actor)) {
@@ -60,6 +62,9 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
   if (mode === 'jumped') return { walk, run, jump, limit: jump, limitLabel: 'Jumping' };
   return { walk, run, jump, limit: run, limitLabel: runLabel, walkLabel };
 }
+
+/** Is this vehicle held to its Cruising MP? */
+export const cruiseOnly = (actor) => actor?.type === 'ground_vehicle' && (!!actor.system?.crits?.flightStabilizer || crewStunnedNow(actor));
 
 /** A warning when the unit's movement this turn is past its limit, or null. */
 export function movementWarning(actor) {

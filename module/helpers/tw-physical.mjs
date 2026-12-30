@@ -31,7 +31,7 @@ import { isInfantry, untargetableReason } from "./tw-infantry.mjs";
 import { fiveGroups, pilotingFor, postCard, resolveFall } from "./tw-falls.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "./tw-cards.mjs";
 import {
-  ATTACK_DIRECTIONS, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
+  ATTACK_DIRECTIONS, crewStunnedNow, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
 } from "./tw-combat.mjs";
 import { bearing, physicalArcCheck } from "./tw-facing.mjs";
 import { hasAES, tsmActive } from "./tw-gear.mjs";
@@ -162,6 +162,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   if (actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(sys.movementType)) return 'VTOLs and WiGEs cannot charge.';
   if (sys.conditions?.shutdown || sys.conditions?.immobile) return `${actor.name} is shut down or immobile.`;
   if (pilotUnconscious(actor)) return `${actor.name}'s warrior is unconscious.`;
+  if (crewStunnedNow(actor)) return `${actor.name}'s crew is stunned this turn.`;
 
   const done = physicalThisTurn(actor);
   const bothPunches = done.length === 1 && ['punchL', 'punchR'].includes(done[0]) && ['punchL', 'punchR'].includes(type) && done[0] !== type;

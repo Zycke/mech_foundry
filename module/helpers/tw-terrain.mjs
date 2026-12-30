@@ -285,9 +285,10 @@ export function unitHeight(actor) {
   return actor?.type === "mech" && !actor.system?.conditions?.prone ? 1 : 0;
 }
 
-/** Levels a unit is above the ground: a VTOL / WiGE's elevation, else the token's elevation (6 m a level). */
+/** Levels a unit is above the ground: a VTOL / WiGE's elevation, else the token's elevation (6 m a level). A submarine's is 0 or below. */
 export function unitElevation(actor, tokenDoc = null) {
   if (actor?.type === "ground_vehicle" && ["vtol", "wige"].includes(actor.system?.movementType)) return Math.max(0, num(actor.system?.elevation));
+  if (motiveOf(actor) === "submarine") return Math.min(0, Math.round(num(tokenDoc?.elevation) / LEVEL_M));
   return Math.max(0, Math.floor(num(tokenDoc?.elevation) / LEVEL_M));
 }
 
@@ -297,8 +298,23 @@ export function tokenCenter(doc, pos = doc) {
   return { x: num(pos?.x) + (num(doc?.width) || 1) * size / 2, y: num(pos?.y) + (num(doc?.height) || 1) * size / 2 };
 }
 
-/** The level a unit stands on: ground level + elevation; a 'Mech wading in water stands on the bottom. */
+/**
+ * How deep a swimmer is: a submarine as deep as its token's elevation says, troopers
+ * with UMU just under the surface. 0 for everyone else, and out of the water.
+ */
+export function diveDepth(actor, hex, elevation = 0) {
+  if (!hex?.water || !(hex.depth > 0) || hex.bridge) return 0;
+  const motive = motiveOf(actor);
+  return motive === "submarine" ? Math.min(hex.depth, Math.max(0, -num(elevation))) : motive === "umu" && num(elevation) <= 0 ? 1 : 0;
+}
+
+/** Is this a ship on the surface: a vessel in the water that isn't diving? */
+export const shipAfloat = (actor, hex, elevation = 0) => NAVAL.has(motiveOf(actor)) && !!hex?.water && hex.depth > 0 && !hex.ice && !diveDepth(actor, hex, elevation);
+
+/** The level a unit stands on: ground level + elevation; a 'Mech wading in water stands on the bottom, a swimmer is as deep as it dives. */
 export function unitBase(actor, hex, elevation = 0) {
+  const dive = diveDepth(actor, hex, elevation);
+  if (dive || num(elevation) < 0) return num(hex?.level) - dive;
   const wading = actor?.type === "mech" && hex?.water && hex.depth > 0 && !hex.ice && !elevation;
   return num(hex?.level) + elevation - (wading ? hex.depth : 0);
 }
@@ -337,7 +353,8 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     sameBuilding: sameBuilding ? tIn.behavior : null });
   const cover = (h) => h.woods === "ultra" ? "ultra" : (h.woods === "heavy" || h.smoke === "heavy" || (h.woods && h.smoke)) ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
   // Under water: standing in depth 2, or prone in depth 1 (tw-water.mjs).
-  const under = (a, h) => mech(a) && h.water && !h.ice && h.depth >= (a.system?.conditions?.prone ? 1 : 2);
+  const dives = [diveDepth(actor, attackerHex, num(opts.attackerElevation)), diveDepth(targetActor, targetHex, num(opts.targetElevation))];
+  const under = (a, h) => (mech(a) && h.water && !h.ice && h.depth >= (a.system?.conditions?.prone ? 1 : 2)) || dives[a === actor ? 0 : 1] > 0;
   const waterCover = mech(targetActor) && targetHex.water && targetHex.depth === 1 && !targetHex.ice && !under(targetActor, targetHex);
   const res = {
     line, attackerHex, targetHex, attackerBase, targetBase, levelDiff: targetBase - attackerBase,
@@ -361,8 +378,10 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     targetFortified: targetHex.fortified,
     inOpen: inTheOpen(targetHex),
     targetBuilding: tIn, sameBuilding,
-    attackerDepth: mech(actor) && attackerHex.water && !attackerHex.ice ? attackerHex.depth : 0,
-    targetDepth: mech(targetActor) && targetHex.water && !targetHex.ice ? targetHex.depth : 0,
+    attackerDepth: dives[0] || (mech(actor) && attackerHex.water && !attackerHex.ice ? attackerHex.depth : 0),
+    targetDepth: dives[1] || (mech(targetActor) && targetHex.water && !targetHex.ice ? targetHex.depth : 0),
+    // Ships on the surface: their torpedo tubes are under it, and so is their hull.
+    attackerAfloat: shipAfloat(actor, attackerHex, num(opts.attackerElevation)), targetAfloat: shipAfloat(targetActor, targetHex, num(opts.targetElevation)),
     attackerSubmerged: under(actor, attackerHex), targetSubmerged: under(targetActor, targetHex)
   };
   const s = [];
@@ -590,6 +609,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
     open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
   if ((!regions.length && !mines) || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
+  const deep = motive === "submarine" ? -unitElevation(actor, actor.token ?? actor.getActiveTokens?.()[0]?.document) : 0;
   let L = 0;
   for (let i = 1; i < points.length; i++) L += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   const before = num(priorMeters) * pxPerHex / GROUND_HEX_M; // travelled earlier this turn, in pixels
@@ -655,7 +675,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.parts[label] = (out.parts[label] ?? 0) + more;
       out.open.parts[label] = mp;
     }
-    ban(c.prohibited);
+    ban(c.prohibited || (deep > 0 && hex.depth < deep ? `the water is only ${hex.depth} deep there, and it is ${deep} down` : ""));
     const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); out.hazards.push({ type: "psr", p: { x: at.x, y: at.y }, ...r }); } };
     // A 'Mech wading in goes down a level for each of depth.
     const delta = Math.abs(mech ? unitBase(actor, hex) - unitBase(actor, prev) : hex.level - prev.level);

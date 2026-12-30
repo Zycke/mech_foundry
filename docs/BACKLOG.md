@@ -286,10 +286,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] Underwater combat for 'Mechs (0.10.57, `helpers/tw-water.mjs`; core rulebook pp. 62, 77, 98, 127): energy weapons
       one bracket further, torpedoes, legs only against a 'Mech standing in depth 1, hull breaches and HarJel, physical
       attacks at half damage, no air without life support.
-- [ ] Submarines and battle armor (UMU) under water; hover vehicles sinking when immobilized over water.
-- [ ] Motive-damage timing (TW applies it at the end of the phase; applied immediately).
-- [ ] Crew Stunned "no faster than Cruising" and Flight Stabilizer "Cruising only" (noted,
-      not enforced).
+- [x] Vehicles (0.10.65, `tests/vehicles.test.mjs`): submarines dive (token elevation, −6 m a level; Dive / Rise on the
+      sheet), torpedoes from ships, hull breaches; hovercraft immobilized over water sink; damage that immobilizes in an
+      attack phase counts when the phase is over; a stunned crew and a lost flight stabilizer hold a vehicle to Cruising MP;
+      Weapon Destroyed picks the weapon (weakest on 1–3, strongest on 4–6, as MegaMek) and explosive ones explode.
 
 **Weapons & equipment**
 - [x] Weapon to-hit modifiers (pulse −2, Clan ER pulse −1, heavy lasers +1 …) from the
@@ -309,7 +309,6 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Narc / Artemis-capable bins counted apart (the launcher's guidance setting covers them).
 - [x] Narc pods (0.10.55): homing and explosive; iNarc also ECM, haywire and nemesis. A pod sits on a location and goes with
       it. They can't be brushed off (core rulebook p. 193).
-- [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
       extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech

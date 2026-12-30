@@ -615,6 +615,7 @@
       },
       "conditions": {
         "immobile": false,
+        "immobileFrom": "",
         "turretJammed": false,
         "stunned": false,
         "stunFrom": 0,
