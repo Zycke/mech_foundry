@@ -206,6 +206,7 @@
             </select></label>
           <label class="mf-stat"><span class="k">Heat Sinks</span><input type="number" min="0" name="system.heatSinks.count" value="{{heatSinks.count}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">OmniFighter</span><input type="checkbox" name="system.omni" {{checked system.omni}} {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat" title="−1 to hit with direct-fire weapons"><span class="k">Targeting Computer</span><input type="checkbox" name="system.gear.tc" {{checked system.gear.tc}} {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">CASE</span><input type="checkbox" name="system.hasCASE" {{checked system.hasCASE}} {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Cost (C-bills)</span><input type="number" min="0" name="system.cost" value="{{system.cost}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Battle Value</span><input type="number" min="0" name="system.bv" value="{{system.bv}}" {{#unless editable}}disabled{{/unless}} /></label>

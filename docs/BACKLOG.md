@@ -50,8 +50,8 @@ Priority things to test in a real v14 world:
       cleanup (works as is).
 - [ ] Move the large **inline-HTML dialogs** (medical checks, weapon
       attack, XP) into `templates/dialog/` + `renderTemplate`, and localize.
-- [ ] Replace `Dialog` (appv1) with `DialogV2` in the character sheet: the skill, attribute,
-      attack, add-wound, XP and add-item dialogs. Needed before V1 is removed (~v16).
+- [x] Replaced `Dialog` (appv1) with `DialogV2` in the character sheet (`helpers/form-dialog.mjs`): skill, attribute,
+      attack, wound, XP and add-item dialogs. No V1 `Dialog` is left (0.10.36).
 - [ ] `MECHFOUNDRY` config: exposed as `game.mechfoundry.config` but some sheets may
       expect `CONFIG.MECHFOUNDRY`; remove/def dead maps (`targetNumbers`, `weaponTypes`,
       and the cover/size/range modifier maps that are re-declared inline instead).
@@ -116,23 +116,22 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       (`grantsFields`, `prerequisites.forbidTraits` / `phenotypes` / `forbidCategories`); fields a
       world's compendium lacks come from the shipped module (`withSeedDefaults`), and values
       shipped wrongly are corrected once per version (`correct` in `makeFolderedSeeder`).
-- [ ] Not enforced: requirements given only as prose (Explorer's 150 XP in Connections …),
-      Agitator's +50 per Attribute, Fire Mandrill's −20 to another Attribute.
-- [?] Modules whose XP doesn't match their cost (granted − cost): Word of Blake −10, Covert
-      Operations / Free Worlds League +100, Clan Warrior Washout +60, Scientist Caste Service +75,
-      To Serve and Protect +50, Solaris VII Games +50, Merchant −380. Check against the book.
-- [?] Wizard readings (current behaviour in parentheses): affiliation-specific bans given in notes
-      (*not enforced*); a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
+- [x] **Written rules** (0.10.36): what the affiliations' notes and the modules' prose rule out or ask for is data
+      (`data/creation-rules.mjs`), checked by `helpers/creation-rules.mjs`; limits on lump XP and paired Traits sit on
+      the pools (`limits`, `pairs`). Changing affiliation (p. 63) halves both. Child labor takes the place of Stage 2.
+      Not covered: the ProtoMech dates and Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
+      to University Skills, Think Tank's "non-combat", Organized Crime without Attribute/Trait XP for Clan characters,
+      and the -100 Reputation of a Rasalhagian who joins a mercenary command.
+- [?] Needs the rulebook's pages 71-91: **Word of Blake** grants 10 XP less than it costs (p. 73); **Merchant** lacks its
+      four trader types (380 XP each, pp. 84-91); the Lost Limb / Dark Secret that comes with Covert Operations / Free
+      Worlds League is taken as -100 XP because that balances the module.
+- [x] Checked against the book's text (pp. 64-70): the Great Houses, Rasalhague, the three Periphery affiliations and the
+      Invading Clans match in full. Not checked: Homeworld Clans, Independent, ComStar / Word of Blake and Stages 1-4.
+- [?] Wizard readings (current behaviour in parentheses): a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
       Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
-- [ ] **M8 (data track)** — transcribe the full A Time of War module/affiliation catalogue
-      against the schema. **Done so far:** Capellan Confederation (accurate main + all 5
-      Commonality sub-affiliations); **all 11 Stage 1 (Early Childhood) and all 12 Stage 2
-      (Late Childhood) modules** (Clan branch/caste modules carry base data + notes for the
-      conditional branch XP). Remaining: the other Great Houses, Periphery, Clans, and the
-      Stage 3 (Higher Education) & Stage 4 (Real Life) module catalogues (still labelled
-      examples).
+- [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---
 
@@ -205,8 +204,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       from facing, physical-attack arcs (punch / kick / club / push). Deferred (by decision):
       quad 'Mechs, mule kicks. Open: lateral shifts, rear-facing arm flips, turret facing for locked turrets (assumed forward),
       facing costs for aerospace (thrust, via the Maneuver helper today).
-- [ ] Token displacement: pushes, charges, death from above, skids, sideslips (chat card
-      tells players what to move).
+- [x] Token displacement (0.10.37, `tw-displace.mjs`): pushes, charges, death from above, skids and sideslips move the
+      tokens (world setting "Move Displaced Units"), with map edge, height, prohibited terrain, water, falls, buildings, domino
+      effects and accidental charges; Undo puts them back. The ground is checked every metre of the way, and physical attacks
+      reach 30 m (the GM can waive it) (0.10.38). Not modelled: the Piloting roll to step out of a domino effect, units that
+      haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
       checklist, End Phase round summary; facing changes count against MP. Open: movement order
       by initiative isn't enforced.
@@ -243,16 +245,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       with its own count on the weapon (tw-weapons.mjs MUNITIONS).
 - [ ] More munitions: swarm LRMs (with the other swarm rules), thunder LRMs (with minefield
       regions), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
-      separate munitions; AP against hardened / reactive / ferro-lamellor armor.
+      separate munitions.
 - [ ] Removing Narc pods by physical action / when the location is destroyed; iNarc pod types
       (ECM, haywire, nemesis, homing).
-- [ ] Explosive components (Gauss rifles) and vehicle "Weapon Destroyed" explosions.
+- [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
       extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech
       C3, probes spotting hidden units, network size limits (reported, not enforced), boosted C3.
 - [ ] Indirect fire / artillery / spotting.
-- [ ] Aimed shots against immobile targets.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
 - [ ] Ammo bins in crit slots vs. the weapon's pooled ammo count (bin size from Shots/Ton).
 
@@ -294,17 +295,20 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
       self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
       jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (targeting computers,
-      A-Pods, PPC capacitors), physical weapons (hatchets, swords) into the physical-attack dialog, quad /
-      tripod / LAM 'Mechs, superheavy and dual-turret vehicles, support vehicle BAR, field guns and custom infantry weapons, variable-damage weapons (Heavy Gauss,
-      VSP, Snub-nose PPC import with 0 damage), one-shot launchers, per-bin ammunition (bins are
-      pooled per weapon), per-location vehicle structure, re-importing over an existing actor, a
-      compendium of common designs.
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, field guns and custom infantry
+      weapons, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
+      structure, re-importing over an existing actor, a compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
 - [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
+- [x] Physical weapons (0.10.37, `tw-melee.mjs`): read from the critical slots into the attack window (hatchet, sword, saws, mace, lance,
+      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, shields, spikes,
+      industrial TSM, a chain whip's trip.
+- [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
+      heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
+      damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).
 - [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: no torso twist (torso, head and
       leg weapons cover the front 180°, rear-mounted the rear 180°, each arm's half circle is turned 30° to its
       side); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing

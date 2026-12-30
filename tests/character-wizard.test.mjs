@@ -398,6 +398,132 @@ await test('Attribute XP above the maximum', async () => {
   eq([actor.system.attributes.str.value, actor.system.attributes.str.xp], [8, 800], 'the actor gets the maximum, with the XP it costs');
 });
 
+await test('Paired Traits and limits', async () => {
+  const p = await start('Invading Clan', 'wolf', { caste: 'scientist', s2: 'Clan Apprenticeship', v2: 'scientist' });
+  await p.click('addStageModule', { id: idOf('Scientist Caste Service') });
+  let c = await p.go('flexible');
+  const pool = c.pools.find(x => /one pair/.test(x.note));
+  ok(pool.slots[0].options.some(o => o.label === 'Fast Learner (with Combat Paralysis -75)'), 'a paired Trait names its partner');
+  await p.type({ [`flex::${pool.sourceKey}::0::key`]: 'Fast Learner' });
+  await p.fill();
+  c = await p.review();
+  const trait = (n) => c.preview.traitRows.find(t => t.name === n)?.xp ?? 0;
+  eq(trait('Combat Paralysis'), -75, 'which comes with it');
+
+  const q = await start(DAVION, davionSub);
+  await q.click('addStageModule', { id: idOf('Agitator') });
+  c = await q.go('flexible');
+  const lump = c.lumpPools.find(x => /one Attribute/.test(x.note)), k = `lump::${lump.sourceKey}`;
+  await q.type({ [`${k}::0::kind`]: 'attribute', [`${k}::0::key`]: 'str', [`${k}::0::amount`]: 50, [`${k}::1::kind`]: 'attribute', [`${k}::1::key`]: 'str', [`${k}::1::amount`]: 50, [`${k}::2::kind`]: 'attribute', [`${k}::2::key`]: 'bod', [`${k}::2::amount`]: 25 });
+  const now = (await q.ctx()).lumpPools.find(x => x.sourceKey === lump.sourceKey);
+  eq([now.allocated, now.blocked], [75, 'STR +50'], "Agitator: at most 50 of it to any one Attribute");
+});
+
+await test("The affiliations' restrictions", async () => {
+  const said = async (p, re) => (await p.review()).issues.some(i => re.test(i.message));
+  const LIAO = 'Capellan Confederation (House Liao)';
+  const p = await start(LIAO, 'victoria-commonality', { s2: 'Military School' });
+  await p.fill();
+  ok(await said(p, /Military School: not open to your affiliation without the Citizenship Trait/), 'a Capellan needs Citizenship for Military School');
+  await p.go('spend');
+  await p.type({ 'spendtrait::0::key': 'Citizenship', 'spendtrait::0::xp': '200' });
+  ok(!await said(p, /Military School: not open/), 'and may go with it');
+
+  const work = await new Player().open();
+  await work.origin(LIAO, 'victoria-commonality');
+  await work.click('selectPhenotype', { key: 'normal' });
+  await work.stage(1, 'Farm');
+  ok((await work.go('stage2')).modules.some(m => m.name === 'Civilian Job'), 'or go to work at once');
+  await work.click('selectStageModule', { stage: 2, id: idOf('Civilian Job', 4) });
+  await work.fill();
+  let c = await work.review();
+  eq([c.age, c.issues.some(i => i.code === 'missing-stage')], [18, false], 'which takes the place of Stage 2 and ends at age 18');
+  await work.click('selectAffiliation', { id: idOf(DAVION, 0) });
+  eq((await work.ctx()).choices.modules[2], '', 'but not in the Federated Suns');
+  const davion = await start(DAVION, davionSub);
+  ok(!(await davion.go('stage2')).modules.some(m => m.name === 'Civilian Job'), 'where it is not on offer');
+
+  const rim = await start('Minor Periphery State', 'rim-collection', { s1: 'Nobility', s2: 'Preparatory School' });
+  await rim.fill();
+  eq((await rim.review()).issues.filter(i => i.code === 'affiliation-ban').map(i => i.message.split(':')[0]), ['Nobility', 'Preparatory School'], 'the Rim Collection has no nobility and no preparatory schools');
+
+  const bear = await start('Free Rasalhague Republic', 'ghost-bear-dominion');
+  c = await bear.go('stage2');
+  const legal = (n) => c.modules.find(m => m.name === n).legal;
+  eq([legal('High School'), legal('Freeborn Sibko'), legal('Trueborn Sibko'), legal('Farm')], [false, true, false, true], 'the Ghost Bear Dominion raises its Rasalhagians as Clan freeborns');
+
+  const wolf = await start('Invading Clan', 'wolf', { caste: 'aerospace-naval', s1: 'Trueborn Crèche', s2: 'Farm', phenotype: 'mechwarrior' });
+  await wolf.fill();
+  await wolf.go('spend');
+  await wolf.type({ 'spendtrait::0::key': 'Property', 'spendtrait::0::xp': '100' });
+  ok(await said(wolf, /Aerospace-Naval is not trained by your Clan/) && await said(wolf, /Property Trait isn't open/), 'a Wolf is no naval pilot, and no Clansman owns Property');
+
+  const marik = await start('Free Worlds League (House Marik)', 'oriente');
+  await marik.fill();
+  const rep = (x) => x.preview.traitRows.find(t => t.name === 'Reputation')?.xp ?? 0;
+  const had = rep(await marik.review());
+  await marik.go('spend');
+  await marik.type({ 'spendtrait::0::key': 'Prosthetic', 'spendtrait::0::xp': '100' });
+  c = await marik.review();
+  eq([rep(c) - had, c.ruleEffects.length], [-100, 1], 'an implant costs a League citizen 100 XP of Reputation');
+});
+
+await test("The modules' written requirements", async () => {
+  const messages = async (p) => (await p.review()).issues.filter(i => i.code === 'module-rule').map(i => i.message);
+  const p = await start(DAVION, davionSub, { s1: 'White Collar', s2: 'Adolescent Warfare' });
+  await p.click('addStageModule', { id: idOf('Explorer') });
+  await p.click('addStageModule', { id: idOf('Merchant') });
+  await p.fill();
+  let m = await messages(p);
+  ok(m.some(x => /^Explorer: requires 150 XP in Connections/.test(x)), 'Explorer: 150 XP in Connections', m.join('|'));
+  ok(m.some(x => /^White Collar: requires 3 TP in all across Wealth and Property/.test(x)), 'White Collar: 3 TP of Wealth and Property');
+  await p.go('spend');
+  await p.type({ 'spendtrait::0::key': 'Connections', 'spendtrait::0::xp': '200', 'spendskill::0::key': 'Negotiation', 'spendskill::0::xp': '50', 'spendskill::1::key': 'Administration', 'spendskill::1::xp': '50' });
+  m = await messages(p);
+  ok(!m.some(x => /^(Explorer|Merchant)/.test(x)), 'both are met once the XP is there; a Merchant may do with Skills instead of the Field', m.join('|'));
+
+  const q = await start('Invading Clan', 'wolf', { caste: 'laborer', s1: 'Nobility', s2: 'Clan Apprenticeship', v2: 'laborer' });
+  const c = await q.go('stage4');
+  ok(c.modules.find(x => x.name === 'Organized Crime').locked && c.modules.find(x => x.name === 'Explorer').locked, 'Clan laborers can be neither explorers nor, before Dark Caste, criminals');
+  const r = await start(DAVION, davionSub, { s1: 'Nobility', s2: 'Adolescent Warfare' });
+  await r.fill();
+  ok((await messages(r)).includes('Adolescent Warfare: not open after Nobility.'), 'no Adolescent Warfare after Nobility');
+});
+
+await test('Changing affiliation', async () => {
+  const p = await start(DAVION, davionSub);
+  await p.go('affiliation');
+  const spent = 5000 - (await p.ctx()).remaining;
+  await p.click('toggleChangedAffiliation');
+  let c = await p.ctx();
+  ok(!c.canAdvance && /born into/.test(c.advanceHint), 'asks where the character was born');
+  await p.click('selectBirthAffiliation', { id: idOf('Capellan Confederation (House Liao)', 0) });
+  await p.click('selectBirthSubAffiliation', { key: 'sian-commonality' });
+  c = await p.ctx();
+  eq(5000 - c.remaining, spent, 'two halves cost as much as one whole');
+  await p.fill();
+  c = await p.review();
+  eq(c.preview.traitRows.find(t => t.name === 'Citizenship')?.xp, 25, 'and grant half: 25 of the 50 XP in Citizenship');
+  eq(c.preview.affiliation, `${DAVION} (born: Capellan Confederation (House Liao))`, 'both are named');
+  await p.school('Military Academy', 'Basic Training');
+  await p.fill();
+  ok(!(await p.issues()).includes('affiliation-ban'), "only the final affiliation's restrictions apply");
+
+  // Taken by a rival Clan of the same affiliation.
+  const q = await start('Invading Clan', 'wolf', { caste: 'mechwarrior', s1: 'Trueborn Crèche', s2: 'Trueborn Sibko', v2: 'mechwarrior', phenotype: 'mechwarrior' });
+  const before = 5000 - (await q.ctx()).remaining;
+  await q.click('toggleChangedAffiliation');
+  await q.click('selectBirthAffiliation', { id: idOf('Invading Clan', 0) });
+  await q.click('selectBirthSubAffiliation', { key: 'jade-falcon' });
+  c = await q.go('affiliation');
+  eq([c.hasBirthVariantPickers, c.canAdvance, before - (5000 - c.remaining)], [false, true, 1], 'a rival Clan: one caste, the same cost (75 halves to 37 twice)');
+  await q.fill();
+  c = await q.review();
+  eq([skill(c, 'Protocol/Wolf'), skill(c, 'Protocol/Jade Falcon')], [5, 7], 'Protocol of both, halved and rounded down');
+  await q.click('toggleChangedAffiliation');
+  eq((await q.ctx()).choices.variants[idOf('Invading Clan', 0)], 'mechwarrior', 'turning it off again keeps the caste');
+});
+
 await test('The window', async () => {
   const actor = new TestActor({ name: 'Rook' });
   const a = await new Player(actor).open();

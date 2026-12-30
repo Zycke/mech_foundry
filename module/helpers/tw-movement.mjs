@@ -20,7 +20,7 @@ import { concealmentMods, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
-import { backwardLegs, facingRotation, hexsideTurns, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { bearing, backwardLegs, facingRotation, hexsideTurns, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
 import { hexAt, pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
@@ -191,6 +191,11 @@ export function movedThisTurn(actor) {
   return { hexes, meters, turns, backward, terrain, terrainParts: terrain ? rec.terrainParts : {}, stand, mp, mode, modeSet };
 }
 
+/** The way a unit was last travelling this turn (a bearing), or null: the direction it skids in. */
+export function lastHeading(actor) {
+  return moveRecord(actor)?.log.filter(e => e.heading != null).at(-1)?.heading ?? null;
+}
+
 /** Save a movement record (and, with `psr`, the pending Piloting Skill Rolls) in one write. */
 async function saveRecord(actor, rec, psr = null) {
   rec.hexes = metersToHexes(rec.meters, GROUND_HEX_M, { sameHex: false });
@@ -344,6 +349,13 @@ function turnedRotation(from, to) {
  */
 export function registerMovementTracking() {
   Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
+    // A displaced unit keeps its facing too.
+    if (options.mfDisplaced) {
+      if (!('x' in changes) && !('y' in changes)) return;
+      delete changes.rotation;
+      const m = options.movement?.[doc.id];
+      if (m && !Object.isFrozen(m)) m.autoRotate = false;
+    }
     if (userId !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
     const movement = options.movement?.[doc.id];
@@ -409,7 +421,8 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   const t = regions.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
     open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
-  const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
+  const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
+  const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
     openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [] };
   const falls = actor.type === 'mech' && !actor.system?.conditions?.prone;
   const own = (list) => (falls ? list ?? [] : []).map(r => ({ ...r, move: entry.id }));

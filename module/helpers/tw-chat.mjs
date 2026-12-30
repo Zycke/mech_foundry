@@ -8,7 +8,7 @@
  *  - Remove blast area (GM) — deletes the Scene Region an area attack drew.
  * A Time of War damage to linked characters isn't part of Undo.
  */
-import { cardWriteBlock } from "./gm-relay.mjs";
+import { cardWriteBlock, DISPLACED } from "./gm-relay.mjs";
 import { pendingPSR, psrLine, psrRound } from "./tw-psr.mjs";
 import { pendingRolls, rollPendingPSR } from "./tw-falls.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
@@ -66,7 +66,7 @@ async function writeCardChanges(entries) {
     }
     writes.push([doc, data]);
   }
-  for (const [doc, data] of writes) await doc.update(foundry.utils.deepClone(data));
+  for (const [doc, data] of writes) await doc.update(foundry.utils.deepClone(data), doc.documentName === 'Token' ? { ...DISPLACED } : {});
   return true;
 }
 

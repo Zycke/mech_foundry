@@ -85,10 +85,19 @@
       {{/each}}
       {{/if}}
 
+      {{#if canChangeAffiliation}}
+      <div class="optimize-row">
+        <button type="button" class="opt-toggle {{#if changedAffiliation}}on{{/if}}" data-action="toggleChangedAffiliation" aria-pressed="{{#if changedAffiliation}}true{{else}}false{{/if}}">
+          <i class="fas {{#if changedAffiliation}}fa-toggle-on{{else}}fa-toggle-off{{/if}}"></i> Changed affiliation
+        </button>
+        <span class="hint-inline">Born into another affiliation (a defector, a bondsman). Both cost and grant half; only the final one's restrictions apply (ATOW p. 63).</span>
+      </div>
+      {{/if}}
+
       {{#if needsBirthAffiliation}}
       <div class="variant-picker birth-picker">
         <div class="vp-head">
-          <span class="vp-title">Birth Affiliation <span class="hint-inline">(where you were born before joining the order)</span></span>
+          <span class="vp-title">Birth Affiliation <span class="hint-inline">{{#if changedAffiliation}}(where you were born){{else}}(where you were born before joining the order){{/if}}</span></span>
           <span class="vp-required">required</span>
         </div>
         <div class="choice-grid">
@@ -191,6 +200,7 @@
           {{#if this.reqNote}}<span class="choice-prereq"><i class="fas fa-circle-info"></i> {{this.reqNote}}</span>{{/if}}
           {{#if this.locked}}<span class="choice-restricted"><i class="fas fa-lock"></i> {{this.lockReason}}</span>{{/if}}
           {{#unless this.legal}}<span class="choice-restricted"><i class="fas fa-ban"></i> {{this.restrictionText}}</span>{{/unless}}
+          {{#if this.ruleText}}<span class="choice-restricted"><i class="fas fa-circle-info"></i> {{this.ruleText}}</span>{{/if}}
         </button>
         {{/each}}
       </div>
@@ -297,6 +307,7 @@
           <span class="flex-meta {{#if this.over}}over{{/if}}">{{this.allocated}} / {{this.amount}} XP</span>
         </div>
         {{#if this.over}}<p class="choice-restricted"><i class="fas fa-triangle-exclamation"></i> The rows add up to {{this.requested}} XP. A row that goes past {{this.amount}} is not applied — lower an amount.</p>{{/if}}
+        {{#if this.blocked}}<p class="choice-restricted"><i class="fas fa-triangle-exclamation"></i> Not applied: {{this.blocked}} — {{this.note}}.</p>{{/if}}
         <div class="flex-slots">
           {{#each this.rows}}
           <div class="flex-slot">
@@ -518,6 +529,7 @@
           </ul>
           {{else}}<p class="empty-note">None yet.</p>{{/if}}
           {{#if preview.phenotypeTraits}}<p class="hint">From the phenotype, at no XP cost: {{preview.phenotypeTraits}}</p>{{/if}}
+          {{#each ruleEffects}}<p class="hint">From the affiliation's rules: {{this}} XP</p>{{/each}}
         </div>
       </div>
 

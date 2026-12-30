@@ -1,9 +1,10 @@
+import { carriedMelee } from "../helpers/tw-melee.mjs";
 import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
 import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } from "../helpers/tw-movement.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
-import { EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
+import { damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
@@ -101,6 +102,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       fired: fired[w.id] !== undefined,
       outOfAmmo: usesAmmo(w) && !hasAnyAmmo(w),
       tracksAmmo: usesAmmo(w),
+      ...rangedDamage(w),
       special: weaponSpecialContext(w, this.actor),
       notes: weaponNotes(w),
       open: this.#openWeapons.has(w.id),
@@ -509,6 +511,12 @@ function weaponNotes(w) {
   return notes;
 }
 
+/** The damage fields of a weapon row: at short range, and at medium / long where it differs. */
+function rangedDamage(w) {
+  const d = damageByRange(w);
+  return d ? { damage: d[0], damageM: d[1], damageL: d[2], damageText: d.join('/') } : {};
+}
+
 /** Kinds of damage a weapon can be set to (tw-armor.mjs), for special armor. */
 const DAMAGE_TYPES = { energy: 'Energy', ballistic: 'Ballistic', missile: 'Missile', flame: 'Flamer', plasma: 'Plasma' };
 
@@ -536,6 +544,9 @@ export function gearContext(actor) {
   if (g.masc.has) chip('MASC', g.masc, boostArmed(actor, 'masc', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.supercharger.has) chip('Supercharger', g.supercharger, boostArmed(actor, 'supercharger', key) ? { state: 'on', title: 'armed this turn' } : {});
   if (g.tsm.has) chip('TSM', g.tsm, tsmActive(actor) ? { state: 'on', title: 'active (heat 9+): +2 Walking MP, double punch / kick / club damage' } : { title: 'active at heat 9+' });
+  for (const m of carriedMelee(actor, { fittings: true })) chip(`${m.label} (${m.loc.toUpperCase()})`, { working: m.works, name: m.label },
+    { title: m.key === 'claw' ? 'punches at +1 for tonnage / 7' : m.key === 'talons' ? 'kicks do half as much again' : 'in the Physical Attack window' });
+  if (g.tc.has) chip('Targeting Computer', g.tc, { title: '−1 to hit with direct-fire weapons, or an aimed shot at +3' });
   if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, stealthOn(actor) ? { state: 'on', title: 'running the stealth armor: no ECM bubble' } : { title: `${g.ecm.range} hexes` });
   if (g.probe.has) chip(`${{ beagle: 'Beagle', bloodhound: 'Bloodhound', clan: 'Clan', light: 'Light' }[g.probe.kind] ?? ''} Probe`, g.probe, { title: `${g.probe.range} hexes` });
   // On the map: is the unit inside an enemy ECM bubble, and who is on its C3 network now (tw-ecm.mjs)?
@@ -563,7 +574,7 @@ export function gearContext(actor) {
   const opts = (list, cur) => list.map(([value, label]) => ({ value, label, selected: String(cur ?? '') === value }));
   return {
     chips, boosts, mech: actor.type === 'mech',
-    edit: { masc: !!rec.masc, supercharger: !!rec.supercharger, tsm: !!rec.tsm, c3Network: rec.c3Network ?? '' },
+    edit: { masc: !!rec.masc, supercharger: !!rec.supercharger, tsm: !!rec.tsm, tc: !!rec.tc, c3Network: rec.c3Network ?? '' },
     ecmOptions: opts([['', '— (or from crits)'], ['guardian', 'Guardian ECM'], ['angel', 'Angel ECM'], ['clan', 'Clan ECM'], ['watchdog', 'Watchdog CEWS']], rec.ecm),
     probeOptions: opts([['', '— (or from crits)'], ['beagle', 'Beagle (4)'], ['clan', 'Clan (5)'], ['bloodhound', 'Bloodhound (8)'], ['light', 'Light (3)']], rec.probe),
     c3Options: opts([['', '— (or from crits)'], ['master', 'C3 Master'], ['slave', 'C3 Slave'], ['c3i', 'C3i']], rec.c3)

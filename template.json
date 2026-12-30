@@ -528,7 +528,8 @@
         "probe": "",
         "c3": "",
         "c3Network": "",
-        "destroyed": {}
+        "destroyed": {},
+        "tc": false
       },
       "armorType": "standard",
       "armorTech": "",
@@ -637,7 +638,8 @@
         "probe": "",
         "c3": "",
         "c3Network": "",
-        "destroyed": {}
+        "destroyed": {},
+        "tc": false
       },
       "armorType": "standard",
       "armorTech": "",
@@ -733,7 +735,11 @@
       "armorTech": "",
       "armorTons": null,
       "armorByLoc": {},
-      "stealthOn": false
+      "stealthOn": false,
+      "gear": {
+        "tc": false,
+        "destroyed": {}
+      }
     },
     "small_craft": {
       "biography": "",
@@ -852,7 +858,11 @@
       },
       "armorType": "standard",
       "armorTech": "",
-      "armorTons": null
+      "armorTons": null,
+      "gear": {
+        "tc": false,
+        "destroyed": {}
+      }
     },
     "protomech": {
       "biography": "",

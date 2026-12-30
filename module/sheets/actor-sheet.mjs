@@ -1,3 +1,4 @@
+import { askForm, showIf } from "../helpers/form-dialog.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { MechFoundryActor } from '../documents/actor.mjs';
 import { OpposedRollHelper } from '../helpers/opposed-rolls.mjs';
@@ -849,7 +850,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     }
 
     const dialogContent = `
-      <form class="skill-roll-dialog">
+      <div class="skill-roll-dialog">
         <div class="form-group">
           <label>Skill: <strong>${esc(skill.name)}</strong></label>
         </div>
@@ -862,28 +863,14 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           <label>Modifier</label>
           <input type="number" name="modifier" value="0"/>
         </div>
-      </form>
+      </div>
     `;
 
-    new Dialog({
-      title: `${skill.name} Skill Check`,
-      content: dialogContent,
-      buttons: {
-        roll: {
-          icon: '<i class="fas fa-dice"></i>',
-          label: "Roll",
-          callback: async (html) => {
-            const modifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-            await this.actor.rollSkill(itemId, { modifier });
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "roll"
-    }).render(true);
+    const form = await askForm({
+      title: `${skill.name} Skill Check`, content: dialogContent, label: 'Roll', icon: 'fa-solid fa-dice',
+      read: (f) => ({ modifier: parseInt(f.modifier.value) || 0 })
+    });
+    if (form) await this.actor.rollSkill(itemId, form);
   }
 
   /**
@@ -921,7 +908,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       .join('');
 
     const content = `
-      <form class="attribute-roll-dialog">
+      <div class="attribute-roll-dialog">
         <div class="form-group">
           <label>Attribute: <strong>${attributeKey.toUpperCase()}</strong></label>
         </div>
@@ -941,37 +928,15 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           <label>Modifier</label>
           <input type="number" name="modifier" value="0"/>
         </div>
-      </form>
+      </div>
     `;
 
-    new Dialog({
-      title: `${attributeKey.toUpperCase()} Attribute Check`,
-      content: content,
-      buttons: {
-        roll: {
-          icon: '<i class="fas fa-dice"></i>',
-          label: "Roll",
-          callback: async (html) => {
-            const modifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-            const isDoubleCheck = html.find('[name="doubleCheck"]').is(':checked');
-            const attr2 = isDoubleCheck ? html.find('[name="attr2"]').val() : null;
-            await this.actor.rollAttribute(attributeKey, attr2, { modifier });
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "roll",
-      render: (html) => {
-        // Toggle second attribute select visibility
-        html.find('[name="doubleCheck"]').on('change', (e) => {
-          const checked = e.currentTarget.checked;
-          html.find('.double-attr-select').toggle(checked);
-        });
-      }
-    }).render(true);
+    const form = await askForm({
+      title: `${attributeKey.toUpperCase()} Attribute Check`, content, label: 'Roll', icon: 'fa-solid fa-dice',
+      read: (f) => ({ modifier: parseInt(f.modifier.value) || 0, attr2: f.doubleCheck.checked ? f.attr2.value : null }),
+      wire: (root) => root.querySelector('[name="doubleCheck"]').addEventListener('change', (e) => showIf(root, '.double-attr-select', e.currentTarget.checked))
+    });
+    if (form) await this.actor.rollAttribute(attributeKey, form.attr2, { modifier: form.modifier });
   }
 
   /**
@@ -1256,13 +1221,12 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const locationText = wound.location ? ` (${wound.location})` : '';
 
     // Confirm dialog
-    const confirmed = await Dialog.confirm({
-      title: "Heal Wound",
+    const confirmed = await DialogV2.confirm({
+      window: { title: "Heal Wound" },
       content: `<p>Are you sure you want to heal this wound?</p>
                 <p><strong>${esc(woundTypeName + locationText)}</strong></p>
                 <p>This will remove the wound effect.</p>`,
-      yes: () => true,
-      no: () => false
+      rejectClose: false
     });
 
     if (!confirmed) return;
@@ -1302,38 +1266,21 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     }
 
     const content = `
-      <form>
-        <div class="form-group">
-          <label>Wound Type</label>
-          <select name="woundType">${woundOptions}</select>
-        </div>
-        <div class="form-group">
-          <label>Location (optional)</label>
-          <input type="text" name="location" placeholder="e.g., Left Arm"/>
-        </div>
-      </form>
+      <div class="form-group">
+        <label>Wound Type</label>
+        <select name="woundType">${woundOptions}</select>
+      </div>
+      <div class="form-group">
+        <label>Location (optional)</label>
+        <input type="text" name="location" placeholder="e.g., Left Arm"/>
+      </div>
     `;
 
-    new Dialog({
-      title: `Add Wound - ${this.actor.name}`,
-      content: content,
-      buttons: {
-        add: {
-          icon: '<i class="fas fa-plus"></i>',
-          label: "Add Wound",
-          callback: async (html) => {
-            const woundType = html.find('[name="woundType"]').val();
-            const location = html.find('[name="location"]').val() || null;
-            await this.actor.inflictWound(woundType, location, 'GM Added');
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "add"
-    }).render(true);
+    const wound = await askForm({
+      title: `Add Wound - ${this.actor.name}`, content, label: 'Add Wound', icon: 'fa-solid fa-plus',
+      read: (f) => ({ type: f.woundType.value, location: f.location.value || null })
+    });
+    if (wound) await this.actor.inflictWound(wound.type, wound.location, 'GM Added');
   }
 
   /**
@@ -1548,7 +1495,6 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
     // Build dialog content
     let content = `
-      <form>
         <p>${isReduction ? 'Remove' : 'Add'} XP ${isReduction ? 'from' : 'to'} <strong>${esc(targetName)}</strong>?</p>
         <p>XP Change: <strong>${isReduction ? '' : '+'}${xpDifference} XP</strong></p>
         <p>New Total XP: <strong>${newXP}</strong></p>
@@ -1571,104 +1517,38 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       `;
     }
 
-    content += `</form>`;
+    const answer = await askForm({
+      title: `${isReduction ? 'Remove' : 'Add'} XP - ${targetName}`, content, label: 'Confirm', icon: 'fa-solid fa-check',
+      read: (f) => ({ freeXP: isGM && !!f.freeXP?.checked })
+    });
+    // Without an answer, or without the XP for it, the field goes back to what is stored.
+    if (!answer) { this.render(false); return; }
+    const { freeXP } = answer;
+    // What is available now: another purchase may have gone through since the dialog opened.
+    const xp = this.actor.system.xp;
+    if (!freeXP && !isReduction && xpDifference > (xp.value || 0)) {
+      ui.notifications.warn(`Not enough XP! Need ${xpDifference}, have ${xp.value || 0}.`);
+      this.render(false);
+      return;
+    }
 
-    new Dialog({
-      title: `${isReduction ? 'Remove' : 'Add'} XP - ${targetName}`,
-      content: content,
-      buttons: {
-        confirm: {
-          label: "Confirm",
-          callback: async (html) => {
-            const freeXP = isGM && html.find('[name="freeXP"]').is(':checked');
-            // What is available now: another purchase may have gone through since the dialog opened.
-            const availableXP = this.actor.system.xp.value || 0;
+    // Paid for from the available pool, or refunded to it.
+    const pool = freeXP ? {} : { "system.xp.value": (xp.value || 0) - xpDifference, "system.xp.spent": (xp.spent || 0) + xpDifference };
+    if (type === "attribute") {
+      await this.actor.update({
+        [`system.attributes.${attrKey}.xp`]: newXP,
+        [`system.attributes.${attrKey}.value`]: MechFoundryActorSheet.getAttributeScoreFromXP(newXP),
+        ...pool
+      });
+    } else {
+      const item = this.actor.items.get(itemId);
+      if (!item) return;
+      await item.update({ "system.xp": newXP, ...(type === "trait" ? { "system.purchased": newXP >= xpCost } : {}) });
+      if (!freeXP) await this.actor.update(pool);
+    }
 
-            // Check if enough XP available (unless free XP or reduction)
-            if (!freeXP && !isReduction && xpDifference > availableXP) {
-              ui.notifications.warn(`Not enough XP! Need ${xpDifference}, have ${availableXP}.`);
-              this.render(false);
-              return;
-            }
-
-            // Apply the XP change
-            if (type === "attribute") {
-              const newScore = MechFoundryActorSheet.getAttributeScoreFromXP(newXP);
-              const updates = {
-                [`system.attributes.${attrKey}.xp`]: newXP,
-                [`system.attributes.${attrKey}.value`]: newScore
-              };
-
-              if (!freeXP) {
-                if (isReduction) {
-                  // Refund XP to available pool
-                  updates["system.xp.value"] = availableXP + Math.abs(xpDifference);
-                  updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) - Math.abs(xpDifference);
-                } else {
-                  updates["system.xp.value"] = availableXP - xpDifference;
-                  updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) + xpDifference;
-                }
-              }
-
-              await this.actor.update(updates);
-            } else if (type === "skill") {
-              const item = this.actor.items.get(itemId);
-              if (item) {
-                await item.update({ "system.xp": newXP });
-
-                if (!freeXP) {
-                  const updates = {};
-                  if (isReduction) {
-                    updates["system.xp.value"] = availableXP + Math.abs(xpDifference);
-                    updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) - Math.abs(xpDifference);
-                  } else {
-                    updates["system.xp.value"] = availableXP - xpDifference;
-                    updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) + xpDifference;
-                  }
-                  await this.actor.update(updates);
-                }
-              }
-            } else if (type === "trait") {
-              const item = this.actor.items.get(itemId);
-              if (item) {
-                await item.update({
-                  "system.xp": newXP,
-                  "system.purchased": newXP >= xpCost
-                });
-
-                if (!freeXP) {
-                  const updates = {};
-                  if (isReduction) {
-                    updates["system.xp.value"] = availableXP + Math.abs(xpDifference);
-                    updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) - Math.abs(xpDifference);
-                  } else {
-                    updates["system.xp.value"] = availableXP - xpDifference;
-                    updates["system.xp.spent"] = (this.actor.system.xp.spent || 0) + xpDifference;
-                  }
-                  await this.actor.update(updates);
-                }
-              }
-            }
-
-            // Notify
-            const method = freeXP ? (isReduction ? "removed (not refunded)" : "granted (Free)") : (isReduction ? "refunded" : "spent");
-            ui.notifications.info(`${Math.abs(xpDifference)} XP ${method} on ${targetName}.`);
-          }
-        },
-        cancel: {
-          label: "Cancel",
-          callback: () => {
-            // Re-render to reset the input value
-            this.render(false);
-          }
-        }
-      },
-      default: "confirm",
-      close: () => {
-        // Re-render if dialog closed without action
-        this.render(false);
-      }
-    }).render(true);
+    const method = freeXP ? (isReduction ? "removed (not refunded)" : "granted (Free)") : (isReduction ? "refunded" : "spent");
+    ui.notifications.info(`${Math.abs(xpDifference)} XP ${method} on ${targetName}.`);
   }
 
   /** An NPC's skill level is typed in; the XP it derives from follows. -1 = untrained. */
@@ -1737,35 +1617,18 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       `<option value="${t.type}">${t.label}</option>`
     ).join('');
 
-    new Dialog({
-      title: "Add Inventory Item",
+    const type = await askForm({
+      title: 'Add Inventory Item', label: 'Create', icon: 'fa-solid fa-plus',
       content: `
-        <form>
-          <div class="form-group">
-            <label>Item Type</label>
-            <select name="type">${options}</select>
-          </div>
-        </form>
-      `,
-      buttons: {
-        create: {
-          label: "Create",
-          callback: async (html) => {
-            const type = html.find('[name="type"]').val();
-            const typeLabel = itemTypes.find(t => t.type === type)?.label || type;
-            await Item.create({
-              name: `New ${typeLabel}`,
-              type: type,
-              system: {}
-            }, { parent: this.actor });
-          }
-        },
-        cancel: {
-          label: "Cancel"
-        }
-      },
-      default: "create"
-    }).render(true);
+        <div class="form-group">
+          <label>Item Type</label>
+          <select name="type">${options}</select>
+        </div>`,
+      read: (f) => f.type.value
+    });
+    if (!type) return;
+    const typeLabel = itemTypes.find(t => t.type === type)?.label || type;
+    await Item.create({ name: `New ${typeLabel}`, type, system: {} }, { parent: this.actor });
   }
 
   /**
@@ -1953,7 +1816,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     `;
 
     const dialogContent = `
-      <form class="weapon-attack-dialog">
+      <div class="weapon-attack-dialog">
         <div class="form-group">
           <label>Weapon: <strong>${esc(weapon.name)}</strong></label>
         </div>
@@ -1972,75 +1835,45 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
         ${rangedOptionsHtml}
         ${aimedShotHtml}
         ${firingModeHtml}
-      </form>
+      </div>
     `;
 
-    new Dialog({
-      title: `Attack with ${weapon.name}`,
-      content: dialogContent,
-      buttons: {
-        attack: {
-          icon: '<i class="fas fa-crosshairs"></i>',
-          label: "Attack",
-          callback: async (html) => {
-            const modifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-            const firingMode = html.find('[name="firingMode"]').val() || 'single';
-            const useOpposedRoll = html.find('[name="opposedRoll"]').is(':checked');
-
-            const ignoreCover = html.find('[name="ignoreCover"]').is(':checked');
-            const friendlyInLoF = html.find('[name="friendlyInLoF"]').is(':checked');
-            const aimedShot = html.find('[name="aimedShot"]').is(':checked');
-            const aimedLocation = aimedShot ? html.find('[name="aimedLocation"]').val() : null;
-
-            // Typed numbers can lie outside the inputs' own limits.
-            const count = (name, max = Infinity) => Math.min(Math.max(parseInt(html.find(`[name="${name}"]`).val()) || 1, 1), max);
-            const options = {
-              modifier,
-              firingMode,
-              burstShots: count('burstShots', burstRating || Infinity),
-              controlledShots: parseInt(html.find('[name="controlledShots"]').val()) || 2,
-              suppressionArea: count('suppressionArea'),
-              roundsPerSqm: count('roundsPerSqm', 5),
-              // Suppression targets are auto-detected from the placed Region; the
-              // numTargets fallback in rollWeaponAttack defaults to 1 when absent.
-              target: hasTarget ? target : null,
-              ignoreCover,
-              friendlyInLoF,
-              aimedShot,
-              aimedLocation
-            };
-
-            // For melee attacks with target and opposed roll checked, use opposed roll flow
-            if (isMelee && hasTarget && useOpposedRoll) {
-              await this.actor.rollOpposedMeleeAttack(weapon._id, target, options);
-            } else {
-              await this.actor.rollWeaponAttack(weapon._id, options);
-            }
+    const form = await askForm({
+      title: `Attack with ${weapon.name}`, content: dialogContent, label: 'Attack', icon: 'fa-solid fa-crosshairs',
+      read: (f) => {
+        // Some fields are only there for some weapons; typed numbers can lie outside the inputs' own limits.
+        const count = (name, max = Infinity) => Math.min(Math.max(parseInt(f[name]?.value) || 1, 1), max);
+        const ticked = (name) => !!f[name]?.checked;
+        return {
+          opposed: ticked('opposedRoll'),
+          options: {
+            modifier: parseInt(f.modifier.value) || 0,
+            firingMode: f.firingMode?.value || 'single',
+            burstShots: count('burstShots', burstRating || Infinity),
+            controlledShots: parseInt(f.controlledShots?.value) || 2,
+            suppressionArea: count('suppressionArea'),
+            roundsPerSqm: count('roundsPerSqm', 5),
+            // Suppression targets are auto-detected from the placed Region; the
+            // numTargets fallback in rollWeaponAttack defaults to 1 when absent.
+            target: hasTarget ? target : null,
+            ignoreCover: ticked('ignoreCover'),
+            friendlyInLoF: ticked('friendlyInLoF'),
+            aimedShot: ticked('aimedShot'),
+            aimedLocation: ticked('aimedShot') ? f.aimedLocation.value : null
           }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
+        };
       },
-      default: "attack",
-      render: (html) => {
-        // Toggle firing mode options
-        html.find('.firing-mode-select').on('change', (e) => {
-          const mode = e.currentTarget.value;
-          html.find('.burst-options, .controlled-options, .suppression-options').hide();
-          if (mode === 'burst') html.find('.burst-options').show();
-          else if (mode === 'controlled') html.find('.controlled-options').show();
-          else if (mode === 'suppression') html.find('.suppression-options').show();
+      wire: (root) => {
+        root.querySelector('.firing-mode-select')?.addEventListener('change', (e) => {
+          for (const mode of ['burst', 'controlled', 'suppression']) showIf(root, `.${mode}-options`, e.currentTarget.value === mode);
         });
-
-        // Toggle aimed shot body part dropdown
-        html.find('.aimed-shot-toggle').on('change', (e) => {
-          const checked = e.currentTarget.checked;
-          html.find('.aimed-shot-options').toggle(checked);
-        });
+        root.querySelector('.aimed-shot-toggle').addEventListener('change', (e) => showIf(root, '.aimed-shot-options', e.currentTarget.checked));
       }
-    }).render(true);
+    });
+    if (!form) return;
+    // A melee attack on a target may be an opposed roll.
+    if (isMelee && hasTarget && form.opposed) await this.actor.rollOpposedMeleeAttack(weapon._id, target, form.options);
+    else await this.actor.rollWeaponAttack(weapon._id, form.options);
   }
 
   /**
@@ -2058,7 +1891,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const apFactor = stats.apFactor || '';
 
     const dialogContent = `
-      <form class="weapon-attack-dialog aoe-attack-dialog">
+      <div class="weapon-attack-dialog aoe-attack-dialog">
         <div class="form-group">
           <label>Weapon: <strong>${esc(weapon.name)}</strong></label>
         </div>
@@ -2104,44 +1937,24 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
         <div class="form-group aoe-hint">
           <em><i class="fas fa-bullseye"></i> After clicking Attack, place the blast template on the map.</em>
         </div>
-      </form>
+      </div>
     `;
 
-    new Dialog({
-      title: `Area Effect Attack: ${weapon.name}`,
-      content: dialogContent,
-      buttons: {
-        attack: {
-          icon: '<i class="fas fa-bomb"></i>',
-          label: "Attack (Place Template)",
-          callback: async (html) => {
-            const modifier = parseInt(html.find('[name="modifier"]').val()) || 0;
-            const indirectFire = html.find('[name="indirectFire"]').is(':checked');
-            const spotter = html.find('[name="spotter"]').is(':checked');
-            await this.actor.rollWeaponAttack(weapon._id, { modifier, indirectFire, spotter });
-          }
-        },
-        cancel: {
-          icon: '<i class="fas fa-times"></i>',
-          label: "Cancel"
-        }
-      },
-      default: "attack",
-      render: (html) => {
-        html.find('.indirect-fire-toggle').on('change', (e) => {
-          const checked = e.currentTarget.checked;
-          html.find('.spotter-option').toggle(checked);
-          html.find('.indirect-penalty').text(checked ? '(-4)' : '');
-          if (!checked) {
-            html.find('[name="spotter"]').prop('checked', false);
-          }
-        });
-        html.find('[name="spotter"]').on('change', (e) => {
-          const spotterChecked = e.currentTarget.checked;
-          html.find('.indirect-penalty').text(spotterChecked ? '(-2)' : '(-4)');
-        });
+    const form = await askForm({
+      title: `Area Effect Attack: ${weapon.name}`, content: dialogContent, label: 'Attack (Place Template)', icon: 'fa-solid fa-bomb',
+      read: (f) => ({ modifier: parseInt(f.modifier.value) || 0, indirectFire: f.indirectFire.checked, spotter: f.indirectFire.checked && f.spotter.checked }),
+      wire: (root) => {
+        const indirect = root.querySelector('[name="indirectFire"]'), spotter = root.querySelector('[name="spotter"]');
+        const update = () => {
+          if (!indirect.checked) spotter.checked = false;
+          showIf(root, '.spotter-option', indirect.checked);
+          root.querySelector('.indirect-penalty').textContent = spotter.checked ? '(-2)' : '(-4)';
+        };
+        indirect.addEventListener('change', update);
+        spotter.addEventListener('change', update);
       }
-    }).render(true);
+    });
+    if (form) await this.actor.rollWeaponAttack(weapon._id, form);
   }
 
   /**

@@ -18,6 +18,7 @@
       <label class="chk"><input type="checkbox" name="system.gear.masc" {{checked g.edit.masc}}> MASC</label>
       <label class="chk"><input type="checkbox" name="system.gear.supercharger" {{checked g.edit.supercharger}}> Supercharger</label>
       {{#if g.mech}}<label class="chk"><input type="checkbox" name="system.gear.tsm" {{checked g.edit.tsm}}> TSM</label>{{/if}}
+      <label class="chk"><input type="checkbox" name="system.gear.tc" {{checked g.edit.tc}}> Targeting computer</label>
       <label>ECM <select name="system.gear.ecm">{{#each g.ecmOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
       <label>Active probe <select name="system.gear.probe">{{#each g.probeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
       <label>C3 <select name="system.gear.c3">{{#each g.c3Options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>

@@ -34,9 +34,13 @@
  *   - Precision AC: the target movement modifier is reduced by up to 2.
  *   - Armor-piercing AC: +1 to-hit; a hit the armor stops still rolls for a
  *     critical hit, at −4 (AC/2), −3 (AC/5), −2 (AC/10) or −1 (AC/20).
+ * - Damage by range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers,
+ *   the last with −3 / −2 / −1 to-hit too); plasma weapons' heat; targeting
+ *   computers and aimed shots: see the sections below.
  * The cluster roll is clamped to 2–12 after modifiers.
  */
 
+import { damageKind } from "./tw-armor.mjs";
 import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -212,6 +216,94 @@ export function racJamThreshold(shots) {
 /** The weapon's to-hit modifier from its mode / ammunition (LB-X cluster −1). */
 export function modeToHit(w, mode) {
   return weaponKind(w) === 'lbx' && mode === 'cluster' ? -1 : 0;
+}
+
+/* -------------------------------------------- */
+/*  Damage and to-hit that change with range    */
+/* -------------------------------------------- */
+
+/** Weapons whose damage falls with range: [short, medium, long] (MegaMek). */
+const RANGED_DAMAGE = [
+  [/^(?!.*improved)(?=.*heavy gauss)(?!.*tsunami)/i, [25, 20, 10]],
+  [/snub-?nosed?\s*PPC/i, [10, 8, 5]],
+  [/(VSP|variable[\s-]?speed).*large|large.*(VSP|variable[\s-]?speed)/i, [11, 9, 7]],
+  [/(VSP|variable[\s-]?speed).*medium|medium.*(VSP|variable[\s-]?speed)/i, [9, 7, 5]],
+  [/(VSP|variable[\s-]?speed).*small|small.*(VSP|variable[\s-]?speed)/i, [5, 4, 3]]
+];
+const isVSP = (w) => /\bVSP|variable[\s-]?speed/i.test(String(w?.name ?? ''));
+const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+
+/** A weapon's damage at short / medium / long range, or null when it is the same at all of them. */
+export function damageByRange(w) {
+  if (!blank(w?.damageM) || !blank(w?.damageL)) {
+    const s = num(w.damage), m = blank(w.damageM) ? s : num(w.damageM);
+    return [s, m, blank(w.damageL) ? m : num(w.damageL)];
+  }
+  const own = RANGED_DAMAGE.find(([re]) => re.test(String(w?.name ?? '')))?.[1];
+  // One entered on the sheet with a single damage of its own keeps it.
+  return own && (!num(w.damage) || num(w.damage) === own[0]) ? own : null;
+}
+
+/** To-hit modifiers of a weapon at short / medium / long range (variable-speed pulse lasers), or null. */
+export const toHitByRange = (w) => isVSP(w) && blank(w.toHit) ? [-3, -2, -1] : null;
+
+/** The weapon as it is at a range bracket ('Short' …; anything else counts as short): its damage and to-hit there. */
+export function weaponAtRange(w, bracket) {
+  const damage = damageByRange(w), toHit = toHitByRange(w);
+  if (!damage && !toHit) return w;
+  const i = Math.max(0, ['Short', 'Medium', 'Long', 'Extreme'].indexOf(String(bracket ?? '').split(' ')[0])), at = Math.min(i, 2);
+  return { ...w, ...(damage ? { damage: damage[at] } : {}), ...(toHit ? { toHit: toHit[at] } : {}) };
+}
+
+/** Ammunition that doesn't explode when it is hit (Gauss, plasma, fluid gun). */
+export const inertAmmo = (w) => /gauss|magshot|\bHAG\b|plasma|fluid gun|rail gun/i.test(`${w?.name ?? ''} ${w?.ammoType ?? ''}`);
+
+/**
+ * What a plasma weapon does beyond its damage: `heat` dice to a unit that
+ * tracks heat; more damage (`extra` dice) to anything else; `burst` dice of
+ * casualties to conventional infantry. Null for other weapons and battle armor's.
+ */
+export function plasmaEffect(w) {
+  const n = String(w?.name ?? '');
+  if (!/plasma/i.test(n) || /man-?portable|\bBA\b/i.test(n)) return null;
+  if (/cannon/i.test(n)) return { heat: '2d6', extra: '3d6', burst: '3d6', noDamage: true };
+  if (/light/i.test(n)) return { heat: '1d6', half: true, extra: '1d6', burst: '1d6' };
+  if (/heavy/i.test(n)) return { heat: '2d6', extra: '3d6', burst: '3d6' };
+  return /rifle/i.test(n) ? { heat: '1d6', extra: '2d6', burst: '2d6' } : null;
+}
+
+/* -------------------------------------------- */
+/*  Targeting computers and aimed shots         */
+/* -------------------------------------------- */
+
+/** A direct-fire weapon a targeting computer helps, with the ammunition it fires. */
+export function directFire(w, mode = '') {
+  const n = String(w?.name ?? '');
+  if (/machine gun|\bMG\b|taser|\bAMS\b|anti-?missile|\bpods?\b|fluid gun|nail|silver bullet|grenade|long tom|sniper|thumper|point defense/i.test(n) && !/bearhunter/i.test(n)) return false;
+  if (weaponKind(w) === 'lbx' && mode === 'cluster') return false;
+  return ['energy', 'plasma', 'ballistic'].includes(damageKind(w, munitionOf(w, mode) ?? '')) || munitionOf(w, mode) === 'ap';
+}
+
+/** Can this weapon make an aimed shot with a targeting computer / at an immobile target? */
+export function canAim(w, mode = '', immobile = false) {
+  if (immobile) return !num(w?.clusterSize) && !(weaponKind(w) === 'lbx' && mode === 'cluster');
+  return directFire(w, mode) && !/pulse|\bVSP|variable[\s-]?speed|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? '')) && shotsFor(w, mode) === 1;
+}
+
+/**
+ * To-hit changes from a targeting computer and aiming (TW p. 143): −1 with
+ * direct-fire weapons, or +3 for an aimed shot instead. Aiming at an immobile
+ * target needs no computer and costs nothing, except at a 'Mech's head (+3
+ * where the target's immobility gave −4).
+ * @param {string} o.aim  the location aimed at, or ''
+ */
+export function targetingMods(w, mode, { computer = false, aim = '', immobile = false } = {}) {
+  const aims = !!aim && canAim(w, mode, immobile);
+  const mods = [];
+  if (aims && immobile && aim === 'head') mods.push({ label: 'Aimed at the head', value: 7 });
+  if (aims && !immobile && computer) mods.push({ label: 'Aimed shot', value: 3 });
+  else if (computer && directFire(w, mode)) mods.push({ label: 'Targeting computer', value: -1 });
+  return mods;
 }
 
 /** Does this unit track heat (flamer heat mode, external heat)? */

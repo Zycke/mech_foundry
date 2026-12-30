@@ -1,6 +1,7 @@
 /**
  * A unit's special equipment (Total Warfare; details checked against MegaMek):
- * MASC, superchargers, Triple-Strength Myomer, ECM suites, active probes and C3.
+ * MASC, superchargers, Triple-Strength Myomer, targeting computers, ECM suites,
+ * active probes and C3.
  *
  * Where it comes from: a 'Mech's critical slots (by name — imported units keep
  * MegaMek's names such as "ISMASC", "Guardian ECM Suite", "Beagle Active
@@ -32,6 +33,7 @@ const SLOT_MATCH = {
   masc: (n) => /MASC/i.test(n) && !/supercharger/i.test(n),
   supercharger: (n) => /supercharger/i.test(n),
   tsm: (n) => /TSM|triple[\s-]?strength/i.test(n) && !/industrial/i.test(n),
+  tc: (n) => /targeting\s*computer/i.test(n),
   ecm: (n) => /ECM/i.test(n) && !/pods?\b/i.test(n),
   probe: (n) => /active\s*probe|activeprobe|beagle|bloodhound|\bBAP\b/i.test(n),
   c3: (n) => /\bC3\b|C3i|C3Slave|C3Master|improved\s*C3|C3\s*(slave|master|computer|boosted)/i.test(n) && !/remote sensor/i.test(n)
@@ -64,7 +66,7 @@ export function c3Role(n = '') {
 
 /**
  * What a unit carries and whether it works:
- * { masc, supercharger, tsm, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
+ * { masc, supercharger, tsm, tc, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
  */
 export function unitGear(actor) {
   const sys = actor?.system ?? {};
@@ -155,13 +157,14 @@ export function tsmActive(actor) {
  * critical slots): { gear, used: names it recognised }.
  */
 export function gearFromNames(names = []) {
-  const gear = { masc: false, supercharger: false, tsm: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
+  const gear = { masc: false, supercharger: false, tsm: false, tc: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
   const used = [];
   for (const n of names) {
     const s = String(n ?? '');
     if (SLOT_MATCH.masc(s)) { gear.masc = true; used.push(n); }
     else if (SLOT_MATCH.supercharger(s)) { gear.supercharger = true; used.push(n); }
     else if (SLOT_MATCH.tsm(s)) { gear.tsm = true; used.push(n); }
+    else if (SLOT_MATCH.tc(s)) { gear.tc = true; used.push(n); }
     else if (SLOT_MATCH.ecm(s)) { gear.ecm = ecmKind(s); used.push(n); }
     else if (SLOT_MATCH.probe(s)) { gear.probe = probeKind(s); used.push(n); }
     else if (SLOT_MATCH.c3(s)) { gear.c3 = c3Role(s); used.push(n); }

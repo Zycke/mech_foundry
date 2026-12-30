@@ -22,6 +22,12 @@ const IMG = 'icons/sundries/scrolls/scroll-writing-tan.webp';
 const sk = (name, xp, subskill) => (subskill ? { name, subskill, xp } : { name, xp });
 const tr = (name, xp) => ({ name, xp });
 const lump = (amount, targets = 'any', note = '') => ({ lump: true, amount, targets, note });
+/** Marks something later versions added to a module, so stored copies can be told apart (lifeModuleCorrection). */
+const added = (entry) => ({ ...entry, added: true });
+/** A choice of Traits that each bring a second one along: `pairs` is { choice: [Trait, XP] }. */
+const paired = (pool, pairs) => ({ ...pool, pairs });
+/** Limits on what a lump may go to: each { kinds, max, each? } (at most `max` XP to those kinds, or to `each` target). */
+const limited = (pool, ...limits) => ({ ...pool, limits });
 const flex = (amount, count, targets = 'any', note = '', choices = []) => ({ amount, count, targets, note, choices });
 /** A branch/caste sub-option bundle applied on top of its parent module. */
 const vr = (key, name, xpCost, s = {}) => ({
@@ -468,7 +474,7 @@ export const LIFE_MODULE_SEED = [
         skills: [sk('Negotiation', 15), sk('Small Arms', 5)],
         flex: [flex(10, 2, 'skills', 'choose two: Animal Handling/Any, Archery, Martial Arts, Melee Weapons, Streetwise/Rim Collection or Survival/Any', ['Animal Handling/Any', 'Archery', 'Martial Arts', 'Melee Weapons', 'Streetwise/Rim Collection', 'Survival/Any'])] })
     ],
-    notes: 'Periphery characters may not take: High School or Military School (Stage 2); University or Military Academy (Stage 3); Postgraduate Study (Stage 4). Franklin Fiefs characters without the Citizen Trait may not receive the Title or Property Trait and may only take Basic Training, Infantry or Cavalry. Mica Majority and Rim Collection characters may not take the Nobility Life Modules nor hold titles.',
+    notes: 'Periphery characters may not take: Preparatory School or Military School (Stage 2); University or Military Academy (Stage 3); Postgraduate Study (Stage 4). Franklin Fiefs characters without the Citizen Trait may not receive the Title or Property Trait and may only take Basic Training, Infantry or Cavalry. Mica Majority and Rim Collection characters may not take the Nobility Life Modules nor hold titles.',
     desc: '<p>Origins in one of the small, well-armed statelets of the Periphery.</p>'
   }),
 
@@ -596,7 +602,8 @@ export const LIFE_MODULE_SEED = [
         skills: [sk('Language', 20, 'Any Secondary'), sk('Martial Arts', 15), sk('Protocol', 15, 'Fire Mandrill'), sk('Protocol', 25, 'Kindraa')],
         flex: [flex(75, 1, 'attributes', '+75 XP to any one other Attribute'),
           flex(150, 1, 'traits', 'choose one: Combat Sense, Exceptional Attribute/Any, Fast Learner, Natural Aptitude/Any or Sixth Sense', ['Combat Sense', 'Exceptional Attribute/Any', 'Fast Learner', 'Natural Aptitude/Any', 'Sixth Sense']),
-          flex(10, 2, 'skills', 'choose two: Leadership, Melee Weapons, Negotiation, Perception or Tactics/Any', ['Leadership', 'Melee Weapons', 'Negotiation', 'Perception', 'Tactics/Any'])],
+          flex(10, 2, 'skills', 'choose two: Leadership, Melee Weapons, Negotiation, Perception or Tactics/Any', ['Leadership', 'Melee Weapons', 'Negotiation', 'Perception', 'Tactics/Any']),
+          added(flex(-20, 1, 'attributes', '-20 XP to any one other Attribute'))],
         notes: 'Secondary Languages: Chinese, French, German, Japanese, Russian, Spanish. Also -20 XP to any one other Attribute.' }),
       saff('goliath-scorpion', 'Goliath Scorpion', {
         attrs: { dex: 50, int: 50, wil: -50, edg: -50 }, traits: [tr('Compulsion/Necrosia Addiction', -50), tr('Compulsion/Nostalgic', -50), tr('Fit', 55), tr('Reputation', -25)],
@@ -925,7 +932,7 @@ export const LIFE_MODULE_SEED = [
     traits: [tr('Connections', 40), tr('Extra Income', 20), tr('Gregarious', 20)],
     skills: [sk('Archery', 20), sk('Computers', 25), sk('Interest', 30, 'Any'), sk('Interest', 20, 'Any'), sk('Interest', 20, 'Any'),
       sk('Language', 20, 'Any'), sk('MedTech', 10, 'General'), sk('Melee Weapons', 15), sk('Protocol', 40, 'Affiliation')],
-    flex: [lump(160, 'any', 'up to 80 XP may be applied to Traits')],
+    flex: [limited(lump(160, 'any', 'up to 80 XP may be applied to Traits'), { kinds: ['trait'], max: 80 })],
     notes: 'May not have used the Back Woods or Fugitives Stage 1 module; may not have the Illiterate Trait.',
     desc: '<p>Prep school — the wealthy path toward prestigious colleges.</p>'
   }),
@@ -937,7 +944,7 @@ export const LIFE_MODULE_SEED = [
       sk('Interest', 15, 'Any'), sk('Language', 15, 'Any'), sk('Navigation', 20, 'Space'), sk('Perception', 15),
       sk('Piloting', 15, 'Spacecraft'), sk('Sensor Operations', 15), sk('Technician', 20, 'Aeronautics'),
       sk('Technician', 20, 'Electronic'), sk('Zero-G Operations', 15)],
-    flex: [lump(175, 'any', 'at least 100 XP must be applied to Skills')],
+    flex: [limited(lump(175, 'any', 'at least 100 XP must be applied to Skills'), { kinds: ['attribute', 'trait'], max: 75 })],
     notes: 'Cannot have the TDS Trait.',
     desc: '<p>Raised aboard DropShips and JumpShips — at home in the black sea.</p>'
   }),
@@ -1135,7 +1142,7 @@ export const LIFE_MODULE_SEED = [
     skills: [sk('Acting', 50), sk('Disguise', 75), sk('Driving', 65, 'Any'), sk('Leadership', 60), sk('Negotiation', 80),
       sk('Perception', 70), sk('Prestidigitation', 100, 'Any'), sk('Small Arms', 75), sk('Streetwise', 75, 'Affiliation'),
       sk('Tactics', 40, 'Infantry'), sk('Training', 50)],
-    flex: [lump(125, 'any', 'max +50 XP to any one Attribute')],
+    flex: [limited(lump(125, 'any', 'max +50 XP to any one Attribute'), { kinds: ['attribute'], max: 50, each: true })],
     desc: '<p>Challenging authority by any means necessary — a life of constant peril.</p>'
   }),
 
@@ -1177,7 +1184,7 @@ export const LIFE_MODULE_SEED = [
     attrs: { cha: -25, wil: -50 },
     traits: [tr('Compulsion/Any', -25), tr('Reputation', -150)],
     skills: [sk('Career', -30, 'Soldier'), sk('Computers', 25), sk('Protocol', 80, 'Affiliation'), sk('Survival', 75, 'Any')],
-    flex: [lump(185)],
+    flex: [lump(185), added(fieldPool(-30, 2, ['military'], '-30 XP to two of your Clan Warrior Field Skills'))],
     variantLabel: 'New Caste', variantRequired: true,
     variants: [
       vr('scientist', 'Scientist Caste', 0, {
@@ -1252,7 +1259,7 @@ export const LIFE_MODULE_SEED = [
 
   real('Covert Operations', 900, {
     forbidTraits: ['Combat Paralysis'],
-    time: 6, reqCategories: ['innerSphere', 'periphery'],
+    time: 6, reqFieldTypes: ['military', 'intelligence'], reqCategories: ['innerSphere', 'periphery'],
     reqNote: 'Requires prior military or intelligence training (a Stage-3 Field or a Tour of Duty with +150 XP in Connections or Leadership). Cannot have Combat Paralysis.',
     traits: [tr('Alternate ID', 85), tr('Enemy', -25), tr('In For Life', -110), tr('Sixth Sense', 50)],
     skills: [sk('Acting', 25), sk('Perception', 50), sk('Survival', 75, 'Any')],
@@ -1285,7 +1292,9 @@ export const LIFE_MODULE_SEED = [
         traits: [tr('Slow Learner', -50), tr('Tech Empathy', 50)],
         skills: [sk('Administration', 45), sk('Computers', 30), sk('Disguise', 35), sk('Driving', 35, 'Any'), sk('Forgery', 45), sk('Interrogation', 35), sk('Investigation', 40),
           sk('Martial Arts', 25), sk('MedTech', 35, 'Any'), sk('Protocol', 60, 'Affiliation'), sk('Security Systems', 50, 'Any'), sk('Swimming', 50), sk('Tracking', 65, 'Any')],
-        flex: [flex(50, 1, 'traits', 'choose one pair: Implant/Prosthetic (+Lost Limb) or Attractive (+Dark Secret)', ['Implant/Prosthetic', 'Attractive'])]
+        // The partner's XP is worked out from the module's cost (to be checked against the book).
+        flex: [paired(flex(50, 1, 'traits', 'choose one pair: Implant/Prosthetic (+Lost Limb) or Attractive (+Dark Secret)', ['Implant/Prosthetic', 'Attractive']),
+          { 'Implant/Prosthetic': ['Lost Limb', -100], Attractive: ['Dark Secret', -100] })]
       }),
       vsub('rasalhague', 'Free Rasalhague', { affiliationKeys: ['rasalhague'] }, {
         attrs: { wil: 50 }, traits: [tr('Alternate ID', 35), tr('Compulsion/Rasalhague Pride', -75), tr('Equipped', 35), tr('Impatient', -25)],
@@ -1349,7 +1358,7 @@ export const LIFE_MODULE_SEED = [
     skills: [sk('Appraisal', 50), sk('Computers', 65), sk('Interest', 55, 'Archaeology'), sk('Interest', 60, 'Star League History'),
       sk('Interest', 35, 'Pre-Star League History'), sk('Language', 35, 'Any'), sk('MedTech', 40, 'Any'), sk('Navigation', 35, 'Space'),
       sk('Perception', 50), sk('Survival', 40, 'Any'), sk('Zero-G Operations', 25)],
-    flex: [lump(160, 'any', 'at least 100 XP must be applied to Attributes or Traits')],
+    flex: [limited(lump(160, 'any', 'at least 100 XP must be applied to Attributes or Traits'), { kinds: ['skill'], max: 60 })],
     desc: '<p>Clan Goliath Scorpion\'s relic-hunting Seekers, roaming as far as the Inner Sphere.</p>'
   }),
 
@@ -1397,7 +1406,7 @@ export const LIFE_MODULE_SEED = [
     skills: [sk('Acting', 25), sk('Appraisal', 25), sk('Art', 35, 'Cooking'), sk('Disguise', 15), sk('Escape Artist', 35),
       sk('Interest', 40, 'Any'), sk('Interest', 20, 'Any'), sk('Language', 25, 'Any'), sk('Martial Arts', 20), sk('Negotiation', 35),
       sk('Prestidigitation', 25, 'Pick Pocket'), sk('Running', 35), sk('Streetwise', 25, 'Affiliation'), sk('Survival', 35, 'Any'), sk('Swimming', 10)],
-    flex: [flex(75, 1, 'attributes', '+75 XP to any one other Attribute'), lump(145, 'any', 'may not be applied to Traits')],
+    flex: [flex(75, 1, 'attributes', '+75 XP to any one other Attribute'), limited(lump(145, 'any', 'may not be applied to Traits'), { kinds: ['trait'], max: 0 })],
     notes: 'Flexible XP are not awarded on repeats (the cost is unchanged).',
     desc: '<p>The aimless free spirit — a catch-all for characters who fit no other module.</p>'
   }),
@@ -1429,6 +1438,7 @@ export const LIFE_MODULE_SEED = [
 
   real('ProtoMech Pilot Training', 600, {
     time: 2, repeatable: false, restricted: ['clan'], reqCategories: ['clan'], reqCastes: ['warrior'],
+    forbidTraits: ['Combat Paralysis', 'Glass Jaw', 'Lost Limb', 'Poor Hearing', 'Poor Vision', 'Slow Learner'],
     reqNote: 'Blood Spirit, Fire Mandrill, Goliath Scorpion, Hell\'s Horses or Snow Raven only. Warrior caste, Aerospace Phenotype, Implant/EI Neural Implant. May not have Combat Paralysis, Glass Jaw, Lost Limb, Poor Hearing, Poor Vision or Slow Learner.',
     attrs: { rfl: 50 },
     traits: [tr('Fast Learner', 50), tr('Toughness', 80), tr('Vehicle', 75), tr('Compulsion/Chemical Addiction', -80),
@@ -1447,7 +1457,8 @@ export const LIFE_MODULE_SEED = [
     skills: [sk('Acting', 50), sk('Administration', 75), sk('Career', 100, 'Scientist'), sk('Computers', 70), sk('Cryptography', 50),
       sk('Interest', 85, 'Clan Genetics'), sk('Interest', 75, 'Any'), sk('Investigation', 95), sk('Language', 45, 'Any'), sk('Leadership', 35),
       sk('MedTech', 65, 'Any'), sk('Perception', 85), sk('Protocol', 65, 'Affiliation'), sk('Protocol', 35, 'Any Clan'), sk('Science', 85, 'Any'), sk('Training', 85)],
-    flex: [flex(75, 1, 'traits', 'choose one pair: Fast Learner/Combat Paralysis or Natural Aptitude/Dark Secret', ['Fast Learner', 'Natural Aptitude/Any Interest or Science']), lump(50)],
+    flex: [paired(flex(75, 1, 'traits', 'choose one pair: Fast Learner/Combat Paralysis or Natural Aptitude/Dark Secret', ['Fast Learner', 'Natural Aptitude/Any Interest or Science']),
+      { 'Fast Learner': ['Combat Paralysis', -75], 'Natural Aptitude/Any Interest or Science': ['Dark Secret', -75] }), lump(50)],
     notes: 'Clan scientist caste only. The chosen Trait pair also carries a -75 XP negative Trait (Combat Paralysis or Dark Secret).',
     desc: '<p>Service in the powerful, secretive Clan scientist caste.</p>'
   }),
@@ -1470,7 +1481,7 @@ export const LIFE_MODULE_SEED = [
     time: 4, reqModules: ['Solaris Internship', 'Tour of Duty'], reqFields: ['MechWarrior', 'Cavalry', 'Pilot – Battle Armor'],
     reqNote: 'Requires Solaris Internship, Tour of Duty, or any module with MechWarrior, Cavalry or Battle Armor training.',
     attrs: { edg: 100 },
-    traits: [tr('Bloodmark', -25), tr('Enemy', -250), tr('Reputation', 150)],
+    traits: [added(tr('Compulsion/Gambling', -50)), tr('Bloodmark', -25), tr('Enemy', -250), tr('Reputation', 150)],
     skills: [sk('Acting', 25), sk('Administration', 10), sk('Computers', 10), sk('Escape Artist', 15), sk('Interest', 30, 'Solaris Games'),
       sk('Interest', 35, 'Solaris Night Life'), sk('Interest', 10, 'Any'), sk('Martial Arts', 20), sk('Streetwise', 25, 'Solaris VII')],
     flex: [flex(100, 1, 'attributes', '+100 XP to any one other Attribute'),
@@ -1534,7 +1545,8 @@ export const LIFE_MODULE_SEED = [
       sk('Leadership', 25), sk('MedTech', 30, 'Any'), sk('Melee Weapons', 45), sk('Navigation', 35, 'Any'), sk('Perception', 45),
       sk('Protocol', 25, 'Affiliation'), sk('Small Arms', 50), sk('Streetwise', 45, 'Affiliation'), sk('Support Weapons', 15),
       sk('Tactics', 25, 'Infantry'), sk('Training', 10)],
-    flex: [flex(50, 1, 'traits', 'choose one pair: Attractive/Handicap or Fit/Dependent', ['Attractive', 'Fit']),
+    flex: [paired(flex(50, 1, 'traits', 'choose one pair: Attractive/Handicap or Fit/Dependent', ['Attractive', 'Fit']),
+      { Attractive: ['Handicap', -50], Fit: ['Dependent', -50] }),
       flex(25, 4, 'skills', '+25 XP to four of your Police / Police Tactical / Detective Field Skills'), lump(50)],
     notes: 'The chosen Trait pair also carries a -50 XP negative Trait (Handicap or Dependent).',
     desc: '<p>A police or security officer sworn to serve and protect the civilian population.</p>'
@@ -1567,7 +1579,7 @@ export function withSeedDefaults(name, system) {
   if (!seed) return system;
   const out = { ...system, prerequisites: { ...system.prerequisites } };
   if (!out.grantsFields?.length) out.grantsFields = seed.grantsFields;
-  out.prerequisites.forbidTraits ??= seed.prerequisites.forbidTraits;
+  for (const k of ['forbidTraits', 'fields', 'fieldTypes', 'modules', 'castes']) if (!out.prerequisites[k]?.length) out.prerequisites[k] = seed.prerequisites[k];
   out.prerequisites.phenotypes ??= seed.prerequisites.phenotypes;
   if (seed.stage < 4 && !out.prerequisites.forbidCategories?.length) out.prerequisites.forbidCategories = seed.prerequisites.forbidCategories;
   if (Array.isArray(out.variants)) out.variants = out.variants.map(v => v.grantsFields ? v
@@ -1583,26 +1595,43 @@ const PENALTY_CORRECTIONS = [
   { name: 'Organized Crime', stage: 4, choice: 'Compulsion/Loyalty to Crime Boss', from: 85, to: -85 }
 ];
 
+/** The same data, whatever order its keys are in? */
+const canon = (v) => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+const same = (a, b) => canon(a) === canon(b);
+/** Pools or Trait grants as they were before `added`, `pairs` and `limits`. */
+const before = (list) => (list || []).filter(e => !e.added).map(({ pairs: _p, limits: _l, ...e }) => e);
+/** The shipped list when the stored one is still the older version of it; otherwise the stored one. */
+const current = (stored, shipped) => !same(stored, shipped) && same(stored, before(shipped)) ? structuredClone(shipped) : stored;
+
+/** Notes shipped with a mistake: { name: [wrong, right] }. */
+const NOTE_CORRECTIONS = { 'Minor Periphery State': ['High School or Military School', 'Preparatory School or Military School'] };
+
 /**
- * The update that corrects a seeded module still carrying a wrong shipped value,
- * or null when it needs none (already right, or edited by the GM).
+ * The update that corrects a seeded module still carrying a wrong or older
+ * shipped value, or null when it needs none (already right, or edited by the GM).
  * @param {string} name
  * @param {object} system  the stored module's system data (not modified)
  * @returns {object|null}  flat update data ({ "system.…": value })
  */
 export function lifeModuleCorrection(name, system) {
-  const fix = PENALTY_CORRECTIONS.find(c => c.name === name && c.stage === Number(system?.stage));
-  if (!fix) return null;
-  let changed = false;
-  const pools = (list) => (list || []).map(p => {
-    if (p.amount !== fix.from || !p.choices?.includes(fix.choice)) return p;
-    changed = true;
-    return { ...p, amount: fix.to };
-  });
-  const update = fix.sub
-    ? { 'system.subAffiliations': (system.subAffiliations || []).map(s => s.key === fix.sub ? { ...s, flexibleXP: pools(s.flexibleXP) } : s) }
-    : { 'system.flexibleXP': pools(system.flexibleXP) };
-  return changed ? update : null;
+  const seed = seedEntry(name, system?.stage)?.system;
+  if (!seed) return null;
+  const fixes = PENALTY_CORRECTIONS.filter(c => c.name === name && c.stage === Number(system?.stage));
+  const pools = (list, shipped, sub) => current((list || []).map(p => {
+    const fix = fixes.find(f => f.sub === sub && p.amount === f.from && p.choices?.includes(f.choice));
+    return fix ? { ...p, amount: fix.to } : p;
+  }), shipped || []);
+  const bundles = (list, shipped) => (list || []).map(b => ({ ...b, flexibleXP: pools(b.flexibleXP, shipped?.find(x => x.key === b.key)?.flexibleXP, b.key) }));
+
+  const update = {};
+  const set = (path, old, now) => { if (!same(old, now)) update[`system.${path}`] = now; };
+  if (system.flexibleXP) set('flexibleXP', system.flexibleXP, pools(system.flexibleXP, seed.flexibleXP));
+  if (Array.isArray(system.subAffiliations)) set('subAffiliations', system.subAffiliations, bundles(system.subAffiliations, seed.subAffiliations));
+  if (Array.isArray(system.variants)) set('variants', system.variants, bundles(system.variants, seed.variants));
+  if (system.fixedXP?.traits) set('fixedXP.traits', system.fixedXP.traits, current(system.fixedXP.traits, seed.fixedXP.traits));
+  const note = NOTE_CORRECTIONS[name];
+  if (note && system.notes?.includes(note[0]) && !system.notes.includes(note[1])) update['system.notes'] = system.notes.replace(note[0], note[1]);
+  return Object.keys(update).length ? update : null;
 }
 
 /**
