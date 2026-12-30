@@ -242,8 +242,9 @@ async function aftermath(actor, { after, crash, collapse }) {
  * of travel and ends its movement. A 'Mech falls first (normal falling damage),
  * then takes half its falling damage per hex skidded, in 5-point groups on the
  * fall's column. A vehicle rolls once on the Motive System Damage Table.
+ * `at`: where it turned; `onFail`: runs before it slides (tw-movement.mjs puts the token back there).
  */
-export async function skidCheck(actor, { hexes = null, other = 0, heading = null } = {}) {
+export async function skidCheck(actor, { hexes = null, other = 0, heading = null, at = null, onFail = null } = {}) {
   if (!actor) return null;
   if (sideslips(actor)) { ui.notifications.warn(`${actor.name} sideslips rather than skids — use Sideslip.`); return null; }
   if (hexes === null) {
@@ -258,7 +259,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   const mods = [...pilotingMods(actor)];
   if (isMech) mods.push(...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed));
   else mods.push(...drivingMods(actor));
-  mods.push(...groundMods(actor));
+  mods.push(...groundMods(actor, at));
   mods.push({ label: `Skid (${hexes} hex${hexes === 1 ? '' : 'es'})`, value: skidModifier(hexes) });
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   if (other) mods.push({ label: 'Other', value: other });
@@ -274,6 +275,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   if (res.success) {
     ctx.notes = [`${actor.name} holds the turn and may continue moving.`];
   } else {
+    await onFail?.();
     let skid = Math.ceil(hexes / 2);
     await writeDoc(actor, { 'flags.mech-foundry.skid': { key: currentTurnKey() } });
     ctx.notes = ['Its movement ends. This turn: +1 to its attacks, +2 to attacks against it.'];
@@ -311,7 +313,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
  * toward the hex it would have entered without the turn. No damage unless it
  * runs into something; the slipped hexes count toward its target movement.
  */
-export async function sideslipCheck(actor, { hexes = null, other = 0, heading = null } = {}) {
+export async function sideslipCheck(actor, { hexes = null, other = 0, heading = null, at = null, onFail = null } = {}) {
   if (!actor) return null;
   if (!sideslips(actor)) { ui.notifications.warn(`Only hover vehicles, VTOLs and WiGEs sideslip — use Skid.`); return null; }
   if (hexes === null) {
@@ -321,7 +323,7 @@ export async function sideslipCheck(actor, { hexes = null, other = 0, heading = 
   }
   beginRecording();
   const rolls = [];
-  const mods = [...pilotingMods(actor), ...drivingMods(actor), ...groundMods(actor)];
+  const mods = [...pilotingMods(actor), ...drivingMods(actor), ...groundMods(actor, at)];
   if (other) mods.push({ label: 'Other', value: other });
   const res = { label: 'Avoid sideslipping', mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'crew unconscious — automatic failure'; res.success = false; res.total = 0; }
@@ -333,6 +335,7 @@ export async function sideslipCheck(actor, { hexes = null, other = 0, heading = 
   const ctx = { results: [res] };
   if (res.success) ctx.notes = [`${actor.name} follows its course.`];
   else {
+    await onFail?.();
     const mof = res.tn - num(res.total);
     let slip = Math.max(0, Math.min(mof, hexes - 1));
     const token = slip ? mover(actor) : null, way = heading ?? lastHeading(actor) ?? (token ? tokenFacing(token.doc) * HEXSIDE : 0);

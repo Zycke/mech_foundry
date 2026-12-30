@@ -47,7 +47,7 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
       mechanized: sys.platoonType === 'mechanized', wound: Number(t.wound) || 0,
       damage: ciDamage(type, liveTroopers(this.actor)),
       burst: own ? own.burst : generic === 'mg', genericLabel: CI_WEAPONS[generic], unlisted: !!own && !infantryWeapon(sys.arms.primary),
-      guns: crewedGuns(this.actor).size,
+      guns: crewedGuns(this.actor).size, flame: own ? own.flame : generic === 'flamer',
       notes: own ? [`${own.name}: ${Math.round(own.per * 1000) / 1000} damage per trooper`, own.nonPen && "Can't penetrate armor: no damage except to conventional infantry", own.flame && 'Flame-based: can heat a target up instead of damaging it'].filter(Boolean)
         : generic === 'flamer' ? ['Flame-based: can heat a target up instead of damaging it'] : [],
       ranges: Array.from({ length: own ? Math.max(4, own.rows.length) : 10 }, (_, d) => { const r = ciRangeBracket(type, d); return { d, text: r.inRange ? `${r.mod >= 0 ? '+' : ''}${r.mod}` : '—' }; }),

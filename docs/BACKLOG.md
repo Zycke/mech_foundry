@@ -225,8 +225,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       positions, bridges, fire; bogging down and getting free, ice and magma crust breaking, fire heat
       and damage, fires spreading (world setting "Fire and Wind"), road bonus MP, hull down, ground
       modifiers on Piloting Skill Rolls, bridges and upper floors collapsing under load.
+      0.10.41: rubble and water rolls, skids and sideslips are rolled as the token moves (world
+      setting), a move the ground stops is charged only that far, units with jump jets are asked
+      whether they jumped, hull down is an action (`helpers/tw-hulldown.mjs`), weapons start fires
+      on purpose or by a miss (`helpers/tw-fire.mjs`).
       Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
-      weapons setting fires, terrain wearing down (woods, snow and ice melting), geysers, industrial
+      fires burning out or being put out, terrain wearing down (woods, snow and ice melting), geysers, industrial
       zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed
       line of sight, a hull-down vehicle that backed in, per-hex CF within one building region.
 - [x] Buildings: movement, damage absorption, collapse, building PSRs — from the map's terrain

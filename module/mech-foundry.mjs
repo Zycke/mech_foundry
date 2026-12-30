@@ -521,6 +521,22 @@ function _registerSystemSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register("mech-foundry", "autoMoveRolls", {
+    name: "MECHFOUNDRY.SettingAutoMoveRolls",
+    hint: "MECHFOUNDRY.SettingAutoMoveRollsHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+  game.settings.register("mech-foundry", "weaponFires", {
+    name: "MECHFOUNDRY.SettingWeaponFires",
+    hint: "MECHFOUNDRY.SettingWeaponFiresHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
   game.settings.register("mech-foundry", "fireSpread", {
     name: "MECHFOUNDRY.SettingFireSpread",
     hint: "MECHFOUNDRY.SettingFireSpreadHint",

@@ -17,7 +17,7 @@
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc, writeToken } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { movedThisTurn, pilotUnconscious, vehicleDrivingMods } from "./tw-movement.mjs";
-import { psrDamageMods } from "./tw-psr.mjs";
+import { phaseDamageSoFar, psrDamageMods } from "./tw-psr.mjs";
 import { fiveGroups, postCard, resolveFall } from "./tw-falls.mjs";
 import { MECH_LOC_LABEL, resolveDamageAgainst } from "./tw-combat.mjs";
 import { rollKickLocation } from "./tw-physical.mjs";
@@ -29,6 +29,7 @@ import { unitDestroyed } from "./tw-status.mjs";
 import { collapseBuilding, currentCF, regionCentre } from "./tw-buildings.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
 import { flies, onMap, stepPoint } from "./tw-displace.mjs";
+import { burnable } from "./tw-fire.mjs";
 import { TERRAIN_BEHAVIOR, TERRAIN_TYPES, bogMod, bogName, groundHazards, groundRollMods, hexAt, motiveOf, regionHas, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -109,9 +110,9 @@ export async function changeGround(scene, p, terrain) {
 registerRelayHandler('terrainPatch', async ({ sceneId, x, y, terrain, round } = {}) => {
   const scene = game.scenes?.get(sceneId);
   if (!scene || !PATCHES.has(terrain) || !Number.isFinite(x) || !Number.isFinite(y) || !onMap({ x, y }, scene)) throw new Error("Not a terrain change the system makes");
-  // Only where a unit stands, and only what lies there already gives way.
+  // Only what lies there already gives way, and only what isn't burning yet is set on fire.
   const hex = hexAt({ x, y }, terrainRegions(scene));
-  if ((terrain === 'magma' && !hex.magma) || (terrain === 'brokenIce' && !hex.ice) || terrain === 'fire' || terrain === 'lightSmoke') throw new Error("The ground there can't change like that");
+  if ((terrain === 'magma' && !hex.magma) || (terrain === 'brokenIce' && !hex.ice) || (terrain === 'fire' && (hex.fire || !(burnable(hex) || game.combat?.started))) || terrain === 'lightSmoke') throw new Error("The ground there can't change like that");
   return createPatch(scene, { x, y, terrain, round: Number(round) || null });
 });
 
@@ -192,10 +193,11 @@ async function flames(actor, { rolls, frags, notes }) {
 
 /**
  * What the ground did to a unit on its way (tw-terrain pathTerrain `hazards`),
- * in order, on one card. A unit that bogs down or breaks through stops there.
+ * in order, on one card. A unit that falls, bogs down or breaks through stops
+ * there: `stop` is that point. Without `psr`, Piloting Skill Rolls are left out.
  */
-export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.parent ?? globalThis.canvas?.scene } = {}) {
-  const list = hazards.filter(h => h.type !== 'heat' || tracksHeat(actor)).filter(h => h.type !== 'fire' || !tracksHeat(actor));
+export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.parent ?? globalThis.canvas?.scene, psr = true } = {}) {
+  const list = hazards.filter(h => h.type !== 'psr' || (psr && actor.type === 'mech' && !actor.system.conditions?.prone)).filter(h => h.type !== 'heat' || tracksHeat(actor)).filter(h => h.type !== 'fire' || !tracksHeat(actor));
   if (!list.length) return null;
   beginRecording();
   const rolls = [], results = [], notes = [], frags = [], out = { rolls, frags, notes };
@@ -204,7 +206,14 @@ export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.pa
   for (const h of list) {
     if (unitDestroyed(actor)) break;
     const hex = hexAt(h.p, terrainRegions(scene));
-    if (h.type === 'heat') notes.push(await addHeat(actor, h.heat, `Out of the ${h.why}`));
+    if (h.type === 'psr') {
+      const res = await check(h.label, [...drivingRoll(actor, hex), ...(num(h.mod) ? [{ label: h.label, value: h.mod }] : [])], rolls, outOf(actor));
+      results.push(res);
+      if (res.success) continue;
+      fall = await resolveFall(actor, { levels: 0, rolls, plus20: phaseDamageSoFar(actor) >= 20 });
+      notes.push(`${actor.name} falls there. It can stand up with the MP it has left.`);
+      stop = h;
+    } else if (h.type === 'heat') notes.push(await addHeat(actor, h.heat, `Out of the ${h.why}`));
     else if (h.type === 'fire') { const r = await flames(actor, out); if (r) results.push(r); }
     else if (h.type === 'liquid') await liquidDamage(actor, h.depth, out);
     else if (h.type === 'magma') await magmaDamage(actor, out);
@@ -344,7 +353,6 @@ export function fireWind() {
   try { v = game.settings.get("mech-foundry", "fireSpread"); } catch { /* not registered in tests */ }
   return v === 'off' || !Number.isFinite(Number(v)) ? null : Number(v);
 }
-const burnable = (hex) => !!(hex.woods || hex.fields || hex.building || hex.industrial) && !hex.fire && !hex.snow && !(hex.water && hex.depth > 0);
 
 /**
  * End Phase: each fire that burned at the start of the turn spreads downwind on
@@ -363,7 +371,7 @@ export async function spreadFires(combat, scene = combat?.scene ?? globalThis.ca
   const tryAt = async (p, tn, mod = 0) => {
     if (!onMap(p, scene) || near(p)) return false;
     const hex = hexAt(p, regions);
-    if (!burnable(hex)) return false;
+    if (!burnable(hex) || hex.snow) return false;
     const roll = await new Roll("2d6").evaluate(), need = tn + mod + (hex.jungle ? 1 : 0) - (hex.fields ? 1 : 0);
     rolls.push(roll);
     if (roll.total < need) return false;

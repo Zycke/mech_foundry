@@ -501,12 +501,12 @@ export function groundRollMods(motive, hex) {
   if (hex.ice && !floats) add("Ice", 4);
   return out;
 }
-/** The same for a unit where its token stands. */
-export function groundMods(actor) {
+/** The same for a unit where its token stands (or stood: `at`). */
+export function groundMods(actor, at = null) {
   const token = actor?.getActiveTokens?.()[0], doc = token?.document;
   if (!token?.center) return [];
   const regions = terrainRegions(doc?.parent ?? globalThis.canvas?.scene);
-  return !regions.length || unitElevation(actor, doc) > 0 ? [] : groundRollMods(motiveOf(actor), hexAt(token.center, regions));
+  return !regions.length || unitElevation(actor, doc) > 0 ? [] : groundRollMods(motiveOf(actor), hexAt(at ?? token.center, regions));
 }
 
 /** The modifier of the roll to avoid bogging down here, 'auto' (quicksand), or null when the ground holds (MegaMek getBogDownModifier). */
@@ -567,7 +567,8 @@ export function waterPSR(depth, verb = "Entered") {
  * - 'Mech Piloting Skill Rolls for entering rubble (+0) or water (depth 1 −1,
  *   2 +0, 3+ +1), each hex entered; a jump only checks where it lands (rubble:
  *   `landing`, worked out for every move in case it is declared a jump later);
- * - `hazards`: what the ground does to it, in order, for tw-ground.mjs: { type, p, … };
+ * - `hazards`: what the ground does to it, in order and with the Piloting Skill Rolls
+ *   ('psr') in their place, for tw-ground.mjs: { type, p, … };
  * - `road`: the whole move was on pavement (vehicles gain 1 MP for a turn of that).
  * Jumping and flying units pay no terrain costs.
  */
@@ -617,7 +618,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       else if (prev.buildingRec && !hex.buildingRec) w(prev.buildingRec, false);
     }
     if (jumped || AIRBORNE.has(motive)) {
-      if (jumped && k === H1) out.psr.push(...out.landing);
+      if (jumped && k === H1) { out.psr.push(...out.landing); out.hazards.push(...out.landing.map(r => ({ type: "psr", p: { x: at.x, y: at.y }, ...r }))); }
       prev = hex; continue;
     }
     const c = hexCost(motive, hex, who);
@@ -637,7 +638,7 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.parts["level changes"] = (out.parts["level changes"] ?? 0) + delta * per;
       if (delta > max) ban(`${mech ? "'Mechs" : "vehicles, ProtoMechs and infantry"} can't climb or drop more than ${max} level${max === 1 ? "" : "s"} in one hex (${delta} here)`);
     }
-    const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); } };
+    const roll = (r) => { if (!out.open.psr.includes(r.key)) { out.psr.push(r); out.open.psr.push(r.key); out.hazards.push({ type: "psr", p: { x: at.x, y: at.y }, ...r }); } };
     if (mech && hex.rubble && !hex.paved) roll({ key: "rubble", label: hex.ultraRubble ? "Entered ultra-rubble" : "Entered rubble", mod: 0 });
     if (mech && hex.water && hex.depth > 0 && !hex.ice) roll(waterPSR(hex.depth));
     prev = hex;

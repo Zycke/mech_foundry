@@ -92,7 +92,7 @@ export class AOEHelper {
    * @param {Object} [cfg.flags] mech-foundry flags to attach to the region
    * @returns {Promise<{x:number, y:number, rotation:number, region:RegionDocument}|null>}
    */
-  static async _placeRegionInteractive({ name, color, shape, flags = {} }) {
+  static async _placeRegionInteractive({ name, color, shape, flags = {}, hint = 'Position the blast, click to confirm. Right-click or Escape to cancel.' }) {
     const regionData = {
       name,
       color,
@@ -109,7 +109,7 @@ export class AOEHelper {
       Object.assign(event.position, snapped);
     };
 
-    ui.notifications.info("Position the blast, click to confirm. Right-click or Escape to cancel.");
+    ui.notifications.info(hint);
 
     let region;
     try {

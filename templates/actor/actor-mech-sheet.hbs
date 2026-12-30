@@ -101,10 +101,11 @@
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked conditions.shutdown}} {{#unless editable}}disabled{{/unless}}> Shutdown</label>
             <label class="chk"><input type="checkbox" name="system.conditions.prone" {{checked conditions.prone}} {{#unless editable}}disabled{{/unless}}> Prone</label>
-            <label class="chk" title="Behind partial cover: +2 to hit it; its leg weapons can't fire. Going hull down costs 2 MP; moving on ends it."><input type="checkbox" name="system.conditions.hullDown" {{checked conditions.hullDown}} {{#unless editable}}disabled{{/unless}}> Hull down</label>
+            {{#if @root.isGM}}<label class="chk" title="GM: set or clear it without spending MP (players use the button)"><input type="checkbox" name="system.conditions.hullDown" {{checked conditions.hullDown}} {{#unless editable}}disabled{{/unless}}> Hull down</label>{{/if}}
           </div>
           {{#if editable}}
           <div class="mf-actions">
+            <button type="button" class="hull-down" {{#unless conditions.hullDown}}{{#if hullDownBlock}}disabled title="{{hullDownBlock}}"{{else}}title="Behind partial cover: +2 to hit it; its leg weapons can't fire. Going hull down costs 2 MP; moving on ends it."{{/if}}{{/unless}}><i class="fas fa-shield-halved"></i> {{#if conditions.hullDown}}Leave hull down{{else}}Hull down{{/if}}</button>
             {{#if conditions.prone}}<button type="button" class="stand-up" title="Piloting Skill Roll to stand (+1 heat)"><i class="fas fa-person-arrow-up-from-line"></i> Stand</button>{{/if}}
             <button type="button" class="mech-fall" title="Resolve a fall (damage, facing, warrior roll)"><i class="fas fa-person-falling"></i> Fall…</button>
             <button type="button" class="skid-check" title="Running and turned on pavement, about to enter a new hex: Piloting Skill Roll to avoid skidding"><i class="fas fa-road"></i> Skid…</button>
@@ -127,7 +128,7 @@
     {{!-- ===================== COMBAT ===================== --}}
     <div class="tab" data-tab="combat">
       <div class="mf-panel">
-        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="physical-attack" title="Physical attack: punch, kick, club, push, charge, death from above"><i class="fas fa-hand-fist"></i> Physical</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button> <button type="button" class="physical-attack" title="Physical attack: punch, kick, club, push, charge, death from above"><i class="fas fa-hand-fist"></i> Physical</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
         {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="mech"}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}

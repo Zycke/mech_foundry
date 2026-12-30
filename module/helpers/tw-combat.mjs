@@ -42,7 +42,8 @@ import {
   apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
-import {
+import { fireTN, strayFire, tryIgnite } from "./tw-fire.mjs";
+import { munitionKeys,
   EXTERNAL_HEAT_CAP, MUNITIONS, ammoField, ammoPools, amsUsedThisTurn, apCritMod, clusterRollTotal, externalHeat, fireModes, flamerHeat, guidanceLost, guidanceMods,
   hasAnyAmmo, isMissileAttack, jams, lbxSize, modeToHit, munitionOf, munitionToHit, narcPods, readyAMS, shotsFor, shotsLeft, taggedThisTurn,
   canAim, inertAmmo, plasmaEffect, targetingMods, toHitByRange, tracksHeat, weaponAtRange, weaponKind
@@ -2051,8 +2052,9 @@ export async function weaponAttack(actor, weapon) {
  * of a unit's shots together; this is that declaration.
  * @param {Actor} actor
  * @param {string[]} preselect  weapon ids checked when the dialog opens
+ * @param {object} [opts.target]  fire at this instead of the targeted unit (the ground: tw-fire.mjs)
  */
-export async function fireWeapons(actor, preselect = []) {
+export async function fireWeapons(actor, preselect = [], { target: at = null } = {}) {
   if (!actor) return;
   const all = unitWeapons(actor);
   if (preselect.length === 1) {
@@ -2060,14 +2062,14 @@ export async function fireWeapons(actor, preselect = []) {
     if (why) { ui.notifications.warn(why); return; }
   }
   if (actor.system?.conditions?.shutdown) { ui.notifications.warn(`${actor.name} is shut down and can't fire.`); return; }
-  const ready = all.filter(w => !weaponBlock(actor, w));
-  if (!ready.length) { ui.notifications.warn(`${actor.name} has no weapons able to fire.`); return; }
+  const ready = all.filter(w => !weaponBlock(actor, w) && (!at?.ground || fireTN(w) !== null || munitionKeys(w).includes('inferno')));
+  if (!ready.length) { ui.notifications.warn(`${actor.name} has no weapons able to ${at?.ground ? 'start a fire' : 'fire'}.`); return; }
 
   const gunnery = gunneryFor(actor);
   const heatMod = heatToHitMod(actor);
   const { token: attackerToken, ambiguous } = actorToken(actor);
   if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
-  let target = [...(game.user?.targets ?? [])][0] || null;
+  let target = at ?? [...(game.user?.targets ?? [])][0] ?? null;
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
   if (!target && attackerToken) {
     const b = await chooseBuildingTarget(actor, attackerToken);
@@ -2086,6 +2088,7 @@ export async function fireWeapons(actor, preselect = []) {
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
   // A building is an immobile target (−4); adjacent or from inside, every shot hits.
   if (building && !building.autoHit) shared.push({ key: 'immobileBuilding', label: 'Building (immobile target)', value: -4 });
+  if (target?.ground) shared.push({ key: 'immobileGround', label: 'The ground (immobile target)', value: -4 });
   const rows = ready.map(w => weaponPreviewRow(actor, w, targetActor, mode));
 
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
@@ -2450,8 +2453,11 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
   // damage; standing in Clear terrain (no terrain to-hit modifier) doubles them.
   const platoonTarget = targetActor?.type === 'infantry', plasma = plasmaEffect(weapon);
   const clear = platoonTarget && mode !== 'aero' && (result.terrain?.targetWoods ?? 'none') === 'none' && !result.terrain?.partialCover && result.terrain?.inOpen !== false;
+  // Fired at the ground: does it burn (tw-fire.mjs)?
+  if (hit && target?.ground) {
+    hitResult = { special: 'fire', hasTarget: false, targetName, applied: true, groups: [], note: await tryIgnite(target.ground.scene, target.ground.p, weapon, munition, rolls) };
   // Narc / TAG: no damage — a pod attaches, or the target is designated this turn.
-  if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
+  } else if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
     const key = currentTurnKey();
     let applied = true;
     if (kind === 'narc') applied = await writeUnit(targetActor, { 'flags.mech-foundry.narc': [...narcPods(targetActor), { by: actor.name, weapon: weapon.name }] });
@@ -2588,6 +2594,12 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
       dmg = clusterHits(clusterSize, cr.total) * each;
     }
     if (shieldMiss(targetActor, dmg)) notes.push(`Missed: the building takes ${dmg}.`);
+  }
+
+  // … and one at a unit standing in woods or fields can set them alight.
+  if (!hit && rb.inRange && !jammed && !weapon.streak && mode === 'ground' && targetActor) {
+    const line = await strayFire(target, weapon, munition, rolls);
+    if (line) notes.push(line);
   }
 
   return {

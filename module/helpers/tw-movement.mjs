@@ -170,7 +170,9 @@ function moveRecord(actor) {
     turns: pos(rec.turns), backward: pos(rec.backward), terrain: pos(rec.terrain), terrainParts: partsObject(rec.terrainParts),
     mode: rec.mode, modeSet: !!rec.modeSet && MODE_MOD[rec.mode] !== undefined,
     openParts: partsObject(rec.openParts), openPsr: [...(rec.openPsr ?? [])], // the hex the unit is partway through
-    heldPsr: [...(rec.heldPsr ?? [])], log: [...(rec.log ?? [])]
+    heldPsr: [...(rec.heldPsr ?? [])], log: [...(rec.log ?? [])],
+    turned: rec.turned ?? null, // turned in place since it last moved: { hexes, heading, facing, slick }
+    owesSkid: !!rec.owesSkid, asked: !!rec.asked
   };
 }
 
@@ -319,7 +321,8 @@ const undoing = (doc, options, movement = null) => !!options.isUndo || options.m
  */
 function undoneCharges(actor, tokenId, at, back) {
   const mine = (moveRecord(actor)?.log ?? []).filter(e => e.token === tokenId).reverse();
-  if (!mine.length || !samePlace(mine[0].to, at)) return [];
+  // (`end`: where the token was dropped, for a move the ground cut short.)
+  if (!mine.length || !(samePlace(mine[0].to, at) || (mine[0].end && samePlace(mine[0].end, at)))) return [];
   const i = mine.findIndex(e => samePoint(e.from, e.to) && !e.meters ? samePlace(e.from, back) : samePoint(e.from, back));
   return i < 0 ? [] : mine.slice(0, i + 1);
 }
@@ -389,7 +392,7 @@ export function registerMovementTracking() {
     if (path.length < 2 || !tracked(actor)) return;
     const move = { token: doc.id, from: { ...path[0], rotation: num(start.rotation) }, to: end, turns: 0, backward: backwardLegs(tokenFacing(start), path), key: currentTurnKey(),
       points: path.map(p => tokenCenter(doc, p)), scene: doc.parent ?? globalThis.canvas?.scene };
-    return inOrder(actor, () => charge(actor, move)).then(t => terrainAftermath(actor, t ?? { psr: [] }, { backward: move.backward > 0, doc }));
+    return inOrder(actor, async () => { await askJump(actor, move); return charge(actor, move); }).then(t => t && afterMove(actor, t, move, doc));
   });
 
   // Turning in place (Q / E, the HUD or the rotation handle).
@@ -403,15 +406,16 @@ export function registerMovementTracking() {
     const turns = hexsideTurns(tokenFacing(start), tokenFacing(end));
     if (!turns || !moveCounts(actor)) return;
     const here = hexAt(tokenCenter(doc, end), terrainRegions(doc.parent ?? globalThis.canvas?.scene));
-    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey() }))
-      .then(() => here.paved || here.ice ? terrainAftermath(actor, { psr: [], skidTurns: turns }) : undefined);
+    const slick = here.paved || here.ice;
+    return inOrder(actor, () => charge(actor, { token: doc.id, from: place(start), to: end, turns, backward: 0, key: currentTurnKey(), slick }))
+      .then(t => { if (t) Hooks.callAll("mechFoundryUnitMoved", actor, null); return slick && !autoRolls() ? terrainAftermath(actor, { psr: [], skidTurns: turns }) : undefined; });
   });
 }
 
 const tracked = (actor) => !!currentTurnKey() && TRACKED_TYPES.has(actor?.type) && (actor.isOwner || game.user.isGM);
 
 /** Add a move (or a turn in place) to this turn's record and log what it cost. Returns the terrain it passed, if any. */
-async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null }) {
+async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null, slick = false }) {
   const rec = moveRecord(actor);
   if (rec?.key !== key) return; // the round advanced meanwhile
   const jumps = rec.modeSet && rec.mode === 'jumped';
@@ -425,9 +429,10 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   if (!meters && !turns) return;
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
-    openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [] };
+    openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [], turned: rec.turned };
+  const auto = autoRolls();
   const falls = actor.type === 'mech' && !actor.system?.conditions?.prone;
-  const own = (list) => (falls ? list ?? [] : []).map(r => ({ ...r, move: entry.id }));
+  const own = (list) => (falls && !auto ? list ?? [] : []).map(r => ({ ...r, move: entry.id }));
   const queued = own(t?.psr);
   entry.landing = own(t?.landing);
   let psr = null;
@@ -437,6 +442,18 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
     entry.dropped = mine;
     if (mine.length || queued.length) psr = [...rest, ...queued];
   } else if (queued.length) psr = [...(pendingPSR(actor)?.reasons ?? []), ...queued];
+  // Turned in place after moving: a skid (or sideslip) check when it moves on at a run.
+  const turned = meters ? rec.turned : null, before = rec.hexes;
+  if (meters) rec.turned = null;
+  else if (before && !jumps && ['mech', 'ground_vehicle'].includes(actor.type)) {
+    const was = rec.turned ?? { hexes: before, heading: rec.log.filter(e => e.heading != null).at(-1)?.heading ?? null, facing: tokenFacing(from), slick: false };
+    rec.turned = tokenFacing(to) === was.facing ? null : { ...was, slick: was.slick || slick };
+  }
+  // A hull-down 'Mech gets up before it moves off (2 MP); a vehicle just leaves, or turns out of it.
+  if (actor.system?.conditions?.hullDown && (meters || actor.type === 'ground_vehicle')) {
+    if (actor.type === 'mech' && !jumps) { entry.terrain += 2; entry.parts.push({ label: 'getting up', mp: 2 }); }
+    await actor.update({ 'system.conditions': { ...actor.system.conditions, hullDown: false } });
+  }
   rec.meters = round6(rec.meters + meters);
   rec.turns += turns;
   rec.backward += backward;
@@ -445,12 +462,131 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   if (t) { rec.openParts = t.open.parts; rec.openPsr = t.open.psr; }
   else if (meters) { rec.openParts = {}; rec.openPsr = []; }
   rec.log.push(entry);
-  // Moving on ends hull down.
-  if (meters && actor.system?.conditions?.hullDown) await actor.update({ 'system.conditions': { ...actor.system.conditions, hullDown: false } });
   await saveRecord(actor, rec, psr);
-  // The over-MP warning (tw-phase.mjs).
-  Hooks.callAll("mechFoundryUnitMoved", actor, t);
-  return t && { ...t, psr: queued };
+  const ran = rec.mode === 'ran';
+  let skid = null, owed = false;
+  if (turned && auto) {
+    if (ran) skid = turned;
+    else if (turned.slick || (actor.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType))) { rec.owesSkid = true; await saveRecord(actor, rec); }
+  } else if (meters && ran && rec.owesSkid) { owed = true; rec.owesSkid = false; await saveRecord(actor, rec); }
+  return { ...(t ?? { hazards: [] }), psr: queued, terrain: t, id: entry.id, skid, owed };
+}
+
+/** Are Piloting Skill Rolls, skids and sideslips along a move rolled by themselves (world setting)? */
+export function autoRolls() {
+  try { return game.settings.get("mech-foundry", "autoMoveRolls") !== false; } catch { return true; }
+}
+
+/**
+ * A unit with jump jets crosses ground that does something to one that walks,
+ * and nobody said how it moves: ask, before anything is rolled.
+ */
+async function askJump(actor, move) {
+  const rec = moveRecord(actor);
+  if (!autoRolls() || !rec || rec.modeSet || rec.asked || rec.turns || rec.key !== move.key) return;
+  const { movementLimit } = await import("./tw-phase.mjs");
+  const jump = num(movementLimit(actor, 'jumped')?.limit), d = jump ? measureMeters(move.points) : null, regions = d?.meters > 0 ? terrainRegions(move.scene) : [];
+  if (!regions.length || metersToHexes(rec.meters + d.meters, GROUND_HEX_M, { sameHex: false }) > jump) return;
+  const t = pathTerrain(actor, move.points, { regions, priorMeters: rec.meters, open: { parts: rec.openParts, psr: rec.openPsr } });
+  const what = [...new Set([...t.prohibited, ...t.hazards.filter(h => h.type !== 'bridge').map(h => ({ psr: h.label?.toLowerCase(), bog: h.why, ice: 'ice', crust: 'magma crust', magma: 'liquid magma', liquid: 'hazardous liquid', fire: 'fire', heat: h.why })[h.type])].filter(Boolean))];
+  if (!what.length) return;
+  const answer = await foundry.applications.api.DialogV2.wait({
+    window: { title: `Did ${actor.name} jump?`, icon: 'fa-solid fa-person-running' },
+    content: `<p>This move crosses ground that matters to a unit on foot (${foundry.utils.escapeHTML?.(what.join(', ')) ?? what.join(', ')}).</p>`,
+    buttons: [
+      { action: 'ground', label: 'On the ground', icon: 'fa-solid fa-shoe-prints', default: true },
+      { action: 'jumped', label: 'Jumped', icon: 'fa-solid fa-jet-fighter-up' }
+    ],
+    rejectClose: false
+  });
+  if (answer === 'jumped') await applyMovement(actor, { mode: 'jumped' });
+  else await saveRecord(actor, { ...rec, asked: true });
+}
+
+/** Take an entry's charges out of the record. */
+function takeBack(rec, e) {
+  rec.meters = Math.max(0, round6(rec.meters - num(e.meters)));
+  rec.turns = Math.max(0, rec.turns - num(e.turns));
+  rec.backward = Math.max(0, rec.backward - num(e.backward));
+  rec.terrain = Math.max(0, rec.terrain - num(e.terrain));
+  for (const { label, mp } of e.parts ?? []) {
+    rec.terrainParts[label] = num(rec.terrainParts[label]) - mp;
+    if (rec.terrainParts[label] <= 0) delete rec.terrainParts[label];
+  }
+}
+
+/** A path up to the point where it was cut short. */
+function pathTo(points, p) {
+  let best = { d: Infinity, i: 1 };
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], L2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+    const k = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / L2)) : 0;
+    const d = Math.hypot(p.x - a.x - k * (b.x - a.x), p.y - a.y - k * (b.y - a.y));
+    if (d < best.d - 0.01) best = { d, i };
+  }
+  return [...points.slice(0, best.i), { x: p.x, y: p.y }];
+}
+
+/** The unit got no further than `p` (null: it never left): charge only the way it went, and ask no rolls for the rest. */
+async function cutShort(actor, id, move, p) {
+  const rec = moveRecord(actor), entry = rec?.log.find(e => e.id === id);
+  if (!entry || rec.key !== move.key) return null;
+  const { mine, rest } = splitPSR(actor, [entry]), up = (entry.parts ?? []).filter(x => x.label === 'getting up');
+  takeBack(rec, entry);
+  let t = null, kept = [];
+  if (!p) {
+    rec.log = rec.log.filter(e => e !== entry);
+    rec.openParts = partsObject(entry.openParts); rec.openPsr = [...(entry.openPsr ?? [])];
+  } else {
+    const points = pathTo(move.points, p), d = measureMeters(points), regions = terrainRegions(move.scene);
+    t = pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters, open: { parts: partsObject(entry.openParts), psr: entry.openPsr } });
+    const half = { x: move.points.at(-1).x - num(entry.to.x), y: move.points.at(-1).y - num(entry.to.y) };
+    Object.assign(entry, { end: entry.to, to: { ...entry.to, x: Math.round(p.x - half.x), y: Math.round(p.y - half.y) }, meters: d.meters ?? num(d.hexes) * GROUND_HEX_M,
+      heading: points.length > 1 ? bearing(points.at(-2), points.at(-1)) : entry.heading, road: t.road, parts: [...partsList(t.parts), ...up], terrain: t.mp + up.reduce((n, x) => n + x.mp, 0) });
+    rec.meters = round6(rec.meters + entry.meters);
+    rec.backward += entry.backward;
+    rec.terrain += entry.terrain;
+    for (const { label, mp } of entry.parts) rec.terrainParts[label] = (rec.terrainParts[label] ?? 0) + mp;
+    rec.openParts = t.open.parts; rec.openPsr = t.open.psr;
+    kept = mine.slice(0, t.psr.length);
+  }
+  await saveRecord(actor, rec, mine.length ? [...rest, ...kept] : null);
+  return t;
+}
+
+/**
+ * Everything that follows a move, in the order it happens: the skid or sideslip
+ * check for a turn before it, building walls, then the ground along the way.
+ */
+async function afterMove(actor, t, move, doc) {
+  let ground = t.terrain, came = true;
+  if (t.skid) {
+    const { sideslips, sideslipCheck, skidCheck } = await import("./tw-skid.mjs");
+    const slips = sideslips(actor);
+    if (slips || t.skid.slick) {
+      const { writeToken } = await import("./gm-relay.mjs");
+      // On a failure it never made this move: back to where it turned, and it slides from there.
+      const onFail = async () => { came = false; await inOrder(actor, () => cutShort(actor, t.id, move, null)); await writeToken(doc, { x: move.from.x, y: move.from.y }); };
+      await (slips ? sideslipCheck : skidCheck)(actor, { hexes: t.skid.hexes, heading: t.skid.heading, at: move.points[0], onFail });
+    }
+  }
+  if (came) {
+    const stop = await terrainAftermath(actor, t, { backward: move.backward > 0, doc });
+    if (stop) ground = await inOrder(actor, () => cutShort(actor, t.id, move, stop.p)) ?? ground;
+  }
+  // The over-MP and prohibited-terrain warnings (tw-phase.mjs), for the way it really went.
+  Hooks.callAll("mechFoundryUnitMoved", actor, came ? ground : null);
+}
+
+/** Spend MP on something other than moving (going hull down): charged like terrain. */
+export async function spendMP(actor, label, mp) {
+  if (!currentTurnKey() || !(mp > 0)) return;
+  await inOrder(actor, async () => {
+    const rec = moveRecord(actor);
+    rec.terrain += mp;
+    rec.terrainParts[label] = num(rec.terrainParts[label]) + mp;
+    await saveRecord(actor, rec);
+  });
 }
 
 /** An undone move or turn: take back what it (and any later move undone with it) charged. */
@@ -461,19 +597,11 @@ async function refund(actor, tokenId, at, back) {
   const ids = new Set(undone.map(e => e.id));
   const { mine, rest } = splitPSR(actor, undone);
   const dropped = undone.flatMap(e => e.dropped ?? []).filter(r => !ids.has(r.move));
-  for (const e of undone) {
-    rec.meters = Math.max(0, round6(rec.meters - num(e.meters)));
-    rec.turns = Math.max(0, rec.turns - num(e.turns));
-    rec.backward = Math.max(0, rec.backward - num(e.backward));
-    rec.terrain = Math.max(0, rec.terrain - num(e.terrain));
-    for (const { label, mp } of e.parts ?? []) {
-      rec.terrainParts[label] = num(rec.terrainParts[label]) - mp;
-      if (rec.terrainParts[label] <= 0) delete rec.terrainParts[label];
-    }
-  }
+  for (const e of undone) takeBack(rec, e);
   const first = undone.at(-1);
   rec.openParts = partsObject(first.openParts);
   rec.openPsr = [...(first.openPsr ?? [])];
+  rec.turned = first.turned ?? null;
   rec.heldPsr = rec.heldPsr.filter(r => !ids.has(r.move));
   rec.log = rec.log.filter(e => !ids.has(e.id));
   await saveRecord(actor, rec, mine.length || dropped.length ? [...rest, ...dropped] : null);
@@ -484,6 +612,7 @@ async function refund(actor, tokenId, at, back) {
  * mover (and the GM) which Piloting Skill Rolls are owed.
  */
 async function terrainAftermath(actor, t, { backward = false, doc = null } = {}) {
+  let stop = null;
   // Building walls passed: rolled now (a failure is damage, not a fall).
   if (t.walls?.length) {
     const { resolveBuildingWalls } = await import("./tw-buildings.mjs");
@@ -492,19 +621,23 @@ async function terrainAftermath(actor, t, { backward = false, doc = null } = {})
   // Soft ground, ice, magma, fire, bridges (tw-ground.mjs); then the floor it stands on.
   if (doc && (t.hazards?.length || num(doc.elevation) > 0)) {
     const { checkFloor, resolveHazards } = await import("./tw-ground.mjs");
-    if (t.hazards?.length) await resolveHazards(actor, doc, t.hazards);
+    if (t.hazards?.length) stop = (await resolveHazards(actor, doc, t.hazards, { psr: autoRolls() }))?.stop ?? null;
     await checkFloor(doc);
   }
+  // Rolls for ground it never reached aren't owed.
+  if (stop && t.psr.length) t = { ...t, psr: [] };
   const notes = [];
   if (t.psr.length) notes.push(`${t.psr.length === 1 ? 'a Piloting Skill Roll' : `${t.psr.length} Piloting Skill Rolls`} pending (${t.psr.map(r => `${r.label}${r.mod ? ` ${r.mod > 0 ? '+' : '−'}${Math.abs(r.mod)}` : ''}`).join('; ')}) — roll from the sheet or the GM checklist`);
   if (t.skidTurns && movedThisTurn(actor).mode === 'ran') notes.push(`turned on pavement / ice while ${actor.type === 'mech' ? 'running' : 'flanking'} — make a Skid check from the sheet`);
+  if (t.owed) notes.push(`turned on its way before it started ${actor.type === 'mech' ? 'running' : 'flanking'} — make a ${actor.type === 'ground_vehicle' && ['hover', 'vtol', 'wige'].includes(actor.system?.movementType) ? 'Sideslip check' : 'Skid check'} from the sheet`);
   for (const n of t.notes ?? []) notes.push(n);
-  if (!notes.length) return;
+  if (!notes.length) return stop;
   const text = `${actor.name}: ${notes.join('; ')}.`;
   ui.notifications?.info?.(text);
   const gms = game.users?.filter?.(u => u.isGM).map(u => u.id) ?? [];
   await ChatMessage.create({ whisper: [...new Set([game.user.id, ...gms])], speaker: ChatMessage.getSpeaker({ actor }),
     content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-mountain"></i> ${text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</div>` });
+  return stop;
 }
 
 /** Unit types whose tokens face one of the six hexsides. */
