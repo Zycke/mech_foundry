@@ -192,7 +192,7 @@ export function transferPlan(company, from, to, { cargo = [], personnel = {}, un
   if (cargo.length) {
     if (!isLocation(from) || !isLocation(to)) return refuse('Supplies can only be stored at a location.');
     const plan = cargoTransferPlan(from, to, cargo);
-    moved.push(...plan.items.map(i => `${i.moved} t ${i.label}`));
+    moved.push(...plan.items.map(i => i.pieces ? `${i.moved} × ${i.label}` : `${i.moved} t ${i.label}`));
     for (const { _id, ...data } of plan.updates) write(_id === from.id ? from : to, data);
   }
 

@@ -5201,12 +5201,12 @@
 .mech-foundry.sheet .ammo-block { margin-top: 6px; }
 .mech-foundry.sheet .ammo-row {
   display: grid;
-  grid-template-columns: 1fr 80px auto;
+  grid-template-columns: minmax(0, 1fr) 80px auto;
   gap: 6px;
   align-items: center;
   margin-bottom: 4px;
 }
-.mech-foundry.sheet .ammo-row.wide { grid-template-columns: 1fr 1fr 80px auto; }
+.mech-foundry.sheet .ammo-row.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px auto; }
 
 
 /* ---- Shared input styling within new sections -------------- */
@@ -7124,3 +7124,16 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-cal-list h4 { margin: 0 0 4px; font-size: 14px; color: #ffcf87; border: none; }
 .mf-cal-list p { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) auto; gap: 8px; margin: 0; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
 .mf-cal-list p.hint { display: block; color: #a9b6b4; }
+.mech-foundry.sheet .stack-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.mech-foundry.sheet .stack-head span { font-size: 0.78em; color: var(--mf-ink-dim); }
+.mech-foundry.sheet .stack-head a, .mech-foundry.sheet .stack-open { color: var(--mf-amber-2); cursor: pointer; }
+.mech-foundry.sheet .stack-list { margin-bottom: 10px; }
+.mech-foundry.sheet .stack-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 84px 64px 92px 72px 18px; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--mf-line); font-size: 0.86em; }
+.mech-foundry.sheet .stack-row[draggable] { cursor: grab; }
+.mech-foundry.sheet .stack-row:hover { background: var(--mf-panel-2); }
+.mech-foundry.sheet .stack-row img, .mech-foundry.sheet .ammo-name img { border: none; }
+.mech-foundry.sheet .stack-row small { color: var(--mf-ink-dim); }
+.mech-foundry.sheet .stack-row label { display: flex; align-items: center; gap: 4px; margin: 0; }
+.mech-foundry.sheet .stack-row input { width: 100%; min-width: 0; height: 24px; text-align: right; }
+.mech-foundry.sheet .stack-row :is(.kg, .tons) { justify-content: flex-end; text-align: right; font-family: var(--mf-font-mono); }
+.mech-foundry.sheet .ammo-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.86em; }

@@ -170,10 +170,16 @@
             {{#each logiAmmoSummary}}<span class="sum-chip">{{this.name}} <strong>{{this.tons}}</strong></span>{{/each}}
           </div>
           {{/if}}
+          {{#if logiItemSummary.length}}
+          <div class="logi-sum-group">
+            <span class="logi-sum-title">Equipment</span>
+            {{#each logiItemSummary}}<span class="sum-chip">{{this.name}} <strong>×{{this.qty}}</strong></span>{{/each}}
+          </div>
+          {{/if}}
         </div>
 
         {{!-- Per-location cargo (expandable; edited on the location's own sheet) --}}
-        <p class="logi-note">Supplies are kept at each location. Open its sheet to change them, or transfer them between locations.</p>
+        <p class="logi-note">Supplies are kept at each location. Drop ammunition, supplies or equipment on one to stow it there, open its sheet to change amounts, or transfer them between locations.</p>
         {{#each logiLocations}}
         <div class="logi-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
           <div class="logi-card-head logi-toggle" data-loc-id="{{this.id}}">
@@ -199,6 +205,10 @@
               {{#each this.fields}}<div class="manifest-cell"><span class="mf-label">{{this.label}}</span><span class="mf-val">{{this.value}} t</span></div>{{/each}}
             </div>
             {{/each}}
+            {{#if this.items.length}}
+            <h4 class="category-title">Equipment</h4>
+            <div class="manifest-ammo">{{#each this.items}}<span class="ammo-chip">{{this.name}} <strong>×{{this.qty}}</strong></span>{{/each}}</div>
+            {{/if}}
             {{#if this.shipAmmo.length}}
             <h4 class="category-title">Ship Ammo</h4>
             <div class="manifest-ammo">{{#each this.shipAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
@@ -207,7 +217,7 @@
             <h4 class="category-title">Ground Ammo</h4>
             <div class="manifest-ammo">{{#each this.groundAmmo}}<span class="ammo-chip">{{#if this.name}}{{this.name}}{{else}}—{{/if}}{{#if this.usedBy}} <em>({{this.usedBy}})</em>{{/if}} <strong>{{this.value}} t</strong></span>{{/each}}</div>
             {{/if}}
-            {{#unless this.supplies.used}}<p class="empty-notice small">Nothing in store.</p>{{/unless}}
+            {{#unless (or this.supplies.used this.items.length)}}<p class="empty-notice small">Nothing in store.</p>{{/unless}}
             <button type="button" class="location-open" data-actor-id="{{this.actorId}}"><i class="fas fa-up-right-from-square"></i> Open sheet to edit</button>
 
             {{#if this.ammoNeeds.length}}

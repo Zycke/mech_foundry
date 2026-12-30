@@ -26,8 +26,8 @@
       <p class="tr-note">Destination: {{room}}</p>
       {{#each supplies}}
       <div class="tr-row">
-        <span class="tr-name">{{label}}</span><span class="tr-here">{{tons}} t</span>
-        <input type="number" class="tr-amount" data-kind="cargo" data-key="{{id}}" min="0" max="{{tons}}" value="{{picked}}" placeholder="0" aria-label="Tons of {{label}} to move" />
+        <span class="tr-name">{{label}}</span><span class="tr-here">{{tons}} {{unit}}</span>
+        <input type="number" class="tr-amount" data-kind="cargo" data-key="{{id}}" min="0" max="{{tons}}" value="{{picked}}" placeholder="0" aria-label="{{label}} to move" />
         <button type="button" data-action="takeAll">All</button>
       </div>
       {{else}}<p class="tr-note">No supplies here.</p>{{/each}}

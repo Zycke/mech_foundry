@@ -408,6 +408,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       overtime until midnight (which counts for 4), and roll when something is finished; parts are promised to orders; units in a battle
       wait. Doctors and healing at midnight. Decided: refueling takes no time (Campaign Operations gives none).
 - [ ] Calendar: notes of the GM on dates, salaries on a date, travel times, a clock that runs by itself.
+- [x] **Items in the stores** (0.10.98, `helpers/stores.mjs`, `apps/stores-drop.mjs`, `data/unit-supplies.mjs`, `tests/stores.test.mjs`): items
+      dropped on a ship, installation or the company's Logistics tab are stowed if there is cargo space, the same kind on one line. New
+      compendium Unit Ammunition & Supplies: rounds, spare parts and fuel by the ton, which rearming, repairs and refueling take.
+- [ ] Items in the stores: BattleMech weapons and components as items (salvage and spares are plain spare-part tons); weights of A Time of
+      War ammunition, prosthetics and vehicles, which the books' tables here don't give (entered by hand).
 - [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a

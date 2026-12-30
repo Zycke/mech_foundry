@@ -37,7 +37,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm, work: applyWork, workshop: applyWorkshop, upkeep: applyUpkeep, order: applyOrder };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm, work: applyWork, workshop: applyWorkshop, upkeep: applyUpkeep, order: applyOrder, stow: applyStow };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -84,6 +84,13 @@ export function transfer(company, from, to, what) {
 export function refuel(location, actors) {
   return perform('refuel', { uuid: location.uuid, units: actors.map(a => a.uuid) });
 }
+
+/**
+ * The items in a place's stores (stores.mjs): `what` { do: 'add', item (its data), from (its uuid), kg (of one, if its sheet doesn't say),
+ * group ('shipAmmo' | 'groundAmmo'), asset (a company's item that moves in) } | { do: 'set', id, qty, kg } | { do: 'take', id, qty }
+ * | { do: 'move', id, to (another place) }.
+ */
+export const stowItem = (location, what) => perform('stow', { uuid: location.uuid, ...what });
 
 /** Fill units' bins from the stores of a location: `units` of { uuid, lines: [{ weaponId, field, shots, group, id (the entry in the stores), perTon (when the sheet has none) }] }. */
 export function rearm(location, units) {
@@ -137,6 +144,32 @@ async function applyLedgerDelete({ uuid, id }, user) {
   if (!user.isGM) throw new Error("Only a GM can delete ledger entries.");
   const ledger = company.system.financialLedger || [];
   if (ledger.some(e => e.id === id)) await company.update({ 'system.financialLedger': ledger.filter(e => e.id !== id) });
+}
+
+async function applyStow({ uuid, do: what, item, from = '', kg = null, group = null, asset = '', id = '', qty, to = '' }, user) {
+  const location = await ownedActor(uuid, user), { fitting, moveEntry, roomAt, setEntry, stow } = await import("./stores.mjs");
+  if (!isLocation(location)) throw new Error(`${location.name} has no stores.`);
+  if (what === 'add') {
+    const own = asset ? await fromUuid(asset) : null;
+    if (asset && !own?.parent?.testUserPermission(user, "OWNER")) throw new Error("That item isn't there any more.");
+    const r = await inTurn(location, async () => { const got = stow(location, own ? own.toObject() : item, { uuid: own ? '' : from, kg, group }); await location.update(got.data); return got; });
+    if (own) await own.delete();
+    return ui.notifications?.info(`Stowed at ${location.name}. ${r.text}.`);
+  }
+  const held = () => { const e = location.system.cargoSupplies?.items?.find(x => x.id === id); if (!e) throw new Error("That isn't in the stores any more."); return e; };
+  if (what === 'set') return inTurn(location, () => location.update(setEntry(location, id, { qty, kg: kg ?? undefined })));
+  if (what === 'take') return inTurn(location, () => { const e = held(), n = Math.max(1, Math.trunc(Number(qty) || 1)); if (n > e.qty) throw new Error(`There are only ${e.qty} of ${e.name}.`); return location.update(setEntry(location, id, { qty: e.qty - n })); });
+  if (what !== 'move') throw new Error("There is nothing to do.");
+  const dest = await ownedActor(to, user);
+  if (!isLocation(dest) || dest === location) throw new Error("Pick another ship or installation.");
+  await afterEdits([location, dest], async () => {
+    const e = held(), n = Math.min(e.qty, fitting(e.kg, roomAt(dest)));
+    if (!n) throw new Error(`No space for ${e.name} at ${dest.name}.`);
+    const left = foundry.utils.deepClone(location.system.cargoSupplies.items), got = foundry.utils.deepClone(dest.system.cargoSupplies?.items ?? []);
+    moveEntry(left, got, id, n);
+    await Actor.updateDocuments([{ _id: location.id, 'system.cargoSupplies.items': left.filter(x => x.qty > 0) }, { _id: dest.id, 'system.cargoSupplies.items': got }]);
+    ui.notifications?.info(`${n} × ${e.name} moved to ${dest.name}${n < e.qty ? `; no space for the other ${e.qty - n}` : ''}.`);
+  });
 }
 
 async function applyTransfer({ uuid, from, to, what }, user) {

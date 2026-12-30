@@ -1,30 +1,36 @@
 import {
   SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies, cargoCapacity, cargoLimit, cargoUsed, spaceLacking
 } from "../helpers/cargo.mjs";
-import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
+import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, isLocation, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
 import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
-import { inTurn } from "../helpers/shared-writes.mjs";
+import { inTurn, stowItem } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { openWorkshop } from "../apps/workshop.mjs";
 import { STORES, jobsOf } from "../helpers/tw-workshop.mjs";
 import { thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
+import { dropIntoStores } from "../apps/stores-drop.mjs";
 
 /** The partials a location sheet's template uses. */
 export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-units'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
+
+const TYPE_NAMES = { weapon: 'Weapon', armor: 'Armor', ammo: 'Ammunition', electronics: 'Electronics', healthcare: 'Medical', prosthetics: 'Prosthetics', drugpoison: 'Drugs', fuel: 'Fuel', supplies: 'Gear', vehicle: 'Vehicle' };
+
+const totalText = (kg) => !kg ? '—' : kg < 100 ? `${Math.round(kg * 100) / 100} kg` : `${Math.round(kg / 10) / 100} t`;
 
 /** Supplies stored on an actor, laid out for a template. */
 export function supplyContext(actor) {
   const cs = actor.system.cargoSupplies || blankCargoSupplies();
   const capacity = cargoCapacity(actor), used = Math.round(cargoUsed(actor) * 100) / 100;
   const cells = (group, fields) => fields.map(f => ({ key: f.key, label: f.label, value: Number(cs[group]?.[f.key]) || 0 }));
-  const ammo = (group) => (cs[group] || []).map(a => ({ id: a.id, name: a.name || '', usedBy: a.usedBy || '', value: Number(a.value) || 0 }));
+  const ammo = (group) => (cs[group] || []).map(a => ({ id: a.id, name: a.name || '', usedBy: a.usedBy || '', value: Number(a.value) || 0, img: a.img || '', uuid: a.uuid || '' }));
   return {
     capacity: capacity === Infinity ? '∞' : capacity, used, free: capacity === Infinity ? '∞' : Math.round(Math.max(0, capacity - used) * 100) / 100,
     full: used >= capacity, over: used > capacity,
     ship: cells('ship', SHIP_SUPPLY_FIELDS),
     ground: GROUND_SUPPLY_GROUPS.map(g => ({ label: g.label, fields: cells('ground', g.fields) })),
-    shipAmmo: ammo('shipAmmo'), groundAmmo: ammo('groundAmmo')
+    shipAmmo: ammo('shipAmmo'), groundAmmo: ammo('groundAmmo'),
+    items: [...(cs.items || [])].sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)).map(e => ({ id: e.id, name: e.name, img: e.img, type: TYPE_NAMES[e.type] ?? e.type, qty: e.qty, kg: e.kg ?? '', given: Number(e.data?.system?.mass) > 0, total: totalText((Number(e.kg) || 0) * e.qty) }))
   };
 }
 
@@ -94,13 +100,42 @@ export const LocationSheetMixin = (Base) => class extends Base {
     return rows;
   }
 
+  /** @override — Equipment, ammunition and supplies dropped on the sheet go into the stores. */
+  async _onDrop(event) {
+    if (!this.isEditable || !isLocation(this.actor)) return super._onDrop(event);
+    const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+    if (data?.type !== 'Item') return super._onDrop(event);
+    if (Hooks.call("dropActorSheetData", this.actor, this, data) === false) return null;
+    await dropIntoStores(this.actor, data, { group: event.target?.closest?.('[data-ammo-group]')?.dataset.ammoGroup });
+    return null;
+  }
+
   _activateLocationListeners(html) {
+    html.on('click', '.stack-open', async (ev) => { // viewers too
+      ev.preventDefault();
+      const uuid = ev.currentTarget.dataset.uuid || this.actor.system.cargoSupplies?.items?.find(e => e.id === ev.currentTarget.dataset.id)?.uuid, item = uuid ? await fromUuid(uuid) : null;
+      if (item) item.sheet.render(true); else ui.notifications.info('The item this came from is not in the world or a compendium any more.');
+    });
+    html.on('click', '.open-pack', (ev) => { ev.preventDefault(); game.packs.get(`mech-foundry.${ev.currentTarget.dataset.pack}`)?.render(true); });
     html.on('click', '.location-unit-open', (ev) => { // viewers too
       ev.preventDefault();
       const { companyId, boxId } = ev.currentTarget.dataset;
       game.actors.get(companyId)?.sheet.showUnit(boxId);
     });
     if (!this.isEditable) return;
+    html.on('dragstart', '.stack-row', (ev) => {
+      const e = this.actor.system.cargoSupplies?.items?.find(x => x.id === ev.currentTarget.dataset.id);
+      if (e) (ev.originalEvent ?? ev).dataTransfer.setData('text/plain', JSON.stringify({ type: 'Item', data: e.data, mfCargo: { uuid: this.actor.uuid, id: e.id } }));
+    });
+    html.on('change', '.stack-field', async (ev) => {
+      const { id, field } = ev.currentTarget.dataset;
+      if (!await stowItem(this.actor, { do: 'set', id, [field]: Math.max(0, Number(ev.currentTarget.value) || 0) })) this.render(false);
+    });
+    html.on('click', '.stack-remove', async (ev) => {
+      ev.preventDefault();
+      const e = this.actor.system.cargoSupplies?.items?.find(x => x.id === ev.currentTarget.dataset.id);
+      if (e && await confirmRemove(`${e.qty} × ${e.name}`)) await stowItem(this.actor, { do: 'set', id: e.id, qty: 0 });
+    });
     html.on('change', '.supply-amount', this._onSupplyChange.bind(this));
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));

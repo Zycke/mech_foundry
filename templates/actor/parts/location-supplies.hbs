@@ -11,6 +11,19 @@
     {{#if unarmed}}<button type="button" class="open-workshop" data-page="rearm" title="Fill the ammunition bins of the units based here with what is in store for them"><i class="fas fa-box-open"></i> Rearm {{unarmed}} unit{{#if (ne unarmed 1)}}s{{/if}}…</button>{{/if}}
   </div>
 
+  <div class="stack-head"><h4 class="category-title">Equipment</h4>{{#if editable}}<span>Drop items anywhere on this sheet, from the <a class="open-pack" data-pack="unit-supplies">unit ammunition &amp; supplies</a>, <a class="open-pack" data-pack="weapons">weapons</a>, <a class="open-pack" data-pack="ammunition">ammunition</a>, <a class="open-pack" data-pack="armor">armor</a>, <a class="open-pack" data-pack="gear">gear</a> or other compendiums.</span>{{/if}}</div>
+  <div class="stack-list">
+    {{#each s.items}}
+    <div class="stack-row" data-id="{{id}}" {{#if ../editable}}draggable="true" title="Drag it onto a character, the company or another base"{{/if}}>
+      <img src="{{img}}" width="24" height="24" alt="" /><a class="stack-open" data-id="{{id}}">{{name}}</a><small>{{type}}</small>
+      <label><input type="number" min="0" step="1" class="stack-field" data-id="{{id}}" data-field="qty" value="{{qty}}" aria-label="{{name}}: how many" {{#unless ../editable}}disabled{{/unless}} /></label>
+      {{#if given}}<span class="kg">{{kg}} kg</span>{{else}}<label class="kg"><input type="number" min="0" step="any" class="stack-field" data-id="{{id}}" data-field="kg" value="{{kg}}" placeholder="?" title="Its sheet gives no weight: what does one weigh?" aria-label="{{name}}: weight of one in kg" {{#unless ../editable}}disabled{{/unless}} /> kg</label>{{/if}}
+      <span class="tons">{{total}}</span>
+      {{#if ../editable}}<a class="stack-remove" data-id="{{id}}" title="Remove" aria-label="Remove {{name}}"><i class="fas fa-trash"></i></a>{{/if}}
+    </div>
+    {{else}}<p class="empty-notice small">No equipment in store.</p>{{/each}}
+  </div>
+
   <h4 class="category-title">Ship Supplies <small>tons</small></h4>
   <div class="supply-grid">
     {{#each s.ship}}
@@ -18,13 +31,13 @@
       <input type="number" min="0" step="any" class="supply-amount" data-group="ship" data-key="{{key}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /></div>
     {{/each}}
   </div>
-  <div class="ammo-block">
+  <div class="ammo-block" data-ammo-group="shipAmmo">
     <div class="ammo-block-head"><span><i class="fas fa-box"></i> Ship Ammo</span>
-      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="shipAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}</div>
+      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="shipAmmo"><i class="fas fa-plus"></i> By hand</button>{{/if}}</div>
     {{#each s.shipAmmo}}
     <div class="ammo-row">
-      <input type="text" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />
-      <input type="number" min="0" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
+      {{#if uuid}}<span class="ammo-name"><img src="{{img}}" width="22" height="22" alt="" /><a class="stack-open" data-uuid="{{uuid}}">{{name}}</a></span>{{else}}<input type="text" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />{{/if}}
+      <input type="number" min="0" step="any" class="supply-ammo-field" data-group="shipAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
       {{#if ../editable}}<a class="supply-ammo-remove" data-group="shipAmmo" data-ammo-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
     </div>
     {{/each}}
@@ -42,14 +55,14 @@
     </div>
   </div>
   {{/each}}
-  <div class="ammo-block">
+  <div class="ammo-block" data-ammo-group="groundAmmo">
     <div class="ammo-block-head"><span><i class="fas fa-box"></i> Ground Ammo</span>
-      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="groundAmmo"><i class="fas fa-plus"></i> Add</button>{{/if}}</div>
+      {{#if editable}}<button type="button" class="supply-ammo-add" data-group="groundAmmo"><i class="fas fa-plus"></i> By hand</button>{{/if}}</div>
     {{#each s.groundAmmo}}
     <div class="ammo-row wide">
-      <input type="text" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />
+      {{#if uuid}}<span class="ammo-name"><img src="{{img}}" width="22" height="22" alt="" /><a class="stack-open" data-uuid="{{uuid}}">{{name}}</a></span>{{else}}<input type="text" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="name" value="{{name}}" placeholder="Ammo type" {{#unless ../editable}}disabled{{/unless}} />{{/if}}
       <input type="text" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="usedBy" value="{{usedBy}}" placeholder="Used by (unit)" {{#unless ../editable}}disabled{{/unless}} />
-      <input type="number" min="0" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
+      <input type="number" min="0" step="any" class="supply-ammo-field" data-group="groundAmmo" data-ammo-id="{{id}}" data-field="value" value="{{value}}" title="Tons" {{#unless ../editable}}disabled{{/unless}} />
       {{#if ../editable}}<a class="supply-ammo-remove" data-group="groundAmmo" data-ammo-id="{{id}}" title="Remove"><i class="fas fa-trash"></i></a>{{/if}}
     </div>
     {{/each}}

@@ -2,7 +2,7 @@
   "id": "mech-foundry",
   "title": "Mech Foundry",
   "description": "A mech-based TTRPG system inspired by A Time of War and the BattleTech universe.",
-  "version": "0.10.97",
+  "version": "0.10.98",
   "compatibility": {
     "minimum": "14",
     "verified": "14"
@@ -89,6 +89,17 @@
       }
     },
     {
+      "name": "unit-supplies",
+      "label": "Unit Ammunition & Supplies",
+      "path": "packs/unit-supplies",
+      "type": "Item",
+      "system": "mech-foundry",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
       "name": "armor",
       "label": "Armor",
       "path": "packs/armor",
@@ -160,6 +171,7 @@
       "packs": [
         "weapons",
         "ammunition",
+        "unit-supplies",
         "armor",
         "electronics",
         "gear",

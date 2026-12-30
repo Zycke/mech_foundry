@@ -3,10 +3,11 @@
  * of its locations (ships, installations, small craft), and transfers.
  *
  * Supplies are stored on the location actor (`system.cargoSupplies`) and each
- * unit of supply weighs 1 ton. A ship's cargo capacity is the tonnage its
+ * unit of supply weighs 1 ton; items (stores.mjs) weigh what their sheets say. A ship's cargo capacity is the tonnage its
  * cubicles leave; used tonnage is the sum of all stored supplies.
  */
 import { unitDestroyed } from "./tw-status.mjs";
+import { moveEntry } from "./stores.mjs";
 import { wrecked } from "./tw-upkeep.mjs";
 import { coverOf, peopleOf, strength, troopActors } from "./ranks.mjs";
 import { PLATOON_TYPES, cargoUse, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
@@ -64,7 +65,7 @@ export function blankCargoSupplies() {
   for (const f of SHIP_SUPPLY_FIELDS) ship[f.key] = 0;
   const ground = {};
   for (const f of GROUND_SUPPLY_FIELDS) ground[f.key] = 0;
-  return { ship, ground, shipAmmo: [], groundAmmo: [] };
+  return { ship, ground, shipAmmo: [], groundAmmo: [], items: [] };
 }
 
 const tidy = (v) => Math.round(v * 10) / 10;
@@ -112,7 +113,7 @@ export function cargoCapacity(actor) {
   return Math.max(0, Number(max) || 0);
 }
 
-/** Total supply tonnage currently stored on an actor (1 ton per unit). */
+/** Total tonnage currently stored on an actor. */
 export function cargoUsed(actor) {
   const cs = actor?.system?.cargoSupplies || {};
   let used = 0;
@@ -120,7 +121,8 @@ export function cargoUsed(actor) {
   for (const k of Object.keys(cs.ground || {})) used += Number(cs.ground[k]) || 0;
   for (const a of (cs.shipAmmo || [])) used += Number(a.value) || 0;
   for (const a of (cs.groundAmmo || [])) used += Number(a.value) || 0;
-  return used;
+  for (const e of (cs.items || [])) used += (Number(e.kg) || 0) * (Number(e.qty) || 0) / 1000;
+  return Math.round(used * 1e5) / 1e5;
 }
 
 /**
@@ -149,12 +151,14 @@ export function cargoStock(actor) {
       else out.push({ group, name: a.name, label: `${group === 'shipAmmo' ? 'Ship' : 'Ground'} ammo: ${a.name}`, tons: tons(a.value) });
     }
   }
+  // Items by the piece: `tons` is how many there are, `kg` what one weighs.
+  for (const e of cs.items || []) out.push({ group: 'items', key: e.id, label: e.name, tons: Math.max(0, Math.trunc(Number(e.qty) || 0)), kg: Number(e.kg) || 0, pieces: true });
   return out.filter(o => o.tons > 0);
 }
 
 /**
  * What moving supplies between two actors would write. Each line is
- * { group: 'ship'|'ground', key, amount } or { group: 'shipAmmo'|'groundAmmo', name, amount },
+ * { group: 'ship'|'ground', key, amount }, { group: 'shipAmmo'|'groundAmmo', name, amount } or { group: 'items', key, amount (pieces) },
  * clamped to what the source holds and what still fits at the destination.
  * @returns {{moved: number, items: {label, moved}[], updates}} updates: for Actor.updateDocuments
  */
@@ -165,6 +169,17 @@ export function cargoTransferPlan(from, to, lines) {
     ?? foundry.utils.deepClone([from, to][i].system.cargoSupplies?.[group] || []);
   for (const { group, key, name, amount } of lines) {
     const line = stock.find(o => o.group === group && (key ? o.key === key : !!name && o.name === name));
+    if (group === 'items') {
+      const n = Math.max(0, Math.min(Math.trunc(Number(amount) || 0), line?.tons ?? 0, line?.kg ? Math.floor(free * 1000 / line.kg + 1e-6) : Infinity));
+      if (!n || from === to) continue;
+      free -= n * line.kg / 1000; line.tons -= n;
+      items.push({ label: line.label, moved: n, pieces: true });
+      const left = held(0, group), got = held(1, group);
+      moveEntry(left, got, key, n);
+      writes[0]['system.cargoSupplies.items'] = left.filter(e => e.qty > 0);
+      writes[1]['system.cargoSupplies.items'] = got;
+      continue;
+    }
     let take = Math.max(0, Math.min(Math.trunc(Number(amount) || 0), line?.tons ?? 0, free));
     if (!take) continue;
     free -= take; line.tons -= take;

@@ -123,9 +123,9 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
       to: this.#places().filter(p => p !== this.#from).map(p => option(p, this.#to)),
       tabs: TABS.map(t => ({ ...t, active: t.id === this.#tab, picked: { supplies: this.#cargo.size, personnel: this.#people.size, units: this.#units.size }[t.id] })),
       tab: this.#tab,
-      supplies: this.#stock().map(o => ({ ...o, picked: this.#cargo.get(o.id) || '' })),
+      supplies: this.#stock().map(o => ({ ...o, unit: o.pieces ? `× (${o.kg ? `${o.kg} kg each` : 'weight not given'})` : 't', picked: this.#cargo.get(o.id) || '' })),
       suppliesNote: !cargoHere || !cargoThere ? 'Supplies move between two locations. The reserves hold people and units only.' : '',
-      room: this.#room() === Infinity ? 'no limit' : `${this.#room()} t free`,
+      room: this.#room() === Infinity ? 'no limit' : `${Math.round(this.#room() * 100) / 100} t free`,
       personnel: STAFF_TYPES.map(t => ({
         key: t.key, label: t.label, here: here(t.key), posted: posted[t.key], free: Math.max(0, here(t.key) - posted[t.key]), picked: this.#people.get(t.key) || ''
       })).filter(t => t.here || t.posted),
@@ -176,11 +176,11 @@ export class TransferApplication extends HandlebarsApplicationMixin(ApplicationV
 
   /** The line above the button: what will move, and whether it fits. */
   #summarize() {
-    const tons = [...this.#cargo.values()].reduce((s, n) => s + n, 0), people = [...this.#people.values()].reduce((s, n) => s + n, 0);
+    const stock = new Map(this.#stock().map(o => [o.id, o])), tons = Math.round([...this.#cargo].reduce((s, [id, n]) => s + (stock.get(id)?.pieces ? n * stock.get(id).kg / 1000 : n), 0) * 1000) / 1000, pieces = [...this.#cargo].reduce((s, [id, n]) => s + (stock.get(id)?.pieces ? n : 0), 0), people = [...this.#people.values()].reduce((s, n) => s + n, 0);
     const units = (this.#company.system.mtoe || []).filter(b => this.#units.has(b.id));
     const lacking = units.length && this.#to && isLocation(this.#to) ? spaceLacking(this.#to, units) : [];
-    const over = tons > this.#room(), problem = over ? `${tons} t picked, but only ${this.#room()} t fit` : lacking.length ? `No space at ${this.#to.name}: it ${lackingText(lacking)}` : '';
-    const parts = [tons && `${tons} t`, people && `${people} people`, this.#units.size && `${this.#units.size} unit${this.#units.size === 1 ? '' : 's'}`].filter(Boolean);
+    const over = tons > this.#room() + 1e-6, problem = over ? `${tons} t picked, but only ${this.#room()} t fit` : lacking.length ? `No space at ${this.#to.name}: it ${lackingText(lacking)}` : '';
+    const parts = [pieces && `${pieces} item${pieces === 1 ? '' : 's'}`, tons && `${tons} t`, people && `${people} people`, this.#units.size && `${this.#units.size} unit${this.#units.size === 1 ? '' : 's'}`].filter(Boolean);
     const line = this.element.querySelector('.tr-summary'), button = this.element.querySelector('[data-action="transfer"]');
     if (line) {
       line.textContent = problem || (parts.length ? `Moving ${parts.join(', ')}` : 'Nothing picked yet');

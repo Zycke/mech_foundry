@@ -12,6 +12,9 @@ import { MEDICAL, addPeople, awaitingMemorial, crewState, crewVehicle, discharge
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
+import { dropIntoStores, takeFromStores } from '../apps/stores-drop.mjs';
+import { roomAt } from '../helpers/stores.mjs';
+import { askForm } from '../helpers/form-dialog.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
 import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
 import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
@@ -341,7 +344,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         canEdit: this.isEditable && actor.isOwner,
         supplies: s,
         ship: stocked(s.ship), ground: s.ground.map(g => ({ label: g.label, fields: stocked(g.fields) })).filter(g => g.fields.length),
-        shipAmmo: s.shipAmmo, groundAmmo: s.groundAmmo,
+        shipAmmo: s.shipAmmo, groundAmmo: s.groundAmmo, items: s.items,
         ammoNeeds: this._ammoNeedsForLocation(actor.id)
       });
     }
@@ -354,7 +357,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     }));
     const ammo = {};
     for (const a of locations.flatMap(l => [...l.shipAmmo, ...l.groundAmmo])) ammo[a.name || '(unnamed)'] = (ammo[a.name || '(unnamed)'] || 0) + a.value;
-    context.logiAmmoSummary = Object.entries(ammo).map(([name, tons]) => ({ name, tons }));
+    context.logiAmmoSummary = Object.entries(ammo).map(([name, tons]) => ({ name, tons: Math.round(tons * 100) / 100 }));
+    const kept = new Map();
+    for (const e of locations.flatMap(l => l.items)) kept.set(e.name, (kept.get(e.name) ?? 0) + e.qty);
+    context.logiItemSummary = [...kept].map(([name, qty]) => ({ name, qty }));
   }
 
   /** Build the detail panel data for one block. */
@@ -544,6 +550,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /** @override */
   async _onDropItem(event, data) {
     if (!this.actor.isOwner) return false;
+    if (event.target?.closest?.('.tab[data-tab="logistics"]')) { const place = await this._dropPlace(event); return place ? dropIntoStores(place, data) : false; }
     const item = await Item.implementation.fromDropData(data);
     if (!item) return false;
     if (this.actor.uuid === item.parent?.uuid) return false;
@@ -551,9 +558,21 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       ui.notifications.warn("Only equipment items can be added to the company (Assets tab).");
       return false;
     }
+    if (!await takeFromStores(data)) return false;
     const created = await this.actor.createEmbeddedDocuments("Item", [item.toObject()]);
     this.render(false);
     return created;
+  }
+
+  /** The ship or installation something dropped on the Logistics tab is for: the one it was dropped on, the only one, or the one picked. */
+  async _dropPlace(event) {
+    const places = companyLocations(this.actor).filter(a => a.isOwner), id = event.target.closest('.logi-card')?.dataset.locId, on = id ? game.actors.get((this.actor.system.locations || []).find(l => l.id === id)?.actorId) : null;
+    if (on) { if (!on.isOwner) ui.notifications.warn(`You do not have permission to change ${on.name}.`); return on.isOwner ? on : null; }
+    if (!places.length) { ui.notifications.warn("Stores are kept at a location: add a ship or installation on the Locations tab first."); return null; }
+    if (places.length === 1) return places[0];
+    const esc = foundry.utils.escapeHTML, free = (a) => { const t = roomAt(a); return t === Infinity ? 'no limit' : `${Math.round(t * 100) / 100} t free`; };
+    const pick = await askForm({ title: 'Into which stores?', label: 'Stow it', icon: 'fa-solid fa-box', content: `<div class="tw-attack-dialog"><div class="form-group"><label>Location</label><select name="place">${places.map(a => `<option value="${a.id}">${esc(a.name)} (${free(a)})</option>`).join('')}</select></div></div>`, read: (f) => ({ id: f.place.value }) });
+    return pick ? game.actors.get(pick.id) ?? null : null;
   }
 
   /** @override */

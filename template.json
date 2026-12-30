@@ -349,7 +349,8 @@
           "fuel": 0
         },
         "shipAmmo": [],
-        "groundAmmo": []
+        "groundAmmo": [],
+        "items": []
       },
       "weapons": [],
       "departments": [],
@@ -861,7 +862,8 @@
           "fuel": 0
         },
         "shipAmmo": [],
-        "groundAmmo": []
+        "groundAmmo": [],
+        "items": []
       },
       "personnel": {
         "gunners": 0,
@@ -1104,7 +1106,8 @@
           "fuel": 0
         },
         "shipAmmo": [],
-        "groundAmmo": []
+        "groundAmmo": [],
+        "items": []
       },
       "personnel": {
         "gunners": 0,

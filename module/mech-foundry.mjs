@@ -36,6 +36,7 @@ import { seedLifeModules } from "./helpers/life-module-seeder.mjs";
 import { seedReferenceCompendia, rebuildReferenceConfig, registerReferenceSeederSettings } from "./helpers/reference-seeder.mjs";
 import { seedWeapons } from "./helpers/weapon-seeder.mjs";
 import { seedAmmo } from "./helpers/ammo-seeder.mjs";
+import { unitSupplySeed } from "./data/unit-supplies.mjs";
 import { seedArmor } from "./helpers/armor-seeder.mjs";
 import { makeFolderedSeeder, seedCompendia } from "./helpers/pack-seeder.mjs";
 import { ELECTRONICS_SEED } from "./data/electronics.mjs";
@@ -46,6 +47,7 @@ import { VEHICLE_SEED } from "./data/vehicles.mjs";
 const seedElectronics = makeFolderedSeeder("mech-foundry.electronics", () => ELECTRONICS_SEED, "Electronics");
 const seedFieldGear = makeFolderedSeeder("mech-foundry.gear", () => FIELD_GEAR_SEED, "Field Gear");
 const seedMedical = makeFolderedSeeder("mech-foundry.medical", () => MEDICAL_SEED, "Medical");
+const seedUnitSupplies = makeFolderedSeeder("mech-foundry.unit-supplies", unitSupplySeed, "Unit Ammunition & Supplies");
 const seedVehicles = makeFolderedSeeder("mech-foundry.vehicles", () => VEHICLE_SEED, "Vehicles");
 import { CharacterWizard } from "./apps/character-wizard.mjs";
 import { ShopApplication } from "./apps/shop.mjs";
@@ -139,6 +141,9 @@ Hooks.once('init', function() {
     /** Manually (re)seed the Medical compendium, adding any missing entries. */
     reseedMedical: () => seedMedical({ force: true }),
     refreshMedical: () => seedMedical({ refresh: true }),
+    /** Manually (re)seed the Unit Ammunition & Supplies compendium, adding any missing entries. */
+    reseedUnitSupplies: () => seedUnitSupplies({ force: true }),
+    refreshUnitSupplies: () => seedUnitSupplies({ refresh: true }),
     /** Manually (re)seed the Vehicles compendium, adding any missing entries. */
     reseedVehicles: () => seedVehicles({ force: true }),
     refreshVehicles: () => seedVehicles({ refresh: true }),
