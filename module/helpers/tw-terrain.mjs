@@ -167,6 +167,7 @@ export function hexAt(p, regions = terrainRegions()) {
   if (levels.length) hex.level = levels.some(l => l > 0) ? Math.max(...levels) : Math.min(...levels);
   const has = (t) => hex.terrains.includes(t);
   for (const k of ["building", "mud", "sand", "tundra", "fields", "fortified", "fire", "quicksand", "ultraRough", "ultraRubble"]) hex[k] = has(k);
+  if (hex.fire && !hex.smoke) hex.smoke = "light"; // a fire smokes (core rulebook p. 124)
   hex.rough = has("rough") || hex.ultraRough;
   hex.rubble = has("rubble") || hex.ultraRubble;
   hex.swamp = has("swamp") || hex.quicksand;
@@ -257,7 +258,8 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
     const top = hex.level + (walls ? hex.buildingHeight : 0);
     track("wall", affects(top) ? (walls ? "building" : "hill") : null, seg);
     track("woods", affects(hex.level + (hex.woods === "ultra" ? 3 : 2)) ? hex.woods : null, seg);
-    track("smoke", affects(hex.level + 2) ? hex.smoke : null, seg);
+    // Woods and smoke together count 2 points a hex at most.
+    track("smoke", affects(hex.level + 2) && !["heavy", "ultra"].includes(hex.woods) ? (hex.woods && hex.smoke ? "light" : hex.smoke) : null, seg);
     track("fields", hex.fields && affects(hex.level + 1) ? "fields" : null, seg);
     track("industrial", hex.industrial && affects(hex.level + hex.industrial) ? "industrial" : null, seg);
     track("tcover", targetMech && nextToTarget && top === targetAbs && attackerAbs <= targetAbs ? "cover" : null, seg);
@@ -330,7 +332,7 @@ export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
     attackerAbs: attackerBase + unitHeight(actor), targetAbs: targetBase + unitHeight(targetActor),
     attackerMech: mech(actor) && unitHeight(actor) > 0, targetMech: mech(targetActor) && unitHeight(targetActor) > 0,
     sameBuilding: sameBuilding ? tIn.behavior : null });
-  const cover = (h) => h.woods === "ultra" ? "ultra" : (h.woods === "heavy" || h.smoke === "heavy") ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
+  const cover = (h) => h.woods === "ultra" ? "ultra" : (h.woods === "heavy" || h.smoke === "heavy" || (h.woods && h.smoke)) ? "heavy" : (h.woods || h.smoke) ? "light" : "none";
   // Under water: standing in depth 2, or prone in depth 1 (tw-water.mjs).
   const under = (a, h) => mech(a) && h.water && !h.ice && h.depth >= (a.system?.conditions?.prone ? 1 : 2);
   const waterCover = mech(targetActor) && targetHex.water && targetHex.depth === 1 && !targetHex.ice && !under(targetActor, targetHex);

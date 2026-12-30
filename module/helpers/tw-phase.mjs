@@ -10,7 +10,7 @@
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
-import { phaseHolding } from "./tw-phase-lock.mjs";
+import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose, queuePSR } from "./tw-psr.mjs";
@@ -95,7 +95,8 @@ export function moveBlockReason(doc, user = game.user) {
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
-  if (!phase || phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
+  if (!phase || mayMoveOutOfPhase(actor)) return null;
+  if (phase === 'Movement') return turnBlock(actor);
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
 }
 

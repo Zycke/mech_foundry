@@ -236,8 +236,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       reach 30 m (the GM can waive it) (0.10.38). Not modelled: the Piloting roll to step out of a domino effect, units that
       haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
-      checklist, End Phase round summary; facing changes count against MP. Open: movement order
-      by initiative isn't enforced.
+      checklist, End Phase round summary; facing changes count against MP. Units can be held to
+      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase", off by default).
 - [~] Terrain from the map (Scene Region "Mech Foundry Terrain" behaviour). Done: terrain
       lookup, woods / smoke between and target terrain, woods / smoke line of sight, water cover
       and submerged units, infantry in the open, sheet to-hit preview; movement terrain and
@@ -260,7 +260,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       them, saved as ordinary terrain regions. Checked in Chromium with real PIXI, not in Foundry itself: that the
       section opens without a canvas layer of its own, and the region outlines, need a live look. Since 0.10.56 it lays minefields too (GM only sees them).
       Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
-      fires burning out or being put out, terrain wearing down (woods, snow and ice melting), geysers, industrial
+      fires burning out (the core rulebook, p. 123, lets them burn for the rest of the game) or being put out by hand,
+      terrain wearing down (woods, snow and ice melting; the same book doesn't have it), geysers, industrial
       zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed
       line of sight, a hull-down vehicle that backed in, per-hex CF within one building region.
 - [x] Buildings: movement, damage absorption, collapse, building PSRs — from the map's terrain

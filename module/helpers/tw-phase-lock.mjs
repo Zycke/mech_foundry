@@ -2,6 +2,11 @@
  * Which actions belong to which Total Warfare phase. During a running combat a
  * player can only act in the right phase; the GM is asked first. The world
  * setting "Hold Units to the Phases" turns it off.
+ *
+ * With "Turn Order in a Phase" on, units also act one at a time by initiative
+ * in the Movement, Weapon Attack and Physical Attack Phases: the highest first,
+ * or the lowest first as Total Warfare and the core rulebook have it (whoever
+ * lost the initiative commits themselves first).
  */
 const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
@@ -24,10 +29,25 @@ export function phaseHolding(actor, combat = globalThis.game?.combat) {
   return [...(combat.combatants ?? [])].some(c => c.actor && (c.actor === actor || c.actor.uuid === actor.uuid)) ? combat.phaseName : '';
 }
 
+const TURN_PHASES = ['Movement', 'Weapon Attack', 'Physical Attack'];
+/** World setting: 'off', 'high' or 'low' (who acts first). */
+export function turnOrder() {
+  try { const v = game.settings.get("mech-foundry", "turnOrder"); return ['high', 'low'].includes(v) ? v : 'off'; } catch { return 'off'; }
+}
+/** Do units act from the lowest initiative up in this phase? */
+export const lowestFirst = (phase) => TURN_PHASES.includes(phase) && turnOrder() === 'low';
+
+/** Why a unit has to wait for its turn in this phase, or null. */
+export function turnBlock(actor, combat = globalThis.game?.combat) {
+  const now = phaseHolding(actor, combat), up = combat?.combatant?.actor;
+  if (!TURN_PHASES.includes(now) || turnOrder() === 'off' || !up || up === actor || up.uuid === actor?.uuid) return null;
+  return `It is ${combat.combatant.name ?? up.name}'s turn: units act one at a time, ${turnOrder() === 'low' ? 'the lowest' : 'the highest'} initiative first.`;
+}
+
 /** Why something that belongs to `phase` can't be done now, or null. */
 export function phaseBlock(actor, phase) {
   const now = phaseHolding(actor);
-  return !now || now === phase ? null : `That belongs to the ${phase} Phase (now: ${now} Phase).`;
+  return !now ? null : now === phase ? turnBlock(actor) : `That belongs to the ${phase} Phase (now: ${now} Phase).`;
 }
 
 /**
