@@ -1,5 +1,5 @@
 {{!-- The command bar (apps/combat-hud.mjs). --}}
-<header class="mf-hud-top">
+<header class="mf-hud-top" title="Drag to move; double-click to put it back">
   <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
   <select data-hud="unit" aria-label="Your unit" title="The unit in the bar: any of yours on this scene">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}

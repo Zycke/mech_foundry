@@ -6728,7 +6728,9 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud button:focus-visible, .mf-hud select:focus-visible, .mf-hud input:focus-visible { outline: 2px solid #59e0d0; outline-offset: 1px; }
 .mf-hud button.on { background: #ffa62b; color: #14181d; font-weight: 700; }
 .mf-hud button:disabled { opacity: 0.45; cursor: not-allowed; }
-.mf-hud-top { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.mf-hud-top { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); cursor: grab; touch-action: none; user-select: none; }
+.mf-hud.moving, .mf-hud.moving .mf-hud-top { cursor: grabbing; }
+.mf-hud.moving { opacity: 0.9; }
 .mf-hud.folded .mf-hud-top { border-bottom: none; }
 .mf-hud-top strong { font-size: 15px; }
 .mf-hud-top select { width: auto; max-width: 260px; height: 25px; padding: 0 6px; background: #071014; border: 1px solid rgba(89, 224, 208, 0.5); border-radius: 4px; color: #e4eeed; font-family: inherit; font-size: 14px; font-weight: 700; }
