@@ -683,7 +683,7 @@ function parseBattleArmor(b, warnings) {
   const each = Array.from({ length: troopers }, (_, i) => b[`Trooper ${i + 1} Equipment`] || []), dispenser = /mine\s*dispenser/i;
   const own = (each[0] ?? []).filter(l => !dispenser.test(l) && each.every(t => t.includes(l))), some = [...new Set(each.flat().filter(l => !dispenser.test(l) && !each.every(t => t.includes(l))))];
   const lines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || []), ...own, ...some.map(l => /ammo/i.test(l) ? l : `${l}:SSWM`)];
-  const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' };
+  const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' }, mineClearing = Object.values(b).flat().some(l => /MineClearance/i.test(String(l)));
   const equipment = { stealth: BA_ARMOR[num(first(b, 'armor_type'))] || 'none', mimetic: num(first(b, 'armor_type')) === 36, camo: false,
     fireResistant: num(first(b, 'armor_type')) === 35, magneticClamps: false, bodyMissiles: false, missilesJettisoned: false };
   const other = [], bins = [];
@@ -740,7 +740,7 @@ function parseBattleArmor(b, warnings) {
       squadSize: troopers, techBase: clan ? 'clan' : 'is', weightClass: BA_WEIGHT[num(first(b, 'weightclass'))] || 'medium',
       chassis: /quad/i.test(first(b, 'chassis')) ? 'quad' : 'humanoid', armorValue: num(first(b, 'armor')), troopers: [],
       movement: { ground: num(first(b, 'cruiseMP')), jump: motion === 'jump' ? jumpish : 0, vtol: motion === 'vtol' ? jumpish : 0, umu: motion === 'umu' ? jumpish : 0 },
-      manipulators, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
+      manipulators, mineClearing, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
       ...blkSuitArmor(b, 'battle_armor', { armorValue: num(first(b, 'armor')) }, num(first(b, 'armor')))
     }
   };
@@ -829,7 +829,8 @@ function parseInfantry(b, warnings) {
   return {
     type: 'infantry', name: blkName(b), warnings,
     system: {
-      ...sys, arms, kit, weapons, troopers: { value: troopers, max: troopers, wound: 0 },
+      ...sys, arms, kit, mineClearing: !!(num(first(b, 'specialization')) & 8), // MegaMek's Minesweeping Engineers
+      weapons, troopers: { value: troopers, max: troopers, wound: 0 },
       movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };

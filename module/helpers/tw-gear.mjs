@@ -36,6 +36,7 @@ const SLOT_MATCH = {
   tc: (n) => /targeting\s*computer/i.test(n),
   ecm: (n) => /ECM/i.test(n) && !/pods?\b/i.test(n),
   probe: (n) => /active\s*probe|activeprobe|beagle|bloodhound|\bBAP\b/i.test(n),
+  sweeper: (n) => /mine\s*sweeper/i.test(n) && !/light/i.test(n),
   c3: (n) => /\bC3\b|C3i|C3Slave|C3Master|improved\s*C3|C3\s*(slave|master|computer|boosted)/i.test(n) && !/remote sensor/i.test(n)
 };
 
@@ -66,7 +67,7 @@ export function c3Role(n = '') {
 
 /**
  * What a unit carries and whether it works:
- * { masc, supercharger, tsm, tc, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
+ * { masc, supercharger, tsm, tc, sweeper, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
  */
 export function unitGear(actor) {
   const sys = actor?.system ?? {};
@@ -91,6 +92,7 @@ export function unitGear(actor) {
     if (key === 'ecm' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : ecmKind(name); rec.range = ECM_RANGE[rec.kind] ?? 6; }
     if (key === 'probe' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : probeKind(name); rec.range = PROBE_RANGE[rec.kind] ?? 4; }
     if (key === 'c3' && has) { rec.role = cw.length ? 'master' : typeof manual === 'string' && ['master', 'slave', 'c3i'].includes(manual) && !found.length ? manual : c3Role(name); rec.network = String(g.c3Network ?? '').trim(); }
+    if (key === 'sweeper') rec.armor = g.sweeperArmor === undefined || g.sweeperArmor === null || g.sweeperArmor === '' ? 30 : num(g.sweeperArmor);
     out[key] = rec;
   }
   return out;
@@ -157,7 +159,7 @@ export function tsmActive(actor) {
  * critical slots): { gear, used: names it recognised }.
  */
 export function gearFromNames(names = []) {
-  const gear = { masc: false, supercharger: false, tsm: false, tc: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
+  const gear = { masc: false, supercharger: false, tsm: false, tc: false, sweeper: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
   const used = [];
   for (const n of names) {
     const s = String(n ?? '');
@@ -165,6 +167,7 @@ export function gearFromNames(names = []) {
     else if (SLOT_MATCH.supercharger(s)) { gear.supercharger = true; used.push(n); }
     else if (SLOT_MATCH.tsm(s)) { gear.tsm = true; used.push(n); }
     else if (SLOT_MATCH.tc(s)) { gear.tc = true; used.push(n); }
+    else if (SLOT_MATCH.sweeper(s)) { gear.sweeper = true; used.push(n); }
     else if (SLOT_MATCH.ecm(s)) { gear.ecm = ecmKind(s); used.push(n); }
     else if (SLOT_MATCH.probe(s)) { gear.probe = probeKind(s); used.push(n); }
     else if (SLOT_MATCH.c3(s)) { gear.c3 = c3Role(s); used.push(n); }

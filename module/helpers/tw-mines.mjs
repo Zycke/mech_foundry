@@ -11,8 +11,11 @@
  * - An explosion thins the field by 5 on the same roll (other kinds always).
  * - Laid by dispensers (density 10 where the unit stands), Thunder LRMs (the
  *   rack size; a miss scatters and lays 5 less) and FASCAM artillery rounds.
- * - Infantry clears a field on 10+ and sets it off on 5 or less; an artillery
- *   shell that lands where it was aimed clears it on 5+.
+ * - Infantry clears a field on 10+ and sets it off on 5 or less (mine engineers 9+
+ *   and 3 or less, battle armor with mine clearance equipment 6+ and 2); an artillery
+ *   shell that lands where it was aimed, or missiles worth 15 damage, clear it on 5+.
+ * - A vehicle's minesweeper clears a field it drives into on 6+, before it can go
+ *   off; each one costs it 6 of its 30 points of armor (not vibrabombs).
  */
 import { regionHas, hexAt, inTheOpen, motiveOf, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
@@ -25,6 +28,7 @@ import { movedThisTurn } from "./tw-movement.mjs";
 import { fiveGroups, postCard } from "./tw-falls.mjs";
 import { flies, onMap, stepPoint } from "./tw-displace.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { unitGear } from "./tw-gear.mjs";
 import { askForm } from "./form-dialog.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -110,6 +114,15 @@ export async function layField(scene, p, { kind = 'conventional', density = 10, 
   return old ? change(scene, { uuid: old.uuid, kind, density: Math.min(MAX_DENSITY, old.density + density) }) : change(scene, { x: p.x, y: p.y, kind, density: Math.min(MAX_DENSITY, density), setting });
 }
 
+/** The painter's brush (GM): this field and no other of its own in the hex at `p`; null takes them away. */
+export async function setField(scene, p, field) {
+  const here = mineRegions(scene).filter(f => f.patch && Math.hypot(f.patch.x - p.x, f.patch.y - p.y) <= sceneHexPixels(scene) / 2);
+  if (field && here.length === 1 && ['kind', 'density', 'setting'].every(k => here[0][k] === field[k])) return false;
+  if (here.length) await scene.deleteEmbeddedDocuments("Region", here.map(f => f.region.id));
+  if (field) await applyField(scene, { x: p.x, y: p.y, ...field });
+  return here.length > 0 || !!field;
+}
+
 /** An explosion there may clear it: 2D6 against `tn` for each field. Returns lines for the card. */
 export async function sweepFields(scene, p, tn, rolls) {
   const out = [];
@@ -172,6 +185,19 @@ export async function enterField(actor, scene, uuid, p, out) {
   if (!f) return false;
   const tn = triggerNumber(f, actor);
   let total = null;
+  const sweeper = unitGear(actor).sweeper;
+  if (sweeper.working && f.kind !== 'vibrabomb' && !flies(actor)) {
+    const r = await new Roll("2d6").evaluate(), gear = actor.system.gear ?? {};
+    if (r.total >= 6) {
+      const left = Math.max(0, sweeper.armor - 6);
+      await change(scene, { uuid: f.uuid, density: 0 });
+      await writeDoc(actor, { 'system.gear': { ...gear, sweeperArmor: left, destroyed: { ...(gear.destroyed ?? {}), ...(left ? {} : { sweeper: true }) } } });
+      await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls: [r], content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-broom"></i> ${foundry.utils.escapeHTML?.(actor.name) ?? actor.name}'s minesweeper clears ${MINE_KINDS[f.kind].toLowerCase()} mines (${r.total}, 6+). Sweeper armor: ${left} of 30${left ? '' : ' — it is worn out'}.</div>` });
+      return false;
+    }
+    out.rolls.push(r);
+    out.notes.push(`${actor.name}'s minesweeper misses mines (${r.total}, 6+ clears them).`);
+  }
   if (f.kind !== 'vibrabomb') {
     const roll = await new Roll("2d6").evaluate();
     total = roll.total;
@@ -300,14 +326,14 @@ export async function clearMines(actor) {
   if (key) await writeDoc(actor, { 'flags.mech-foundry.clearedMines': { key } });
   if (!found.length) { await whisperGM(actor, `${actor.name} looks for mines and finds none here.`); return []; }
   beginRecording();
-  const rolls = [], notes = [], frags = [], results = [];
+  const rolls = [], notes = [], frags = [], results = [], [clear, boom] = !actor.system.mineClearing ? [10, 5] : actor.type === 'battle_armor' ? [6, 2] : [9, 3];
   for (const f of found) {
     const r = await new Roll("2d6").evaluate();
     rolls.push(r);
-    results.push({ label: `Clear ${MINE_KINDS[f.kind].toLowerCase()} mines (density ${f.density})`, mods: [], tn: 10, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= 10 });
-    if (r.total >= 10) { await change(scene, { uuid: f.uuid, density: 0 }); notes.push('The field is cleared.'); continue; }
-    if (r.total > 5) { notes.push('The mines stay where they are.'); await change(scene, { uuid: f.uuid, revealed: true }); continue; }
-    notes.push(`It goes off in their hands (${r.total}, 5 or less).`);
+    results.push({ label: `Clear ${MINE_KINDS[f.kind].toLowerCase()} mines (density ${f.density})`, mods: [], tn: clear, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= clear });
+    if (r.total >= clear) { await change(scene, { uuid: f.uuid, density: 0 }); notes.push('The field is cleared.'); continue; }
+    if (r.total > boom) { notes.push('The mines stay where they are.'); await change(scene, { uuid: f.uuid, revealed: true }); continue; }
+    notes.push(`It goes off in their hands (${r.total}, ${boom} or less).`);
     await explode(f, actor, actor.name, hexAt(token.center, terrainRegions(scene)), { rolls, notes, frags });
     await change(scene, { uuid: f.uuid, density: f.kind === 'conventional' ? Math.max(5, f.density - 5) : 0, revealed: true });
   }

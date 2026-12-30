@@ -258,8 +258,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       0.10.43: the **Terrain Painter** (`apps/terrain-painter.mjs`, `helpers/tw-hexpaint.mjs`): a GM section in the
       scene controls that lays 30 m hexes over the map and paints ground, elevation, structure and condition onto
       them, saved as ordinary terrain regions. Checked in Chromium with real PIXI, not in Foundry itself: that the
-      section opens without a canvas layer of its own, and the region outlines, need a live look. Possible later:
-      a minefield brush.
+      section opens without a canvas layer of its own, and the region outlines, need a live look. Since 0.10.56 it lays minefields too (GM only sees them).
       Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
       fires burning out or being put out, terrain wearing down (woods, snow and ice melting), geysers, industrial
       zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed
@@ -298,11 +297,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
       time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
-      active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry and by artillery.
+      active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry (mine engineers and battle armor kits better), by artillery and by a vehicle's minesweeper (0.10.56).
       Settled by the core rulebook (pp. 182, 190; 0.10.55): an artillery cannon is fired as a normal attack, without the
       immobile −4; a homing round's splash falls in the hex of the unit it goes for. Not modelled: cluster, flechette,
       illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
-      flak, off-board and counter-battery fire, AMS against homing rounds, minesweepers, probes finding mines,
+      flak, off-board and counter-battery fire, AMS against homing rounds, probes finding mines,
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
       (the kind is picked when firing), mixed fields weakening each other.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.

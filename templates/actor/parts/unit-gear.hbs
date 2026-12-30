@@ -17,6 +17,7 @@
     <div class="mf-gear-grid">
       <label class="chk"><input type="checkbox" name="system.gear.masc" {{checked g.edit.masc}}> MASC</label>
       <label class="chk"><input type="checkbox" name="system.gear.supercharger" {{checked g.edit.supercharger}}> Supercharger</label>
+      {{#unless g.mech}}<label class="chk"><input type="checkbox" name="system.gear.sweeper" {{checked g.edit.sweeper}}> Minesweeper</label>{{/unless}}
       {{#if g.mech}}<label class="chk"><input type="checkbox" name="system.gear.tsm" {{checked g.edit.tsm}}> TSM</label>{{/if}}
       <label class="chk"><input type="checkbox" name="system.gear.tc" {{checked g.edit.tc}}> Targeting computer</label>
       <label>ECM <select name="system.gear.ecm">{{#each g.ecmOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>

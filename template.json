@@ -968,6 +968,7 @@
     },
     "battle_armor": {
       "biography": "",
+      "mineClearing": false,
       "squadSize": 0,
       "armorType": "standard",
       "techBase": "is",
@@ -1015,6 +1016,7 @@
     "infantry": {
       "biography": "",
       "techBase": "is",
+      "mineClearing": false,
       "platoonType": "foot",
       "mechanizedType": "tracked",
       "weaponType": "rifleBallistic",

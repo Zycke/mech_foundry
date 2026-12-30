@@ -6812,3 +6812,4 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-card-row .mf-hud-rear { width: 52px; flex: none; }
 .mf-card-row .mf-hud-rear .mf-doll { height: 37px; }
 .mf-card-text { display: flex; flex-direction: column; }
+.mf-minefolk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 400; }

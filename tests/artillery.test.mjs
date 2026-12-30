@@ -291,4 +291,20 @@ console.log('Import');
   const u = parseUnitFile(blk({ UnitType: 'BattleArmor', Name: 'Minelayers', 'Trooper Count': 4, type: 'IS Level 3', motion_type: 'jump', cruiseMP: 1, jumpingMP: 3, armor: 5, weightclass: 2, 'Squad Equipment': '', ...each }), 'x.blk');
   eq(u.system.weapons.map(x => [x.name, x.ammo, !!x.support]), [['Battle Armor Taser', 0, false], ['Mine Dispenser', 8, false]], 'what each trooper carries comes in too', JSON.stringify(u.warnings));
 }
+console.log('Minesweepers and the brush');
+{
+  const { unitGear, gearFromNames } = await import('../module/helpers/tw-gear.mjs');
+  eq(gearFromNames(['ISMineSweeper', 'Light Minesweeper']).gear.sweeper, true, 'the importer knows a minesweeper');
+  clear('Movement'); field(3, 4, { density: 20 });
+  const v = unit('ground_vehicle', { gear: { ...templateData('Actor', 'ground_vehicle').gear, sweeper: true } }, 'Sweeper'), full = armor(v), vt = place(v, 0);
+  dice.push(6); await move(vt, 3.5);
+  eq([M.mineRegions(scene).length, armor(v) - full, unitGear(v).sweeper.armor], [0, 0, 24], 'a 6 clears the field before it goes off, for 6 of the sweeper’s armor');
+  v.system.gear.sweeperArmor = 6; field(6, 7, { density: 20 }); dice.push(9); await move(vt, 6.5); ok(!unitGear(v).sweeper.working, 'which wears it out in the end');
+  const foot = (o) => unit('infantry', { troopers: L(28), ...o }, 'Foot'), clearWith = async (u, roll) => { clear('Movement'); field(-1, 1, { density: 10 }); place(u, 0); dice.push(roll, 7, 7, 7); await M.clearMines(u); dice.length = 0; return M.mineRegions(scene).length; };
+  eq([await clearWith(foot(), 9), await clearWith(foot({ mineClearing: true }), 9)], [1, 0], 'engineers clear mines on a 9');
+  clear(); const at = { x: 5 * HEX, y: 0 };
+  eq([await M.setField(scene, at, { kind: 'conventional', density: 20, setting: 50 }), await M.setField(scene, at, { kind: 'conventional', density: 20, setting: 50 }), M.mineRegions(scene).length], [true, false, 1], 'the brush lays a field once');
+  await M.setField(scene, at, { kind: 'vibrabomb', density: 10, setting: 60 }); eq(M.mineRegions(scene).map(f => [f.kind, f.density, f.setting]), [['vibrabomb', 10, 60]], 'painting over it changes it');
+  await M.setField(scene, at, null); eq(M.mineRegions(scene).length, 0, 'and takes it away');
+}
 done('artillery');
