@@ -380,6 +380,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       rushed work rolled as the next battle begins. Decided: salvaged parts become plain tons of spare parts, so their own
       quality isn't kept; linked characters heal by A Time of War; damage to a large craft's systems falls on its armor, as its
       sheet has no record of them.
+- [x] **From the battle to the base** (0.10.88, `tests/campaign.test.mjs`: whole campaigns with real dice): a company's units are
+      placed as linked tokens, so that battle damage is theirs; the wounded and dead of platoons and squads are named on the MTOE;
+      one calendar for all of a company's bases; the GM recovers wrecks from the map (Salvage tab, "From the battlefield"); work
+      that would need 13 or more isn't begun. Decided: vehicle crews are searched for like infantry (the book names infantry,
+      battle armor and teams only).
+- [ ] New people in a platoon or squad on the MTOE don't raise the troopers on its sheet, and technicians hurt in a mishap go on
+      working.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).

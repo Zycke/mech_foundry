@@ -2,10 +2,11 @@ import { fuelStores } from "../helpers/locations.mjs";
 import { beginRecording, writeDoc } from "../helpers/gm-relay.mjs";
 import { fighting, unitsHere } from "../helpers/refuel.mjs";
 import { nextCycle, setWorkshop, upkeep, work } from "../helpers/shared-writes.mjs";
-import { AVAILABILITY, CYCLE, PLACES, QUALITY, RANKS, STORES, YARDS, beyond, hours, jobBlock, jobMinutes, jobMods, jobsOf, partsFor, placeState, recordOf, rushedRolls, teamsFor } from "../helpers/tw-workshop.mjs";
-import { careMods, casualties, medTeams, patientsAt, recovery, salvageBlock, salvageMinutes, salvageMods, salvageOf, unitTech, upkeepDue, upkeepEvery, upkeepMinutes, upkeepMods } from "../helpers/tw-upkeep.mjs";
+import { AVAILABILITY, CYCLE, PLACES, QUALITY, RANKS, STORES, YARDS, beyond, hopeless, hours, jobBlock, jobMinutes, jobMods, jobsOf, partsFor, placeState, recordOf, rushedRolls, teamsFor } from "../helpers/tw-workshop.mjs";
+import { careMods, casualties, medTeams, patientsAt, recovery, salvageBlock, salvageMinutes, salvageMods, salvageOf, unitTech, upkeepDue, upkeepEvery, upkeepMinutes, upkeepMods, wrecked } from "../helpers/tw-upkeep.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { postCard } from "../helpers/tw-falls.mjs";
+import { askForm } from "../helpers/form-dialog.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -63,6 +64,9 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
       rushed: function () { return this.#unit && rollRushed(this.#unit); },
       maintain: function () { return this.#do({ do: 'maintain', units: this.#picked(this.#keepers().filter(x => x.pick).map(x => x.a.uuid)), options: this.#options(null) }); },
       strip: function () { const w = this.#wreck; return w && this.#do({ do: 'strip', wreck: w.uuid, keys: this.#picked(this.#parts(w).filter(x => !x.why).map(x => x.it.key)), team: this.#crew(null).id, rank: this.#crew(null).rank, options: this.#options(w) }); },
+      recover: async function () { const n = await recoverWrecks(this.#location); if (n) { this.#wreck = null; this.render(); } },
+      wreckSheet: function () { this.#wreck?.sheet?.render(true); },
+      dropWreck: async function () { await setWorkshop(this.#location, { wreck: { uuid: this.#wreck?.uuid, on: false } }); this.#wreck = null; this.render(); },
       search: function () { return this.#do({ do: 'search', units: this.#here().filter(a => casualties(a)?.open).map(a => a.uuid) }); },
       heal: function () { return this.#do({ do: 'heal', patients: this.#picked(this.#patients().map(p => p.id)), options: this.#options(null) }); },
       none: function (_e, el) { for (const x of this.element.querySelectorAll('[data-off]')) if (el.dataset.on === '1') this.#off.delete(x.dataset.off); else this.#off.add(x.dataset.off); this.render(); }
@@ -79,11 +83,11 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
   show(tab) { if (tab !== this.#tab && TABS.some(t => t[0] === tab)) { this.#tab = tab; this.#off.clear(); } }
   /** Everyone at the place whom this user may work on; a ship itself too. */
   #here() { return [...(this.#location.type === 'naval_ship' ? [this.#location] : []), ...unitsHere(this.#location, { all: true })].filter(a => a.isOwner); }
-  #wrecks() { const more = placeState(this.#location).wrecks.map(u => globalThis.fromUuidSync?.(u)).filter(a => a?.isOwner); return [...new Set([...this.#here().filter(a => a.type in STORES && a.type !== 'naval_ship' && (beyond(a) || unitDestroyed(a))), ...more])]; }
+  #wrecks() { const more = placeState(this.#location).wrecks.map(u => globalThis.fromUuidSync?.(u)).filter(a => a?.isOwner); return [...new Set([...this.#here().filter(a => a.type in STORES && a.type !== 'naval_ship' && wrecked(a)), ...more])]; }
   #find(id) { return [...this.#here(), ...this.#wrecks()].find(a => a.id === id) ?? game.actors.get(id); }
   #picked(ids) { return ids.filter(id => !this.#off.has(id)); }
-  #keepers() { return this.#here().filter(a => upkeepMinutes(a) && !(beyond(a) || unitDestroyed(a))).map(a => { const due = upkeepDue(a, this.#location); return { a, due, pick: due <= 0 }; }); }
-  #parts(w) { const team = this.#crew(null), record = recordOf(w); return salvageOf(w).map(it => ({ it, why: it.auto ? '' : salvageBlock(it, team, record) })); }
+  #keepers() { return this.#here().filter(a => upkeepMinutes(a) && !wrecked(a)).map(a => { const due = upkeepDue(a, this.#location); return { a, due, pick: due <= 0 }; }); }
+  #parts(w) { const team = this.#crew(null), record = recordOf(w), o = this.#options(w); return salvageOf(w).map(it => ({ it, why: it.auto ? '' : salvageBlock(it, team, record) || hopeless(sumOf(salvageMods(it, w, team, o))) })); }
   #patients() { const done = placeState(this.#location).treated; return patientsAt(this.#location, this.#here()).filter(p => !p.linked && !done.includes(p.id)); }
   async #do(what) {
     if (this.#busy) return;
@@ -136,7 +140,7 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
     const loc = this.#location, o = this.#options(), record = u ? recordOf(u) : null, held = u ? partsFor(loc, u.type).tons : 0, list = this.#list();
     let minutes = 0, tons = 0, picked = 0;
     const jobs = list.map(j => {
-      const p = this.#job(j), rank = o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush that much.` : '', why = rank || jobBlock(j, p.how, team, record, state.cycle, list), mods = jobMods(j, p.how, team, { ...o, rushed: record.rushed }), time = j.auto ? 0 : jobMinutes(j, p.how, o), w = j.ways[p.how], on = p.on && !why;
+      const p = this.#job(j), rank = o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush that much.` : '', mods = jobMods(j, p.how, team, { ...o, rushed: record.rushed }), why = rank || jobBlock(j, p.how, team, record, state.cycle, list) || (j.auto ? '' : hopeless(sumOf(mods))), time = j.auto ? 0 : jobMinutes(j, p.how, o), w = j.ways[p.how], on = p.on && !why;
       if (on) { picked++; minutes += time; if (p.how === 'replace' && p.from === 'stock') tons += j.tons * j.count; }
       const diagnose = j.diagnose && p.how === 'repair' && !record.diag.has(j.key);
       return {
@@ -169,7 +173,7 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
 
   #salvageContext(state) {
     const list = this.#wrecks(), team = this.#crew(null), o = this.#options(this.#wreck);
-    const w = this.#wreck, more = game.user.isGM ? (game.actors.filter(a => a.type in STORES && a.type !== 'naval_ship' && !list.includes(a) && (beyond(a) || unitDestroyed(a)))) : [];
+    const w = this.#wreck;
     let minutes = 0, tons = 0, n = 0;
     const parts = w ? this.#parts(w).map(({ it, why }) => {
       const on = !why && !this.#off.has(it.key), mods = it.auto ? [] : salvageMods(it, w, team, o), time = salvageMinutes(it, team);
@@ -177,7 +181,7 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
       return { key: it.key, name: `${it.name}${it.units > 1 ? ` (${it.units} points)` : ''}${it.count > 1 ? ` ×${it.count}` : ''}`, on, why, tons: Math.round(it.tons * it.count * 100) / 100, time: hours(time), tn: it.auto ? 'no roll' : `${sumOf(mods)}+`, tip: tipOf(mods) };
     }) : [];
     return {
-      wrecks: list.map(a => ({ id: a.id, name: a.name, on: a === w, text: state.wrecks.includes(a.uuid) ? 'recovered' : 'lost here' })), wreck: w ? { name: w.name, mine: state.wrecks.includes(w.uuid), uuid: w.uuid } : null, parts, more: more.map(a => ({ uuid: a.uuid, name: `${a.name} (${hours(recovery(a))} to recover)` })), gm: game.user.isGM,
+      wrecks: list.map(a => ({ id: a.id, name: a.name, on: a === w, text: state.wrecks.includes(a.uuid) ? 'recovered' : 'lost here' })), wreck: w ? { name: w.name, mine: state.wrecks.includes(w.uuid), uuid: w.uuid } : null, parts, mend: w && !beyond(w) && jobsOf(w).length > 0, gm: game.user.isGM,
       help: [['arm', 'Salvage arm or lift hoist (−1)'], ['mech', 'A \'Mech helps (−1)'], ['base', 'Mobile field base (−2)']].map(([key, label]) => ({ key, label, on: this.#set[key] })), n, time: hours(minutes), tons: Math.round(tons * 100) / 100, ready: n > 0 && !this.#busy && team.left > 0
     };
   }
@@ -206,7 +210,6 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
     else if (['place', 'yard', 'garrison'].includes(wk)) { await setWorkshop(this.#location, { [wk]: v }); }
     else if (wk === 'overtime') { await setWorkshop(this.#location, { overtime: { team: el.dataset.team, on: v } }); }
     else if (wk === 'medics' || wk === 'medrank') { const m = placeState(this.#location).medics; await setWorkshop(this.#location, { medics: { ...m, [wk === 'medics' ? 'n' : 'rank']: num(v) } }); }
-    else if (wk === 'wreck') { if (v) { await setWorkshop(this.#location, { wreck: { uuid: v, on: true } }); this.#wreck = globalThis.fromUuidSync?.(v) ?? null; } }
     else if (wk === 'pace') Object.assign(this.#set, { extra: v[0] === 'x' ? num(v[1]) : 0, rush: v[0] === 'r' ? num(v[1]) : 0 });
     else if (wk === 'rank') { await setWorkshop(this.#location, { rank: num(v) }); }
     else this.#set[wk] = wk === 'other' ? num(v) : v;
@@ -221,8 +224,54 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
   }
   async #next(days) {
     const late = this.#keepers().filter(x => x.due - days < 0).length;
-    if (await foundry.applications.api.DialogV2.confirm({ window: { title: days === 1 ? 'The next day' : `${days} days later` }, content: `<p>Every technical team has 8 hours again, less what a long job still takes. The wounded get better.</p>${late ? `<p>${late} unit${late === 1 ? '' : 's'} will be late for maintenance.</p>` : ''}`, rejectClose: false })) { await nextCycle(this.#location, days); this.render(); }
+    if (await foundry.applications.api.DialogV2.confirm({ window: { title: days === 1 ? 'The next day' : `${days} days later` }, content: `<p>At every base of the company: technical teams have 8 hours again, less what a long job still takes, and the wounded get better.</p>${late ? `<p>${late} unit${late === 1 ? '' : 's'} will be late for maintenance.</p>` : ''}`, rejectClose: false })) { await nextCycle(this.#location, days); this.render(); }
   }
+}
+
+const SIDES = { [-1]: 'Enemy', 0: 'Neutral', 1: 'Friendly', [-2]: 'Hidden' };
+/**
+ * What lies on the battlefield: destroyed units on the scene being viewed, of the battle, and in the Actors list that are
+ * nobody's here. [{ uuid, actor, token (its document, or null), side, time, parts (tons that still work) }]
+ */
+export function battlefield(location) {
+  const here = new Set([...unitsHere(location, { all: true }), ...placeState(location).wrecks.map(u => fromUuidSync(u))]), out = new Map();
+  const add = (actor, token) => {
+    if (!actor || !(actor.type in STORES) || actor.type === 'naval_ship' || here.has(actor) || out.has(actor.uuid) || token?.flags?.['mech-foundry']?.recovered || !(wrecked(actor) || unitDestroyed(actor))) return;
+    const parts = salvageOf(actor);
+    if (parts.length) out.set(actor.uuid, { uuid: actor.uuid, actor, token, side: token ? SIDES[token.disposition] ?? '' : 'Not on this map', time: recovery(actor), parts: Math.round(parts.reduce((t, x) => t + x.tons * x.count, 0) * 10) / 10 });
+  };
+  for (const t of [...(canvas.scene?.tokens ?? []), ...[...(game.combat?.combatants ?? [])].map(c => c.token)]) if (t) add(t.actor, t);
+  for (const a of game.actors) add(a, null);
+  return [...out.values()].sort((a, b) => !a.token - !b.token || (a.token?.disposition ?? 0) - (b.token?.disposition ?? 0));
+}
+
+/** The GM picks which wrecks a base gets. One that is only a token on the map gets an actor of its own, so that it outlasts the map. */
+export async function recoverWrecks(location) {
+  const list = battlefield(location), esc = (t) => foundry.utils.escapeHTML(String(t));
+  if (!list.length) return void ui.notifications.info("There are no destroyed units on this map or in the Actors list.");
+  const pick = await askForm({
+    title: 'Recover wrecks from the battlefield', label: 'Recover', icon: 'fa-solid fa-truck-pickup',
+    content: `<div class="mf-recover"><p>For the side that holds the field. They go to ${esc(location.name)}, to be taken apart there.</p>
+      <div class="head"><span></span><span>Unit</span><span>Side</span><span>Still works</span><span>To recover</span></div>
+      ${list.map((x, i) => `<label class="row"><input type="checkbox" name="w_${i}" ${x.token && x.token.disposition !== 1 ? 'checked' : ''} /><span><b>${esc(x.token?.name ?? x.actor.name)}</b><small>${esc(beyond(x.actor) ? `Lost: ${beyond(x.actor)}` : wrecked(x.actor) ? 'Destroyed, can be repaired' : 'Its crew is dead, the machine isn\'t lost')}</small></span><span>${esc(x.side)}</span><span>${x.parts} t</span><span>${hours(x.time)}</span></label>`).join('')}
+      <p class="hint">Each takes a 'Mech, or a vehicle with room for it, that wasn't in the battle; two together take one as heavy as both. All of it by the end of the day.</p></div>`,
+    read: (f) => ({ on: list.filter((_x, i) => f[`w_${i}`].checked) })
+  });
+  if (!pick?.on.length) return 0;
+  let n = 0;
+  for (const { actor, token } of pick.on) {
+    let uuid = actor.uuid;
+    if (actor.isToken) {
+      const data = actor.toObject();
+      for (const k of ['_id', 'folder', 'sort']) delete data[k];
+      const own = await Actor.implementation.create({ ...data, name: `${token.name} (wreck)`, ownership: foundry.utils.deepClone(location.ownership ?? {}) });
+      uuid = own.uuid;
+    } else if (location.ownership) await actor.update({ ownership: { ...actor.ownership, ...location.ownership } });
+    if (await setWorkshop(location, { wreck: { uuid, on: true } }) !== true) { if (uuid !== actor.uuid) await fromUuidSync(uuid)?.delete(); continue; }
+    if (token) await token.update({ 'flags.mech-foundry.recovered': true });
+    n++;
+  }
+  return n;
 }
 
 /** Roll for a unit's rushed repairs: as its next battle begins, or by hand. */

@@ -70,6 +70,7 @@ console.log('The work');
   eq([W.jobBlock(eng, 'repair', REG, rec, 2) !== '', W.jobBlock(eng, 'repair', VET, rec, 1), W.jobBlock(eng, 'replace', REG, rec, 1)], [true, '', ''], 'failed: only better technicians can try again, or it is replaced');
   c.system.crits.engine = 2; eq(W.jobBlock(job(c, 'engine'), 'repair', REG, rec, 1), '', 'damaged again it is another job');
   const d = jet('D'); d.system.armor.nose.value = 20; r = await roll(d, [{ key: 'armor:nose', how: 'replace' }], REG, { extra: 3 }, {}, 2); eq([r.done, r.minutes, r.parts > 0], [0, 400, true], 'with extra time a 2 still fails; the armor is wasted');
+  r = await roll(d, [{ key: 'armor:nose', how: 'replace' }], { rank: 0, short: 3 }, { quality: 'A', place: 'field' }, {}); eq([r.minutes, r.parts, /can't be rolled/.test(r.notes[0])], [0, 0, true], 'what no roll can reach isn\'t begun: no time or parts lost');
   // A new arm comes empty.
   const e = mech('E', { weapons: [{ id: 'ml', name: 'Medium Laser', location: 'LA' }], critSlots: { ...Object.fromEntries(LOCS.map(l => [l, []])), la: [slot('actuator', 'Shoulder', true), slot('actuator', 'Upper Arm Actuator'), slot('heatSink', 'Heat Sink #1'), slot('weapon', 'Medium Laser', false, 'ml')] } });
   e.system.structure.la.value = 0; e.system.armor.la.value = 0;

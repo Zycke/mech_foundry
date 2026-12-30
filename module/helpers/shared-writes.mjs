@@ -12,7 +12,7 @@
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
-import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
+import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, searchField, strip } from "./tw-upkeep.mjs";
 import { cargoLimit } from "./cargo.mjs";
 import { ammoNeeds, ammoTons, keepLoad } from "./tw-supplies.mjs";
@@ -218,12 +218,13 @@ async function applyWorkshop({ uuid, set = null, next = 0 }, user) {
 }
 
 /** Days go by: a job longer than a day goes on the next; whoever has been hurt for 15 days without getting worse is well again. */
-async function dayPasses(location, days) {
-  const { unitsHere } = await import("./refuel.mjs"), healed = new Map();
-  await inTurn(location, () => {
+async function dayPasses(from, days) {
+  const { unitsHere } = await import("./refuel.mjs"), healed = new Map(), day = placeState(from).cycle + days;
+  // The same day everywhere in a company: a unit may be based elsewhere tomorrow.
+  for (const location of sites(from)) await inTurn(location, () => {
     const st = placeState(location), now = patientsAt(location, unitsHere(location, { all: true })).filter(p => !p.linked), sick = new Map();
     for (const [id, m] of st.used) { const left = m - (CYCLE + (st.overtime.includes(id) ? OVERTIME : 0)) - CYCLE * (days - 1); if (left > 0) st.used.set(id, left); else st.used.delete(id); }
-    st.cycle += days;
+    st.cycle = day;
     for (const p of now) {
       const was = st.sick.get(p.id), since = was && p.hits <= was.hits ? was.since : st.cycle - days;
       if (st.cycle - since >= NATURAL) healed.set(p.id, p.hits); else sick.set(p.id, { since, hits: p.hits });
@@ -233,6 +234,12 @@ async function dayPasses(location, days) {
   });
   if (healed.size) await writeHealing(healed);
 }
+/** Mark the wounded and the dead of a platoon or squad on the MTOE. */
+const nameThem = ({ company, box, wounded, dead }) => inTurn(company, () => {
+  const boxes = foundry.utils.deepClone(company.system.mtoe || []);
+  for (const p of boxes.find(b => b.id === box)?.personnel ?? []) if (wounded.includes(p.id)) Object.assign(p, { status: 'Wounded', hits: 1 }); else if (dead.includes(p.id)) Object.assign(p, { status: 'KIA', hits: 6 });
+  return company.update({ 'system.mtoe': boxes });
+});
 async function writeHealing(healed) {
   const { updates, roster } = healing(healed);
   for (const [actor, data] of updates) await inTurn(actor, () => actor.update(data));
@@ -305,7 +312,7 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
   if (what === 'search') {
     for (const a of here().filter(x => units.includes(x.uuid))) {
       if (!a.testUserPermission(user, "OWNER")) continue;
-      await inTurn(a, async () => { const r = await searchField(a, rolls); if (r.found + r.dead) { await a.update(r.data); notes.push(`${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each).`); } });
+      await inTurn(a, async () => { const r = await searchField(a, rolls); if (r.found + r.dead) { await a.update(r.data); if (r.names) await nameThem(r.names); notes.push(`${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each).`); } });
     }
     return notes.length ? postCard(location, 'Looking for the Wounded', { results, notes, icon: 'fa-user-doctor' }, rolls) : undefined;
   }

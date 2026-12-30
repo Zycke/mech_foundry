@@ -17,7 +17,8 @@ import { roundName } from "./tw-supplies.mjs";
 import { ammoPools } from "./tw-weapons.mjs";
 import { baTroopers, squadSize } from "./tw-infantry.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
-import { QUALITY, RANKS, equip, placeState, recordOf, siteMods, storeRecord, techOf, way, weaponTons } from "./tw-workshop.mjs";
+import { unitDestroyed } from "./tw-status.mjs";
+import { QUALITY, RANKS, equip, hopeless, beyond, placeState, recordOf, siteMods, storeRecord, techOf, way, weaponTons } from "./tw-workshop.mjs";
 
 const num = (v) => Number(v) || 0;
 const clone = (v) => foundry.utils.deepClone(v);
@@ -151,6 +152,8 @@ export async function maintain(actor, team, o, cycle, rolls = []) {
 
 const LIMB = { la: 0.1, ra: 0.1, ll: 0.1, rl: 0.1, lt: 0.15, rt: 0.15, head: 0.05 };
 const NAMES = { head: 'Head', lt: 'Left Torso', rt: 'Right Torso', la: 'Left Arm', ra: 'Right Arm', ll: 'Left Leg', rl: 'Right Leg' };
+/** Is the machine itself lost? One whose crew is dead isn't: it waits for another. */
+export const wrecked = (a) => !!beyond(a) || (a.type === 'mech' ? unitDestroyed({ type: a.type, system: { ...a.system, pilot: {} } }) : a.type === 'protomech' && unitDestroyed(a));
 /** Minutes to get a wreck off the field (p. 214). */
 export const recovery = (actor) => ({ mech: 60, protomech: 20, battle_armor: 10, aerospace_fighter: 60, small_craft: 120, naval_ship: 180 })[actor.type] ?? (num(actor.system.tonnage) <= 39 ? 20 : num(actor.system.tonnage) <= 59 ? 40 : num(actor.system.tonnage) <= 79 ? 60 : 80);
 
@@ -171,7 +174,7 @@ export function salvageOf(actor) {
     if (slots.some(x => x?.hit && x.weaponId === w.id)) continue;
     add(`w:${w.id}`, `${w.name}${w.location ? `, ${w.location}` : ''}`, aero ? way(-1, 180) : actor.type === 'protomech' ? way(0, 200) : equip(1), weaponTons(w.name, clan) || 1, (d) => { mark(d, x => { x.destroyed = true; }); for (const x of Object.values(d.critSlots ?? {}).flat()) if (x?.weaponId === w.id) x.hit = true; });
   }
-  for (const [loc, a] of Object.entries(s.armor ?? {})) if (num(a?.value) > 0 && alive(loc)) add(`armor:${loc}`, `Armor, ${words(loc)}`, way(-2, actor.type === 'ground_vehicle' ? 3 : 5), weight / all * num(a.value), (d) => { d.armor[loc].value = 0; }, { units: num(a.value), tech: techOf(s.armorType, clan, 'D') });
+  for (const [loc, a] of Object.entries(s.armor ?? {})) if (num(a?.value) > 0 && alive(loc)) add(`armor:${loc}`, `Armor, ${actor.type === 'mech' ? `${NAMES[loc.replace('Rear', '')] ?? 'Center Torso'}${/Rear$/.test(loc) ? ' (rear)' : ''}` : words(loc)}`, way(-2, actor.type === 'ground_vehicle' ? 3 : 5), weight / all * num(a.value), (d) => { d.armor[loc].value = 0; }, { units: num(a.value), tech: techOf(s.armorType, clan, 'D') });
   if (aero) {
     const c = s.crits ?? {}, part = (key, name, w, t = 0.5) => { if (!num(c[key])) add(key, name, w, t, (d) => { d.crits[key] = typeof c[key] === 'boolean' ? true : 3; }); };
     part('avionics', 'Avionics', way(0, 480)); part('fcs', 'Fire control', way(1, 120)); part('sensors', 'Sensors', way(-1, 120)); part('landingGear', 'Landing gear', way(3, 120)); part('lifeSupport', 'Life support', way(1, 120)); part('engine', 'Engine', way(1, 300), tons * 0.15);
@@ -218,7 +221,7 @@ export async function strip(wreck, keys, team, o, rolls = []) {
   for (const key of keys) {
     const it = salvageOf(view).find(x => x.key === key);
     if (!it) continue;
-    const why = salvageBlock(it, team, record);
+    const why = salvageBlock(it, team, record) || (it.auto ? '' : hopeless(salvageMods(it, wreck, team, o).reduce((t, m) => t + m.value, 0)));
     if (why) { out.notes.push(`${it.name}: ${why}`); continue; }
     if (left <= 0) { out.notes.push('No time left today for the rest.'); break; }
     const spent = salvageMinutes(it, team);
@@ -268,10 +271,28 @@ export function patientsAt(location, units) {
     if (crew && num(crew.hits) > 0 && num(crew.hits) < 6) out.push({ id: `a|${a.id}`, name: crew.name || `Pilot of ${a.name}`, of: a.name, hits: num(crew.hits), linked: !!(crew.actorId && game.actors.get(crew.actorId)) });
     if (a.type === 'ground_vehicle' && !s.conditions?.crewKilled) for (const [k, label] of [['driverHit', 'Driver'], ['commanderHit', 'Commander'], ['coPilotHit', 'Co-pilot']]) if (s.crew?.[k]) out.push({ id: `v|${a.id}|${k}`, name: label, of: a.name, hits: 1, linked: false });
     const c = casualties(a);
-    for (let i = 0; i < num(c?.wounded); i++) out.push({ id: `t|${a.id}|${i}`, name: 'Trooper', of: a.name, hits: 1, linked: false });
+    // Those with a name are on the MTOE, below.
+    const named = (c?.wounded && namesIn(a).filter(p => recordOf(a).lost.who.includes(p.id) && p.status !== 'Healthy').length) || 0;
+    for (let i = 0; i < num(c?.wounded) - named; i++) out.push({ id: `t|${a.id}|${i}`, name: 'Trooper', of: a.name, hits: 1, linked: false });
   }
   for (const { company, box } of unitsAt(location)) for (const p of box.personnel ?? []) if (p.status === 'Wounded' && !p.vehicleId) out.push({ id: `p|${company.id}|${box.id}|${p.id}`, name: p.name, of: box.name, hits: Math.max(1, num(p.hits)), linked: false });
   return out;
+}
+/** The MTOE units a platoon, squad or vehicle is in: [{ company, box }]; and the people of a platoon's or squad's. */
+const boxesOf = (actor) => [...game.actors].filter(c => c.type === 'company').flatMap(company => (company.system.mtoe || []).filter(b => (b.units || []).some(u => u.actorId === actor.id)).map(box => ({ company, box })));
+const namesIn = (actor) => boxesOf(actor).slice(0, 1).flatMap(({ box }) => box.personnel ?? []);
+/**
+ * Whose names go with `found` wounded and `dead` of a platoon or squad: { company, box (id), wounded: [person ids], dead: [person ids], who }, or
+ * null when its MTOE unit names nobody. Those the GM already marked there come first.
+ */
+export function nameLosses(actor, found, dead) {
+  const [at] = boxesOf(actor);
+  if (!at?.box.personnel?.length || !(found + dead)) return null;
+  const { box, company } = at, mates = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean), taken = new Set(mates.flatMap(a => recordOf(a).lost.who)), free = box.personnel.filter(p => !p.vehicleId && !taken.has(p.id));
+  const buried = mates.reduce((t, a) => t + num(recordOf(a).lost.dead), 0), marked = Math.max(0, box.personnel.filter(p => p.status === 'KIA').length - buried);
+  const mix = free.filter(p => p.status === 'Healthy').map(p => [Math.random(), p.id]).sort((a, b) => a[0] - b[0]).map(x => x[1]), hurt = free.filter(p => p.status === 'Wounded').map(p => p.id).slice(0, found);
+  const wounded = mix.splice(0, found - hurt.length);
+  return { company, box: box.id, wounded, dead: mix.splice(0, Math.max(0, dead - marked)), who: [...hurt, ...wounded] };
 }
 /** Those a platoon or squad lost: { lost, wounded, dead, open (not looked for yet) }, or null for other units. */
 export function casualties(actor) {
@@ -287,8 +308,9 @@ export async function searchField(actor, rolls = []) {
   let found = 0;
   for (let i = 0; i < num(c?.open); i++) if ((await roll.d2()).total >= tn) found++;
   const dead = num(c?.open) - found;
-  record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead };
-  if (actor.type !== 'ground_vehicle') return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn };
+  const names = actor.type === 'ground_vehicle' ? null : nameLosses(actor, found, dead);
+  record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead, who: [...record.lost.who, ...(names?.who ?? [])] };
+  if (actor.type !== 'ground_vehicle') return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names };
   record.lost.wounded = 0;
   return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(found ? { 'system.conditions.crewKilled': false, 'system.crew.driverHit': true, 'system.crew.commanderHit': true } : {}) }, found, dead, tn };
 }
@@ -296,18 +318,24 @@ export const careMods = (team, o) => [{ key: 'skill', label: `${RANKS[team.rank]
 
 /** Heal `n` hits of patients (Map id → hits): writes to gather, { updates: Map(actor → data), roster: Map(company id → [{ box, person, hits }]) }. */
 export function healing(healed) {
-  const updates = new Map(), roster = new Map(), put = (a, d) => updates.set(a, { ...(updates.get(a) ?? {}), ...d }), back = new Map();
+  const updates = new Map(), roster = new Map(), put = (a, d) => updates.set(a, { ...(updates.get(a) ?? {}), ...d }), back = new Map(), gone = new Map();
   for (const [id, n] of healed) {
     const [kind, uid, x, y] = id.split('|'), a = game.actors.get(uid);
     if (!a) continue;
     if (kind === 'a') { const path = CREW[a.type], hits = Math.max(0, num(a.system[path].hits) - n); put(a, { [`system.${path}.hits`]: hits, ...(hits ? {} : { [`system.${path}.unconscious`]: false }) }); }
     else if (kind === 'v') put(a, { [`system.crew.${x}`]: false });
     else if (kind === 't') back.set(a, num(back.get(a)) + 1);
-    else if (kind === 'p') roster.set(uid, [...(roster.get(uid) ?? []), { box: x, person: y, n }]);
+    else if (kind === 'p') {
+      // A named trooper who is well again is back in the ranks.
+      const box = a.system.mtoe?.find(b => b.id === x), p = box?.personnel?.find(q => q.id === y), unit = p && (num(p.hits) || 1) <= n && (box.units || []).map(u => game.actors.get(u.actorId)).find(u => u && recordOf(u).lost.who.includes(y));
+      if (unit) { back.set(unit, num(back.get(unit)) + 1); gone.set(unit, [...(gone.get(unit) ?? []), y]); }
+      roster.set(uid, [...(roster.get(uid) ?? []), { box: x, person: y, n }]);
+    }
   }
   for (const [a, n] of back) {
     const record = recordOf(a);
     record.lost.wounded = Math.max(0, num(record.lost.wounded) - n);
+    record.lost.who = record.lost.who.filter(id => !gone.get(a)?.includes(id));
     put(a, { 'flags.mech-foundry.workshop': storeRecord(record) });
     if (a.type === 'infantry') put(a, { 'system.troopers.value': Math.min(num(a.system.troopers.max), num(a.system.troopers.value) + n) });
     else { let k = n; put(a, { 'system.troopers': baTroopers(a).map(t => ({ damage: !t.alive && k-- > 0 ? t.capacity - 1 : t.damage })) }); } // back in a suit without armor left

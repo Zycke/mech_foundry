@@ -17,13 +17,13 @@
  * technology of an item by its name (`techOf`), one structure for all of a vehicle.
  *
  * On the unit: flag `workshop` { quality, diag: [[key, 'repair' | 'replace']], tried: [[key, { rank, cycle, how }]], sought: [[key, cycle]],
- * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead },
+ * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead, who: [ids of the wounded who are named in the MTOE] },
  * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
  * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid] }.
  */
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
-import { departmentType } from "./locations.mjs";
+import { companiesOf, companyLocations, departmentType } from "./locations.mjs";
 import { veterancy } from "./mtoe.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { restoreWeapon, weaponDown } from "./tw-repair.mjs";
@@ -269,10 +269,12 @@ function mechJobs(actor, add, { clan, tons }) {
 
 /* ---------------- Who does it ---------------- */
 
-/** What a place remembers (see the top). */
+/** The places that share a day: those of the companies a location belongs to. */
+export const sites = (location) => [...new Set([location, ...(location?.id ? companiesOf(location).flatMap(companyLocations) : [])])].filter(Boolean);
+/** What a place remembers (see the top). `cycle`: the day, the same everywhere in a company. */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { cycle: num(f.cycle) || 1, used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
 /** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
@@ -302,7 +304,7 @@ export function teamsAt(location) {
 /** What a unit's record in the workshop holds. */
 export function recordOf(actor) {
   const f = actor.flags?.['mech-foundry']?.workshop ?? {};
-  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), rushed: [...(f.rushed ?? [])], pending: clone(f.pending ?? []), kept: Number.isInteger(f.kept) ? f.kept : null, lost: { wounded: num(f.lost?.wounded), dead: num(f.lost?.dead) }, faults: clone(f.faults ?? []) };
+  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), rushed: [...(f.rushed ?? [])], pending: clone(f.pending ?? []), kept: Number.isInteger(f.kept) ? f.kept : null, lost: { wounded: num(f.lost?.wounded), dead: num(f.lost?.dead), who: [...(f.lost?.who ?? [])] }, faults: clone(f.faults ?? []) };
 }
 export const storeRecord = (r) => ({ rushed: r.rushed, pending: r.pending, kept: r.kept, lost: r.lost, quality: r.quality, diag: [...r.diag], tried: [...r.tried], sought: [...r.sought], faults: r.faults });
 /** A job as it stands now: damaged further, it is another one. */
@@ -336,6 +338,9 @@ export function jobBlock(job, how, team, record, cycle, jobs = []) {
   return '';
 }
 
+/** Why a number can't be rolled at all, or ''. */
+export const hopeless = (tn) => tn > 12 ? `${tn}+ can't be rolled: it takes better technicians, a better place or more time.` : '';
+
 /**
  * Do the work: `list` of { key, how, from: 'stock' | 'search' | 'outside', avail }, in this order. Rolls the dice; changes nothing but returns
  * { data (the unit's update), minutes, parts (tons taken), results, notes, done }.
@@ -355,6 +360,8 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
     if (left <= 0) { notes.push('No time left today for the rest.'); break; }
     const w = job.ways[how], time = () => { const t = timeOf(w.min * job.units, job.auto ? { yard: o.yard } : o); minutes += t; left -= t; };
     if (job.auto) { job.fix(system, {}); done++; time(); notes.push(`${job.name}: done.`); continue; }
+    const never = hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed }));
+    if (never) { notes.push(`${job.name}: ${never}`); continue; }
     if (job.diagnose && how === 'repair' && !record.diag.has(key)) {
       const r = await d2(), good = r.total >= 10;
       record.diag.set(key, good ? 'repair' : 'replace');

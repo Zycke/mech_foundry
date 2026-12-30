@@ -190,8 +190,13 @@ async function followSheet(actor) {
   }
 }
 
+/** Is it a unit, ship or installation of some company (rather than a type of unit to place many of)? */
+export const ofCompany = (actor) => !!actor?.id && [...game.actors].some(c => c.type === 'company' && ((c.system.mtoe || []).some(b => (b.units || []).some(u => u.actorId === actor.id)) || (c.system.locations || []).some(l => l.actorId === actor.id)));
+
 /** Keep MTOE units in step with their vehicles' sheets. The active GM's client does it, else that of whoever made the change. */
 export function registerRosterSync() {
+  // A company's unit on a map is that unit, not a copy: what happens to it there is on its sheet, for the MTOE, the stores and the workshop.
+  Hooks.on('preCreateToken', (doc) => { if (!doc.actorLink && ofCompany(game.actors.get(doc.actorId))) doc.updateSource({ actorLink: true }); });
   Hooks.on('updateActor', (actor, changes, _options, userId) => {
     const sys = changes?.system ?? {};
     if (!CREW_PATH[actor.type] || !(CREW_PATH[actor.type] in sys || (actor.type === 'ground_vehicle' && 'conditions' in sys))) return;
