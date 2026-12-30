@@ -352,12 +352,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       platoons), heavy-burst, point-blank, encumbering, non-penetrating and flame-based weapons, field
       guns, terrain by how a mechanized platoon rides, vibro-claw attacks. Not modelled: dermal armor
       and other implants, disposable weapons, specializations, space suits and sneak suits,
-      beast mounts, anti-aircraft fire at airborne aerospace units, area-effect field artillery,
+      anti-aircraft fire at airborne aerospace units, area-effect field artillery,
       field gun firing arcs, burst-fire's own absorption row against infantry in buildings.
+      0.10.66 (`tests/infantry-moves.test.mjs`): beast-mounted platoons (TO:AUE p. 106), divers and fliers; swimmers use UMU MP
+      in water and are under it (only energy weapons, torpedoes and, at half range, infantry weapons there); mounting takes
+      all of a unit's MP and can't be undone the same turn; micro bombs. Not in: how long animals stay under, exact depth.
 - [ ] Infantry carriers: cargo bays, mounting / dismounting, the Infantry Destroyed if Carrying
       Unit Destroyed Table, Cargo / Infantry Hit crits, damage from the carrier's movement.
-- [ ] Mechanized battle armor details: MP / timing limits on mounting (all MP spent, not the
-      carrier's last MP), riders not counting for initiative or stacking, weapons spanning several
+- [ ] Mechanized battle armor details: riders not counting for initiative or stacking, weapons spanning several
       locations, ammo dumping, trailers / Large Support Vehicles (two units). (Rider tokens move with the
       carrier, and riders are lost with one destroyed in terrain they can't survive: 0.10.40,
       `helpers/tw-carry.mjs`.)
@@ -366,7 +368,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
 - [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
-      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open: micro bomb racks,
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open:
       tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
 - [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle

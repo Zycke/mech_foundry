@@ -9,12 +9,17 @@
         <select class="sub-field wide" name="system.techBase" title="Tech base" {{#unless editable}}disabled{{/unless}}>
           {{#each techBases}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
-        <select class="sub-field wide" name="system.platoonType" title="Platoon type" {{#unless editable}}disabled{{/unless}}>
+        <select class="sub-field wide platoon-type" name="system.platoonType" title="Platoon type" {{#unless editable}}disabled{{/unless}}>
           {{#each platoonTypes}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
         {{#if platoon.mechanized}}
         <select class="sub-field" name="system.mechanizedType" title="Mechanized vehicle type" {{#unless editable}}disabled{{/unless}}>
           {{#each mechanizedTypes}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+        {{/if}}
+        {{#if beast}}
+        <select class="sub-field beast-type" name="system.beast" title="What the platoon rides" {{#unless editable}}disabled{{/unless}}>
+          {{#each beasts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
         {{/if}}
         <select class="sub-field wide" name="system.weaponType" title="Platoon weapon" {{#unless editable}}disabled{{/unless}}>
@@ -51,7 +56,10 @@
         <div class="mf-stats" style="margin-top:10px">
           <label class="mf-stat"><span class="k">Ground MP</span><input type="number" min="0" name="system.movement.ground" value="{{system.movement.ground}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Jump MP</span><input type="number" min="0" name="system.movement.jump" value="{{system.movement.jump}}" {{#unless editable}}disabled{{/unless}} /></label>
+          {{#if flies}}<label class="mf-stat"><span class="k">VTOL MP</span><input type="number" min="0" name="system.movement.vtol" value="{{system.movement.vtol}}" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
+          {{#if swims}}<label class="mf-stat"><span class="k">UMU MP</span><input type="number" min="0" name="system.movement.umu" value="{{system.movement.umu}}" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
         </div>
+        {{#each beast.notes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
         {{#if zeroMP}}<div class="penalty-line">▸ 0 MP: the platoon either moves or attacks in a turn</div>{{/if}}
         {{#if turnMove}}
         <div class="mf-turnmove" title="Infantry never add an attacker movement modifier; this sets the modifier for attacks against the platoon.">

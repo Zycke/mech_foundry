@@ -10,10 +10,11 @@
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
+import { overWater } from "./tw-water.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { taserDown } from "./tw-taser.mjs";
-import { crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
+import { actorToken, crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
@@ -55,9 +56,11 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
     ({ walk, run, jump } = protoEffectiveMP(actor));
   } else if (actor?.type === 'infantry' || actor?.type === 'battle_armor') {
     const e = infantryMP(actor);
-    walk = run = Math.max(e.ground, e.vtol, e.umu);
-    jump = e.jump;
-    walkLabel = runLabel = 'Ground';
+    // Swimmers use their UMU in the water and walk ashore.
+    const swims = e.umu > 0 && overWater(actor);
+    walk = run = swims ? e.umu : Math.max(e.ground, e.vtol, actorToken(actor).token ? 0 : e.umu);
+    jump = swims ? 0 : e.jump;
+    walkLabel = runLabel = swims ? 'UMU' : e.vtol > e.ground ? 'VTOL' : 'Ground';
   } else return null;
   if (mode === 'jumped') return { walk, run, jump, limit: jump, limitLabel: 'Jumping' };
   return { walk, run, jump, limit: run, limitLabel: runLabel, walkLabel };

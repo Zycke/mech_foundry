@@ -26,6 +26,7 @@ import { backwardLegs } from "./tw-facing.mjs";
 import { lameLegs } from "./tw-movement.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
 import { waterShot } from "./tw-water.mjs";
+import { beastOf } from "./tw-infantry.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -282,7 +283,7 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
 
 /** A unit's height above its own ground, in levels (a standing 'Mech is 2 levels tall: 1). */
 export function unitHeight(actor) {
-  return actor?.type === "mech" && !actor.system?.conditions?.prone ? 1 : 0;
+  return actor?.type === "mech" && !actor.system?.conditions?.prone ? 1 : beastOf(actor)?.height ?? 0;
 }
 
 /** Levels a unit is above the ground: a VTOL / WiGE's elevation, else the token's elevation (6 m a level). A submarine's is 0 or below. */
@@ -428,13 +429,16 @@ export function terrainRowBlock(map, actor, weapon) {
 /*  Movement: terrain costs along a path        */
 /* -------------------------------------------- */
 
+/** Are these troopers flying (VTOL movement, their token above the ground)? */
+const aloft = (actor) => num(actor.system?.movement?.vtol) > 0 && num((actor.token ?? actor.getActiveTokens?.()[0]?.document)?.elevation) > 0;
+
 /** How a unit moves over terrain: mech, proto, tracked, wheeled, hover, vtol, wige, naval, hydrofoil, submarine, infantry, umu, aero. */
 export function motiveOf(actor) {
   const t = actor?.type;
   if (t === "mech") return "mech";
   if (t === "protomech") return actor.system?.chassis === "glider" ? "wige" : "proto";
   if (t === "ground_vehicle") return actor.system?.movementType || "tracked";
-  if (t === "infantry" || t === "battle_armor") return num(actor.system?.movement?.umu) > 0 ? "umu" : "infantry";
+  if (t === "infantry" || t === "battle_armor") return aloft(actor) ? "vtol" : num(actor.system?.movement?.umu) > 0 ? "umu" : "infantry";
   return "aero";
 }
 
@@ -450,7 +454,8 @@ export function infantryRide(actor) {
   if (actor?.type === "battle_armor") return { mechanized: false, foot: true, suits: true, ride: "" };
   if (actor?.type !== "infantry") return {};
   const mechanized = actor.system?.platoonType === "mechanized";
-  return { mechanized, foot: !mechanized, suits: false, ride: mechanized ? actor.system?.mechanizedType || "tracked" : "" };
+  const beast = beastOf(actor);
+  return { mechanized, foot: !mechanized, suits: false, ride: mechanized ? actor.system?.mechanizedType || "tracked" : "", ...(beast ? { wades: beast.wades, buildingMP: beast.building } : {}) };
 }
 
 /**
@@ -459,7 +464,7 @@ export function infantryRide(actor) {
  * A road (paved) through woods, rough, rubble and the like removes their cost and ban.
  * @param {object} who  infantryRide() of the unit
  */
-export function hexCost(motive, hex, { mechanized = false, foot = false, suits = false, ride = "" } = {}) {
+export function hexCost(motive, hex, { mechanized = false, foot = false, suits = false, ride = "", wades = 0, buildingMP = 0 } = {}) {
   const out = { mp: 0, parts: [], prohibited: "" };
   if (AIRBORNE.has(motive)) return out;
   const add = (label, mp) => { if (mp > 0) { out.mp += mp; out.parts.push([label, mp]); } };
@@ -503,11 +508,12 @@ export function hexCost(motive, hex, { mechanized = false, foot = false, suits =
   if (hex.building && motive === "proto") add("building", 1);
   else if (hex.building && !trooper) add(`${hex.buildingRec?.buildingClass ?? "medium"} building`, BUILDING_MP[hex.buildingRec?.buildingClass] ?? 2);
   else if (hex.building && mechanized) add("building (mechanized)", 1);
+  else if (hex.building && buildingMP) add("building (large animals)", buildingMP);
   if (hex.ice && roll !== "hover" && motive !== "mech") add("ice", 1);
   if (water) {
     if (walker) add(`depth ${hex.depth} water`, hex.depth < 2 ? 1 : motive === "mech" ? 2 : 3);
     else if (motive === "tracked" || motive === "wheeled") ban(`${motive} vehicles can't enter water`);
-    else if (motive === "infantry") ban("infantry can't enter water (without UMU)");
+    else if (motive === "infantry" && hex.depth > wades) ban("infantry can't enter water (without UMU)");
     if (hex.rapids && motive !== "hover") add(hex.rapids === 2 ? "torrent" : "rapids", hex.rapids);
   }
   return out;

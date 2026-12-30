@@ -19,7 +19,7 @@ import { phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
-import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
+import { beastOf, concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
@@ -910,6 +910,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
       if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }
     if (targetActor.type === 'mech' && num(targetActor.system?.tonnage) > 100) add('largeTarget', 'Large target', -1, 'superheavy');
+    const ride = beastOf(targetActor);
+    if (ride?.toHit) add('largeTarget', `${ride.label}s: ${ride.size} animals`, ride.toHit, '');
     // Battle armor's spread-out formation: +1 for non-infantry attackers.
     if (targetActor.type === 'battle_armor' && !isInfantry(attacker)) add('battleArmor', 'Battle armor target', 1, '');
     for (const m of concealmentMods(targetActor, movedThisTurn(targetActor).hexes)) add(m.key, m.label, m.value, m.hint);

@@ -1024,6 +1024,7 @@
       "mineClearing": false,
       "platoonType": "foot",
       "mechanizedType": "tracked",
+      "beast": "horse",
       "weaponType": "rifleBallistic",
       "troopers": {
         "value": 28,
@@ -1032,7 +1033,9 @@
       },
       "movement": {
         "ground": 1,
-        "jump": 0
+        "jump": 0,
+        "vtol": 0,
+        "umu": 0
       },
       "crew": {
         "name": "",

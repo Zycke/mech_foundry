@@ -15,7 +15,7 @@
 import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
-import { armorKit, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
+import { BEASTS, armorKit, beastMP, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
@@ -787,6 +787,12 @@ function parseProtoMech(b, warnings) {
   };
 }
 
+/** Fliers and divers: their platoon type and MP (MegaMek ConvInfantry.setMovementMode). */
+const RARE_MOTION = {
+  microcopter: ['mechanized', { ground: 1, vtol: 5 }], microlite: ['mechanized', { ground: 1, vtol: 6 }], submarine: ['mechanized', { ground: 0, umu: 3 }],
+  scuba: ['foot', { ground: 1, umu: 1 }], 'motorized scuba': ['motorized', { ground: 1, umu: 2 }]
+};
+
 /** Classify a platoon's weapon for the generic tables. */
 function platoonWeaponType(name) {
   const n = String(name || '').toLowerCase();
@@ -801,12 +807,15 @@ function platoonWeaponType(name) {
 function parseInfantry(b, warnings) {
   const clan = blkClan(b);
   const motion = first(b, 'motion_type').toLowerCase();
-  const platoonType = motion === 'jump' ? 'jump' : motion === 'motorized' ? 'motorized' : ['tracked', 'wheeled', 'hover'].includes(motion) ? 'mechanized' : 'foot';
-  if (!['leg', 'jump', 'motorized', 'tracked', 'wheeled', 'hover'].includes(motion)) warnings.push(`Movement "${motion}" imported as foot infantry.`);
+  // "Beast:Horse": the animal by name (MegaMek InfantryMount).
+  const ridden = motion.match(/^beast:\s*(.+)$/)?.[1], beast = ridden ? Object.keys(BEASTS).find(k => BEASTS[k].label.toLowerCase() === ridden) : '';
+  const rare = RARE_MOTION[motion];
+  const platoonType = beast ? 'beast' : rare ? rare[0] : motion === 'jump' ? 'jump' : motion === 'motorized' ? 'motorized' : ['tracked', 'wheeled', 'hover'].includes(motion) ? 'mechanized' : 'foot';
+  if (!beast && !rare && !['leg', 'jump', 'motorized', 'tracked', 'wheeled', 'hover'].includes(motion)) warnings.push(`Movement "${motion}" imported as foot infantry.`);
   const troopers = (num(first(b, 'squad_size')) * num(first(b, 'squadn'))) || 28;
   const secondary = num(first(b, 'secondn')) > 0 ? first(b, 'Secondary') : '';
   const weaponType = platoonWeaponType(secondary || first(b, 'Primary'));
-  const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: platoonType === 'mechanized' ? motion : 'tracked', weaponType };
+  const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: rare ? 'hover' : platoonType === 'mechanized' ? motion : 'tracked', ...(beast ? { beast } : {}), weaponType };
   const g = genericPlatoon(sys);
   // Support weapons slow a platoon when a squad has more than one (Total Warfare's generic platoons do).
   const mp = num(first(b, 'secondn')) === 1 ? genericPlatoon({ ...sys, weaponType: 'rifleBallistic' }) : g;
@@ -831,7 +840,7 @@ function parseInfantry(b, warnings) {
     system: {
       ...sys, arms, kit, mineClearing: !!(num(first(b, 'specialization')) & 8), // MegaMek's Minesweeping Engineers
       weapons, troopers: { value: troopers, max: troopers, wound: 0 },
-      movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
+      movement: beast ? beastMP(BEASTS[beast]) : rare ? { jump: 0, vtol: 0, umu: 0, ...rare[1] } : { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };
 }

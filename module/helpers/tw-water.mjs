@@ -46,6 +46,8 @@ export function wetLocations(actor, doc = actorToken(actor).token?.document) {
 
 export const isTorpedo = (w) => /torpedo|\b(LRT|SRT|NLRT)\b/i.test(String(w?.name ?? ''));
 const seaEnergy = (w) => damageKind(w) === 'energy';
+/** A platoon's own weapons, and suits' anti-personnel ones: they fire under water, half as far. */
+const small = (w) => !!w?.ciType || !!w?.ap;
 /** An energy weapon's ranges under water: short counts as medium, medium as long. */
 const seaRanges = (w) => ({ ...w, rangeS: 0, rangeM: num(w.rangeS ?? w.short), rangeL: num(w.rangeM ?? w.medium), rangeE: 0 });
 
@@ -58,9 +60,9 @@ export function waterShot(map, actor, weapon) {
   const leg = actor?.type === 'mech' && LEGS.includes(mechWeaponLocation(weapon)), under = map.attackerSubmerged || (leg && map.attackerDepth === 1);
   if (map.attackerAfloat && isTorpedo(weapon)) return map.targetSubmerged || map.targetDepth || map.targetAfloat ? { weapon, legsOnly: !map.targetSubmerged && !map.targetAfloat, hull: map.targetAfloat } : { block: 'torpedoes only strike what is in the water' };
   if (!under) return map.targetSubmerged ? { block: `the target is under water (depth ${map.targetHex.depth})` } : isTorpedo(weapon) ? { block: 'torpedoes are fired under water' } : null;
-  if (!isTorpedo(weapon) && !seaEnergy(weapon)) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, where only energy weapons and torpedoes fire` };
+  if (!isTorpedo(weapon) && !seaEnergy(weapon) && !small(weapon)) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, where only energy weapons and torpedoes fire` };
   if (!map.targetSubmerged && !map.targetDepth && !map.targetAfloat) return { block: `${leg && !map.attackerSubmerged ? 'its leg is' : 'it is'} under water, and shots don't cross the surface` };
-  return { weapon: seaEnergy(weapon) ? seaRanges(weapon) : weapon, legsOnly: !map.targetSubmerged && !map.targetAfloat, hull: !!map.targetAfloat };
+  return { weapon: small(weapon) ? { ...weapon, wet: true } : seaEnergy(weapon) ? seaRanges(weapon) : weapon, legsOnly: !map.targetSubmerged && !map.targetAfloat, hull: !!map.targetAfloat };
 }
 
 /** Where a vehicle's hull may be breached: { need: 2D6 or less, turret: that too } or null; `below`: hit from under water. */

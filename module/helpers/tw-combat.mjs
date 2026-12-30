@@ -42,7 +42,7 @@ import {
   airToGroundMods, isAero, isAirToGround
 } from "./tw-aero.mjs";
 import {
-  apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
+  apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, beastOf, twoGroups, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
 import { fireTN, strayFire, tryIgnite } from "./tw-fire.mjs";
@@ -1951,6 +1951,7 @@ export function weaponBlock(actor, weapon) {
   }
   const kind = weaponKind(weapon);
   if (isDispenser(weapon)) return `${wName}: use Lay mines…`;
+  if (/bomb\s*rack|micro\s*bomb/i.test(wName) && isBattleArmor(actor)) return `${wName}: use Drop bombs.`;
   if (kind === 'ams') return `${wName} fires automatically at incoming missile attacks.`;
   if (weapon.jammed) return `${wName} is jammed${kind === 'rotary' ? ' — clear it with Unjam on the Combat tab' : ' for the rest of the battle'}.`;
   if (taserDown(actor)) return `${actor.name} is shut down by a taser.`;
@@ -2002,8 +2003,8 @@ export function weaponTracksAmmo(actor, weapon) {
  * Infantry Range Modifier Table (Rifle, Ballistic) from range 0.
  */
 function groundRange(range, weapon, infantryAttacker) {
-  if (infantryAttacker && weapon?.ciType) return ciRangeBracket(weapon.ciType, range);
-  if (infantryAttacker && weapon?.ap) return ciRangeBracket('rifleBallistic', range);
+  if (infantryAttacker && weapon?.ciType) return ciRangeBracket(weapon.ciType, range, weapon.wet);
+  if (infantryAttacker && weapon?.ap) return ciRangeBracket('rifleBallistic', range, weapon.wet);
   return rangeBracket(infantryAttacker && range === 0 ? 1 : range, weapon);
 }
 
@@ -2017,7 +2018,7 @@ function weaponPreviewRow(actor, weapon, targetActor, mode = attackMode(actor, t
     l: num(weapon.rangeL ?? weapon.long), e: num(weapon.rangeE ?? weapon.ext),
     min: num(weapon.rangeMin),
     prone: targetActor?.type === 'mech' && !!targetActor.system?.conditions?.prone,
-    inf: isInfantry(actor), ap: !!weapon.ap, ciType: weapon.ciType || null, stealth: stealthRow(targetActor, actor),
+    inf: isInfantry(actor), ap: !!weapon.ap, ciType: weapon.ciType || null, wet: !!weapon.wet, stealth: stealthRow(targetActor, actor),
     byRange: toHitByRange(weapon)?.map((v, i, all) => v - all[0]) ?? null // what longer range adds to `fixed`
   };
 }
@@ -2027,7 +2028,7 @@ function weaponPreviewRow(actor, weapon, targetActor, mode = attackMode(actor, t
  * @returns {{tn:number, oor:boolean, bracket:string, chance:number}}
  */
 export function previewTN(v, row) {
-  const wr = { rangeS: row.s, rangeM: row.m, rangeL: row.l, rangeE: row.e, aeroRange: row.maxB, capital: row.capital, ap: row.ap, ciType: row.ciType };
+  const wr = { rangeS: row.s, rangeM: row.m, rangeL: row.l, rangeE: row.e, aeroRange: row.maxB, capital: row.capital, ap: row.ap, ciType: row.ciType, wet: row.wet };
   const rb = shotRange(row.mode, bracketRange(v.range, v.c3Range, wr, row.mode, row.inf), wr, row.inf);
   let tn = num(v.gunnery) + num(v.autoSum) + num(v.heat) + num(v.other) + num(v.terrain) + row.fixed + rb.mod;
   if (v.c3Jammed) tn += c3Toll({ range: v.range, ew: v }, bracketRange(v.range, v.c3Range, wr, row.mode, row.inf), wr, row.mode, row.inf);
@@ -2758,10 +2759,21 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     hitResult = { special: 'heat', heat: h.heat, baFire: pd, hasTarget: true, targetName, applied: h.applied, groups: [], note: h.note };
   } else if (hit && actor.type === 'infantry' && !weapon.fieldGun) {
     // A platoon: Cluster Hits Table by troopers → Generic Conventional Infantry Damage Table.
-    const pd = await platoonAttackDamage(actor, rolls, clusterHits);
+    const pd = await platoonAttackDamage(actor, rolls, clusterHits), ride = result.range === 0 ? beastOf(actor) : null; // animals fight in their own hex
     let frag;
+    if (ride?.extra && !platoonTarget) {
+      pd.total += ride.extra;
+      pd.groups = twoGroups(pd.total);
+      notes.push(`${ride.label}s: +${ride.extra} damage.`);
+    }
     if (platoonTarget) {
       let dmg = pd.total;
+      if (ride?.burst) {
+        const r = await new Roll(`${ride.burst}d6`).evaluate();
+        rolls.push(r);
+        dmg += r.total;
+        notes.push(`${ride.label}s against infantry: +${ride.burst}D6 = ${r.total}.`);
+      }
       const extra = [];
       const own = platoonProfile(actor.system);
       if (own ? own.burst : actor.system?.weaponType === 'mg') {
