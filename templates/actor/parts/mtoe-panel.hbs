@@ -44,6 +44,9 @@
   </div>
 
   {{#if d.problem}}<p class="mtoe-warning small"><i class="fas fa-triangle-exclamation"></i> {{d.problem}}.</p>{{/if}}
+  {{#if d.muster}}<div class="mtoe-warning small muster"><span><i class="fas fa-triangle-exclamation"></i> {{d.muster.people}} {{#if (eq d.muster.people 1)}}person{{else}}people{{/if}}{{#unless d.muster.own}} in {{d.muster.units}} {{#if (eq d.muster.units 1)}}unit{{else}}units{{/if}}{{/unless}} without an actor: they can't go on a map.</span>{{#if editable}}{{#if d.muster.may}}<button type="button" class="make-actors" data-box-id="{{d.id}}"><i class="fas fa-people-group"></i> Make actors</button>{{/if}}{{/if}}</div>{{/if}}
+  {{#each d.ranks}}<p class="logi-note ranks"><a class="mtoe-unit-open" data-actor-id="{{this.id}}">{{this.name}}</a>: {{this.text}}</p>{{/each}}
+  {{#if d.partOf}}<p class="logi-note">Its people are part of the token of {{d.partOf}}.</p>{{/if}}
   {{#if d.command}}<p class="logi-note">A command unit only holds sub-units. Its veterancy is the average XP of all the units under it.</p>{{/if}}
 
   {{#if d.troopLabel}}
@@ -114,6 +117,7 @@
   {{#if d.loadout}}
   <div class="loadout-block">
     <span class="mtoe-sub">Loadout</span>
+    {{#if d.loadout.fixed}}<p class="logi-note">From the sheet of {{d.loadout.fixed}}: {{#each d.loadout.weapons}}{{this.name}}{{#unless @last}}, {{/unless}}{{else}}no weapons{{/each}}. Change it there.</p>{{else}}
     <label class="loadout-armor-field">Armor <input type="text" class="loadout-armor" data-box-id="{{d.id}}" value="{{d.loadout.armorType}}" placeholder="Armor type" {{#unless editable}}disabled{{/unless}} /></label>
     {{#each d.loadout.weapons}}
     <div class="loadout-row">
@@ -123,6 +127,7 @@
     </div>
     {{/each}}
     {{#if editable}}<button type="button" class="add-loadout-weapon" data-box-id="{{d.id}}"><i class="fas fa-plus"></i> Add Weapon</button>{{/if}}
+    {{/if}}
   </div>
   {{/if}}
   {{#if d.supplyChips.length}}<p class="logi-note">Needs ammunition: {{#each d.supplyChips}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}

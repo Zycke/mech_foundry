@@ -54,7 +54,7 @@ console.log('On the map');
   answer(); const tokens = await D.deployUnit(co, 'hq');
   eq(tokens.map(t => [t.actorId, t.actorLink, t.disposition, '_id' in t]), [['M1', true, 1, false], ['M2', true, 1, false], ['P', true, 1, false]], 'linked and on our side, whatever the actor\'s own token says');
   eq([combats, made.map(c => [c.tokenId, c.sceneId, c.actorId])], [1, [['t0', 'map', 'M1'], ['t1', 'map', 'M2'], ['t2', 'map', 'P']]], 'and in a new encounter');
-  ok(/M1[\s\S]*Talon[\s\S]*Recruits: people but no actor/.test(answer.content), 'the window says what goes and what can\'t');
+  ok(/M1[\s\S]*Talon[\s\S]*Recruits: people without an actor/.test(answer.content), 'the window says what goes and what can\'t');
   // A hit on the map is a hit on the unit.
   const was = world.M1.system.armor.ct.value + world.M1.system.structure.ct.value; dice7(); await C.resolveDamageAgainst(tokens[0].actor, 'front', [5], []); eq(was - world.M1.system.armor.ct.value - world.M1.system.structure.ct.value, 5, 'damage there is on the company\'s own sheet');
   eq(D.deployable(co, 'l', scene).rows.filter(r => r.there).map(r => r.actor.id), ['M1', 'M2'], 'who is there can\'t be placed twice');

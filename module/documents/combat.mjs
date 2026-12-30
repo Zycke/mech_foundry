@@ -199,35 +199,40 @@ export class MechFoundryCombat extends Combat {
     super._onUpdate?.(changed, options, userId);
   }
 
-  /** @override */
+  /**
+   * The order of turns. Foundry hands this function to Array#sort by itself (Combat#setupTurns), so there is no `this` in it:
+   * the combat is the combatants'.
+   * @override
+   */
   _sortCombatants(a, b) {
+    const combat = a.combat ?? a.parent ?? b.combat ?? b.parent ?? null, phase = combat?.phaseName ?? 'Initiative', air = airBattle(combat);
     // Fighters fly once everything on the ground has moved (tw-air.mjs).
-    const late = airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
+    const late = air.on && air.mode === 'fly' && phase === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
     if (late) return late;
-    return lowestFirst(this.phaseName) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -this._byInitiative(a, b) : this._byInitiative(a, b);
+    return lowestFirst(phase) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -byInitiative(a, b) : byInitiative(a, b);
   }
+}
 
-  /** The highest initiative first. */
-  _byInitiative(a, b) {
-    const ia = Number.isFinite(a.initiative) ? a.initiative : null;
-    const ib = Number.isFinite(b.initiative) ? b.initiative : null;
+/** The highest initiative first. */
+function byInitiative(a, b) {
+  const ia = Number.isFinite(a.initiative) ? a.initiative : null;
+  const ib = Number.isFinite(b.initiative) ? b.initiative : null;
 
-    // Combatants without a rolled initiative sort last.
-    if (ia === null && ib !== null) return 1;
-    if (ib === null && ia !== null) return -1;
+  // Combatants without a rolled initiative sort last.
+  if (ia === null && ib !== null) return 1;
+  if (ib === null && ia !== null) return -1;
 
-    // Higher initiative goes first.
-    if (ia !== null && ib !== null && ia !== ib) return ib - ia;
+  // Higher initiative goes first.
+  if (ia !== null && ib !== null && ia !== ib) return ib - ia;
 
-    // Tie (or both unrolled): break in favor of higher RFL (total, incl. modifiers);
-    // a unit uses its linked warrior's RFL.
-    const rflA = initiativeActor(a.actor)?.system?.attributes?.rfl?.total ?? 0;
-    const rflB = initiativeActor(b.actor)?.system?.attributes?.rfl?.total ?? 0;
-    if (rflA !== rflB) return rflB - rflA;
+  // Tie (or both unrolled): break in favor of higher RFL (total, incl. modifiers);
+  // a unit uses its linked warrior's RFL.
+  const rflA = initiativeActor(a.actor)?.system?.attributes?.rfl?.total ?? 0;
+  const rflB = initiativeActor(b.actor)?.system?.attributes?.rfl?.total ?? 0;
+  if (rflA !== rflB) return rflB - rflA;
 
-    // Stable final fallback by document id.
-    return (a.id ?? "").localeCompare(b.id ?? "");
-  }
+  // Stable final fallback by document id.
+  return (a.id ?? "").localeCompare(b.id ?? "");
 }
 
 /**

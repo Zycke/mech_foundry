@@ -27,6 +27,7 @@ import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
 import { isLocation } from "./helpers/locations.mjs";
 import { registerRosterSync, upgradeCompanies } from "./helpers/roster.mjs";
+import { registerRanks } from "./helpers/ranks.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
 // Import helper/utility classes
@@ -35,6 +36,7 @@ import { seedLifeModules } from "./helpers/life-module-seeder.mjs";
 import { seedReferenceCompendia, rebuildReferenceConfig, registerReferenceSeederSettings } from "./helpers/reference-seeder.mjs";
 import { seedWeapons } from "./helpers/weapon-seeder.mjs";
 import { seedAmmo } from "./helpers/ammo-seeder.mjs";
+import { unitSupplySeed } from "./data/unit-supplies.mjs";
 import { seedArmor } from "./helpers/armor-seeder.mjs";
 import { makeFolderedSeeder, seedCompendia } from "./helpers/pack-seeder.mjs";
 import { ELECTRONICS_SEED } from "./data/electronics.mjs";
@@ -45,6 +47,7 @@ import { VEHICLE_SEED } from "./data/vehicles.mjs";
 const seedElectronics = makeFolderedSeeder("mech-foundry.electronics", () => ELECTRONICS_SEED, "Electronics");
 const seedFieldGear = makeFolderedSeeder("mech-foundry.gear", () => FIELD_GEAR_SEED, "Field Gear");
 const seedMedical = makeFolderedSeeder("mech-foundry.medical", () => MEDICAL_SEED, "Medical");
+const seedUnitSupplies = makeFolderedSeeder("mech-foundry.unit-supplies", unitSupplySeed, "Unit Ammunition & Supplies");
 const seedVehicles = makeFolderedSeeder("mech-foundry.vehicles", () => VEHICLE_SEED, "Vehicles");
 import { CharacterWizard } from "./apps/character-wizard.mjs";
 import { ShopApplication } from "./apps/shop.mjs";
@@ -79,6 +82,8 @@ import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { registerAirMap } from "./apps/air-map.mjs";
 import { registerWorkshop } from './apps/workshop.mjs';
 import { registerCasualties } from './helpers/casualties.mjs';
+import { registerClock } from './helpers/tw-clock.mjs';
+import { registerCalendar } from './apps/calendar.mjs';
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -136,6 +141,9 @@ Hooks.once('init', function() {
     /** Manually (re)seed the Medical compendium, adding any missing entries. */
     reseedMedical: () => seedMedical({ force: true }),
     refreshMedical: () => seedMedical({ refresh: true }),
+    /** Manually (re)seed the Unit Ammunition & Supplies compendium, adding any missing entries. */
+    reseedUnitSupplies: () => seedUnitSupplies({ force: true }),
+    refreshUnitSupplies: () => seedUnitSupplies({ refresh: true }),
     /** Manually (re)seed the Vehicles compendium, adding any missing entries. */
     reseedVehicles: () => seedVehicles({ force: true }),
     refreshVehicles: () => seedVehicles({ refresh: true }),
@@ -582,6 +590,9 @@ function _registerSystemSettings() {
     choices: { off: "Fires don't spread", 0: "Wind blows north", 45: "Wind blows north-east", 90: "Wind blows east", 135: "Wind blows south-east", 180: "Wind blows south", 225: "Wind blows south-west", 270: "Wind blows west", 315: "Wind blows north-west" },
     default: "off"
   });
+  // The calendar (tw-clock.mjs): the date world time counts from, and how far the bases' work has been carried on.
+  game.settings.register("mech-foundry", "calendarStart", { scope: "world", config: false, type: String, default: "3025-01-01" });
+  game.settings.register("mech-foundry", "clockDone", { scope: "world", config: false, type: Number, default: -1 });
   game.settings.register("mech-foundry", "vehicleCrewsSurvive", {
     name: "MECHFOUNDRY.SettingCrewsSurvive",
     hint: "MECHFOUNDRY.SettingCrewsSurviveHint",
@@ -658,8 +669,11 @@ registerCombatHud();
 registerAirMap();
 registerWorkshop();
 registerCasualties();
+registerClock();
+registerCalendar();
 registerCoreTheme();
 registerRosterSync();
+registerRanks();
 
 // Actors tab: build a new character with the creation wizard.
 Hooks.on("renderActorDirectory", (app, element) => {

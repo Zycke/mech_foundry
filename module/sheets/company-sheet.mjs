@@ -12,7 +12,12 @@ import { MEDICAL, addPeople, awaitingMemorial, crewState, crewVehicle, discharge
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
+import { dropIntoStores, takeFromStores } from '../apps/stores-drop.mjs';
+import { roomAt } from '../helpers/stores.mjs';
+import { askForm } from '../helpers/form-dialog.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
+import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
+import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
 import { UNIT_STATUSES, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
@@ -339,7 +344,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         canEdit: this.isEditable && actor.isOwner,
         supplies: s,
         ship: stocked(s.ship), ground: s.ground.map(g => ({ label: g.label, fields: stocked(g.fields) })).filter(g => g.fields.length),
-        shipAmmo: s.shipAmmo, groundAmmo: s.groundAmmo,
+        shipAmmo: s.shipAmmo, groundAmmo: s.groundAmmo, items: s.items,
         ammoNeeds: this._ammoNeedsForLocation(actor.id)
       });
     }
@@ -352,7 +357,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     }));
     const ammo = {};
     for (const a of locations.flatMap(l => [...l.shipAmmo, ...l.groundAmmo])) ammo[a.name || '(unnamed)'] = (ammo[a.name || '(unnamed)'] || 0) + a.value;
-    context.logiAmmoSummary = Object.entries(ammo).map(([name, tons]) => ({ name, tons }));
+    context.logiAmmoSummary = Object.entries(ammo).map(([name, tons]) => ({ name, tons: Math.round(tons * 100) / 100 }));
+    const kept = new Map();
+    for (const e of locations.flatMap(l => l.items)) kept.set(e.name, (kept.get(e.name) ?? 0) + e.qty);
+    context.logiItemSummary = [...kept].map(([name, qty]) => ({ name, qty }));
   }
 
   /** Build the detail panel data for one block. */
@@ -382,6 +390,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     }
     if (def.loadout) for (const w of (box.loadout?.weapons || [])) if (w.ammoType) ammo.add(w.ammoType);
 
+    const cover = coverOf(all, box), suit = def.loadout && troopActors(box).find(a => a.type === 'battle_armor'), missing = lacking(this.actor, box.id);
     const base = game.actors.get(boxBase(box)), listed = (this.actor.system.locations || []).some(l => l.actorId === box.locationId);
     const spare = troop ? reserves(this.actor)[troop.key] : 0;
     return {
@@ -394,7 +403,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
       gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
       departments: def.key === 'naval' && vehicles.length === 1 ? shipCrew(game.actors.get(vehicles[0].actorId)).departments : null,
-      loadout: def.loadout ? { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) } : null,
+      // Battle armor's equipment is on its sheet; a platoon's is the same here and there.
+      loadout: !def.loadout ? null : suit ? { fixed: suit.name, armorType: '', weapons: (suit.system.weapons || []).map(w => ({ id: w.id, name: w.name, ammoType: w.ammoType })) } : { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) },
+      ranks: troopActors(box).map(a => ({ id: a.id, name: a.name, text: strengthText(a) })), partOf: cover && cover !== box ? cover.callsign || cover.name || 'Unit' : '',
+      muster: missing.length ? { people: missing.reduce((t, x) => t + x.people, 0), own: missing.length === 1 && missing[0].box === box, some: troopActors(box).length > 0, units: missing.length, may: mayMuster() } : null,
       supplyChips: [...ammo],
       vet: veterancy(unitXP(all, box)),
       // Camouflage: the unit's own or taken from above, and how many of its actors don't wear it.
@@ -538,6 +550,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /** @override */
   async _onDropItem(event, data) {
     if (!this.actor.isOwner) return false;
+    if (event.target?.closest?.('.tab[data-tab="logistics"]')) { const place = await this._dropPlace(event); return place ? dropIntoStores(place, data) : false; }
     const item = await Item.implementation.fromDropData(data);
     if (!item) return false;
     if (this.actor.uuid === item.parent?.uuid) return false;
@@ -545,9 +558,21 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       ui.notifications.warn("Only equipment items can be added to the company (Assets tab).");
       return false;
     }
+    if (!await takeFromStores(data)) return false;
     const created = await this.actor.createEmbeddedDocuments("Item", [item.toObject()]);
     this.render(false);
     return created;
+  }
+
+  /** The ship or installation something dropped on the Logistics tab is for: the one it was dropped on, the only one, or the one picked. */
+  async _dropPlace(event) {
+    const places = companyLocations(this.actor).filter(a => a.isOwner), id = event.target.closest('.logi-card')?.dataset.locId, on = id ? game.actors.get((this.actor.system.locations || []).find(l => l.id === id)?.actorId) : null;
+    if (on) { if (!on.isOwner) ui.notifications.warn(`You do not have permission to change ${on.name}.`); return on.isOwner ? on : null; }
+    if (!places.length) { ui.notifications.warn("Stores are kept at a location: add a ship or installation on the Locations tab first."); return null; }
+    if (places.length === 1) return places[0];
+    const esc = foundry.utils.escapeHTML, free = (a) => { const t = roomAt(a); return t === Infinity ? 'no limit' : `${Math.round(t * 100) / 100} t free`; };
+    const pick = await askForm({ title: 'Into which stores?', label: 'Stow it', icon: 'fa-solid fa-box', content: `<div class="tw-attack-dialog"><div class="form-group"><label>Location</label><select name="place">${places.map(a => `<option value="${a.id}">${esc(a.name)} (${free(a)})</option>`).join('')}</select></div></div>`, read: (f) => ({ id: f.place.value }) });
+    return pick ? game.actors.get(pick.id) ?? null : null;
   }
 
   /** @override */
@@ -616,11 +641,20 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         ui.notifications.warn(`${box.name || 'That unit'} already stands for ${boxAnchor(box).name}. Remove that first.`);
         return;
       }
-      const joined = { ...box, units: [...(box.units || []), { actorId: actor.id, status: 'Undamaged' }] };
-      const place = def.anchored ? null : game.actors.get(box.locationId), lacking = spaceLacking(place, [joined]);
-      if (lacking.length) {
-        ui.notifications.error(`No space for ${actor.name} at ${place.name}: it ${lackingText(lacking)}.`);
-        return;
+      // A platoon for a unit whose people are in its squads: for all of them?
+      let whole = false;
+      if (isTroops(actor) && !troopActors(box).length) {
+        const under = blockTree(all, box.id).slice(1).filter(b => blockType(b) === want && !coverOf(all, b)).reduce((t, b) => t + living(b).length, 0), own = living(box).length;
+        if (under) whole = await confirmAction('Whole unit?', `Does ${actor.name} stand for all ${own + under} people of ${box.name || 'this unit'} and its sub-units? If not, it stands only for the ${own} listed in ${box.name || 'the unit'} itself.`);
+      }
+      const joined = { ...box, units: [...(box.units || []), { actorId: actor.id, status: 'Undamaged', ...(whole ? { whole } : {}) }] };
+      const place = def.anchored ? null : game.actors.get(box.locationId), before = spaceLacking(place, [box]);
+      // Only what gets worse counts: who is aboard already needs no more room.
+      const tight = spaceLacking(place, [joined]).filter(l => !(before.find(b => b.kind === l.kind)?.need >= l.need));
+      if (tight.length) {
+        const text = `${actor.name} at ${place.name}: it ${lackingText(tight)}.`;
+        if (!isTroops(actor) || !(living(box).length || whole)) { ui.notifications.error(`No space for ${text}`); return; }
+        ui.notifications.warn(`No proper space for ${text} Its people are there already, so it joins them.`);
       }
       await updateRoster(this.actor, ({ boxes }) => {
         const b = boxes.find(x => x.id === box.id);
@@ -628,6 +662,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
         const from = boxes.find(x => (x.units || []).some(u => u.actorId === actor.id));
         if (from) moveVehicle(boxes, from, b, actor.id);
         else (b.units ??= []).push({ actorId: actor.id, status: 'Undamaged' });
+        const mine = b.units.find(u => u.actorId === actor.id);
+        if (mine) { if (whole) mine.whole = true; else delete mine.whole; }
         pairUp(b);
       });
       if (holder) ui.notifications.info(`${actor.name} moved from ${holder.name || 'its unit'} to ${box.name || 'the unit'}.`);
@@ -703,6 +739,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.add-subunit', this._onAddBlock.bind(this));
     html.on('click', '.remove-mtoe-box', this._onRemoveBox.bind(this));
     html.on('click', '.duplicate-mtoe-box', this._onDuplicateBox.bind(this));
+    html.on('click', '.make-actors', (ev) => { ev.preventDefault(); return musterUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.deploy-mtoe-box', (ev) => { ev.preventDefault(); return deployUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });

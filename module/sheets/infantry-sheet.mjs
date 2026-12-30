@@ -23,7 +23,7 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
   /** @override */
   static DEFAULT_OPTIONS = {
     classes: ["mech-foundry", "sheet", "actor", "unit-sheet", "mech-sheet", "infantry-sheet"],
-    position: { width: 640, height: 640 }
+    position: { width: 720, height: 700 }
   };
 
   /** @override */
@@ -50,7 +50,8 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
       guns: crewedGuns(this.actor).size, flame: own ? own.flame : generic === 'flamer',
       notes: own ? [`${own.name}: ${Math.round(own.per * 1000) / 1000} damage per trooper`, own.nonPen && "Can't penetrate armor: no damage except to conventional infantry", own.flame && 'Flame-based: can heat a target up instead of damaging it'].filter(Boolean)
         : generic === 'flamer' ? ['Flame-based: can heat a target up instead of damaging it'] : [],
-      ranges: Array.from({ length: own ? Math.max(4, own.rows.length) : 10 }, (_, d) => { const r = ciRangeBracket(type, d); return { d, text: r.inRange ? `${r.mod >= 0 ? '+' : ''}${r.mod}` : '—' }; }),
+      // As far as it reaches.
+      ranges: Array.from({ length: 22 }, (_, d) => ({ d, ...ciRangeBracket(type, d) })).filter(r => r.inRange).map(({ d, mod }) => ({ d, text: `${mod >= 0 ? '+' : ''}${mod}` })),
       generic: genericPlatoon(sys)
     };
     context.techBases = opts({ is: 'Inner Sphere', clan: 'Clan' }, sys.techBase || 'is');

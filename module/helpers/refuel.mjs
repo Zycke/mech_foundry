@@ -13,7 +13,7 @@ import { airState } from "./tw-air.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { fuelNeed, fuelStores, unitsAt } from "./locations.mjs";
 import { bayList } from "./cargo.mjs";
-import { rearm, refuel } from "./shared-writes.mjs";
+import { order, refuel } from "./shared-writes.mjs";
 import { wingWith } from "./tw-wings.mjs";
 import { ARMED, ammoNeeds, ammoStock, ammoTons, keepLoad, stockFor } from "./tw-supplies.mjs";
 import { askForm } from "./form-dialog.mjs";
@@ -54,13 +54,6 @@ export async function refuelUnit(actor) {
   return from.store ? refuel(places.find(p => p.uuid === from.store), [actor]) : fill();
 }
 
-/** Fill the tanks of everyone at a location, in order, as far as its fuel goes. */
-export function refuelHere(location, boxes = null) {
-  const list = thirsty(location, boxes).filter(a => a.isOwner);
-  if (!list.length) return ui.notifications.info(`No fighter of yours at ${location.name} needs fuel.`);
-  return refuel(location, list);
-}
-
 /** Fill one unit's bins: pick for each kind of round how many, and where they come from. */
 export async function rearmUnit(actor) {
   const needs = ammoNeeds(actor);
@@ -85,7 +78,7 @@ export async function rearmUnit(actor) {
   for (const place of open) {
     const mine = lines.filter(l => l.from.startsWith(`${place.id}|`)).map(l => { const [, group, id] = l.from.split('|'); return { weaponId: l.weaponId, field: l.field, shots: l.shots, group, id, perTon: l.perTon }; });
     if (mine.some(l => !l.perTon)) ui.notifications.warn('Enter the shots a ton for rounds taken from the stores.');
-    if (mine.length) await rearm(place, [{ uuid: actor.uuid, lines: mine }]);
+    if (mine.length) await order(place, { do: 'rearm', units: [{ uuid: actor.uuid, lines: mine }] });
   }
   if (free.length) {
     const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), data = {};
@@ -101,10 +94,10 @@ export async function rearmUnit(actor) {
   return lines;
 }
 
-/** Re-arm everyone at a location with what its stores hold for them. */
-export async function rearmHere(location, boxes = null) {
-  const stock = ammoStock(location), missing = new Set(), units = unarmed(location, boxes).filter(a => a.isOwner).map(a => ({ uuid: a.uuid, lines: ammoNeeds(a).flatMap(n => { const s = n.perTon ? stockFor(n.name, stock) : null; if (!s) { missing.add(n.name); return []; } return [{ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id }]; }) })).filter(u => u.lines.length);
-  if (missing.size) ui.notifications.warn(`${location.name} has no ${[...missing].join(', ')} in store.`);
-  if (!units.length && !missing.size) ui.notifications.info('Their bins are full.');
-  return units.length ? rearm(location, units) : null;
+/** What a unit's bins need from the stores of a location: [{ name, weapon, have, full, shots, tons (null: shots a ton not known), held (tons in store), stock (where: 'group|id'), line (as rearm takes it, or null) }]. */
+export function rearmPlan(location, actor, stock = ammoStock(location)) {
+  return ammoNeeds(actor).map(n => {
+    const s = n.perTon ? stockFor(n.name, stock) : null;
+    return { name: n.name, weapon: n.weapon, have: n.have, full: n.full, shots: n.missing, tons: n.perTon ? ammoTons(n.missing, n.perTon) : null, held: Math.max(0, s?.tons ?? 0), stock: s ? `${s.group}|${s.id}` : '', line: s && s.tons > 0 ? { weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id } : null, key: `${n.weaponId ?? 'bombs'}|${n.field}` };
+  });
 }

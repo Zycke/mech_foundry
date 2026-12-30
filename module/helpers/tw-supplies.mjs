@@ -47,6 +47,8 @@ export function stockFor(name, stock) {
   const special = Object.values(MUNITIONS).flatMap(m => words(m.label)).concat('cluster').filter(x => want.includes(x));
   return (have.find(x => [...x.w].sort().join(' ') === key) ?? have.find(x => /[a-z]/.test(x.w.join('')) && x.w.every(y => want.includes(y)) && special.every(y => x.w.includes(y))))?.s ?? null;
 }
+/** Are two names the same round ("LRM-20 Ammo", "LRM 20")? */
+export const sameRound = (a, b) => { const key = (n) => [...words(n)].sort().join(' '); return key(a) ? key(a) === key(b) : String(a ?? '') === String(b ?? ''); };
 /** The ammunition in a location's stores. */
 export const ammoStock = (location) => ['groundAmmo', 'shipAmmo'].flatMap(group => (location?.system?.cargoSupplies?.[group] ?? []).filter(a => a.name).map(a => ({ group, id: a.id, name: a.name, tons: Math.max(0, num(a.value)) })));
 

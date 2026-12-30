@@ -64,7 +64,8 @@ export class CamoPicker extends HandlebarsApplicationMixin(ApplicationV2) {
     position: { width: 960, height: 640 },
     window: { icon: "fa-solid fa-palette", resizable: true },
     actions: {
-      tab: function (_e, el) { this.#tab = el.dataset.tab; this.render({ parts: ["nav", "tiles", "side"] }); },
+      // (Not "tab": Foundry keeps that action for itself.)
+      showTab: function (_e, el) { this.#tab = el.dataset.tab; this.render({ parts: ["nav", "tiles", "side"] }); },
       faction: function (_e, el) { this.#show(el.dataset.faction, el.dataset.group ?? ""); },
       pick: function (_e, el) { this.#choose(el.dataset.path ? { path: el.dataset.path } : { color: el.dataset.color }); },
       apply: function () { return this.#apply(); },

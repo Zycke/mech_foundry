@@ -90,7 +90,7 @@ console.log('Shots');
 console.log('Order');
 {
   const f = fighter('Shilone', 1), m = new MockDocument({ type: 'mech', name: 'Mech', system: {} }), sort = MechFoundryCombat.prototype._sortCombatants;
-  const c = { flags: { 'mech-foundry': { air: { on: true } } }, phaseName: 'Movement', _byInitiative: () => -1 };
-  eq([sort.call(c, { actor: f }, { actor: m }) > 0, sort.call({ ...c, phaseName: 'Weapon Attack' }, { actor: f }, { actor: m }) > 0], [true, false], 'fighters fly after the ground units have moved');
+  const order = (phaseName) => { const parent = { flags: { 'mech-foundry': { air: { on: true } } }, phaseName }; return [{ actor: f, initiative: 9, parent }, { actor: m, initiative: 2, parent }].sort(sort).map(x => x.actor.name); };
+  eq([order('Movement'), order('Weapon Attack')], [['Mech', 'Shilone'], ['Shilone', 'Mech']], 'fighters fly after the ground units have moved');
 }
 done('air map');

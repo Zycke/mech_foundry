@@ -12,8 +12,8 @@
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
-import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
-import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, searchField, strip } from "./tw-upkeep.mjs";
+import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, jobMinutes, prepareWork, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
+import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, salvageMinutes, salvageOf, searchField, strip, upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
 import { cargoLimit } from "./cargo.mjs";
 import { randomName } from "../data/names.mjs";
 import { ammoNeeds, ammoTons, keepLoad } from "./tw-supplies.mjs";
@@ -37,7 +37,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm, work: applyWork, workshop: applyWorkshop, upkeep: applyUpkeep };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm, work: applyWork, workshop: applyWorkshop, upkeep: applyUpkeep, order: applyOrder, stow: applyStow };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -85,6 +85,13 @@ export function refuel(location, actors) {
   return perform('refuel', { uuid: location.uuid, units: actors.map(a => a.uuid) });
 }
 
+/**
+ * The items in a place's stores (stores.mjs): `what` { do: 'add', item (its data), from (its uuid), kg (of one, if its sheet doesn't say),
+ * group ('shipAmmo' | 'groundAmmo'), asset (a company's item that moves in) } | { do: 'set', id, qty, kg } | { do: 'take', id, qty }
+ * | { do: 'move', id, to (another place) }.
+ */
+export const stowItem = (location, what) => perform('stow', { uuid: location.uuid, ...what });
+
 /** Fill units' bins from the stores of a location: `units` of { uuid, lines: [{ weaponId, field, shots, group, id (the entry in the stores), perTon (when the sheet has none) }] }. */
 export function rearm(location, units) {
   return perform('rearm', { uuid: location.uuid, units });
@@ -98,6 +105,12 @@ export function work(location, actor, what) {
 export const upkeep = (location, what) => perform('upkeep', { uuid: location.uuid, ...what });
 /** What a location's workshop is like: { place, yard, rank, garrison, medics, overtime (a team, on or off), wreck (one more, or off) }. */
 export const setWorkshop = (location, set) => perform('workshop', { uuid: location.uuid, set });
+/**
+ * Order work at a location, to be done as the clock goes on (tw-clock.mjs): `what` { do: 'work', unit, list, team, rank, options } |
+ * { do: 'maintain', units, options } | { do: 'strip', wreck, keys, team, rank, options } | { do: 'rearm', units: [{ uuid, lines }] } |
+ * { do: 'cancel', ids }.
+ */
+export const order = (location, what) => perform('order', { uuid: location.uuid, ...what });
 /** Days go by at a location: its teams have a day's work in them again, and the wounded heal. */
 export const nextCycle = (location, days = 1) => perform('workshop', { uuid: location.uuid, next: days });
 
@@ -131,6 +144,32 @@ async function applyLedgerDelete({ uuid, id }, user) {
   if (!user.isGM) throw new Error("Only a GM can delete ledger entries.");
   const ledger = company.system.financialLedger || [];
   if (ledger.some(e => e.id === id)) await company.update({ 'system.financialLedger': ledger.filter(e => e.id !== id) });
+}
+
+async function applyStow({ uuid, do: what, item, from = '', kg = null, group = null, asset = '', id = '', qty, to = '' }, user) {
+  const location = await ownedActor(uuid, user), { fitting, moveEntry, roomAt, setEntry, stow } = await import("./stores.mjs");
+  if (!isLocation(location)) throw new Error(`${location.name} has no stores.`);
+  if (what === 'add') {
+    const own = asset ? await fromUuid(asset) : null;
+    if (asset && !own?.parent?.testUserPermission(user, "OWNER")) throw new Error("That item isn't there any more.");
+    const r = await inTurn(location, async () => { const got = stow(location, own ? own.toObject() : item, { uuid: own ? '' : from, kg, group }); await location.update(got.data); return got; });
+    if (own) await own.delete();
+    return ui.notifications?.info(`Stowed at ${location.name}. ${r.text}.`);
+  }
+  const held = () => { const e = location.system.cargoSupplies?.items?.find(x => x.id === id); if (!e) throw new Error("That isn't in the stores any more."); return e; };
+  if (what === 'set') return inTurn(location, () => location.update(setEntry(location, id, { qty, kg: kg ?? undefined })));
+  if (what === 'take') return inTurn(location, () => { const e = held(), n = Math.max(1, Math.trunc(Number(qty) || 1)); if (n > e.qty) throw new Error(`There are only ${e.qty} of ${e.name}.`); return location.update(setEntry(location, id, { qty: e.qty - n })); });
+  if (what !== 'move') throw new Error("There is nothing to do.");
+  const dest = await ownedActor(to, user);
+  if (!isLocation(dest) || dest === location) throw new Error("Pick another ship or installation.");
+  await afterEdits([location, dest], async () => {
+    const e = held(), n = Math.min(e.qty, fitting(e.kg, roomAt(dest)));
+    if (!n) throw new Error(`No space for ${e.name} at ${dest.name}.`);
+    const left = foundry.utils.deepClone(location.system.cargoSupplies.items), got = foundry.utils.deepClone(dest.system.cargoSupplies?.items ?? []);
+    moveEntry(left, got, id, n);
+    await Actor.updateDocuments([{ _id: location.id, 'system.cargoSupplies.items': left.filter(x => x.qty > 0) }, { _id: dest.id, 'system.cargoSupplies.items': got }]);
+    ui.notifications?.info(`${n} × ${e.name} moved to ${dest.name}${n < e.qty ? `; no space for the other ${e.qty - n}` : ''}.`);
+  });
 }
 
 async function applyTransfer({ uuid, from, to, what }, user) {
@@ -213,6 +252,8 @@ async function applyWorkshop({ uuid, set = null, next = 0 }, user) {
     if (has('garrison')) st.garrison = !!set.garrison;
     if (has('medics')) st.medics = { n: Math.min(99, Math.max(0, Math.trunc(Number(set.medics?.n) || 0))), rank: RANKS[set.medics?.rank] ? set.medics.rank : 1 };
     if (has('overtime')) toggle(st.overtime, String(set.overtime?.team ?? ''), !!set.overtime?.on);
+    if (has('auto')) st.auto = !!set.auto;
+    if (has('care')) for (const id of [set.care?.ids].flat()) toggle(st.skip, String(id), !set.care.on);
     if (has('wreck')) toggle(st.wrecks, String(set.wreck?.uuid ?? ''), !!set.wreck?.on);
     return location.update({ 'flags.mech-foundry.workshop': stored(st) });
   });
@@ -220,7 +261,7 @@ async function applyWorkshop({ uuid, set = null, next = 0 }, user) {
 
 /** Days go by: a job longer than a day goes on the next; whoever has been hurt for 15 days without getting worse is well again. */
 async function dayPasses(from, days) {
-  const { unitsHere } = await import("./refuel.mjs"), healed = new Map(), day = placeState(from).cycle + days;
+  const { unitsHere } = await import("./refuel.mjs"), healed = new Map(), well = [], day = placeState(from).cycle + days;
   // The same day everywhere in a company: a unit may be based elsewhere tomorrow.
   for (const location of sites(from)) await inTurn(location, () => {
     const st = placeState(location), now = patientsAt(location, unitsHere(location, { all: true })).filter(p => !p.linked), sick = new Map();
@@ -228,17 +269,18 @@ async function dayPasses(from, days) {
     st.cycle = day;
     for (const p of now) {
       const was = st.sick.get(p.id), since = was && p.hits <= was.hits ? was.since : st.cycle - days;
-      if (st.cycle - since >= NATURAL) healed.set(p.id, p.hits); else sick.set(p.id, { since, hits: p.hits });
+      if (st.cycle - since >= NATURAL) { healed.set(p.id, p.hits); well.push({ location, name: p.name, of: p.of }); } else sick.set(p.id, { since, hits: p.hits });
     }
-    Object.assign(st, { overtime: [], seen: new Map(), treated: [], sick });
+    Object.assign(st, { seen: new Map(), treated: [], sick, skip: st.skip.filter(id => now.some(p => p.id === id)) });
     return location.update({ 'flags.mech-foundry.workshop': stored(st) });
   });
   if (healed.size) await writeHealing(healed);
+  return well;
 }
 /** Mark the wounded and the dead of a platoon or squad on the MTOE. */
-const nameThem = ({ company, box, wounded, dead }) => inTurn(company, () => {
+const nameThem = ({ company, wounded, dead }) => inTurn(company, () => {
   const boxes = foundry.utils.deepClone(company.system.mtoe || []);
-  for (const p of boxes.find(b => b.id === box)?.personnel ?? []) if (wounded.includes(p.id)) Object.assign(p, { status: 'Wounded', hits: 1 }); else if (dead.includes(p.id)) Object.assign(p, { status: 'KIA', hits: 6 });
+  for (const p of boxes.flatMap(b => b.personnel ?? [])) if (wounded.includes(p.id)) Object.assign(p, { status: 'Wounded', hits: 1 }); else if (dead.includes(p.id)) Object.assign(p, { status: 'KIA', hits: 6 });
   return company.update({ 'system.mtoe': boxes });
 });
 async function writeHealing(healed) {
@@ -258,16 +300,24 @@ async function writeHealing(healed) {
 /** What the user set, made safe. */
 const settings = (o, state, own = false) => ({ ...(own ? { yard: state.yard } : { place: state.place }), quality: o.quality, extra: Math.min(3, Math.max(0, Math.trunc(Number(o.extra) || 0))), rush: Math.min(3, Math.max(0, Math.trunc(Number(o.rush) || 0))), other: Math.trunc(Number(o.other) || 0), clan: !!o.clan, arm: !!o.arm, mech: !!o.mech, base: !!o.base });
 /** The team asked for: one of the place's own, or others of that experience. */
-function crewOf(location, actor, team, rank) {
+function crewOf(location, actor, team, rank, clock = null) {
   const crew = team ? teamsFor(location, actor).find(t => t.id === team) : RANKS[rank] ? { id: '', name: 'Others', rank, size: 7, short: 0, left: Infinity } : null;
   if (!crew) throw new Error("That technical team isn't there any more.");
+  if (clock) return { ...crew, left: Infinity, late: clock.late };
   if (crew.left <= 0) throw new Error("That team has no time left today.");
   return crew;
 }
 const byline = (crew, minutes) => `${crew.id ? `${crew.name} (${RANKS[crew.rank].label})` : `${RANKS[crew.rank].label} technicians`}: ${hours(minutes)} of work`;
 
-async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], patients = [], team = '', rank = 1, options = {} }, user) {
-  const location = await ownedActor(uuid, user), { unitsHere } = await import("./refuel.mjs"), { postCard } = await import("./tw-falls.mjs");
+/** Tell something in the chat, or leave it to the clock, which gathers what happened. */
+async function tell(clock, actor, title, ctx, rolls) {
+  if (clock) return clock.tell(actor, title, ctx, rolls);
+  const { postCard } = await import("./tw-falls.mjs");
+  return postCard(actor, title, ctx, rolls);
+}
+
+async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], patients = [], team = '', rank = 1, options = {} }, user, clock = null) {
+  const location = await ownedActor(uuid, user), { unitsHere } = await import("./refuel.mjs"), postCard = (...a) => tell(clock, ...a);
   if (!isLocation(location)) throw new Error("There is no workshop there.");
   const here = () => [...unitsHere(location, { all: true }), ...(location.type === 'naval_ship' ? [location] : [])], state = placeState(location), rolls = [], results = [], notes = [];
   if (what === 'maintain') {
@@ -278,9 +328,9 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
       const book = new Map(placeState(location).used), writes = [];
       for (const a of list) {
         // Each by the best team that still has time; without one the unit goes unattended.
-        const crew = teamsFor(location, a).map(t => ({ ...t, left: t.left - ((book.get(t.id) ?? 0) - (state.used.get(t.id) ?? 0)) })).filter(t => t.left > 0).sort((x, y) => (x.late ? 1 : 0) - (y.late ? 1 : 0) || y.rank - x.rank || x.short - y.short)[0] ?? null;
+        const crew = clock ? crewOf(location, a, team, rank, clock) : teamsFor(location, a).map(t => ({ ...t, left: t.left - ((book.get(t.id) ?? 0) - (state.used.get(t.id) ?? 0)) })).filter(t => t.left > 0).sort((x, y) => (x.late ? 1 : 0) - (y.late ? 1 : 0) || y.rank - x.rank || x.short - y.short)[0] ?? null;
         const r = await maintain(a, crew, settings({ ...options, clan: options.clan && /clan/i.test(a.system.techBase ?? ''), extra: 0, rush: 0 }, state, a === location), state.cycle, rolls);
-        if (crew) book.set(crew.id, (book.get(crew.id) ?? 0) + r.minutes);
+        if (crew && !clock) book.set(crew.id, (book.get(crew.id) ?? 0) + r.minutes);
         results.push(r.result); notes.push(...r.notes); writes.push({ _id: a.id, ...r.data });
         if (!crew) notes.push(`${a.name}: no team had time for it.`);
       }
@@ -293,7 +343,7 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
     return postCard(location, 'Maintenance', { results, notes, icon: 'fa-oil-can' }, rolls);
   }
   if (what === 'strip') {
-    const w = await ownedActor(wreck, user), crew = crewOf(location, null, team, rank), o = settings({ ...options, extra: 0, rush: 0 }, state);
+    const w = await ownedActor(wreck, user), crew = crewOf(location, null, team, rank, clock), o = settings({ ...options, extra: 0, rush: 0 }, state);
     if (!here().includes(w) && !state.wrecks.includes(w.uuid)) throw new Error("That wreck isn't here.");
     await afterEdits([location, w], async () => {
       const r = await strip(w, keys, crew, o, rolls), store = partsFor(location, w.type), supplies = foundry.utils.deepClone(location.system.cargoSupplies ?? {}), data = {}, got = [];
@@ -307,8 +357,8 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
       const names = new Set(), lost = crew.id ? Array.from({ length: r.dead }, () => randomName(names)) : [], hurt = crew.id ? Array.from({ length: r.hurt }, () => ({ id: foundry.utils.randomID(), name: randomName(names), dept: crew.id.replace(/-\d+$/, '') })) : [];
       if (lost.length) { Object.assign(data, loseTechs(location, crew.id, lost.length)); await remember(location, lost); notes.push(`Killed: ${lost.join(', ')}.`); }
       if (hurt.length) notes.push(`Out of action until they are well: ${hurt.map(t => t.name).join(', ')}.`);
-      results.push(...r.results); notes.push(...r.notes, got.length ? `Into the stores of ${location.name}: ${got.join(', ')}.` : 'Nothing for the stores.', `${byline(crew, r.minutes)}.`);
-      await Actor.updateDocuments([{ _id: location.id, ...data, 'flags.mech-foundry.workshop': { ...bookTime(location, crew.id, r.minutes), hurt: [...state.hurt, ...hurt] } }, ...(w.isToken ? [] : [{ _id: w.id, ...r.data }])]);
+      results.push(...r.results); notes.push(...r.notes, got.length ? `Into the stores of ${location.name}: ${got.join(', ')}.` : 'Nothing for the stores.', ...(clock ? [] : [`${byline(crew, r.minutes)}.`]));
+      await Actor.updateDocuments([{ _id: location.id, ...data, 'flags.mech-foundry.workshop': { ...bookTime(location, clock ? '' : crew.id, r.minutes), hurt: [...state.hurt, ...hurt] } }, ...(w.isToken ? [] : [{ _id: w.id, ...r.data }])]);
       if (w.isToken) await w.update(r.data);
     });
     return postCard(w, 'Salvage', { results, notes, icon: 'fa-recycle' }, rolls);
@@ -355,25 +405,24 @@ function loseTechs(location, team, n) {
   return { 'system.personnel.bayTechs': Math.max(0, here - n), ...(d ? { 'system.departments': departments } : {}) };
 }
 
-async function applyWork({ uuid, unit, list, team = '', rank = 1, options = {} }, user) {
+async function applyWork({ uuid, unit, list, team = '', rank = 1, options = {} }, user, clock = null) {
   const location = await ownedActor(uuid, user), actor = await ownedActor(unit, user), own = actor === location && actor.type === 'naval_ship';
   if (!isLocation(location) || !STORES[actor.type] || !(own || fuelStores(actor).places.includes(location))) throw new Error("It can only be repaired where it is based.");
   if (!Array.isArray(list) || !list.length) throw new Error("Pick what to repair.");
   await afterEdits([location, actor], async () => {
-    const crew = crewOf(location, actor, team, rank), { path, tons: held } = partsFor(location, actor.type), state = placeState(location), rolls = [];
-    const r = await workOn(actor, list, crew, settings(options, state, own), { cycle: state.cycle, held }, rolls), book = bookTime(location, crew.id, r.minutes);
+    const crew = crewOf(location, actor, team, rank, clock), { path, tons: held } = partsFor(location, actor.type), state = placeState(location), rolls = [];
+    const r = await workOn(actor, list, crew, settings(options, state, own), { cycle: state.cycle, held }, rolls), book = bookTime(location, clock ? '' : crew.id, r.minutes);
     const store = r.parts ? { [path]: Math.round((held - r.parts) * 100) / 100 } : {};
     if (own) await actor.update({ ...r.data, ...store, 'flags.mech-foundry.workshop': { ...r.data['flags.mech-foundry.workshop'], ...book } });
     else {
       await Actor.updateDocuments([{ _id: location.id, ...store, 'flags.mech-foundry.workshop': book }, ...(actor.isToken ? [] : [{ _id: actor.id, ...r.data }])]);
       if (actor.isToken) await actor.update(r.data);
     }
-    const { postCard } = await import("./tw-falls.mjs");
-    await postCard(actor, 'Repairs', { results: r.results, notes: [...r.notes, `${byline(crew, r.minutes)}${r.parts ? `, ${r.parts} t of spare parts from ${location.name}` : ''}.`], icon: 'fa-screwdriver-wrench' }, rolls);
+    await tell(clock, actor, 'Repairs', { results: r.results, notes: [...r.notes, ...(clock ? r.parts ? [`${r.parts} t of spare parts from ${location.name}.`] : [] : [`${byline(crew, r.minutes)}${r.parts ? `, ${r.parts} t of spare parts from ${location.name}` : ''}.`])], icon: 'fa-screwdriver-wrench' }, rolls);
   });
 }
 
-async function applyRearm({ uuid, units }, user) {
+async function applyRearm({ uuid, units }, user, clock = null) {
   const store = await ownedActor(uuid, user), jobs = [];
   for (const u of Array.isArray(units) ? units : []) if (!jobs.some(j => j.actor.uuid === u?.uuid)) jobs.push({ actor: await ownedActor(u?.uuid, user), lines: Array.isArray(u?.lines) ? u.lines : [] });
   if (!isLocation(store) || !jobs.length || jobs.some(j => !fuelStores(j.actor).places.includes(store))) throw new Error("They can only take ammunition where they are based.");
@@ -402,11 +451,12 @@ async function applyRearm({ uuid, units }, user) {
     }
     if (!writes.length) throw new Error(`${store.name} has nothing for them.`);
     const crew = teamsAt(store).sort((a, b) => (b.left > 0) - (a.left > 0) || b.rank - a.rank)[0], minutes = Math.ceil(loads * RANKS[crew?.rank ?? 1].rearm);
-    out.push(`Time: ${hours(minutes)}${crew ? ` (${crew.name}, ${RANKS[crew.rank].label})` : ''}`);
-    await Actor.updateDocuments([{ _id: store.id, ...(crew ? { 'flags.mech-foundry.workshop': bookTime(store, crew.id, minutes) } : {}), ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
+    if (!clock) out.push(`Time: ${hours(minutes)}${crew ? ` (${crew.name}, ${RANKS[crew.rank].label})` : ''}`);
+    await Actor.updateDocuments([{ _id: store.id, ...(crew && !clock ? { 'flags.mech-foundry.workshop': bookTime(store, crew.id, minutes) } : {}), ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
     for (const w of writes) if (w.actor.isToken) await w.actor.update(w.data);
     return out;
   });
+  if (clock) return clock.tell(store, 'Rearming', { notes: told.map(t => `${t}.`), icon: 'fa-box-open' }, []);
   const esc = foundry.utils.escapeHTML;
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: store }),
@@ -416,3 +466,104 @@ async function applyRearm({ uuid, units }, user) {
       </div>`
   });
 }
+
+/* -------------------------------------------- */
+/*  Orders, done as the clock goes on           */
+/* -------------------------------------------- */
+
+const MAX_ORDERS = 500;
+
+async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], list = [], wreck = '', keys = [], team = '', rank = 1, options = {} }, user) {
+  const location = await ownedActor(uuid, user), { forecast, nextTeam, promised } = await import("./tw-clock.mjs");
+  if (!isLocation(location)) throw new Error("There is no workshop there.");
+  const state = placeState(location), id = () => foundry.utils.randomID(), add = [], busy = (u, k) => state.queue.some(o => o.unit === u && (k === undefined || o.payload?.key === k));
+  const save = (queue) => inTurn(location, () => location.update({ 'flags.mech-foundry.workshop.queue': queue }));
+  if (what === 'cancel') return save(state.queue.filter(o => !ids.includes(o.id)));
+  // Whoever is picked, or for upkeep and rearming the team that has time first.
+  const make = (o) => add.push({ id: id(), left: o.minutes, begun: false, late: false, ...o }), short = [];
+  if (what === 'work') {
+    const actor = await ownedActor(unit, user), own = actor === location && actor.type === 'naval_ship';
+    if (!STORES[actor.type] || !(own || fuelStores(actor).places.includes(location))) throw new Error("It can only be repaired where it is based.");
+    const crew = crewOf(location, actor, team, rank, { late: false }), o = settings(options, state, own), rolls = [], fresh = (Array.isArray(list) ? list : []).filter(x => !busy(actor.uuid, x.key));
+    if (!fresh.length) throw new Error("Pick what to repair.");
+    const { path, tons } = partsFor(location, actor.type), r = await inTurn(actor, async () => { const got = await prepareWork(actor, fresh, crew, o, { cycle: state.cycle }, rolls); if (got.results.length) await actor.update(got.data); return got; });
+    let held = tons - (promised(location).parts.get(path) ?? 0);
+    r.list.forEach((item, i) => {
+      const job = r.jobs[i], need = item.how === 'replace' && item.from === 'stock' ? Math.round(job.tons * job.count * 100) / 100 : 0;
+      if (need > held + 1e-6) { short.push(`${job.name}: ${need} t of spare parts needed, ${Math.max(0, Math.round(held * 100) / 100)} t not promised to other work.`); return; }
+      held -= need;
+      make({ kind: 'work', team: crew.id, rank: crew.rank, unit: actor.uuid, what: actor.name, label: `${item.how === 'replace' ? 'Replace' : 'Repair'}: ${job.name.replace(/, to (replace|repair)$/, '')}`, minutes: job.auto ? 0 : jobMinutes(job, item.how, o), ...(need ? { tons: need, path } : {}), payload: { key: item.key, item, options: o } });
+    });
+    if (r.results.length || r.notes.length || short.length) await tell(null, actor, 'Before the Work', { results: r.results, notes: [...r.notes, ...short], icon: 'fa-magnifying-glass' }, rolls);
+  } else if (what === 'maintain') {
+    const { unitsHere } = await import("./refuel.mjs"), here = [...unitsHere(location, { all: true }), ...(location.type === 'naval_ship' ? [location] : [])], alone = [];
+    for (const a of here.filter(x => units.includes(x.uuid))) {
+      if (!a.testUserPermission(user, "OWNER")) throw new Error(`You do not have permission to change ${a.name}.`);
+      if (busy(a.uuid, 'upkeep')) continue;
+      const crew = nextTeam(location, a, add);
+      if (!crew) { alone.push(a.uuid); continue; }
+      make({ kind: 'maintain', team: crew.id, rank: crew.rank, unit: a.uuid, what: a.name, label: 'Maintenance', minutes: upkeepMinutes(a), payload: { key: 'upkeep', options } });
+    }
+    // Nobody to do it: that needs no time.
+    if (alone.length) await applyUpkeep({ uuid, do: 'maintain', units: alone, options }, user);
+    if (!add.length) { if (!alone.length) throw new Error("Pick what to maintain."); return; }
+  } else if (what === 'strip') {
+    const w = await ownedActor(wreck, user), crew = crewOf(location, null, team, rank, { late: false }), items = salvageOf(w), o = settings({ ...options, extra: 0, rush: 0 }, state);
+    for (const key of keys) { const it = items.find(x => x.key === key); if (it && !busy(w.uuid, key)) make({ kind: 'strip', team: crew.id, rank: crew.rank, unit: w.uuid, what: w.name, label: `Take out: ${it.name}`, minutes: salvageMinutes(it, crew), payload: { key, options: o } }); }
+    if (!add.length) throw new Error("Pick what to take out.");
+  } else if (what === 'rearm') {
+    const now = [];
+    for (const u of Array.isArray(units) ? units : []) {
+      const actor = await ownedActor(u?.uuid, user), needs = ammoNeeds(actor);
+      if (!fuelStores(actor).places.includes(location)) throw new Error("They can only take ammunition where they are based.");
+      const lines = (u.lines ?? []).filter(l => !busy(actor.uuid, `ammo:${l.weaponId}|${l.field}`)).map(l => ({ l, n: needs.find(n => n.weaponId === l.weaponId && n.field === l.field) })).filter(x => x.n);
+      const crew = nextTeam(location, actor, add);
+      if (!crew) { now.push({ uuid: actor.uuid, lines: lines.map(x => x.l) }); continue; }
+      for (const { l, n } of lines) {
+        const ton = n.perTon || Number(l.perTon) || 0, shots = Math.min(n.missing, Math.max(0, Math.trunc(Number(l.shots) || 0)));
+        if (!ton || !shots) continue;
+        make({ kind: 'rearm', team: crew.id, rank: crew.rank, unit: actor.uuid, what: actor.name, label: `Load: ${n.name} ×${shots}`, minutes: Math.ceil((n.weaponId ? Math.ceil(shots / ton - 1e-9) : shots / 4) * RANKS[crew.rank].rearm), ammo: [[`${l.group}|${l.id}`, ammoTons(shots, ton)]], payload: { key: `ammo:${l.weaponId}|${l.field}`, line: { ...l, shots } } });
+      }
+    }
+    if (now.length) await applyRearm({ uuid, units: now }, user);
+    if (!add.length) { if (!now.length) throw new Error("Pick what to load."); return; }
+  } else throw new Error("There is nothing to do.");
+  if (!add.length) return;
+  if (state.queue.length + add.length > MAX_ORDERS) throw new Error("That is more than the teams can keep in mind: let some time pass first.");
+  await save([...placeState(location).queue, ...add]);
+  const at = forecast(location), last = Math.max(...add.map(o => at.get(o.id)));
+  const { doneText } = await import("./tw-clock.mjs");
+  ui.notifications?.info(`${location.name}: ${add.length} order${add.length === 1 ? '' : 's'} given, done ${doneText(last)}.`);
+}
+
+/** The clock went from one time to another (tw-clock.mjs): do what was finished meanwhile, and tell it in one go. In turn with everybody's changes. */
+export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
+  const { DAY, runClock, whenText } = await import("./tw-clock.mjs"), { fighting, unitsHere } = await import("./refuel.mjs"), { postCard } = await import("./tw-falls.mjs"), gm = game.user, cards = new Map();
+  const told = (at) => ({ tell: (actor, title, ctx, rolls) => { const k = `${title}|${actor.uuid}`, c = cards.get(k) ?? { actor, title, icon: ctx.icon, results: [], notes: [], rolls: [] }; c.results.push(...(ctx.results ?? [])); c.notes.push(...(ctx.notes ?? [])); c.rolls.push(...rolls); c.at = at; cards.set(k, c); } });
+  const everyone = (l) => [...unitsHere(l, { all: true }), ...(l.type === 'naval_ship' ? [l] : [])], due = (l) => everyone(l).filter(a => upkeepMinutes(a) && !wrecked(a) && upkeepDue(a, l) <= 0 && !placeState(l).queue.some(o => o.unit === a.uuid && o.kind === 'maintain'));
+  await runClock(from, to, {
+    fighting,
+    busy: (group) => group.some(l => { const st = placeState(l); return st.queue.length || st.auto || (medTeams(l).length && patientsAt(l, everyone(l)).some(p => !p.linked && !st.skip.includes(p.id))); }),
+    finish: async (location, o, { late, at }) => {
+      const clock = { late, ...told(at) }, base = { uuid: location.uuid, team: o.team, rank: o.rank, options: o.payload.options ?? {} };
+      try {
+        if (o.kind === 'work') await applyWork({ ...base, unit: o.unit, list: [o.payload.item] }, gm, clock);
+        else if (o.kind === 'maintain') await applyUpkeep({ ...base, do: 'maintain', units: [o.unit] }, gm, clock);
+        else if (o.kind === 'strip') await applyUpkeep({ ...base, do: 'strip', wreck: o.unit, keys: [o.payload.key] }, gm, clock);
+        else if (o.kind === 'rearm') await applyRearm({ uuid: location.uuid, units: [{ uuid: o.unit, lines: [o.payload.line] }] }, gm, clock);
+      } catch (e) { clock.tell(location, 'Work Left Undone', { notes: [`${o.what}, ${o.label}: ${e.message}`], icon: 'fa-triangle-exclamation' }, []); }
+    },
+    night: async (group, days, at) => {
+      const clock = { late: false, ...told(at) };
+      for (const l of group) {
+        const st = placeState(l), ill = patientsAt(l, everyone(l)).filter(p => !p.linked && !st.skip.includes(p.id));
+        // The doctors have seen their patients today.
+        if (days === 1 && ill.length && medTeams(l).length) try { await applyUpkeep({ uuid: l.uuid, do: 'heal', patients: ill.map(p => p.id) }, gm, clock); } catch (e) { console.warn("Mech Foundry | medical care", e); }
+      }
+      const well = await dayPasses(group[0], days);
+      for (const l of new Set(well.map(w => w.location))) clock.tell(l, 'Medical Care', { notes: well.filter(w => w.location === l).map(w => `${w.name}, ${w.of}: well again after 15 days.`), icon: 'fa-user-doctor' }, []);
+      for (const l of group) if (placeState(l).auto) { const list = due(l); if (list.length) await applyOrder({ uuid: l.uuid, do: 'maintain', units: list.map(a => a.uuid), options: {} }, gm); }
+    }
+  }, mark);
+  for (const c of cards.values()) await postCard(c.actor, c.title, { results: c.results, notes: [...c.notes, to - from >= DAY || c.at !== to ? `${whenText(c.at)}.` : ''].filter(Boolean), icon: c.icon }, c.rolls);
+});

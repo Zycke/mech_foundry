@@ -5201,12 +5201,12 @@
 .mech-foundry.sheet .ammo-block { margin-top: 6px; }
 .mech-foundry.sheet .ammo-row {
   display: grid;
-  grid-template-columns: 1fr 80px auto;
+  grid-template-columns: minmax(0, 1fr) 80px auto;
   gap: 6px;
   align-items: center;
   margin-bottom: 4px;
 }
-.mech-foundry.sheet .ammo-row.wide { grid-template-columns: 1fr 1fr 80px auto; }
+.mech-foundry.sheet .ammo-row.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px auto; }
 
 
 /* ---- Shared input styling within new sections -------------- */
@@ -5489,12 +5489,12 @@
 
 /* ---- Logistics summary ------------------------------------- */
 .mech-foundry.company-sheet .logi-summary-head { display: flex; align-items: center; justify-content: space-between; }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .repair-here, .location-open, .post-personnel, .supply-ammo-add) {
+.mech-foundry.sheet :is(.open-transfer, .open-workshop, .location-open, .post-personnel, .supply-ammo-add) {
   padding: 3px 12px; background: var(--mf-panel-2); color: var(--mf-amber-2);
   border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.76em;
   text-transform: uppercase; cursor: pointer; width: auto;
 }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .repair-here, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
+.mech-foundry.sheet :is(.open-transfer, .open-workshop, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
 .mech-foundry.company-sheet .logi-summary { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .mech-foundry.company-sheet .logi-sum-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .mech-foundry.company-sheet .logi-sum-title {
@@ -7030,3 +7030,110 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-deploy .form-group input[type="checkbox"] { flex: 0 0 16px; width: 16px; height: 16px; }
 .mech-foundry.company-sheet .mtoe-panel-head .mtoe-panel-close { margin-left: auto; }
 .mech-foundry.company-sheet .mtoe-panel-head :is(.mtoe-box-name, .mtoe-callsign) { flex: 1 1 110px; min-width: 90px; }
+.mech-foundry.company-sheet .mtoe-panel .muster { display: flex; align-items: center; gap: 10px; }
+.mech-foundry.company-sheet .mtoe-panel .muster span { flex: 1; }
+.mech-foundry.company-sheet .mtoe-panel .muster button { flex: 0 0 auto; width: auto; }
+.mf-muster .list { max-height: 280px; overflow-y: auto; margin-top: 8px; }
+.mf-muster .form-group select { flex: 0 1 300px; min-width: 0; }
+.wk-fill { padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.wk-fill header { display: flex; justify-content: space-between; align-items: baseline; }
+.wk-fill header a { font-size: 13px; }
+.wk-fill .line { display: grid; grid-template-columns: 20px minmax(0, 1fr) 80px 80px 60px 120px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; color: #c4cfcd; cursor: pointer; }
+.wk-fill .line input { width: 16px; height: 16px; margin: 0; }
+.wk-fill .line b { color: #ffcf87; }
+.wk-fill .line.off { opacity: 0.65; cursor: default; }
+.wk-units .stock { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+.location-service { flex-wrap: wrap; }
+
+/* Buttons in a panel's heading: plain text on one line; together they go below the title when it gets narrow. */
+.mech-foundry.mech-sheet .mf-panel > h4 { flex-wrap: wrap; row-gap: 4px; }
+.mech-foundry.mech-sheet .mf-panel > h4 button { flex: 0 0 auto; white-space: nowrap; text-transform: none; letter-spacing: 0; font-family: var(--mf-font-body); font-weight: 600; }
+.mech-foundry .mf-panel > h4 .mf-h4-actions { flex: 0 0 auto; gap: 6px; }
+.mech-foundry .mf-panel > h4 .mf-h4-actions button i { margin-right: 3px; }
+/* A fighter's armor: facing, points, bar, threshold, all in line. */
+.mech-foundry.mech-sheet .facingrow.aero .fl { flex: 0 0 7.2rem; white-space: nowrap; }
+.mech-foundry.mech-sheet .facingrow.aero .fv { flex: 0 0 5.2rem; }
+.mech-foundry.mech-sheet .facingrow.aero .thr { flex: 0 0 3.4rem; text-align: right; font-size: 0.76rem; color: var(--mf-ink); font-variant-numeric: tabular-nums; }
+.mech-foundry.mech-sheet .facingrow.aero.head { margin-bottom: 3px; }
+.mech-foundry.mech-sheet .facingrow.aero.head :is(.fv, .thr) { font-family: var(--mf-font-body); font-size: 0.66rem; color: var(--mf-ink-dim); white-space: nowrap; }
+.mech-foundry.mech-sheet .facingrow.aero.head .fbar { visibility: hidden; height: 1px; }
+.mech-foundry.mech-sheet .mf-stat .k { white-space: nowrap; letter-spacing: 0; }
+
+/* The platoon sheet: fields in even columns, facts as facts and not as warnings. */
+.mech-foundry.mech-sheet .info-line { margin-top: 6px; font-size: 0.74rem; line-height: 1.35; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .mf-panel > h4 .mf-h4-actions { flex-wrap: wrap; justify-content: flex-end; }
+.mech-foundry.mech-sheet .mf-panel > h4 .mf-h4-actions:has(> :nth-child(3)) { flex: 0 1 auto; }
+.mech-foundry.infantry-sheet .facingrow.inf .fl { flex: 0 0 4.4rem; }
+.mech-foundry.infantry-sheet .facingrow.inf .mx { margin: 0 4px; }
+.mech-foundry.infantry-sheet .mf-stats { margin-top: 8px; }
+.mech-foundry.infantry-sheet .inf-move { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+.mech-foundry.infantry-sheet .inf-facts { grid-template-columns: 1fr 1fr; }
+.mech-foundry.infantry-sheet .inf-arms { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 0; }
+.mech-foundry.infantry-sheet .inf-arms .a2 { grid-column: span 2; }
+.mech-foundry.infantry-sheet .inf-arms .a4 { grid-column: span 4; }
+.mech-foundry.infantry-sheet .inf-notes { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 8px; }
+.mech-foundry.infantry-sheet .mf-stat { min-width: 0; }
+.mech-foundry.infantry-sheet .mf-stat .k { overflow: hidden; text-overflow: ellipsis; }
+.mech-foundry.infantry-sheet .mf-stat input[type="text"] { font-family: var(--mf-font-body); }
+.mech-foundry.infantry-sheet .mf-stat .v small { color: var(--mf-ink-dim); font-size: 0.72rem; }
+.mech-foundry.infantry-sheet .chk-stat input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--mf-amber); }
+.mech-foundry.infantry-sheet .mf-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mech-foundry.infantry-sheet table.wt.ci-range { table-layout: fixed; }
+.mech-foundry.infantry-sheet table.wt.ci-range :is(th, td) { text-align: center; font-family: var(--mf-font-mono); font-size: 0.76rem; }
+.mech-foundry.infantry-sheet table.wt.ci-range :is(th, td):first-child { width: 7rem; text-align: left; font-family: var(--mf-font-body); color: var(--mf-ink-dim); }
+.mech-foundry.infantry-sheet .editor-container { min-height: 70px; }
+.mech-foundry.infantry-sheet .generic-platoon { width: 100%; height: auto; min-height: 26px; line-height: 1.3; white-space: normal; text-transform: none; letter-spacing: 0; font-family: var(--mf-font-body); font-size: 0.76rem; }
+.wk-day a { margin-right: auto; }
+.wk-lane { margin-bottom: 12px; }
+.wk-lane header { margin-bottom: 4px; font-size: 13px; font-weight: 700; color: #ffcf87; }
+.wk-order { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 110px 150px 20px; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.wk-order .bar { position: absolute; inset: auto 0 0 0; height: 2px; background: linear-gradient(90deg, #ffa62b var(--p), transparent var(--p)); }
+.wk-order .what { display: flex; flex-direction: column; min-width: 0; }
+.wk-order small, .wk-order .time { color: #a9b6b4; font-size: 13px; }
+.wk-order .done { text-align: right; }
+.wk-order a { color: #f0857a; text-align: center; }
+.mf-calendar .window-content { padding: 0; background: #1c212a; color: #e6ebee; }
+.mf-cal { display: flex; flex-direction: column; height: 100%; font-size: 14px; }
+.mf-cal header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
+.mf-cal .now { display: flex; align-items: baseline; gap: 12px; }
+.mf-cal .now b { font-size: 26px; color: #ffcf87; font-variant-numeric: tabular-nums; }
+.mf-cal .steps { display: flex; flex-wrap: wrap; gap: 5px; }
+.mf-cal :is(.steps, nav) button { flex: 0 0 auto; width: auto; height: 28px; line-height: 1; padding: 0 10px; font-size: 13px; color: #e6ebee; background: #262d38; border: 1px solid #3d4757; border-radius: 3px; }
+.mf-cal :is(.steps, nav) button:hover:not(:disabled) { border-color: #ffa62b; }
+.mf-cal button:disabled { opacity: 0.45; }
+.mf-cal .busy { margin: 0; padding: 6px 14px; color: #ffcf87; }
+.mf-cal nav { display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; }
+.mf-cal nav b { min-width: 150px; text-align: center; font-size: 16px; }
+.mf-cal nav .back { margin-left: auto; }
+.mf-cal .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 0 14px; }
+.mf-cal .name { text-align: center; font-size: 12px; color: #a9b6b4; }
+.mf-cal .d { display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; width: auto; height: 44px; padding: 3px 6px; line-height: 1.1; text-align: left; color: #e6ebee; background: #232a35; border: 1px solid transparent; border-radius: 3px; }
+.mf-cal .d:hover { border-color: #5a677b; }
+.mf-cal .d.past { color: #8d99a5; background: #1f252f; }
+.mf-cal .d.out { opacity: 0.45; }
+.mf-cal .d.today { background: #3b3222; }
+.mf-cal .d.today > span { color: #ffa62b; font-weight: 700; }
+.mf-cal .d.on { border-color: #ffa62b; }
+.mf-cal .d > i { display: flex; flex-wrap: wrap; gap: 5px; font-style: normal; }
+.mf-cal em { font-style: normal; font-size: 11px; }
+.mf-cal em i { margin-right: 2px; font-size: 10px; }
+.mf-cal .k-due > i, .mf-cal em.k-due { color: #7fc0f0; }
+.mf-cal .k-well > i, .mf-cal em.k-well { color: #7ed490; }
+.mf-cal :is(em.k-work, em.k-maintain, em.k-strip, em.k-rearm), .mf-cal p:is(.k-work, .k-maintain, .k-strip, .k-rearm) > i { color: #ffcf87; }
+.mf-cal-list { flex: 1; min-height: 130px; overflow-y: auto; margin-top: 8px; padding: 8px 14px 12px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+.mf-cal-list h4 { margin: 0 0 4px; font-size: 14px; color: #ffcf87; border: none; }
+.mf-cal-list p { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) auto; gap: 8px; margin: 0; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.mf-cal-list p.hint { display: block; color: #a9b6b4; }
+.mech-foundry.sheet .stack-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.mech-foundry.sheet .stack-head span { font-size: 0.78em; color: var(--mf-ink-dim); }
+.mech-foundry.sheet .stack-head a, .mech-foundry.sheet .stack-open { color: var(--mf-amber-2); cursor: pointer; }
+.mech-foundry.sheet .stack-list { margin-bottom: 10px; }
+.mech-foundry.sheet .stack-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 84px 64px 92px 72px 18px; gap: 8px; align-items: center; padding: 3px 4px; border-bottom: 1px solid var(--mf-line); font-size: 0.86em; }
+.mech-foundry.sheet .stack-row[draggable] { cursor: grab; }
+.mech-foundry.sheet .stack-row:hover { background: var(--mf-panel-2); }
+.mech-foundry.sheet .stack-row img, .mech-foundry.sheet .ammo-name img { border: none; }
+.mech-foundry.sheet .stack-row small { color: var(--mf-ink-dim); }
+.mech-foundry.sheet .stack-row label { display: flex; align-items: center; gap: 4px; margin: 0; }
+.mech-foundry.sheet .stack-row input { width: 100%; min-width: 0; height: 24px; text-align: right; }
+.mech-foundry.sheet .stack-row :is(.kg, .tons) { justify-content: flex-end; text-align: right; font-family: var(--mf-font-mono); }
+.mech-foundry.sheet .ammo-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.86em; }

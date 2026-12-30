@@ -395,6 +395,25 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       map being viewed as linked tokens, in rows around the middle of the view, and into the encounter. A vehicle keeps one
       named person for its crew (the book has 1 for each 15 tons); looked for after the battle they are dead, wounded (7-9) or
       uninjured (10+), and a vehicle that was immobile only for want of a crew moves again with one.
+- [x] **Infantry actors from the MTOE, and both kept the same** (0.10.94, `helpers/ranks.mjs`, `apps/muster.mjs`,
+      `tests/ranks.test.mjs`): "Make actors" makes platoons from a unit's people and loadout (battle armor by copying a squad), one
+      for each unit or one for a unit with all its sub-units. People, their condition, name, veterancy and loadout follow from
+      either side. Infantry takes room aboard by its people, so an actor for them takes none. Decided: losses in a battle stay
+      numbers until the wounded are looked for; battle armor's equipment is changed on its sheet only.
+- [x] **Veterancy on every sheet** (0.10.96, `helpers/veterans.mjs`, `tests/veterans.test.mjs`): pilots, crews and troops without a
+      character have the skills of their MTOE unit's veterancy (Green 5/6 to Elite 2/3): with a new pilot, another level, in
+      another unit, and when deployed. Numbers typed in stay. The workshop has a page each for refueling and rearming.
+- [x] **Calendar and clock** (0.10.97, `helpers/tw-clock.mjs`, `apps/calendar.mjs`, `tests/clock.test.mjs`): the campaign's date on Foundry's
+      world time, moved on by the GM. Work at a base is ordered and done as the clock goes on: teams work from 08:00, 8 hours, with
+      overtime until midnight (which counts for 4), and roll when something is finished; parts are promised to orders; units in a battle
+      wait. Doctors and healing at midnight. Decided: refueling takes no time (Campaign Operations gives none).
+- [ ] Calendar: notes of the GM on dates, salaries on a date, travel times, a clock that runs by itself.
+- [x] **Items in the stores** (0.10.98, `helpers/stores.mjs`, `apps/stores-drop.mjs`, `data/unit-supplies.mjs`, `tests/stores.test.mjs`): items
+      dropped on a ship, installation or the company's Logistics tab are stowed if there is cargo space, the same kind on one line. New
+      compendium Unit Ammunition & Supplies: rounds, spare parts and fuel by the ton, which rearming, repairs and refueling take.
+- [ ] Items in the stores: BattleMech weapons and components as items (salvage and spares are plain spare-part tons); weights of A Time of
+      War ammunition, prosthetics and vehicles, which the books' tables here don't give (entered by hand).
+- [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).

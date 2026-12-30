@@ -46,18 +46,21 @@
       {{/if}}
       <div class="mf-grid2">
         <div class="mf-panel">
-          <h4>Armor by Facing <span class="hint">current / max · threshold</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="rearm-unit" title="Fill the ammunition bins, from the stores where it is based"><i class="fas fa-box-open"></i> Re-arm…</button> <button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
+          <h4>Armor by Facing{{#if editable}}<span class="mf-h4-actions"><button type="button" class="rearm-unit" title="Fill the ammunition bins, from the stores where it is based"><i class="fas fa-box-open"></i> Rearm</button> <button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair</button></span>{{/if}}</h4>
+          <div class="facingrow aero head"><span class="fl"></span><span class="fv">Now / full</span><span class="fbar"></span><span class="thr" title="Damage threshold: a hit that does more than this may cause a critical hit">Threshold</span></div>
           {{#each facings}}
-          <div class="facingrow {{#if armor.damaged}}dmg{{/if}}">
-            <span class="fl">{{label}} <span class="thr">thr {{armor.threshold}}</span></span>
+          <div class="facingrow aero {{#if armor.damaged}}dmg{{/if}}">
+            <span class="fl">{{label}}</span>
             <span class="fv"><input type="number" min="0" name="system.armor.{{key}}.value" value="{{armor.value}}" {{#unless ../editable}}disabled{{/unless}} /><span class="mx">/{{armor.max}}</span></span>
             <span class="fbar armor"><span style="width: {{armor.pct}}%"></span></span>
+            <span class="thr" title="Damage threshold: a hit that does more than this may cause a critical hit">{{armor.threshold}}</span>
           </div>
           {{/each}}
-          <div class="facingrow {{#if si.damaged}}dmg{{/if}}" style="margin-top:8px">
-            <span class="fl">Structural Integ.</span>
+          <div class="facingrow aero {{#if si.damaged}}dmg{{/if}}" style="margin-top:8px">
+            <span class="fl">Structural Integrity</span>
             <span class="fv"><input type="number" min="0" name="system.structuralIntegrity.value" value="{{si.value}}" {{#unless editable}}disabled{{/unless}} /><span class="mx">/{{si.max}}</span></span>
             <span class="fbar struct"><span style="width: {{si.pct}}%"></span></span>
+            <span class="thr"></span>
           </div>
         </div>
         <div class="mf-panel">
@@ -80,13 +83,13 @@
 
       <div class="mf-grid2">
         <div class="mf-panel">
-          <h4>Flight {{#if editable}}<span class="mf-h4-actions"><button type="button" class="aero-maneuver" title="Declare this turn's thrust, facing changes and special maneuvers; rolls any Control Rolls they require"><i class="fas fa-plane"></i> Maneuver…</button> <button type="button" class="aero-landing" title="Landing Control Roll"><i class="fas fa-plane-arrival"></i> Land…</button></span>{{/if}}</h4>
+          <h4>Flight {{#if editable}}<span class="mf-h4-actions"><button type="button" class="aero-maneuver" title="Declare this turn's thrust, facing changes and special maneuvers; rolls any Control Rolls they require"><i class="fas fa-plane"></i> Maneuver</button> <button type="button" class="aero-landing" title="Landing Control Roll"><i class="fas fa-plane-arrival"></i> Land</button></span>{{/if}}</h4>
           <div class="mf-stats">
             <label class="mf-stat"><span class="k">Safe Thrust</span><input type="number" min="0" name="system.thrust.safe" value="{{flight.safe}}" {{#unless editable}}disabled{{/unless}} /></label>
             <div class="mf-stat"><span class="k">Max Thrust</span><span class="v derived">{{flight.max}}</span></div>
+            <label class="mf-stat" title="Thrust spent this turn (attack modifiers, heat, Control Rolls); the Maneuver window sets it"><span class="k">Spent</span><input type="number" min="0" {{#if aeroTurn.inCombat}}class="flight-thrust"{{else}}name="system.flight.thrustSpent"{{/if}} value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Velocity</span><input type="number" min="0" name="system.flight.velocity" value="{{flight.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Altitude</span><input type="number" min="0" name="system.flight.altitude" value="{{flight.altitude}}" {{#unless editable}}disabled{{/unless}} /></label>
-            <label class="mf-stat"><span class="k">Thrust Spent</span><input type="number" min="0" {{#if aeroTurn.inCombat}}class="flight-thrust"{{else}}name="system.flight.thrustSpent"{{/if}} title="Thrust spent this turn (attack modifiers, heat, Control Rolls); the Maneuver dialog sets it" value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="Points left: thrust burns 1 a point, 2 above Safe Thrust. With an empty tank it can't spend any. 0 and a tank of 0: not tracked"><span class="k">Fuel</span><input type="number" min="0" name="system.fuel" value="{{flight.fuel}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="A full tank"><span class="k">Tank{{#if flight.low}}{{#if editable}} <a class="refuel" title="Refuel, from the stores where it is based" aria-label="Refuel"><i class="fas fa-gas-pump"></i></a>{{/if}}{{/if}}</span><input type="number" min="0" name="system.fuelMax" value="{{flight.fuelMax}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="Bombs under the wings (10 damage each): at most 1 for every 5 tons. Every 5 cost a point of Safe Thrust"><span class="k">Bombs</span><input type="number" min="0" name="system.bombs" value="{{system.bombs}}" {{#unless editable}}disabled{{/unless}} /></label>
@@ -116,7 +119,7 @@
       </div>
 
       <div class="mf-panel">
-        <h4>Pilot</h4>
+        <h4>Pilot{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
         <div class="pilot">
           <div class="pic">{{#if pilotLinked}}<img src="{{pilotLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
           <div class="info">

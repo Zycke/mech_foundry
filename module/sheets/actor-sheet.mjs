@@ -8,6 +8,7 @@ import { MechFoundryItem } from '../documents/item.mjs';
 import { CharacterWizard } from '../apps/character-wizard.mjs';
 import { repairArmorDialog } from '../helpers/armor-repair.mjs';
 import { ShopApplication } from '../apps/shop.mjs';
+import { takeFromStores } from '../apps/stores-drop.mjs';
 import { BARRIERS, LIGHT, sceneLight } from '../helpers/personal-shots.mjs';
 
 /** The light an attack is made in, from the scene's darkness to begin with. */
@@ -2119,6 +2120,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       if (this.actor.uuid === item.parent?.uuid) {
         return this._onSortItem(event, item.toObject());
       }
+
+      // Out of a base's stores: one of them
+      if (data.mfCargo && (!SHEET_ITEM_TYPES.has(item.type) || !await takeFromStores(data))) return false;
 
       // Otherwise, create a copy of the item on this actor
       const itemData = item.toObject();

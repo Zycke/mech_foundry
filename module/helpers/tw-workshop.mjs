@@ -20,7 +20,8 @@
  * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead, who, named: [ids of the wounded, the dead who are named in the MTOE] },
  * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
  * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid],
- * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }] }.
+ * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }], queue: orders (tw-clock.mjs),
+ * auto: maintenance is ordered by itself when due, skip: [patients the doctors leave alone] }.
  */
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
@@ -275,7 +276,7 @@ export const sites = (location) => [...new Set([location, ...(location?.id ? com
 /** What a place remembers (see the top). `cycle`: the day, the same everywhere in a company. */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], queue: [...(f.queue ?? [])], auto: !!f.auto, skip: [...(f.skip ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
 /** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
@@ -338,6 +339,42 @@ export function jobBlock(job, how, team, record, cycle, jobs = []) {
   return '';
 }
 
+/** A 10+ tells that something knocked out can be repaired (Campaign Operations p. 199). */
+async function diagnose(job, record, d2, results, notes) {
+  const r = await d2(), good = r.total >= 10;
+  record.diag.set(job.key, good ? 'repair' : 'replace');
+  results.push({ label: `${job.name}: can it be repaired?`, mods: [], tn: 10, total: r.total, dice: r.dice, success: good });
+  if (!good) notes.push(`${job.name}: beyond repair, it needs replacing.`);
+  return good;
+}
+/** Look for a part, once a day: { salvaged }, or null when there is none. */
+async function findPart(job, avail, team, record, cycle, d2, results, notes) {
+  if (record.sought.get(job.key) === cycle) { notes.push(`${job.name}: they have looked for one today.`); return null; }
+  const a = AVAILABILITY.find(x => x.key === avail) ?? AVAILABILITY[3], tn = RANKS[team.rank].tn + a.mod, r = await d2();
+  record.sought.set(job.key, cycle);
+  results.push({ label: `${job.name}: finding a part`, mods: [{ key: 'skill', label: `${RANKS[team.rank].label} team`, value: RANKS[team.rank].tn }, { label: `Availability ${a.key}`, value: a.mod }], tn, total: r.total, dice: r.dice, success: r.total >= tn });
+  if (r.total < tn - 2) { notes.push(`${job.name}: no part to be found today.`); return null; }
+  if (r.total < tn) notes.push(`${job.name}: only a salvaged part (Campaign Operations p. 215 for what may be wrong with it).`);
+  return { salvaged: r.total < tn };
+}
+const roller = (rolls) => async () => { const r = await new Roll("2d6").evaluate(); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
+/** What comes before the work itself: can it be done, is it worth repairing, is there a part. { list: what is left to do, jobs (theirs), data, results, notes }. */
+export async function prepareWork(actor, list, team, o = {}, { cycle = 1 } = {}, rolls = []) {
+  const record = recordOf(actor), jobs = jobsOf(actor), out = { list: [], jobs: [], results: [], notes: [] }, d2 = roller(rolls);
+  if (o.quality) record.quality = o.quality;
+  for (const item of list) {
+    const job = jobs.find(j => j.key === item.key), { how, from = 'stock', avail = 'D' } = item;
+    if (!job) continue;
+    const why = (o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush${o.rush > 1 && team.rank ? ' that much' : ''}.` : '') || jobBlock(job, how, team, record, cycle, jobs) || (job.auto ? '' : hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed })));
+    if (why) { out.notes.push(`${job.name}: ${why}`); continue; }
+    if (job.diagnose && how === 'repair' && !record.diag.has(job.key) && !await diagnose(job, record, d2, out.results, out.notes)) continue;
+    let ready = { key: item.key, how, from };
+    if (how === 'replace' && from === 'search') { const found = await findPart(job, avail, team, record, cycle, d2, out.results, out.notes); if (!found) continue; ready = { ...ready, from: 'found', found }; }
+    out.list.push(ready); out.jobs.push(job);
+  }
+  return { ...out, data: { 'flags.mech-foundry.workshop': storeRecord(record) } };
+}
+
 /** Why a number can't be rolled at all, or ''. */
 export const hopeless = (tn) => tn > 12 ? `${tn}+ can't be rolled: it takes better technicians, a better place or more time.` : '';
 
@@ -349,8 +386,8 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
   const system = clone(actor.system), record = recordOf(actor), view = { type: actor.type, name: actor.name, system, flags: clone(actor.flags ?? {}) }, results = [], notes = [];
   let minutes = 0, parts = 0, done = 0, left = team.left ?? Infinity;
   if (o.quality) record.quality = o.quality;
-  const d2 = async () => { const r = await new Roll("2d6").evaluate(); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
-  for (const { key, how, from = 'stock', avail = 'D' } of list) {
+  const d2 = roller(rolls);
+  for (const { key, how, from = 'stock', avail = 'D', found = null } of list) {
     const jobs = jobsOf(view), job = jobs.find(j => j.key === key);
     if (!job) continue;
     if (o.rush && team.rank < 1) { notes.push('Green technicians can\'t rush.'); break; }
@@ -362,21 +399,12 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
     if (job.auto) { job.fix(system, {}); done++; time(); notes.push(`${job.name}: done.`); continue; }
     const never = hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed }));
     if (never) { notes.push(`${job.name}: ${never}`); continue; }
-    if (job.diagnose && how === 'repair' && !record.diag.has(key)) {
-      const r = await d2(), good = r.total >= 10;
-      record.diag.set(key, good ? 'repair' : 'replace');
-      results.push({ label: `${job.name}: can it be repaired?`, mods: [], tn: 10, total: r.total, dice: r.dice, success: good });
-      if (!good) { notes.push(`${job.name}: beyond repair, it needs replacing.`); continue; }
-    }
-    let salvaged = false;
+    if (job.diagnose && how === 'repair' && !record.diag.has(key) && !await diagnose(job, record, d2, results, notes)) continue;
+    let salvaged = !!found?.salvaged;
     if (how === 'replace' && from === 'search') {
-      if (record.sought.get(key) === cycle) { notes.push(`${job.name}: they have looked for one today.`); continue; }
-      const a = AVAILABILITY.find(x => x.key === avail) ?? AVAILABILITY[3], tn = RANKS[team.rank].tn + a.mod, r = await d2();
-      record.sought.set(key, cycle);
-      results.push({ label: `${job.name}: finding a part`, mods: [{ key: 'skill', label: `${RANKS[team.rank].label} team`, value: RANKS[team.rank].tn }, { label: `Availability ${a.key}`, value: a.mod }], tn, total: r.total, dice: r.dice, success: r.total >= tn });
-      if (r.total < tn - 2) { notes.push(`${job.name}: no part to be found today.`); continue; }
-      salvaged = r.total < tn;
-      if (salvaged) notes.push(`${job.name}: only a salvaged part (Campaign Operations p. 215 for what may be wrong with it).`);
+      const part = await findPart(job, avail, team, record, cycle, d2, results, notes);
+      if (!part) continue;
+      salvaged = part.salvaged;
     }
     const mods = jobMods(job, how, team, { ...o, salvaged, rushed: record.rushed }), tn = mods.reduce((t, m) => t + m.value, 0);
     // The faulty repair this one takes the place of.

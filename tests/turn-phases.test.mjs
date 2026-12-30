@@ -236,13 +236,18 @@ console.log('Turn order');
   const mk = (name) => new MockDocument({ type: 'mech', name, uuid: `T.${name}`, system: { conditions: {}, movement: { walk: 4 } }, flags: {} });
   const fast = mk('Fast'), slow = mk('Slow'), c = new MechFoundryCombat([{ actor: fast, name: 'Fast', initiative: 9 }, { actor: slow, name: 'Slow', initiative: 4 }], { phase: 1 });
   let order = 'off'; game.settings.get = (s, k) => k === 'turnOrder' ? order : was(s, k);
-  const sorted = (phase) => { c.flags['mech-foundry'].phase = phase; return [...c.combatants].sort((a, b) => c._sortCombatants(a, b)).map(x => x.name); };
+  const sorted = (phase) => { c.flags['mech-foundry'].phase = phase; for (const x of c.combatants) x.parent = c; return [...c.combatants].sort(c._sortCombatants).map(x => x.name); }; // as Foundry's setupTurns has it: the function alone, without its combat
   eq([L.turnBlock(slow), PH.moveBlockReason({ actor: slow }, player)], [null, null], 'off: anyone moves in the Movement Phase');
   order = 'high'; ok(/Fast's turn/.test(PH.moveBlockReason({ actor: slow }, player)) && L.turnBlock(fast) === null, 'on: only the unit whose turn it is');
   eq(sorted(1), ['Fast', 'Slow'], 'highest first');
   order = 'low'; eq([sorted(1), sorted(2), sorted(4)], [['Slow', 'Fast'], ['Slow', 'Fast'], ['Fast', 'Slow']], 'lowest first in the phases where units act, not in the Heat Phase');
   c.flags['mech-foundry'].phase = 2; ok(/turn/.test(L.phaseBlock(slow, 'Weapon Attack')) && /belongs to/.test(L.phaseBlock(slow, 'Movement')), 'weapons wait for their turn too');
   c.flags['mech-foundry'].phase = 4; eq(L.phaseBlock(slow, 'Heat'), null, 'heat is anyone’s');
+  // Units added to a new encounter: nobody has rolled yet, and it may not be the one being viewed.
+  const tie = [{ id: 'b', actor: { system: { attributes: { rfl: { total: 4 } } } } }, { id: 'a', actor: { system: { attributes: { rfl: { total: 6 } } } } }, { id: 'c', actor: null, initiative: 3 }], fresh = new MechFoundryCombat(tie, { round: 0, phase: 0 });
+  for (const x of fresh.combatants) { x.parent = fresh; if (x.id !== 'c') x.initiative = null; } game.combat = null;
+  eq([...fresh.combatants].sort(fresh._sortCombatants).map(x => x.id), ['c', 'a', 'b'], 'who has rolled first, then by Reflexes');
+  eq([{ id: 'b' }, { id: 'a' }].sort(MechFoundryCombat.prototype._sortCombatants).map(x => x.id), ['a', 'b'], 'and no error for combatants of no combat at all');
   game.settings.get = was;
 }
 done('turn and phase');
