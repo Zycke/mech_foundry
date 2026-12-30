@@ -78,7 +78,7 @@ console.log('Rushed work and overtime');
   eq(W.teamsAt(base)[0].left, 0, 'after 8 hours a team is done');
   await S.setWorkshop(base, { overtime: { team: 'free-1', on: true } });
   const late = W.teamsAt(base)[0]; eq([late.left, late.late, W.siteMods(late, HOME).find(m => m.label === 'Overtime').value], [240, true, 3], 'unless it works 4 hours more, 3 harder');
-  await S.nextCycle(base); eq([W.teamsAt(base)[0].left, W.placeState(base).overtime], [480, []], 'over by the next day');
+  await S.nextCycle(base); eq([W.teamsAt(base)[0].left, W.placeState(base).overtime], [720, ['free-1']], 'and again the next day, until it is told not to');
 }
 
 console.log('Battle armor and ships');

@@ -80,6 +80,8 @@ import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { registerAirMap } from "./apps/air-map.mjs";
 import { registerWorkshop } from './apps/workshop.mjs';
 import { registerCasualties } from './helpers/casualties.mjs';
+import { registerClock } from './helpers/tw-clock.mjs';
+import { registerCalendar } from './apps/calendar.mjs';
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -583,6 +585,9 @@ function _registerSystemSettings() {
     choices: { off: "Fires don't spread", 0: "Wind blows north", 45: "Wind blows north-east", 90: "Wind blows east", 135: "Wind blows south-east", 180: "Wind blows south", 225: "Wind blows south-west", 270: "Wind blows west", 315: "Wind blows north-west" },
     default: "off"
   });
+  // The calendar (tw-clock.mjs): the date world time counts from, and how far the bases' work has been carried on.
+  game.settings.register("mech-foundry", "calendarStart", { scope: "world", config: false, type: String, default: "3025-01-01" });
+  game.settings.register("mech-foundry", "clockDone", { scope: "world", config: false, type: Number, default: -1 });
   game.settings.register("mech-foundry", "vehicleCrewsSurvive", {
     name: "MECHFOUNDRY.SettingCrewsSurvive",
     hint: "MECHFOUNDRY.SettingCrewsSurviveHint",
@@ -659,6 +664,8 @@ registerCombatHud();
 registerAirMap();
 registerWorkshop();
 registerCasualties();
+registerClock();
+registerCalendar();
 registerCoreTheme();
 registerRosterSync();
 registerRanks();

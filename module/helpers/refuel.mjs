@@ -13,7 +13,7 @@ import { airState } from "./tw-air.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { fuelNeed, fuelStores, unitsAt } from "./locations.mjs";
 import { bayList } from "./cargo.mjs";
-import { rearm, refuel } from "./shared-writes.mjs";
+import { order, refuel } from "./shared-writes.mjs";
 import { wingWith } from "./tw-wings.mjs";
 import { ARMED, ammoNeeds, ammoStock, ammoTons, keepLoad, stockFor } from "./tw-supplies.mjs";
 import { askForm } from "./form-dialog.mjs";
@@ -78,7 +78,7 @@ export async function rearmUnit(actor) {
   for (const place of open) {
     const mine = lines.filter(l => l.from.startsWith(`${place.id}|`)).map(l => { const [, group, id] = l.from.split('|'); return { weaponId: l.weaponId, field: l.field, shots: l.shots, group, id, perTon: l.perTon }; });
     if (mine.some(l => !l.perTon)) ui.notifications.warn('Enter the shots a ton for rounds taken from the stores.');
-    if (mine.length) await rearm(place, [{ uuid: actor.uuid, lines: mine }]);
+    if (mine.length) await order(place, { do: 'rearm', units: [{ uuid: actor.uuid, lines: mine }] });
   }
   if (free.length) {
     const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), data = {};

@@ -403,6 +403,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Veterancy on every sheet** (0.10.96, `helpers/veterans.mjs`, `tests/veterans.test.mjs`): pilots, crews and troops without a
       character have the skills of their MTOE unit's veterancy (Green 5/6 to Elite 2/3): with a new pilot, another level, in
       another unit, and when deployed. Numbers typed in stay. The workshop has a page each for refueling and rearming.
+- [x] **Calendar and clock** (0.10.97, `helpers/tw-clock.mjs`, `apps/calendar.mjs`, `tests/clock.test.mjs`): the campaign's date on Foundry's
+      world time, moved on by the GM. Work at a base is ordered and done as the clock goes on: teams work from 08:00, 8 hours, with
+      overtime until midnight (which counts for 4), and roll when something is finished; parts are promised to orders; units in a battle
+      wait. Doctors and healing at midnight. Decided: refueling takes no time (Campaign Operations gives none).
+- [ ] Calendar: notes of the GM on dates, salaries on a date, travel times, a clock that runs by itself.
 - [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
