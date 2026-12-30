@@ -15,7 +15,8 @@
  *   (1-3) or long by its margin of failure. Bombs under the wings cost a point of
  *   thrust for every 5.
  * - Fire from the ground: the range is that to the nearest point of the line it flies,
- *   and 2 hexes for every altitude. Terrain doesn't matter, the side it shows does.
+ *   and 2 hexes for every altitude. Terrain and firing arcs don't matter, the side it shows does;
+ *   rear and other weapons can't both fire at fighters in a turn.
  */
 import { airToGroundMods, aeroAttackMods, aeroFireBlock, isAero } from "./tw-aero.mjs";
 import { airBattle, airState, airShot, airUnits, altitudeOf, bestNumber } from "./tw-air.mjs";

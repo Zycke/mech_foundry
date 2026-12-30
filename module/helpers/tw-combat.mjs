@@ -2137,6 +2137,12 @@ export function attackMode(actor, targetActor) {
   return 'ground';
 }
 
+/** Do these weapons, with those fired already, point both ahead and to the rear? */
+function mixesRear(picked, fired = []) {
+  const rear = [...picked, ...fired].filter(Boolean).map(w => /\((r|rear)\)\s*$|^rear$/i.test(String(w.location ?? '').trim()));
+  return rear.includes(true) && rear.includes(false);
+}
+
 /** The terrain an attack from the air meets: only what its target stands in. */
 function fromAbove(targetActor, target) {
   const map = mapAttackTerrain(null, targetActor, target.center, target.center, { targetElevation: unitElevation(targetActor, target.document) });
@@ -2243,7 +2249,7 @@ export function weaponToHitPreview(actor) {
     const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
     const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared, terrain: map ?? {}, ew }, targetActor), ...targetingMods(w, mode0, { computer: unitGear(actor).tc.working }), { label: 'Only its legs are under water: no cover', value: wet?.legsOnly && map.partialCover ? -1 : 0 }].filter(m => m.value);
     const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+    const arc = facing && !sky ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
     const blocked = terrainRowBlock(map, actor, w);
     if (blocked) { out[w.id] = { text: map.line.blocked ? 'LOS' : 'N/A', oor: true, title: `Can't fire at ${target.name}: ${blocked}` }; continue; }
@@ -2353,7 +2359,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : run?.from ? { token: run.from } : actorToken(actor);
   if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
   let target = shot?.to ?? picked;
-  // From the ground at a fighter overhead.
+  // From the ground at a fighter overhead: firing arcs don't matter (core rulebook p. 173).
   const sky = skyShot(attackerToken, target);
   if (sky?.why) { ui.notifications.warn(sky.why); return; }
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
@@ -2370,7 +2376,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   const mode = attackMode(actor, targetActor);
   // A fighter on the air map attacks the ground in a run.
   if (mode === 'a2g' && !run && airState(actor) && airBattle().mode === 'fly') { ui.notifications.warn(`${actor.name} attacks the ground in a run: strafe, strike or bomb from the air map.`); return; }
-  const autoDist = shot ? shot.range : sky ? sky.range : attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  const autoDist = run ? null : shot ? shot.range : sky ? sky.range : attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const close = closeQuarters(actor, targetActor);
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
@@ -2435,7 +2441,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   const lobMod = (w, fmode, id, terrain) => { const s = indirect(w, fmode, id, terrain); return s ? (s.why ? NaN : s.mods.reduce((t, m) => t + m.value, 0)) : isMortar(w) ? 3 : 0; };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+    const arc = facing && !sky ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) return `Out of arc: ${arc.why}`;
     const t = terrainRowBlock(spotter0 && firesIndirectly(w) ? lobbed(map) : map, actor, w);
     return t ? `Can't fire: ${t}` : '';
@@ -2590,6 +2596,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   // Lying down, it can't fire both arms.
   const props = ids.map(id => all.find(w => w.id === id)).map(w => proneBlock(actor, w, ids)).find(Boolean);
   if (props) { ui.notifications.warn(props); return; }
+  if (sky && mixesRear(ids.map(id => all.find(w => w.id === id)), all.filter(w => firedThisTurn(actor)[w.id] !== undefined))) { ui.notifications.warn(`${actor.name} can't fire both rear and other weapons at fighters in the same turn.`); return; }
   if (isProto(actor) && protoVolleyConflict(all.filter(w => ids.includes(w.id)))) {
     ui.notifications.warn(`${actor.name} can't fire its main gun and its arm weapons in the same turn.`);
     return;
@@ -2626,7 +2633,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
         await markSpotting(spotter.actor);
         (shot.notes ??= []).push(`Fired indirectly: ${spotter.name} spots (+1 on its own attacks for the rest of the turn).`);
       } else if (lob) (shot.notes ??= []).push(`Fired indirectly${lob.by === 'nobody' ? ' without a spotter' : `, guided by ${lob.by === 'TAG' ? 'TAG' : lob.by}`}.`);
-      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+      const arc = facing && !sky ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
       const seen = lob ? lobbed(map) : map;
       if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
       else if (terrainRowBlock(seen, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(seen, actor, weapon)} — allowed by the firing player / GM.`);
