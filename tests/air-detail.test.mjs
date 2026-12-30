@@ -107,6 +107,23 @@ console.log('Fire from the ground, and the pilot');
   eq([struck, p.system.crew.hits, p.system.crew.actorId], [1, 0, 'kai'], 'who is hurt once it is written back');
 }
 
+console.log('What it took, and who is in trouble');
+{
+  const own = [1, 2].map(i => jet(`Wren ${i}`)), co = company('Wren', own), go = async (detail) => { battle([], { detail, retreat: 'never' }); const id = await Q.addCompanyWing(co, 'a'), f = await Q.addWing(jet('Crow'), { count: 3, side: -1 }); for (const w of [id, f]) wing(w).seen = 5; rest = 2; return [await Q.resolveQuick(), id, f]; };
+  const spent = (r) => r.notes.filter(x => /spent/.test(x));
+  let [r, id, f] = await go(true);
+  eq(spent(r), ['Friendly side spent: 12 fuel; LRM 20 ×2.', 'Hostile side spent: 18 fuel; LRM 20 ×3.'], 'fuel and ammunition of each side');
+  [r, id, f] = await go(false);
+  eq([spent(r), own.map(a => a.system.weapons[0].ammo), wing(f).states.map(s => s.guns[0].ammo)], [['Friendly side spent: 12 fuel; LRM 20 ×2.', 'Hostile side spent: 18 fuel; LRM 20 ×3.'], [4, 4], [5, 5, 5]], 'simple rounds too: a shot of each gun that needs them, off the sheets');
+  wing(id).states[own[0].id] = { ooc: true }; own[1].system.crew.unconscious = true; own[1].system.crits.engine = 2;
+  eq(D.entryMarks(entry(id)).map(m => [m.label, m.n]), [['out of control', 1], ['pilot unconscious', 1], ['crippled', 1]], 'marks for what is wrong with them');
+  eq(D.actorMarks(jet('Well')), [], 'none for a sound one');
+  // Flown: told at the end of the round.
+  const a = jet('Finch'); a.air = {}; battle([a], { mode: 'fly' }); Object.assign(a.flags['mech-foundry'], { aeroTurn: { key: 'C:1', burned: 7, thrust: 7 }, shots: { key: 'C:1', list: [{ name: 'LRM 20', n: 2 }] } }); a.system.conditions = { outOfControl: true };
+  cards.length = 0; await A.airEndPhase(game.combat);
+  eq(cards.at(-1).context.notes, ['Friendly side spent: 7 fuel; LRM 20 ×2.', 'Out of control: Finch.'], 'on the air map in the End Phase');
+}
+
 console.log('To the end');
 {
   const own = [1, 2, 3, 4].map(i => jet(`Lance ${i}`)), co = company('Lancer', own); battle(); const id = await Q.addCompanyWing(co, 'a'), foe = await Q.addWing(jet('Raider'), { count: 4, side: -1 }); rest = seeded(5); messages.length = 0;

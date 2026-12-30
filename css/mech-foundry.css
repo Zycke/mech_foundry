@@ -5489,12 +5489,12 @@
 
 /* ---- Logistics summary ------------------------------------- */
 .mech-foundry.company-sheet .logi-summary-head { display: flex; align-items: center; justify-content: space-between; }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .location-open, .post-personnel, .supply-ammo-add) {
+.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .location-open, .post-personnel, .supply-ammo-add) {
   padding: 3px 12px; background: var(--mf-panel-2); color: var(--mf-amber-2);
   border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.76em;
   text-transform: uppercase; cursor: pointer; width: auto;
 }
-.mech-foundry.sheet :is(.open-transfer, .refuel-here, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
+.mech-foundry.sheet :is(.open-transfer, .refuel-here, .rearm-here, .location-open, .post-personnel, .supply-ammo-add):hover { border-color: var(--mf-amber); }
 .mech-foundry.company-sheet .logi-summary { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .mech-foundry.company-sheet .logi-sum-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .mech-foundry.company-sheet .logi-sum-title {
@@ -6940,3 +6940,13 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-entry .leave { justify-content: flex-start; }
 .mf-air-entry .leave button { flex: 0 1 auto; }
 .mf-air-entry .leave .hot { border-color: #ffa62b; background: #ffa62b; color: #1d1405; }
+.tw-rearm { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
+.tw-rearm span { grid-column: 1; opacity: 0.8; }
+.tw-rearm label { grid-column: 2; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.tw-rearm label input { width: 60px; }
+.tw-rearm select { grid-column: 1 / -1; }
+.mf-air-mark { margin-left: 5px; font-size: 11px; color: #ffb070; }
+.mf-air-mark.bad { color: #ff8d7c; }
+.mf-air-marks { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 12px; color: #ffb070; }
+.mf-air-marks .bad { color: #ff8d7c; }
+.mf-air-map .marks { fill: #ffb070; font-size: 11px; font-weight: 700; }

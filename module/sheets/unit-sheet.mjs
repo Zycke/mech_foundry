@@ -30,6 +30,8 @@ import { confirmRemove } from "../helpers/confirm.mjs";
 import { armorSheet, damageKind, stealthOn } from "../helpers/tw-armor.mjs";
 import { PATCHWORK_LOCATIONS, TECH_RATINGS, armorPoints, armorTons, armorTypeOf, armorTypes, techMatters } from "../helpers/armor-types.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
+import { keepLoad } from "../helpers/tw-supplies.mjs";
+import { rearmUnit } from "../helpers/refuel.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
@@ -263,6 +265,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
     if (this.actor.system.pilot) html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
     html.on('click', '.repair-unit', this._onRepair.bind(this));
+    html.on('click', '.rearm-unit', async (ev) => { ev.preventDefault(); await this.#writes; rearmUnit(this.actor); });
     html.on('click', '.pilot-link, .crew-link', this._onCrewLink.bind(this));
     html.on('click', '.pilot-unlink, .crew-unlink', this._onCrewUnlink.bind(this));
     html.on('click', '.pilot-open, .crew-open', this._onCrewOpen.bind(this));
@@ -432,6 +435,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     await this._updateWeapons(w => {
       const wpn = w.find(x => x.id === weaponId);
       if (!wpn) return false;
+      const rounds = field === 'ammo' || field === 'clusterAmmo' || Object.values(MUNITIONS).some(m => m.field === field);
+      if (rounds) keepLoad(wpn);
       // Blank means "automatic": the catalog to-hit modifier, cluster rounds from Rds.
       if (field === 'toHit') wpn[field] = String(raw).trim() === '' ? '' : (parseInt(raw) || 0);
       // Animation shots: -1 (or blank) = the rules count; size: a multiplier (blank = 1).
@@ -439,6 +444,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       else if (field === 'animationSize') { const v = parseFloat(raw); wpn[field] = Number.isFinite(v) && v > 0 ? v : 1; }
       else if (field === 'clusterAmmo' || Object.values(MUNITIONS).some(m => m.field === field)) wpn[field] = String(raw).trim() === '' ? '' : Math.max(0, parseInt(raw) || 0);
       else wpn[field] = numeric ? Math.max(0, parseInt(raw) || 0) : raw;
+      // More than it ever held is its load from now on.
+      if (rounds && wpn.load) wpn.load[field] = Math.max(Number(wpn.load[field]) || 0, Number(wpn[field]) || 0);
     });
   }
 
@@ -492,7 +499,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     const result = await DialogV2.wait({
       window: { title: `Repair Damage — ${this.actor.name}`, icon: "fa-solid fa-screwdriver-wrench" },
       content: `<div class="tw-attack-dialog">
-        <p>Everything ticked goes back to undamaged. Ammunition isn't reloaded${mech ? " and the pilot isn't healed" : ''}.</p>
+        <p>Everything ticked goes back to undamaged. Ammunition isn't reloaded (Re-arm does that)${mech ? " and the pilot isn't healed" : ''}.</p>
         ${options.map(o => `<div class="form-group"><label>${esc(o.label)}</label><input type="checkbox" name="part" value="${o.key}" checked /></div>`).join('')}
         ${mech ? `<div class="form-group"><label>Heat sinks afterwards</label><input type="number" name="heatSinks" value="${sinks}" min="0" /></div>` : ''}
       </div>`,

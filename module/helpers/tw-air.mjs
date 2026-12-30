@@ -29,6 +29,8 @@ import { currentTurnKey } from "./tw-turn.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { writeDoc } from "./gm-relay.mjs";
 import { membersOf, wingWith } from "./tw-wings.mjs";
+import { actorMarks } from "./tw-air-detail.mjs";
+import { newSpent, sideOf, spentLines } from "./tw-supplies.mjs";
 
 const num = (v) => Number(v) || 0;
 export const CEILING = 10;
@@ -288,6 +290,22 @@ export async function flyRandom(actor) {
   return at;
 }
 
+/** What each side used this round, and who is in trouble. Quick rounds have told theirs: then only the shots of attack runs. */
+async function tellRound(combat, key) {
+  const spent = newSpent(), marks = new Map(), fly = airBattle(combat).mode === 'fly';
+  for (const { actor, state, side, name, lost } of airUnits(combat)) {
+    if (!state) continue;
+    const mine = sideOf(spent, side), shots = actor.flags?.['mech-foundry']?.shots;
+    if (fly) mine.fuel += num(aeroTurnState(actor).burned);
+    if (key && shots?.key === key) for (const { name: round, n } of shots.list) mine.ammo.set(round, num(mine.ammo.get(round)) + n);
+    if (!lost) for (const m of actorMarks(actor)) marks.set(m.label, [...(marks.get(m.label) ?? []), name]);
+  }
+  const notes = [...spentLines(spent), ...(fly ? [...marks].map(([what, who]) => `${what[0].toUpperCase()}${what.slice(1)}: ${who.join(', ')}.`) : [])];
+  if (!spentLines(spent).length) return;
+  const { postCard } = await import("./tw-falls.mjs");
+  await postCard(airUnits(combat).find(u => u.state)?.actor, 'Air Battle', { who: fly ? 'This round' : 'Attack runs', results: [], notes, icon: 'fa-jet-fighter' }, []);
+}
+
 /** End Phase (GM): velocity halves in an atmosphere, the turn's runs are over, and the quick battle's fighters burn a round's fuel. */
 export async function airEndPhase(combat) {
   const battle = airBattle(combat);
@@ -295,6 +313,7 @@ export async function airEndPhase(combat) {
   const { flakChecks, removeWings } = await import("./tw-wings.mjs"), air = combat.flags['mech-foundry'].air, key = currentTurnKey(), home = [];
   await flakChecks(combat);
   await removeWings(combat);
+  await tellRound(combat, key);
   // Every committed fighter burns fuel, one that did nothing too (core rulebook p. 175).
   const rounds = battle.mode !== 'quick' || (key && air.burned === key) ? 0 : key && air.resolved === key ? Math.max(1, num(air.fought)) : 1;
   for (const { actor, state, lost, name } of airUnits(combat)) {

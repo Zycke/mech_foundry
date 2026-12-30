@@ -31,16 +31,16 @@ const ANTI_MECH_FLAGS = ['flags.mech-foundry.legAttacked', 'flags.mech-foundry.s
 /** Fields a relayed `update` may write, per actor type. */
 // Weapon effects written onto the target: Narc pods, TAG, flamer heat, its AMS firing.
 const WEAPON_EFFECT_FLAGS = ['flags.mech-foundry.narc', 'flags.mech-foundry.taser', 'flags.mech-foundry.tagged', 'flags.mech-foundry.externalHeat',
-  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned', 'flags.mech-foundry.dismounted', 'flags.mech-foundry.spotting'];
+  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.shots', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned', 'flags.mech-foundry.dismounted', 'flags.mech-foundry.spotting'];
 
 const UPDATE_WHITELIST = {
   mech: ['system.armor', 'system.structure', 'system.shields', 'flags.mech-foundry.shaken', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
     'system.conditions', 'flags.mech-foundry.psr', 'flags.mech-foundry.breached', 'flags.mech-foundry.phaseDamage', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   ground_vehicle: ['system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
     ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  aerospace_fighter: ['system.flight.altitude', 'system.bombs', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  aerospace_fighter: ['system.flight.altitude', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  small_craft: ['system.flight.altitude', 'system.bombs', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  small_craft: ['system.flight.altitude', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
@@ -308,7 +308,7 @@ async function handleUpdate(payload) {
 }
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
-const CARD_FIELDS = new Set(['armor', 'bombs', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+const CARD_FIELDS = new Set(['armor', 'bombs', 'bombLoad', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
   'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**

@@ -17,6 +17,7 @@ import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpe
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { BEASTS, armorKit, beastMP, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
+import { keepLoad } from "./tw-supplies.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
@@ -218,6 +219,7 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
       warnings.push(`${w.name} (${w.location}) has no ammunition in the file.`);
     }
   }
+  weapons.forEach(keepLoad);
   return feeds;
 }
 

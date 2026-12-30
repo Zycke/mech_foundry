@@ -12,6 +12,7 @@
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
+import { ammoNeeds, ammoTons, keepLoad } from "./tw-supplies.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
 const VALID_MS = 8000;
@@ -32,7 +33,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel, rearm: applyRearm };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -78,6 +79,11 @@ export function transfer(company, from, to, what) {
 /** Fill fighters' tanks from the stores of a location, one after the other as far as its fuel goes. */
 export function refuel(location, actors) {
   return perform('refuel', { uuid: location.uuid, units: actors.map(a => a.uuid) });
+}
+
+/** Fill units' bins from the stores of a location: `units` of { uuid, lines: [{ weaponId, field, shots, group, id (the entry in the stores), perTon (when the sheet has none) }] }. */
+export function rearm(location, units) {
+  return perform('rearm', { uuid: location.uuid, units });
 }
 
 /** Run `fn` after the edits this client still has under way on any of the actors. */
@@ -167,6 +173,45 @@ async function applyRefuel({ uuid, units }, user) {
     content: `<div class="mech-foundry chat-card">
         <h3>Refueling at ${esc(store.name)}</h3>
         <div class="roll-details">${lines.map(l => `<div>${esc(l)}</div>`).join('')}</div>
+      </div>`
+  });
+}
+
+async function applyRearm({ uuid, units }, user) {
+  const store = await ownedActor(uuid, user), jobs = [];
+  for (const u of Array.isArray(units) ? units : []) if (!jobs.some(j => j.actor.uuid === u?.uuid)) jobs.push({ actor: await ownedActor(u?.uuid, user), lines: Array.isArray(u?.lines) ? u.lines : [] });
+  if (!isLocation(store) || !jobs.length || jobs.some(j => !fuelStores(j.actor).places.includes(store))) throw new Error("They can only take ammunition where they are based.");
+  const told = await afterEdits([store, ...jobs.map(j => j.actor)], async () => {
+    const lists = {}, out = [], writes = [], listOf = (g) => lists[g] ??= foundry.utils.deepClone(store.system.cargoSupplies?.[g] || []);
+    for (const { actor, lines } of jobs) {
+      const needs = ammoNeeds(actor), weapons = foundry.utils.deepClone(actor.system.weapons || []), data = {}, got = [];
+      for (const line of lines) {
+        const need = needs.find(n => n.weaponId === line.weaponId && n.field === line.field), from = ['groundAmmo', 'shipAmmo'].includes(line.group) && listOf(line.group).find(a => a.id === line.id);
+        const ton = need?.perTon || Math.max(0, Math.trunc(Number(line.perTon) || 0));
+        if (!need || !from || !ton) continue;
+        const held = Math.max(0, Number(from.value) || 0), shots = Math.min(need.missing, Math.max(0, Math.trunc(Number(line.shots) || 0)), Math.floor(held * ton + 1e-6));
+        if (!shots) { got.push(`no ${need.name} left`); continue; }
+        const tons = Math.min(held, ammoTons(shots, ton));
+        from.value = Math.round((held - tons) * 100) / 100;
+        need.missing -= shots;
+        if (need.weaponId) { const w = keepLoad(weapons.find(x => x.id === need.weaponId)); w.load[need.field] = Math.max(Number(w.load[need.field]) || 0, need.full); w[need.field] = (Number(w[need.field]) || 0) + shots; data['system.weapons'] = weapons; }
+        else data['system.bombs'] = (Number(actor.system.bombs) || 0) + shots;
+        got.push(`${need.name} ×${shots} (${tons} t)`);
+      }
+      if (got.length) out.push(`${actor.name}: ${got.join(', ')}`);
+      if (Object.keys(data).length) writes.push({ actor, data });
+    }
+    if (!writes.length) throw new Error(`${store.name} has nothing for them.`);
+    await Actor.updateDocuments([{ _id: store.id, ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
+    for (const w of writes) if (w.actor.isToken) await w.actor.update(w.data);
+    return out;
+  });
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor: store }),
+    content: `<div class="mech-foundry chat-card">
+        <h3>Re-arming at ${esc(store.name)}</h3>
+        <div class="roll-details">${told.map(l => `<div>${esc(l)}</div>`).join('')}</div>
       </div>`
   });
 }

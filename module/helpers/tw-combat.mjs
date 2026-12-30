@@ -29,6 +29,7 @@ import { unitGear } from "./tw-gear.mjs";
 import { formOf } from "./form-dialog.mjs";
 import { airBattle, airShot, airState, airTarget, airborne } from "./tw-air.mjs";
 import { skyShot } from "./tw-air-runs.mjs";
+import { keepLoad, roundName, shotsFlag } from "./tw-supplies.mjs";
 import { flakFrom, skyMod, wingHit, wingOf } from "./tw-wings.mjs";
 import { arrayGuns, arrayReady, behindShield, capacitor, capacitorHeat, capacitorSlot, fittedWeapon, hurtStructure, isArray, isCapacitor, isIndustrial, raisedShield, shieldState, shielded, spikesIn, structureCrit, structureKind } from "./tw-mech-gear.mjs";
 import {
@@ -2801,11 +2802,14 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       // LB-X cluster rounds and special munitions come from their own counts when the sheet tracks them.
       const field = ammoField(w, fmode);
       const before = num(w[field]);
+      keepLoad(w);
       shots = Math.max(1, Math.min(shots, before));
       w[field] = Math.max(0, before - shots);
       const ammoName = munition ? `${w.ammoType || weapon.name} ${MUNITIONS[munition].label}` : field === 'clusterAmmo' ? `${w.ammoType || weapon.name} cluster` : w.ammoType;
       ammoLine = `${ammoName}: ${before} → ${w[field]} shots left${shots > 1 ? ` (${shots} fired)` : ''}`;
       ammoLeft = w[field];
+      // The air battle tells what each side used (tw-air.mjs).
+      if (isAero(actor) && currentTurnKey()) upd['flags.mech-foundry.shots'] = shotsFlag(actor, currentTurnKey(), munition ? roundName(w, munition) : roundName(w, field === 'clusterAmmo' ? 'cluster' : null), shots);
     }
     if (w && jammed) w.jammed = true;
     if (w && wrecked) w.destroyed = true;

@@ -13,7 +13,7 @@ import {
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
-import { cripples, detailLine } from "../helpers/tw-air-detail.mjs";
+import { actorMarks, cripples, detailLine, entryMarks } from "../helpers/tw-air-detail.mjs";
 import { membersOf, placeWing, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
@@ -228,15 +228,17 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       roster: units.map(u => ({
         uuid: u.actor.uuid, name: u.name, own: u.actor.isOwner, on: u.actor === actor, side: u.side < 0 ? 'foe' : u.side > 0 ? 'friend' : 'other',
         text: u.lost ? 'lost' : !u.state ? 'not on the air map' : `${battle.space ? '' : `alt ${altitudeOf(u.actor)} · `}vel ${num(u.actor.system.flight?.velocity)}${combat.started ? hasFlown(u.actor) ? ' · flown' : ' · to fly' : ''}`,
-        launch: !u.state && !u.lost && u.actor.isOwner, land: !!u.state && gm
+        launch: !u.state && !u.lost && u.actor.isOwner, land: !!u.state && gm, marks: u.state && !u.lost ? this.#seen(u) : []
       }))
     };
   }
 
+  /** A fighter's marks as this user may see them: whether an enemy is crippled is for its own side to know. */
+  #seen(u) { return actorMarks(u.actor).filter(m => u.actor.isOwner || m.key !== 'crippled'); }
   /** A company fighter in its squadron: how much armor it has left. */
   #member(actor, entry) {
     const x = entry.list.find(p => p.actor === actor), all = Object.values(actor.system.armor ?? {}), max = all.reduce((t, a) => t + num(a?.max), 0), pct = max ? Math.round(all.reduce((t, a) => t + num(a?.value), 0) / max * 100) : 100;
-    return { uuid: actor.uuid, name: actor.name, lost: !x, hurt: !!x && pct < 100, text: x ? `${pct}%` : unitDestroyed(actor) ? 'lost' : 'left', tip: x ? `${pct}% of its armor. ${cardLine(x.card, x.worn)}` : unitDestroyed(actor) ? 'Shot down' : `Broke off with ${pct}% of its armor` };
+    return { uuid: actor.uuid, name: actor.name, lost: !x, hurt: !!x && pct < 100, text: x ? `${pct}%` : unitDestroyed(actor) ? 'lost' : 'left', marks: x || !unitDestroyed(actor) ? actorMarks(actor, x?.state ?? {}) : [], tip: x ? `${pct}% of its armor. ${cardLine(x.card, x.worn)}` : unitDestroyed(actor) ? 'Shot down' : `Broke off with ${pct}% of its armor` };
   }
   /** The quick battle: who has which job, side by side. */
   #quickContext(combat, units) {
@@ -245,6 +247,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0, there = e.planes > 0 && !e.home;
       return {
         id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: air.detail && e.list.length ? detailLine(e) : e.list.length ? cardLines(e.list) : cardLine(e.card), lineTip: air.detail ? 'Fought with the weapons, armor and structure of its sheet. They open at long range and close by the Safe Thrust of both each round' : 'Skill: what it needs to hit, before the target\'s Thrust. Damage × groupings and range. A Destroy Check comes at that much damage; its number drops by 1 for each it survives', away: e.away ? `${e.away} broke off` : '', members: e.wing && e.real && (gm || membersOf(wingData[e.id]).some(a => a.isOwner)) ? membersOf(wingData[e.id]).map(a => this.#member(a, e)) : null, own: own && there, advice: there && own ? e.advice === 'crippled' ? 'It is crippled' : e.advice ? `Should withdraw: ${e.advice}` : '' : '', withdraw: there && own, lame: there && own && e.wing && cripples(e).length < e.planes ? cripples(e).length : 0, gm, through,
+        marks: there && !(e.wing && e.real && own) ? entryMarks(e).filter(m => own || m.key !== 'crippled').map(m => ({ ...m, text: e.wing ? `${m.n} ${m.label}` : m.label })) : [],
         jobText: !e.planes ? e.away ? 'out of the battle' : 'shot down' : e.home ? 'out of fuel, gone home' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
         targets: ['intercept', 'escort'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
@@ -344,7 +347,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       if (mine && flight?.moved) out.push(art(at(u.state), u.state.head, 'ghost'));
       const nose = (() => { const a = spot.head * Math.PI / 3 - Math.PI / 2, x = c.x + 30 * Math.cos(a), y = c.y + 30 * Math.sin(a); return `<path class="nose" d="M-4 5L0 -8L4 5L0 2Z" transform="translate(${x} ${y}) rotate(${spot.head * 60})"/>`; })();
       out.push(`<g class="fighter ${u.side < 0 ? 'foe' : 'friend'}${mine ? ' mine' : ''}${u.actor === aim ? ' aimed' : ''}" data-uuid="${esc(u.actor.uuid)}"><title>${esc(u.name)}</title>${mine || u.actor === aim ? `<circle class="ringed" cx="${c.x}" cy="${c.y}" r="25"/>` : `<circle class="spot" cx="${c.x}" cy="${c.y}" r="22"/>`}${art(c, spot.head)}${nose}
-        <text class="name" x="${c.x}" y="${c.y + 41}">${esc(u.name)}</text><text class="data" x="${c.x}" y="${c.y + 54}">${airBattle().space ? '' : `alt ${mine && flight ? flight.altitude : altitudeOf(u.actor)} · `}vel ${mine && flight ? flight.velocity : num(u.actor.system.flight?.velocity)}</text></g>`);
+        <text class="name" x="${c.x}" y="${c.y + 41}">${esc(u.name)}</text><text class="data" x="${c.x}" y="${c.y + 54}">${airBattle().space ? '' : `alt ${mine && flight ? flight.altitude : altitudeOf(u.actor)} · `}vel ${mine && flight ? flight.velocity : num(u.actor.system.flight?.velocity)}</text>${this.#seen(u).length ? `<text class="data marks" x="${c.x}" y="${c.y + 67}">${this.#seen(u).map(m => m.label).join(' · ')}</text>` : ''}</g>`);
     }
     return `<svg viewBox="${v.x} ${v.y} ${v.w} ${v.h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Air map">${out.join('')}</svg>`;
   }

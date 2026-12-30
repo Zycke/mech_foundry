@@ -5,7 +5,7 @@ import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, lackingText, personne
 import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
-import { refuelHere, thirsty } from "../helpers/refuel.mjs";
+import { rearmHere, refuelHere, thirsty, unarmed } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 
 /** The partials a location sheet's template uses. */
@@ -45,7 +45,8 @@ export const LocationSheetMixin = (Base) => class extends Base {
       units: this._unitsHere(), problem: lacking.length ? `No space for all of them: it ${lackingText(lacking)}.` : '',
       total: Object.values(here).reduce((s, n) => s + n, 0),
       companies: companiesOf(this.actor).map(c => c.name).join(', '),
-      canTransfer: this.isEditable, thirsty: this.isEditable ? thirsty(this.actor).filter(a => a.isOwner).length : 0
+      canTransfer: this.isEditable, thirsty: this.isEditable ? thirsty(this.actor).filter(a => a.isOwner).length : 0,
+      unarmed: this.isEditable ? unarmed(this.actor).filter(a => a.isOwner).length : 0
     };
   }
 
@@ -100,6 +101,7 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));
     html.on('change', '.supply-ammo-field', this._onSupplyAmmoChange.bind(this));
+    html.on('click', '.rearm-here', (ev) => { ev.preventDefault(); rearmHere(this.actor); });
     html.on('click', '.refuel-here', (ev) => { ev.preventDefault(); refuelHere(this.actor); });
     html.on('click', '.open-transfer', (ev) => {
       ev.preventDefault();

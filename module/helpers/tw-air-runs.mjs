@@ -33,6 +33,7 @@ import { onMap } from "./tw-displace.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { wingOf } from "./tw-wings.mjs";
+import { shotsFlag } from "./tw-supplies.mjs";
 import { postCard } from "./tw-falls.mjs";
 import { askForm } from "./form-dialog.mjs";
 
@@ -223,7 +224,7 @@ async function dropBombs(actor, scene, head, p, bombs) {
   }
   let way = 1;
   if (results.some(r => !r.success)) { const r = await new Roll("1d6").evaluate(); rolls.push(r); way = r.total <= 3 ? -1 : 1; notes.push(`Misses fall ${way < 0 ? 'short' : 'long'} (${r.total}).`); }
-  await writeDoc(actor, { 'system.bombs': num(actor.system.bombs) - n, ...(key ? { 'flags.mech-foundry.aeroTurn': { ...(actor.flags?.['mech-foundry']?.aeroTurn ?? {}), airToGround: true, key } } : {}) });
+  await writeDoc(actor, { 'system.bombs': num(actor.system.bombs) - n, 'system.bombLoad': Math.max(num(actor.system.bombLoad), num(actor.system.bombs)), ...(key ? { 'flags.mech-foundry.shots': shotsFlag(actor, key, 'Bomb', n), 'flags.mech-foundry.aeroTurn': { ...(actor.flags?.['mech-foundry']?.aeroTurn ?? {}), airToGround: true, key } } : {}) });
   for (const r of results) {
     const off = r.success ? 0 : (r.tn - r.total) * way, q = { x: p.x + d.x * off * px, y: p.y + d.y * off * px };
     if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${off < 0 ? 'short' : 'long'}.` : `${r.label} misses the map.`);

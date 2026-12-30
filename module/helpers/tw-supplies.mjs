@@ -1,0 +1,84 @@
+/**
+ * What a unit's guns hold, use up and need: full loads, the shots of a round, and
+ * the tons that fill its bins again (TechManual shots per ton, as imported).
+ *
+ * A weapon remembers its full load in `load` ({ field: shots }): what it was imported with, or had before its first shot
+ * or the first change on the sheet. Without one, what it has rounded up to whole tons.
+ */
+import { MUNITIONS, ammoPools } from "./tw-weapons.mjs";
+
+const num = (v) => Number(v) || 0;
+const tracked = (w) => !!String(w?.ammoType ?? '').trim() && !w.oneShot;
+/** The units that carry ammunition in bins. */
+export const ARMED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft']);
+
+/** What a weapon's rounds are called: "SRM 6 Inferno". */
+export const roundName = (w, key = null) => `${w.ammoType || w.name}${key === 'cluster' ? ' Cluster' : key ? ` ${MUNITIONS[key].label}` : ''}`;
+/** Shots of a kind of round in a ton (0: not on the sheet). Precision and armor-piercing half, caseless double. */
+const perTon = (w, key) => ['precision', 'ap'].includes(key) ? Math.floor(num(w.shotsPerTon) / 2) : num(w.shotsPerTon) * (key === 'caseless' ? 2 : 1);
+export const loadOf = (w) => Object.fromEntries(ammoPools(w).map(p => [p.field, p.shots]));
+/** Remember a weapon's full load before it changes. */
+export function keepLoad(w) { if (tracked(w) && !w.load) w.load = loadOf(w); return w; }
+
+/** What fills a unit's bins: [{ weaponId ('' for bombs), field, name (the round), weapon, have, full, missing, perTon }]. */
+export function ammoNeeds(actor) {
+  const sys = actor?.system ?? {}, out = [];
+  if (!ARMED.has(actor?.type)) return out;
+  for (const w of sys.weapons ?? []) {
+    if (!tracked(w) || w.destroyed) continue;
+    const pools = ammoPools(w), empty = pools.every(p => !p.shots);
+    for (const { field, key, shots } of pools) {
+      const ton = perTon(w, key), full = w.load ? num(w.load[field]) : ton ? Math.max(Math.ceil(shots / ton), empty && field === 'ammo' ? 1 : 0) * ton : shots;
+      if (full > shots) out.push({ weaponId: w.id, field, name: roundName(w, key), weapon: w.name, have: shots, full, missing: full - shots, perTon: ton });
+    }
+  }
+  const bombs = num(sys.bombLoad) - num(sys.bombs);
+  if (bombs > 0) out.push({ weaponId: '', field: 'bombs', name: 'Bomb', weapon: 'Under the wings', have: num(sys.bombs), full: num(sys.bombLoad), missing: bombs, perTon: 1 });
+  return out;
+}
+/** Tons of ammunition for that many shots, to a hundredth. */
+export const ammoTons = (shots, ton) => ton > 0 ? Math.ceil(shots / ton * 100 - 1e-6) / 100 : 0;
+
+/** A name's words, whichever way it is written: "IS LRM-20 Ammo" and "LRM20" are the same. */
+const words = (name) => String(name ?? '').toLowerCase().replace(/auto\s*cannon/g, 'ac').replace(/\b(inner sphere|is|clan|cl|ammo|ammunition|rounds?|shots?|standard|tons?)\b/g, ' ').replace(/bombs\b/g, 'bomb').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2').match(/[a-zé0-9]+/g) ?? [];
+/** Of what a place has in store ([{ group, id, name, tons }]), the entry that holds these rounds: its own name, or its family's ("SRM" for "SRM 6"). */
+export function stockFor(name, stock) {
+  const want = words(name), key = [...want].sort().join(' '), have = stock.filter(s => s.tons > 0).map(s => ({ s, w: words(s.name) })).filter(x => x.w.length);
+  const special = Object.values(MUNITIONS).flatMap(m => words(m.label)).concat('cluster').filter(x => want.includes(x));
+  return (have.find(x => [...x.w].sort().join(' ') === key) ?? have.find(x => /[a-z]/.test(x.w.join('')) && x.w.every(y => want.includes(y)) && special.every(y => x.w.includes(y))))?.s ?? null;
+}
+/** The ammunition in a location's stores. */
+export const ammoStock = (location) => ['groundAmmo', 'shipAmmo'].flatMap(group => (location?.system?.cargoSupplies?.[group] ?? []).filter(a => a.name).map(a => ({ group, id: a.id, name: a.name, tons: Math.max(0, num(a.value)) })));
+
+/* ---------------- Used up ---------------- */
+
+/** The shots gone between two states of the same weapons: Map(round → shots). */
+export function usedUp(before, after, into = new Map()) {
+  (before ?? []).forEach((w, i) => {
+    if (!tracked(w)) return;
+    const now = loadOf(after?.[i] ?? {});
+    for (const { field, key, shots } of ammoPools(w)) { const n = shots - num(after?.[i]?.[field] ?? now[field]); if (n > 0) into.set(roundName(w, key), num(into.get(roundName(w, key))) + n); }
+  });
+  return into;
+}
+/** One shot from each of these weapons that has any left; changes them. */
+export function shootOnce(weapons, which = () => true) {
+  for (const w of weapons ?? []) {
+    if (!tracked(w) || w.destroyed || !which(w)) continue;
+    const pool = ammoPools(w).find(p => p.shots > 0);
+    if (pool) { keepLoad(w); w[pool.field] = pool.shots - 1; }
+  }
+  return weapons;
+}
+/** The flag that keeps a turn's shots, with these added: { key, list: [{ name, n }] }. */
+export function shotsFlag(actor, key, name, n) {
+  const was = actor.flags?.['mech-foundry']?.shots, list = was?.key === key ? was.list.map(x => ({ ...x })) : [], same = list.find(x => x.name === name);
+  if (same) same.n += n; else list.push({ name, n });
+  return { key, list };
+}
+/** "132 fuel; LRM 20 ×9, SRM 4 ×3", or 'nothing'. `spent`: { fuel, ammo: Map }. */
+export const spentText = ({ fuel, ammo }) => [fuel > 0 && `${fuel} fuel`, ammo.size && [...ammo].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name} ×${n}`).join(', ')].filter(Boolean).join('; ') || 'nothing';
+export const newSpent = () => ({ friend: { fuel: 0, ammo: new Map() }, foe: { fuel: 0, ammo: new Map() } });
+export const sideOf = (spent, side) => side < 0 ? spent.foe : spent.friend;
+/** The lines of a summary, a side each. */
+export const spentLines = (spent) => [['Friendly', spent.friend], ['Hostile', spent.foe]].filter(([, s]) => s.fuel > 0 || s.ammo.size).map(([who, s]) => `${who} side spent: ${spentText(s)}.`);

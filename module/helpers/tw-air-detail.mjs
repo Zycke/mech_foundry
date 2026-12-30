@@ -45,7 +45,7 @@ const d2 = async () => (await new Roll("2d6").evaluate()).total;
 /* ---------------- Copies ---------------- */
 
 /** Weapon fields that change in a fight, by weapon: what differs from the sheet's. */
-const gunChanges = (from, to) => { const out = {}; (to ?? []).forEach((w, i) => { const d = Object.entries(w).filter(([k, v]) => typeof v !== 'object' && v !== from?.[i]?.[k]); if (d.length) out[i] = Object.fromEntries(d); }); return out; };
+export const gunChanges = (from, to) => { const out = {}; (to ?? []).forEach((w, i) => { const d = Object.entries(w).filter(([k, v]) => typeof v !== 'object' && v !== from?.[i]?.[k]); if (d.length) out[i] = Object.fromEntries(d); }); return out; };
 
 /** What a fighter of a squadron needs to remember between rounds. */
 export function packState(x, type) {
@@ -265,6 +265,21 @@ export async function flakOn(e, list, { space = false, firstMark }) {
   e.list = marks.filter(x => !dead(x.copy));
   e.planes = e.list.length;
   return { notes, marks };
+}
+
+/** What is wrong with a fighter, to mark it: [{ key, label, icon, bad }]. `s`: { sys, ooc, shut, out }. */
+export function marksOf({ sys, ooc = false, shut = false, out = false }) {
+  if (num(sys.structuralIntegrity?.value) <= 0) return [];
+  return [out && { key: 'out', label: 'pilot unconscious', icon: 'fa-user-slash', bad: true }, ooc && { key: 'ooc', label: 'out of control', icon: 'fa-arrows-spin', bad: true }, shut && { key: 'shut', label: 'shut down', icon: 'fa-power-off', bad: true },
+    crippled(sys) && { key: 'crippled', label: 'crippled', icon: 'fa-triangle-exclamation' }].filter(Boolean);
+}
+/** The marks of a fighter by its own sheet; in a squadron `state` knows if it is out of control. */
+export const actorMarks = (actor, state = null) => marksOf({ sys: actor.system, out: pilotUnconscious(actor), ooc: state ? state.ooc : !!actor.system.conditions?.outOfControl, shut: state ? state.shut : !!actor.system.conditions?.shutdown });
+/** Those of an entry's fighters, counted: [{ key, label, icon, bad, n }]. */
+export function entryMarks(e) {
+  const all = new Map();
+  for (const x of e.list) for (const m of x.actor ? actorMarks(x.actor, e.wing ? x.state ?? {} : null) : marksOf({ sys: standInSystem(e.actor, x.state), out: x.state?.out, ooc: x.state?.ooc, shut: x.state?.shut })) all.set(m.key, { ...m, n: num(all.get(m.key)?.n) + 1 });
+  return [...all.values()];
 }
 
 /** What the board says of an entry in this kind of battle. */

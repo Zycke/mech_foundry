@@ -365,6 +365,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       after losses (0.10.82, `morale` in `helpers/tw-air-quick.mjs`, house rule): advice for the GM, who decides, or left
       to the dice (0.10.84). Not in: a squadron's strike on a ground unit weapon by weapon (it uses
       its damage groupings), bombs carried by squadrons, evading.
+- [x] **Re-arming from the stores** (0.10.85, `helpers/tw-supplies.mjs`, `helpers/refuel.mjs`): any unit with bins, from the
+      ammunition where it is based, by shots per ton. Air battle rounds tell the fuel and ammunition each side used, and
+      mark fighters out of control, crippled or without a conscious pilot.
+- [ ] **Repairs by the book**, with spare parts from the stores: waits for Campaign Operations pp. 188-210 (maintenance,
+      salvage, repair; also the time and rolls for re-arming). The Repair button is free and at once until then.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

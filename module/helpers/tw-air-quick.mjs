@@ -18,6 +18,9 @@
  *
  * With the combat flag `air.detail` the shots are fired weapon by weapon instead: tw-air-detail.mjs.
  *
+ * Ammunition: in these rounds a fighter that attacks uses a shot of each of its forward weapons that need them (detailed ones: what
+ * was fired).
+ *
  * Squadrons don't fight to the last: one that lost fighters, a quarter of them or more by now, rolls 2D6 to stay (`morale`).
  * By the combat flag `air.retreat` a failure is advice for the GM, who decides ('ask', the default), or it leaves
  * ('auto', crippled fighters too), or nobody rolls ('never').
@@ -42,7 +45,8 @@
 import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
-import { cripples, fightDetailed, harm, packState, standInSystem, writeBack } from "./tw-air-detail.mjs";
+import { newSpent, shootOnce, sideOf, spentLines, spentText, usedUp } from "./tw-supplies.mjs";
+import { cripples, fightDetailed, gunChanges, harm, packState, standInSystem, writeBack } from "./tw-air-detail.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { pilotUnconscious } from "./tw-movement.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
@@ -200,6 +204,18 @@ export const spentBy = (x) => x.spent + Math.min(armorOf(x.actor), Math.round(x.
 /** Where a volley at `n` fighters starts; the next attackers take those after it. */
 export const firstMark = (n) => Math.floor(Math.random() * n) % Math.max(1, n);
 
+const forward = (w) => !/aft|rear/i.test(w.location ?? '');
+/** The shots of a round for a fighter that attacked by damage groupings: kept in `ammo` (its weapons), told in `into`. */
+function spendShots(x, e, into) {
+  if (!x.shot) return;
+  x.shot = false;
+  x.ammo ??= foundry.utils.deepClone(x.actor ? x.actor.system.weapons ?? [] : standInSystem(e.actor, x.state).weapons ?? []);
+  const was = foundry.utils.deepClone(x.ammo);
+  usedUp(was, shootOnce(x.ammo, forward), into);
+  if (!x.actor) x.state = { ...(x.state ?? {}), guns: gunChanges(e.actor.system.weapons, x.ammo) };
+}
+const ammoWrite = (x) => x.ammo && x.actor ? { 'system.weapons': x.ammo } : {};
+
 /** What happened to a fighter goes on its sheet: its loss, or the damage off its armor. `more`: other fields to write. */
 export async function markFighter(actor, { down = false, took = 0 } = {}, more = {}) {
   const sys = actor.system, data = { ...more };
@@ -237,6 +253,7 @@ export async function fightRound(entries, { rolls = null, shoot = null } = {}) {
       // Each fighter goes for one of them.
       for (const a of list) {
         if (!a.card.groups) continue;
+        a.shot = true;
         const i = at++ % marks.length, t = marks[i].card, tn = Math.max(2, a.card.skill + t.thrust + (t.rear ? 1 : 0) + (a.card.range < t.range ? 1 : 0) + mod + extra);
         low = Math.min(low, tn); high = Math.max(high, tn);
         for (let g = 0; g < a.card.groups; g++, shots++) if (await d6s(2, rolls) >= tn) { hits++; damage[i] += a.card.damage; }
@@ -349,11 +366,14 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   if (sides().includes(false) && !up().some(e => e.job === 'support')) { ui.notifications.info('There is nobody left to fight in the air.'); return null; }
   const present = () => entries.filter(e => !e.home);
   const policy = retreatOf(combat);
+  const spent = newSpent();
   let paused = false;
   for (const e of entries) e.advice = '';
   while (n < rounds && !paused && (n === 0 || (sides()[0] && sides()[1])) && quiet < 3) {
+    for (const e of up()) for (const x of e.list) { const sys = (x.actor ?? e.actor).system; if (tracksFuel(sys)) sideOf(spent, e.side).fuel += roundFuel(sys); }
     const lame = new Set(entries.flatMap(e => cripples(e)));
     const r = detail ? await fightDetailed(up(), { space: airBattle(combat).space, single: rounds === 1, breakOff: policy === 'auto' }) : await fightRound(up(), { rolls: rounds === 1 ? rolls : null });
+    if (!detail) for (const e of entries) for (const x of before.get(e)) spendShots(x, e, sideOf(spent, e.side).ammo);
     n++;
     quiet = r.lines.length ? 0 : quiet + 1;
     if (rounds > 1 && r.lines.length) notes.push(`Round ${n}`);
@@ -378,6 +398,8 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   if (rounds > 1) notes.push(`After ${n} round${n === 1 ? '' : 's'}: ${left(false)} friendly and ${left(true)} hostile fighters still in the fight.`);
   const hit = entries.filter(e => e.real).flatMap(e => [...e.list, ...(e.gone ?? [])]).map(x => x.copy ? harm(x) : x.took > 0 ? `${x.name} (${x.took})` : '').filter(Boolean);
   if (hit.length) notes.push(`Damaged: ${hit.join(', ')}.`);
+  if (detail) for (const e of entries) for (const x of before.get(e)) if (x.copy) usedUp(x.first.weapons, x.copy.system.weapons, sideOf(spent, e.side).ammo);
+  notes.push(...spentLines(spent));
   if (paused) notes.push('The fight stops here for the GM to decide who withdraws.');
   if (rounds > 1) for (const e of entries) e.through = false; // (nobody waits on the battle map for that)
   const through = up().filter(e => e.through);
@@ -388,14 +410,14 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   for (const e of entries) {
     if (e.wing) {
       list[e.id] = { ...wingRecord(e, list[e.id]), through: e.through && !e.home, struck: false, fuel: e.real ? null : e.fuel, home: e.home, token: '' };
-      if (e.real) for (const x of before.get(e)) await (x.copy ? writeBack(x, {}, burned(x.actor, e)) : markFighter(x.actor, { down: !e.list.includes(x) && !e.gone?.includes(x), took: x.took }, burned(x.actor, e)));
+      if (e.real) for (const x of before.get(e)) await (x.copy ? writeBack(x, {}, burned(x.actor, e)) : markFighter(x.actor, { down: !e.list.includes(x) && !e.gone?.includes(x), took: x.took }, { ...burned(x.actor, e), ...ammoWrite(x) }));
       continue;
     }
     const s = airState(e.actor), was = before.get(e)[0], sys = was?.copy?.system ?? e.actor.system, run = e.through && e.planes > 0;
     const data = { 'flags.mech-foundry.air': { ...s, ...(e.planes ? { worn: was.worn, spent: spentBy(was) } : {}), seen: num(e.seen), reach: e.reach ?? '', advice: e.advice ?? '', over: run, run, done: key ?? '', line: null, ...(e.home || e.gone?.length ? { combat: '' } : {}) }, ...(was ? burned(e.actor, e) : {}) };
     if (run && !(num(sys.flight?.altitude) >= 1 && num(sys.flight?.altitude) <= 3)) data['system.flight.altitude'] = 3;
     if (was?.copy) await writeBack(was, { alone: true, single: rounds === 1 }, data);
-    else await markFighter(e.actor, was ? { down: !e.planes, took: was.took } : {}, data);
+    else await markFighter(e.actor, was ? { down: !e.planes, took: was.took } : {}, { ...data, ...(was ? ammoWrite(was) : {}) });
   }
   await combat.update({ 'flags.mech-foundry.air': { ...air, wings: list, fought: key && air.resolved === key ? num(air.fought) + 1 : 1, ...(rounds > 1 ? { burned: key ?? '' } : {}), resolved: key ?? '', last: notes.slice(0, 40) } });
   const { settleToken } = await import("./tw-air-runs.mjs");
@@ -423,11 +445,14 @@ export async function wingStrike(entry, target) {
   const mods = [...autoAttackMods(entry.actor, null, actor), ...terrainMods({ targetWoods: woods })].filter(m => m.value), more = sum(mods.map(m => m.value)), tns = entry.list.map(x => Math.max(2, x.card.skill + more)), groups = [];
   let shots = 0;
   for (const [i, x] of entry.list.entries()) for (let g = 0; g < x.card.groups; g++, shots++) if (await d6s(2, rolls) >= tns[i]) groups.push(x.card.damage);
+  const used = new Map();
+  for (const x of entry.list) { x.shot = !!x.card.groups; spendShots(x, entry, used); }
   const hits = groups.length, low = Math.min(...tns), high = Math.max(...tns);
   beginRecording();
   const frags = hits ? [await resolveDamageAgainst(actor, 'front', groups, rolls, target.name)] : [];
-  await game.combat.update({ [`flags.mech-foundry.air.wings.${entry.id}`]: { ...wings()[entry.id], struck: true } });
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${entry.id}`]: { ...wingRecord(entry, wings()[entry.id]), struck: true } });
+  for (const x of entry.list) if (x.actor && x.ammo) await writeDoc(x.actor, ammoWrite(x));
   await placeWing(game.combat, entry.id, tokenCenter(doc));
-  await postCard(entry.actor, `${entry.name}: strike`, { results: [], notes: [`${entry.planes} fighter${entry.planes === 1 ? '' : 's'} at ${target.name} on ${low === high ? low : `${low}–${high}`}+ (${['Skill', ...mods.map(m => `${m.label} ${m.value > 0 ? '+' : '−'}${Math.abs(m.value)}`)].join(', ')}): ${hits} of ${shots} hit, ${sum(groups)} damage.`], frags, icon: 'fa-jet-fighter' }, rolls);
+  await postCard(entry.actor, `${entry.name}: strike`, { results: [], notes: [`${entry.planes} fighter${entry.planes === 1 ? '' : 's'} at ${target.name} on ${low === high ? low : `${low}–${high}`}+ (${['Skill', ...mods.map(m => `${m.label} ${m.value > 0 ? '+' : '−'}${Math.abs(m.value)}`)].join(', ')}): ${hits} of ${shots} hit, ${sum(groups)} damage.${used.size ? ` Spent: ${spentText({ fuel: 0, ammo: used })}.` : ''}`], frags, icon: 'fa-jet-fighter' }, rolls);
   return hits;
 }
