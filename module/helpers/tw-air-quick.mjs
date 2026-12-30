@@ -206,7 +206,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   await combat.update({ 'flags.mech-foundry.air': { ...air, wings: list, resolved: key ?? '', last: notes.slice(0, 40) } });
   const { settleToken } = await import("./tw-air-runs.mjs");
   for (const e of entries) if (!e.wing) await settleToken(e.actor);
-  await postCard(entries.find(e => !e.wing)?.actor ?? entries[0].actor, 'Air Battle', { results: [], notes, icon: 'fa-jet-fighter' }, rolls);
+  await postCard(entries.find(e => !e.wing)?.actor ?? entries[0].actor, 'Air Battle', { who: rounds > 1 ? 'Fought to the end' : 'Quick', results: [], notes, icon: 'fa-jet-fighter' }, rolls);
   return { entries, notes, gone, rounds: n };
 }
 
