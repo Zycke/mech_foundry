@@ -2,6 +2,7 @@
 import { MockDocument, cards, checks, dice, messages, templateData } from './support/foundry-mock.mjs';
 
 const { ok, eq, done } = checks();
+Math.random = () => 0; // the first fighter is the first target
 const Q = await import('../module/helpers/tw-air-quick.mjs');
 const L = (v, max = v) => ({ value: v, max });
 const W = (name, location, damage, heat, aeroRange, clusterSize = 0) => ({ id: name + location, name, location, damage, heat, aeroRange, clusterSize });

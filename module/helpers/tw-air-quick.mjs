@@ -10,7 +10,8 @@
  *   they had to roll a Destroy Check). Who gets through makes its run on the battle map.
  * - A shot is 2D6 for each damage grouping: Skill, the target's Thrust value, +1 for rear guns, +1 for the shorter
  *   range. Damage of the Threshold or more: a Destroy Check, 2D6 +1 for every 10 points past the
- *   first 10. Survivors are easier to finish: their check drops by 1.
+ *   first 10. Survivors are easier to finish: their check drops by 1 (the
+ *   armor they lost here doesn't lower it again in this battle).
  *
  * - A round burns a turn's fuel at Safe Thrust, whatever the job; one that runs dry goes home (tw-air.mjs
  *   airEndPhase). Fire from the ground at squadrons: tw-wings.mjs.
@@ -25,8 +26,10 @@
  * written on its own sheet: armor, fuel, and its loss.
  *
  * Squadrons live in the combat flag `air.wings` = { id: { name, uuid (whose numbers), side, count, lost,
- * worn, job, target, head, fuel (rounds left, null: not counted), home, through, struck, token;
- * members: [uuid], worns: { actor id: times it held together } } }, a fighter's job in its own flag `air` { job, target, worn }.
+ * job, target, head, fuel (rounds left, null: not counted), home, through, struck, token;
+ * members: [uuid], worns: { actor id: Destroy Checks survived }, spents: { actor id: armor lost in
+ * quick rounds }, or, of those made of numbers, wear: [checks survived, for each one left] } }, a fighter's job in its own
+ * flag `air` { job, target, worn, spent }.
  */
 import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
@@ -54,15 +57,17 @@ const MEAN = 0.6;
 /** What a weapon does in one shot on average. */
 const punch = (w) => num(w.damage) * (num(w.clusterSize) > 0 ? num(w.clusterSize) * (w.streak ? 1 : MEAN) : 1);
 
+const armorOf = (actor) => sum(Object.values(actor?.system?.armor ?? {}).map(a => a?.value));
 /** A fighter's numbers for the quick battle: { skill, thrust, damage, groups, range (0-3), check, threshold, size, rear }. */
-export function airCard(actor) {
+export function airCard(actor, { spent = 0 } = {}) {
   const sys = actor?.system ?? {}, all = (sys.weapons ?? []).filter(w => !w.destroyed && punch(w) > 0 && !(String(w.ammoType ?? '').trim() && num(w.ammo) <= 0)), aft = (w) => /aft|rear/i.test(w.location ?? '');
   const guns = all.filter(w => !aft(w)), heat = sum(guns.map(w => w.heat)), sinks = num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1), raw = sum(guns.map(punch)), total = raw * (heat > sinks && heat ? Math.max(0.3, sinks / heat) : 1);
   const groups = total > 0 ? Math.max(1, Math.round(total / 8)) : 0, reach = (w) => Math.max(0, RANGES.indexOf(w.aeroRange));
   // The range at which at least half of it bears.
   let range = 0;
   for (let r = 3; r >= 0; r--) if (sum(guns.filter(w => reach(w) >= r).map(punch)) * 2 >= raw) { range = r; break; }
-  const armor = sum(Object.values(sys.armor ?? {}).map(a => a?.value)), tons = num(sys.tonnage), size = tons <= 45 ? 'L' : tons <= 70 ? 'M' : 'H';
+  // The armor it came with: what quick rounds took off counts as checks survived instead.
+  const armor = armorOf(actor) + num(spent), tons = num(sys.tonnage), size = tons <= 45 ? 'L' : tons <= 70 ? 'M' : 'H';
   return { skill: num(gunneryFor(actor)) + 2 - (unitGear(actor).tc.working ? 1 : 0), thrust: thrustValue(sys), damage: groups ? Math.max(1, Math.round(total / groups)) : 0, groups, range,
     check: Math.max(2, Math.round(4.4 + armor / 46)), threshold: { L: 2, M: 5, H: 8 }[size], size, rear: all.some(aft) };
 }
@@ -86,28 +91,28 @@ const actorOf = (uuid) => globalThis.fromUuidSync?.(uuid) ?? game.actors?.find?.
 const leastFuel = (list) => { const f = list.map(x => fuelRounds(x.actor.system)).filter(x => x !== null); return f.length ? Math.min(...f) : null; };
 
 /**
- * Everyone in the quick battle: [{ id, name, side, actor, card, planes (left), count, worn, job, target, wing, through,
- * list: the fighters left, [{ actor (null: only a number), name, card, worn, took (damage this time) }], real }].
+ * Everyone in the quick battle: [{ id, name, side, actor, card, planes (left), count, job, target, wing, through,
+ * list: the fighters left, [{ actor (null: only a number), name, card, worn (checks survived), spent, took (damage this time) }], real }].
  */
 export function quickEntries(combat = game.combat) {
-  const one = (actor, name, worn) => ({ actor, name, card: airCard(actor), worn, took: 0 });
+  const one = (actor, name, worn, spent) => ({ actor, name, card: airCard(actor, { spent }), worn: num(worn), spent: num(spent), took: 0 });
   const out = airUnits(combat).filter(u => u.state).map(u => {
-    const list = u.lost ? [] : [one(u.actor, u.name, num(u.state.worn))];
-    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, worn: num(u.state.worn), job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', wing: false, through: !!u.state.over };
+    const list = u.lost ? [] : [one(u.actor, u.name, u.state.worn, u.state.spent)];
+    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', wing: false, through: !!u.state.over };
   });
   for (const [id, w] of Object.entries(wings(combat))) {
     const actor = w && w.uuid && actorOf(w.uuid);
     if (!actor || !isAero(actor)) continue;
     const same = { id, name: w.name, side: num(w.side), actor, home: !!w.home, struck: !!w.struck, head: wingHead(w), job: JOBS[w.job] ? w.job : 'intercept', target: w.target ?? '', wing: true, through: !!w.through };
     if (w.members) {
-      const list = membersOf(w).filter(a => !unitDestroyed(a)).map(a => one(a, a.name, num(w.worns?.[a.id])));
-      out.push({ ...same, card: list[0]?.card ?? airCard(actor), planes: list.length, count: w.members.length, list, real: true, fuel: leastFuel(list), worn: 0 });
+      const list = membersOf(w).filter(a => !unitDestroyed(a)).map(a => one(a, a.name, w.worns?.[a.id], w.spents?.[a.id]));
+      out.push({ ...same, card: list[0]?.card ?? airCard(actor), planes: list.length, count: w.members.length, list, real: true, fuel: leastFuel(list) });
       continue;
     }
     // One made of numbers: those of its type undamaged.
     const card = airCard({ type: actor.type, name: actor.name, flags: {}, system: { ...actor.system, armor: Object.fromEntries(Object.entries(actor.system.armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a.max) }])) } });
-    const planes = Math.max(0, num(w.count) - num(w.lost)), worn = num(w.worn);
-    out.push({ ...same, card, planes, count: num(w.count), list: Array.from({ length: planes }, () => ({ actor: null, name: w.name, card, worn, took: 0 })), real: false, fuel: w.fuel ?? null, worn });
+    const planes = Math.max(0, num(w.count) - num(w.lost));
+    out.push({ ...same, card, planes, count: num(w.count), list: Array.from({ length: planes }, (_, i) => ({ actor: null, name: w.name, card, worn: num(w.wear?.[i]), took: 0 })), real: false, fuel: w.fuel ?? null });
   }
   return out;
 }
@@ -125,7 +130,7 @@ export async function setJob(entry, job, target = '') {
 export async function addWing(actor, { count = 6, side = -1, name = '', fuel = null } = {}) {
   if (!game.user.isGM || !isAero(actor)) return null;
   const id = foundry.utils.randomID();
-  await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { name: name || `${actor.name} ×${count}`, uuid: actor.uuid, side, count: Math.max(1, Math.trunc(count)), lost: 0, worn: 0, job: 'intercept', target: '', through: false, fuel: num(fuel) > 0 ? Math.trunc(num(fuel)) : fuelRounds(actor.system, fuelTank(actor.system)) } });
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { name: name || `${actor.name} ×${count}`, uuid: actor.uuid, side, count: Math.max(1, Math.trunc(count)), lost: 0, job: 'intercept', target: '', through: false, fuel: num(fuel) > 0 ? Math.trunc(num(fuel)) : fuelRounds(actor.system, fuelTank(actor.system)) } });
   return id;
 }
 
@@ -148,7 +153,7 @@ export async function addCompanyWing(company, boxId, { side = 1 } = {}) {
   if (stay.length) ui.notifications.warn(`${ready.length ? 'Staying behind' : `Nobody in ${box.name || 'that unit'} can go up`}: ${stay.map(a => `${a.name} (${grounded(a)})`).join(', ')}.`);
   if (!ready.length) return null;
   const id = foundry.utils.randomID();
-  await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { name: box.name || company.name, uuid: ready[0].uuid, members: ready.map(a => a.uuid), worns: {}, side, count: ready.length, lost: 0, worn: 0, job: 'intercept', target: '', through: false, fuel: null } });
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { name: box.name || company.name, uuid: ready[0].uuid, members: ready.map(a => a.uuid), worns: {}, spents: {}, side, count: ready.length, lost: 0, job: 'intercept', target: '', through: false, fuel: null } });
   return id;
 }
 
@@ -180,6 +185,11 @@ export async function destroyCheck(card, worn, damage, rolls) {
   return { need, total, down: need <= 2 || total >= need };
 }
 
+/** A fighter's armor lost in quick rounds, with the damage it just took. */
+export const spentBy = (x) => x.spent + Math.min(armorOf(x.actor), Math.round(x.took));
+/** Where a volley at `n` fighters starts; the next attackers take those after it. */
+export const firstMark = (n) => Math.floor(Math.random() * n) % Math.max(1, n);
+
 /** What happened to a fighter goes on its sheet: its loss, or the damage off its armor. `more`: other fields to write. */
 export async function markFighter(actor, { down = false, took = 0 } = {}, more = {}) {
   const sys = actor.system, data = { ...more };
@@ -189,7 +199,7 @@ export async function markFighter(actor, { down = false, took = 0 } = {}, more =
 }
 
 /**
- * Fight one round. Changes nothing but the entries passed (`list`, `planes`, `worn`, `through`, and in the
+ * Fight one round. Changes nothing but the entries passed (`list`, `planes`, `through`, and in the
  * list `worn` and `took`); returns { lines }.
  */
 export async function fightRound(entries, { rolls = null } = {}) {
@@ -199,7 +209,7 @@ export async function fightRound(entries, { rolls = null } = {}) {
   const volley = async (target, attackers, mod, what) => {
     const marks = [...target.list], damage = marks.map(() => 0), told = [];
     if (!marks.length) return;
-    let at = 0;
+    let at = firstMark(marks.length);
     for (const { e, list = e.list, extra = 0 } of attackers) {
       let hits = 0, shots = 0, low = Infinity, high = 0;
       // Each fighter goes for one of them.
@@ -218,11 +228,11 @@ export async function fightRound(entries, { rolls = null } = {}) {
       const c = await destroyCheck(x.card, x.worn, damage[i], rolls);
       if (c?.down) { gone.push(x); continue; }
       x.took += damage[i];
-      if (c) { held++; if (x.actor) x.worn += 1; }
+      if (c) { held++; x.worn += 1; }
     }
     target.list = target.list.filter(x => !gone.includes(x));
     target.planes = target.list.length;
-    if (held) { checked.add(target); target.worn += 1; if (!target.real) for (const x of target.list) x.worn = target.worn; }
+    if (held) checked.add(target);
     lines.push({ what, target: target.name, attackers: told, damage: sum(damage), down: gone.length, names: target.wing && target.real ? gone.map(x => x.name) : null, held, left: target.planes });
   };
   // Interceptors against interceptors and free escorts: everyone fires, then everyone's damage counts.
@@ -283,12 +293,12 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   const burned = (x, e) => rounds > 1 && tracksFuel(x.system) ? { 'system.fuel': Math.max(0, num(x.system.fuel) - num(e.flew) * roundFuel(x.system)), 'system.fuelMax': fuelTank(x.system) } : {};
   for (const e of entries) {
     if (e.wing) {
-      list[e.id] = { ...list[e.id], lost: e.count - e.planes, worn: e.worn, through: e.through && !e.home, struck: false, fuel: e.real ? null : e.fuel, home: e.home, token: '', ...(e.real ? { worns: { ...(list[e.id].worns ?? {}), ...Object.fromEntries(e.list.map(x => [x.actor.id, x.worn])) } } : {}) };
+      list[e.id] = { ...list[e.id], lost: e.count - e.planes, through: e.through && !e.home, struck: false, fuel: e.real ? null : e.fuel, home: e.home, token: '', ...(e.real ? { worns: { ...(list[e.id].worns ?? {}), ...Object.fromEntries(e.list.map(x => [x.actor.id, x.worn])) }, spents: { ...(list[e.id].spents ?? {}), ...Object.fromEntries(e.list.map(x => [x.actor.id, spentBy(x)])) } } : { wear: e.list.map(x => x.worn) }) };
       if (e.real) for (const x of before.get(e)) await markFighter(x.actor, { down: !e.list.includes(x), took: x.took }, burned(x.actor, e));
       continue;
     }
     const s = airState(e.actor), sys = e.actor.system, was = before.get(e)[0], run = e.through && e.planes > 0;
-    const data = { 'flags.mech-foundry.air': { ...s, worn: e.worn, over: run, run, done: key ?? '', line: null, ...(e.home ? { combat: '' } : {}) }, ...(was ? burned(e.actor, e) : {}) };
+    const data = { 'flags.mech-foundry.air': { ...s, ...(e.planes ? { worn: was.worn, spent: spentBy(was) } : {}), over: run, run, done: key ?? '', line: null, ...(e.home ? { combat: '' } : {}) }, ...(was ? burned(e.actor, e) : {}) };
     if (run && !(num(sys.flight?.altitude) >= 1 && num(sys.flight?.altitude) <= 3)) data['system.flight.altitude'] = 3;
     await markFighter(e.actor, was ? { down: !e.planes, took: was.took } : {}, data);
   }

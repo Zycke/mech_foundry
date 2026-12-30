@@ -234,7 +234,7 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
-    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0 },
+    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0 },
     ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': Math.max(1, Math.ceil(num(sys.thrust?.safe) / 2)) }),
     ...(num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });

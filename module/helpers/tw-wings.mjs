@@ -97,7 +97,7 @@ export async function removeWings(combat, ids = null, { gone = false } = {}) {
 /** The Destroy Checks for the ground fire at squadrons this phase (GM). */
 export async function flakChecks(combat) {
   if (!game.user.isGM) return;
-  const { destroyCheck, markFighter, quickEntries } = await import("./tw-air-quick.mjs"), { postCard } = await import("./tw-falls.mjs");
+  const { destroyCheck, firstMark, markFighter, quickEntries, spentBy } = await import("./tw-air-quick.mjs"), { postCard } = await import("./tw-falls.mjs");
   for (const [id, w] of Object.entries(wingsOf(combat))) {
     const actor = docOf(w?.token)?.actor, list = (actor?.flags?.['mech-foundry']?.flak?.list ?? []).filter(x => x.damage > 0);
     if (!list.length) continue;
@@ -105,20 +105,21 @@ export async function flakChecks(combat) {
     beginRecording();
     await actor.update({ 'flags.mech-foundry.flak': { list: [] } });
     if (!damage.length) continue;
-    list.forEach((x, i) => { damage[i % damage.length] += x.damage; });
-    let down = 0, held = 0;
-    const worns = {};
+    const first = firstMark(damage.length);
+    list.forEach((x, i) => { damage[(first + i) % damage.length] += x.damage; });
+    let down = 0;
+    const worns = {}, spents = {}, wear = [];
     for (const [i, x] of e.list.entries()) {
       const d = damage[i];
-      if (!d) continue;
+      if (!d) { wear.push(x.worn); continue; }
       const c = await destroyCheck(x.card, x.worn, d, rolls);
       notes.push(`${d} damage to ${x.actor ? x.name : 'one fighter'}: ${!c ? `under its Threshold of ${x.card.threshold}, ${x.actor ? 'only its armor suffers' : 'no effect'}` : `Destroy Check ${c.need}+, rolled ${c.total}: ${c.down ? 'shot down' : 'it holds together'}`}.`);
-      if (c?.down) down++; else if (c) { held++; worns[x.actor?.id] = x.worn + 1; }
+      if (c?.down) down++; else { if (c) x.worn += 1; x.took = d; wear.push(x.worn); if (x.actor) { worns[x.actor.id] = x.worn; spents[x.actor.id] = spentBy(x); } }
       if (x.actor) await markFighter(x.actor, { down: !!c?.down, took: d });
     }
     const left = e.planes - down;
     notes.push(left ? `${left} of ${e.count} left.` : 'None are left.');
-    await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...wingsOf(combat)[id], lost: e.count - left, worn: e.worn + (held ? 1 : 0), ...(e.real ? { worns: { ...(w.worns ?? {}), ...worns } } : {}), ...(left ? {} : { through: false }) } });
+    await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...wingsOf(combat)[id], lost: e.count - left, ...(e.real ? { worns: { ...(w.worns ?? {}), ...worns }, spents: { ...(w.spents ?? {}), ...spents } } : { wear }), ...(left ? {} : { through: false }) } });
     await postCard(actor, 'Ground Fire', { who: `${list.map(x => x.name).filter(Boolean).join(', ') || 'Ground units'} → ${w.name}`, results: [], notes, icon: 'fa-jet-fighter' }, rolls);
     if (!left) await removeWings(combat, [id]);
   }

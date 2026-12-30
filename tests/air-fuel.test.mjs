@@ -3,6 +3,7 @@ import { MockDocument, cards, checks, dice, messages, warnings } from './support
 import { clear, place, scene, unit } from './support/hex-map.mjs';
 
 const { ok, eq, done } = checks();
+Math.random = () => 0; // the first fighter is the first target
 const A = await import('../module/helpers/tw-air.mjs');
 const E = await import('../module/helpers/tw-aero.mjs');
 const F = await import('../module/helpers/tw-aero-flight.mjs');
@@ -99,7 +100,7 @@ console.log('Ground fire at a squadron');
   eq([dice.length, doc.actor.flags['mech-foundry'].flak.list.map(x => [x.name, x.damage]), doc.actor.system.armor.nose.value, wing(id).lost], [0, [['Atlas', 30], ['Bull', 15]], 60, 0], 'hits are noted for each unit that fired, no armor lost');
   // 30 damage: +2, 10+ needed; 15: +1.
   dice.push(8, 8); await W.flakChecks(game.combat);
-  eq([dice.length, wing(id).lost, wing(id).worn, wing(id).through], [0, 1, 1, true], 'when the phase ends each fighter hit makes one Destroy Check: one down, one holds and is worn');
+  eq([dice.length, wing(id).lost, wing(id).wear, wing(id).through], [0, 1, [1, 0], true], 'when the phase ends each fighter hit makes one Destroy Check: one down, one holds and only that one is worn');
   ok(cards.at(-1).context.notes.some(n => /30 damage.*10\+, rolled 10: shot down/.test(n)) && /2 of 3 left/.test(cards.at(-1).context.notes.at(-1)), 'on a card');
   await W.flakChecks(game.combat); eq(wing(id).lost, 1, 'only once');
   await T.fireWeapons(type, ['l1'], { target: at }); ok(/is a squadron/.test(warnings.at(-1)), 'fighters fight it in the air battle instead');

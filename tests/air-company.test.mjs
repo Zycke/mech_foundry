@@ -2,6 +2,7 @@
 import { MockDocument, cards, checks, dice, messages, templateData, warnings } from './support/foundry-mock.mjs';
 
 const { ok, eq, done } = checks();
+Math.random = () => 0; // the first fighter is the first target
 const Q = await import('../module/helpers/tw-air-quick.mjs');
 const A = await import('../module/helpers/tw-air.mjs');
 const W = await import('../module/helpers/tw-wings.mjs');
@@ -46,6 +47,16 @@ console.log('A round');
   ok(r.notes.some(n => /shot down: Viper 2/.test(n)) && r.notes.includes('Damaged: Viper 1 (8).'), 'by name on the card');
   eq([foe.system.structuralIntegrity.value, armor(foe)], [6, 120], 'the other side\'s are only a number');
   await game.combat.update({ [`flags.mech-foundry.air.wings.${other}.uuid`]: '' });
+}
+
+console.log('Wearing down');
+{
+  // 8 armor lost and a check survived: 1 lower, not more, however much armor went.
+  const own = entry(id).list[0]; eq([own.card.check, own.worn, own.spent, wing(id).spents[v1.id]], [7, 1, 8, 8], 'its number stays that of the armor it came with, less 1 for the check it survived');
+  const was = v1.system.armor; v1.system.armor = Object.fromEntries(Object.entries(was).map(([k]) => [k, L(5, 30)])); wing(id).spents[v1.id] = 100;
+  eq(entry(id).list[0].card.check, 7, 'so also after losing most of it'); wing(id).spents[v1.id] = 8;
+  eq(entry(id).list[0].card.check, 5, 'damage from elsewhere, flown or fired at, does count'); v1.system.armor = was;
+  Math.random = () => 0.7; const at = await import('../module/helpers/tw-air-quick.mjs'); eq([at.firstMark(3), at.firstMark(1), at.firstMark(0)], [2, 0, 0], 'who is shot at first is chance'); Math.random = () => 0;
 }
 
 console.log('Fire from the ground, fuel, and home');
