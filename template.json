@@ -529,6 +529,7 @@
         "supercharger": false,
         "tsm": false,
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "c3": "",
         "c3Network": "",
@@ -641,6 +642,7 @@
         "supercharger": false,
         "tsm": false,
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "c3": "",
         "c3Network": "",
@@ -958,6 +960,7 @@
       },
       "gear": {
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "booster": false,
         "magneticClamp": false,

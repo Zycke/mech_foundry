@@ -106,6 +106,7 @@ export function moveBlockReason(doc, user = game.user) {
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
+  if (phase === 'Movement' && actor?.flags?.['mech-foundry']?.found?.key === currentTurnKey()) return `${actor.name} was found in its hiding place this turn and can't move.`;
   if (!phase || mayMoveOutOfPhase(actor)) return null;
   if (phase === 'Movement') return turnBlock(actor);
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;

@@ -8,6 +8,8 @@
  * or the lowest first as Total Warfare and the core rulebook have it (whoever
  * lost the initiative commits themselves first).
  */
+import { currentTurnKey } from "./tw-turn.mjs";
+
 const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
 /** Sheet buttons by phase: { selector: phase }. */
@@ -44,9 +46,16 @@ export function turnBlock(actor, combat = globalThis.game?.combat) {
   return `It is ${combat.combatant.name ?? up.name}'s turn: units act one at a time, ${turnOrder() === 'low' ? 'the lowest' : 'the highest'} initiative first.`;
 }
 
+/** The enemy a unit in ambush may fire on at once, having been found by it this Movement Phase (tw-hidden.mjs), or ''. */
+export function ambushTarget(actor) {
+  const f = actor?.flags?.['mech-foundry']?.found;
+  return f?.target && f.key === currentTurnKey() && game.combat?.phaseName === 'Movement' ? f.target : '';
+}
+
 /** Why something that belongs to `phase` can't be done now, or null. */
 export function phaseBlock(actor, phase) {
   const now = phaseHolding(actor);
+  if (phase === 'Weapon Attack' && ambushTarget(actor)) return null;
   return !now ? null : now === phase ? turnBlock(actor) : `That belongs to the ${phase} Phase (now: ${now} Phase).`;
 }
 

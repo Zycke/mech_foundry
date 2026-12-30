@@ -57,6 +57,7 @@ import { registerMovementTracking } from "./helpers/tw-movement.mjs";
 import { registerHeadingRule } from "./helpers/tw-heading.mjs";
 import { registerMoveRuler } from "./helpers/tw-ruler.mjs";
 import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
+import { registerHiddenUnits } from "./helpers/tw-hidden.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
 import { redrawAllFacing, registerFacingDisplay, registerFacingKeys } from "./helpers/tw-facing-ui.mjs";
@@ -625,6 +626,7 @@ registerPhaseEnforcement(); // after movement tracking: reads its measured dista
 registerHeadingRule();
 registerMoveRuler();
 registerFacingDisplay();
+registerHiddenUnits();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();
 registerMinefieldDisplay();

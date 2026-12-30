@@ -2299,7 +2299,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       <div class="form-group"><label>C3 link jammed by enemy ECM (+1 for each range bracket gained)${ew?.c3?.jammed ? ` <span class="tw-hint">${esc(ew.c3.jammed)}</span>` : ''}</label><input type="checkbox" name="c3Jam"${ew?.c3?.jammed ? ' checked' : ''} /></div>` : '',
     gear?.probe?.has || ew?.probe ? `<div class="form-group"><label>Active probe reaches the target (sees through smoke)${ew?.probe ? ` <span class="tw-hint">${esc(ew.probe.owner)}'s ${esc(ew.probe.name)}</span>` : ''}</label><input type="checkbox" name="probe"${ew?.probe ? ' checked' : ''} /><input type="hidden" name="probeName" value="${esc(ew?.probe?.name ?? '')}" /></div>` : '',
     guided('artemis') || ew?.artemisECM ? `<div class="form-group"><label>Enemy ECM covers the attacker or the target (no Artemis bonus)${ew?.artemisECM ? ` <span class="tw-hint">${esc(ew.artemisECM)}</span>` : ''}</label><input type="checkbox" name="ecmArtemis"${ew?.artemisECM ? ' checked' : ''} /></div>` : '',
-    guided('narc') || ew?.narcECM ? `<div class="form-group"><label>Enemy ECM covers the target (no Narc bonus)${ew?.narcECM ? ` <span class="tw-hint">${esc(ew.narcECM)}</span>` : ''}</label><input type="checkbox" name="ecmNarc"${ew?.narcECM ? ' checked' : ''} /></div>` : ''
+    guided('narc') || ew?.narcECM ? `<div class="form-group"><label>Enemy ECM covers the target (no Narc bonus)${ew?.narcECM ? ` <span class="tw-hint">${esc(ew.narcECM)}</span>` : ''}</label><input type="checkbox" name="ecmNarc"${ew?.narcECM ? ' checked' : ''} /></div>` : '',
+    ready.some(w => w.streak) && ew?.angelECM ? `<div class="form-group"><label>Enemy Angel ECM (Streak launchers roll for how many missiles hit) <span class="tw-hint">${esc(ew.angelECM)}</span></label><input type="checkbox" name="ecmAngel" checked /></div>` : ''
   ].filter(Boolean).join('');
   // A unit inside a building, fired on from next to it: missed shots hit the building (TW p. 171).
   const missIntoBuilding = !building && mode === 'ground' && targetActor && targetActor.type !== 'infantry' && autoDist != null && autoDist <= 1;
@@ -2426,7 +2427,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     ew: {
       c3Range: f.c3Range && String(f.c3Range.value).trim() !== '' ? Math.max(0, num(f.c3Range.value)) : null, c3Name: f.c3Name?.value ?? '', c3Jammed: f.c3Jam?.checked ? ew?.c3?.jammed || 'enemy ECM' : '',
       probe: !!f.probe?.checked, probeName: f.probeName?.value ?? '',
-      artemisECM: !!f.ecmArtemis?.checked, narcECM: !!f.ecmNarc?.checked
+      artemisECM: !!f.ecmArtemis?.checked, narcECM: !!f.ecmNarc?.checked, angelECM: !!f.ecmAngel?.checked
     },
     modes: Object.fromEntries(ready.filter(w => f[`m_${w.id}`]).map(w => [w.id, f[`m_${w.id}`].value]))
   });
@@ -2841,20 +2842,23 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       // A lone missile is shot down or it isn't.
       const lone = size === 1 && isMissileAttack(weapon), downed = lone && await shotDown(targetActor, targetName, rolls, notes);
       if (!lone && isMissileAttack(weapon) && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
+      // An Angel suite breaks a Streak launcher's lock: it hits like any other (core rulebook p. 187).
+      const locked = !!weapon.streak && !result.ew?.angelECM;
+      if (weapon.streak && !locked) notes.push('Enemy Angel ECM: the Streak missiles roll for how many hit.');
       let missiles, cRoll = null;
       if (downed) missiles = 0;
-      else if ((weapon.streak && !ams) || autoHit) {
+      else if ((locked && !ams) || autoHit) {
         // Streak launchers only fire on a lock: every missile hits (and every shot at an adjacent building).
         missiles = size;
       } else {
-        const natural = weapon.streak ? 11 : (cRoll = await new Roll("2d6").evaluate(), rolls.push(cRoll), cRoll.total);
+        const natural = locked ? 11 : (cRoll = await new Roll("2d6").evaluate(), rolls.push(cRoll), cRoll.total);
         // Anti-missile fire that takes the roll below 2 leaves nothing of the salvo.
         missiles = ams && natural + cMods.reduce((t, m) => t + m.value, 0) < 2 ? 0 : clusterHits(size, clusterRollTotal(natural, cMods));
       }
       const each = pellets ? 1 : perHit;
       total = missiles * each;
-      clusterInfo = { size, missiles, perHit: each, total, noun, streak: !!weapon.streak && !ams, mods: cMods,
-        rollTotal: cRoll?.total ?? (weapon.streak ? 11 : null), modifiedTotal: cRoll || weapon.streak ? clusterRollTotal(cRoll?.total ?? 11, cMods) : null,
+      clusterInfo = { size, missiles, perHit: each, total, noun, streak: locked && !ams, mods: cMods,
+        rollTotal: cRoll?.total ?? (locked ? 11 : null), modifiedTotal: cRoll || locked ? clusterRollTotal(cRoll?.total ?? 11, cMods) : null,
         dice: cRoll?.dice[0]?.results?.map(r => r.result) ?? [] };
       groupSizes = autoShots ? Array(missiles).fill(perHit) : pellets && !flak ? Array(missiles).fill(1) : groupDamage(total, flak ? 5 : ['acid', 'tandem'].includes(munition) ? Math.max(1, perHit) : clusterGroupSize(weapon));
       if (swarmOf) swarmOf.left = Math.max(0, size - missiles);

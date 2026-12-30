@@ -21,6 +21,7 @@
       {{#if g.mech}}<label class="chk"><input type="checkbox" name="system.gear.tsm" {{checked g.edit.tsm}}> TSM</label>{{/if}}
       <label class="chk"><input type="checkbox" name="system.gear.tc" {{checked g.edit.tc}}> Targeting computer</label>
       <label>ECM <select name="system.gear.ecm">{{#each g.ecmOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+      {{#if g.ecmModes}}<label title="ECCM undoes enemy ECM instead of making a bubble; an Angel can do both, as two ordinary suites. Set it in the End Phase, for the next turn.">ECM set to <select name="system.gear.ecmMode">{{#each g.ecmModes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       <label>Active probe <select name="system.gear.probe">{{#each g.probeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
       <label>C3 <select name="system.gear.c3">{{#each g.c3Options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
       <label title="Units whose C3 network name matches share a network (master + up to 3 slaves, or up to 6 C3i).">C3 network <input type="text" name="system.gear.c3Network" value="{{g.edit.c3Network}}" placeholder="e.g. Lance A" /></label>

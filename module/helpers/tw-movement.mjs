@@ -15,7 +15,7 @@
  * last turn's entries behind.
  */
 import { armorAt } from "./tw-armor.mjs";
-import { phaseRuleOn } from "./tw-phase-lock.mjs";
+import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
@@ -907,7 +907,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     if (TRACKED_TYPES.has(targetActor.type)) {
       const mv = movedThisTurn(targetActor);
       const v = targetMoveMod(mv.hexes) + (mv.mode === 'jumped' ? 1 : 0);
-      if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
+      if (ambushTarget(attacker) === targetActor.uuid) add('targetMove', 'Point-blank from ambush: its movement doesn\'t count', 0, '');
+      else if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }
     if (targetActor.type === 'mech' && num(targetActor.system?.tonnage) > 100) add('largeTarget', 'Large target', -1, 'superheavy');
     const ride = beastOf(targetActor);

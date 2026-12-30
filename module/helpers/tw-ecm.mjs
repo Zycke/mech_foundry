@@ -10,6 +10,12 @@
  *   Against an enemy's attack, an ECM bubble over the attacker or the target
  *   cancels Artemis IV / V; one over the target cancels the Narc-capable missile
  *   bonus. An active probe can't see out of one or into one (a Bloodhound can).
+ *   An Angel suite also stops Bloodhounds and boosted C3, and makes Streak
+ *   launchers roll for how many missiles hit.
+ * - ECCM (Tactical Operations; MegaMek ComputeECM, not in the core rulebook): a
+ *   suite set to it makes no bubble, but undoes one enemy suite standing within its
+ *   range (an Angel any number of lesser ones), and otherwise counts against the
+ *   enemy ECM over a place. An Angel can do both at once, as two ordinary suites.
  * - Active probe (Beagle 4, Clan 5, Bloodhound 8, light 3 hexes): smoke adds
  *   nothing to hit a target within the probe's range (a C3 network mate's
  *   probe counts too).
@@ -50,18 +56,39 @@ function operating(actor) {
   return !!actor && !actor.system?.conditions?.shutdown && !unitDestroyed(actor);
 }
 
-/** Working ECM suites on the scene: [{ token, name, range (hexes), side }], and the ECM pods ({ pod: true, side: the side of the unit they jam }). */
-export function ecmSources(tokens = sceneTokens()) {
-  const out = [];
+/** What a unit's ECM suite is set to: 'ecm', 'eccm' or (Angel only) 'both'. */
+export function ecmMode(actor) {
+  const mode = actor?.system?.gear?.ecmMode;
+  return mode === 'eccm' || (mode === 'both' && unitGear(actor).ecm.kind === 'angel') ? mode : 'ecm';
+}
+
+/**
+ * The electronic fields on the scene, once ECCM has undone what it can: [{ token, name,
+ * range (hexes), side, angel, eccm }], and the ECM pods ({ pod: true, side: the side of
+ * the unit they jam }).
+ */
+export function ecmSources(tokens = sceneTokens(), { pxPerHex = pxHex() } = {}) {
+  const ecm = [], eccm = [], pods = [];
   for (const t of tokens) {
     const a = t?.actor;
-    if (a && centerOf(t) && narcPods(a, 'ecm').length) out.push({ token: t, name: 'an ECM pod', range: 0, side: sideOf(t), pod: true });
+    if (a && centerOf(t) && narcPods(a, 'ecm').length) pods.push({ token: t, name: 'an ECM pod', range: 0, side: sideOf(t), pod: true });
     // A suite running its unit's stealth armor makes no bubble.
     if (!a || !centerOf(t) || !operating(a) || stealthOn(a)) continue;
-    const ecm = unitGear(a).ecm;
-    if (ecm?.working) out.push({ token: t, name: a.name, range: num(ecm.range) || 6, side: sideOf(t) });
+    const suite = unitGear(a).ecm;
+    if (!suite?.working) continue;
+    const mode = ecmMode(a), field = { token: t, name: a.name, range: num(suite.range) || 6, side: sideOf(t), angel: suite.kind === 'angel' && mode !== 'both' };
+    if (mode !== 'eccm') ecm.push(field);
+    if (mode !== 'ecm') eccm.push({ ...field, eccm: true });
   }
-  return out;
+  if (!eccm.length) return [...pods, ...ecm];
+  const spent = new Set(), strongest = (x, y) => Number(y.angel) - Number(x.angel);
+  const left = ecm.sort(strongest).filter(e => {
+    const c = eccm.sort(strongest).find(k => !spent.has(k) && k.side !== e.side && (k.angel || !e.angel)
+      && hexesFromPx(Math.hypot(centerOf(k.token).x - centerOf(e.token).x, centerOf(k.token).y - centerOf(e.token).y), pxPerHex) <= k.range);
+    if (c && c.angel === e.angel) spent.add(c); // one for one; an Angel undoes lesser suites for nothing
+    return !c;
+  });
+  return [...pods, ...left, ...eccm.filter(c => !spent.has(c))];
 }
 
 /**
@@ -70,26 +97,42 @@ export function ecmSources(tokens = sceneTokens()) {
  */
 const hexesFromPx = (px, pxPerHex) => metersToHexes(px / pxPerHex * GROUND_HEX_M, GROUND_HEX_M);
 
+/** Is enemy ECM stronger than the side's own ECCM at a point? Angels first, then the rest, by number. */
+function beats(sources, side, p, pxPerHex) {
+  const n = (eccm, angel) => sources.filter(s => !s.pod && !!s.eccm === eccm && (s.side === side) === eccm && !!s.angel === angel
+    && hexesFromPx(Math.hypot(centerOf(s.token).x - p.x, centerOf(s.token).y - p.y), pxPerHex) <= s.range).length;
+  const over = n(false, true) - n(true, true);
+  return over > 0 || (!over && n(false, false) > n(true, false));
+}
+
 /** Distance from point p to the segment a–b (pixels). */
 function segDist(p, a, b) {
+  const c = closestOn(p, a, b);
+  return Math.hypot(p.x - c.x, p.y - c.y);
+}
+/** The point of the segment a–b closest to p. */
+function closestOn(p, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const L2 = dx * dx + dy * dy;
   const t = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+  return { x: a.x + t * dx, y: a.y + t * dy };
 }
 
 /**
  * The enemy ECM (to `side`) covering any hex on the line from a to b — a single
  * hex when b is omitted — or null. Covered when the closest point of the line
- * is within the suite's range, measured like weapon range (6 hexes = 180 m).
+ * is within the suite's range, measured like weapon range (6 hexes = 180 m), and
+ * the side's own ECCM there doesn't make up for it. `angel`: Angel suites only.
  */
-export function enemyECM(side, a, b = a, { sources = ecmSources(), pxPerHex = pxHex() } = {}) {
+export function enemyECM(side, a, b = a, { sources = ecmSources(), pxPerHex = pxHex(), angel = false } = {}) {
   if (!a || !b || !(pxPerHex > 0)) return null;
   for (const s of sources) {
     // A pod only jams the unit it sits on: lines that start or end there, for its own side.
     if (s.pod) { const c = centerOf(s.token); if (s.side === side && [a, b].some(p => Math.hypot(p.x - c.x, p.y - c.y) < 1)) return s; continue; }
-    if (s.side === side) continue;
-    if (hexesFromPx(segDist(centerOf(s.token), a, b), pxPerHex) <= s.range) return s;
+    if (s.side === side || s.eccm || (angel && !s.angel)) continue;
+    const c = centerOf(s.token);
+    if (hexesFromPx(segDist(c, a, b), pxPerHex) > s.range) continue;
+    if (!sources.some(x => x.eccm) || beats(sources, side, closestOn(c, a, b), pxPerHex)) return s;
   }
   return null;
 }
@@ -119,7 +162,7 @@ export function c3Network(token, { tokens = sceneTokens(), sources = ecmSources(
   const master = own.role === 'c3i' ? null : all.find(t => unitGear(t.actor).c3.role === 'master');
   if (own.role !== 'c3i' && !master) return null;
   // Enemy ECM on a member, or on its master, degrades the link instead of cutting it (core rulebook p. 199).
-  const at = (t) => enemyECM(side, centerOf(t), undefined, { sources, pxPerHex });
+  const at = (t) => enemyECM(side, centerOf(t), undefined, { sources, pxPerHex, angel: !!unitGear(t.actor).c3.boosted });
   const jam = new Map(all.map(t => [t, (at(t) ?? (master ? at(master) : null))?.name ?? '']));
   return { role: own.role, name: own.network, members: all, jam, master: master ?? null };
 }
@@ -166,7 +209,7 @@ export function probeReaching(attackerToken, targetToken, opts = {}) {
     if (!p?.working) continue;
     const d = hexDist(t, targetToken, pxPerHex);
     if (d == null || d > num(p.range)) continue;
-    if (p.kind !== 'bloodhound' && [t, targetToken].some(x => enemyECM(sideOf(t), centerOf(x), undefined, { sources, pxPerHex }))) continue;
+    if ([t, targetToken].some(x => enemyECM(sideOf(t), centerOf(x), undefined, { sources, pxPerHex, angel: p.kind === 'bloodhound' }))) continue;
     return { name: p.name || 'Active probe', owner: t.actor.name, range: p.range };
   }
   return null;
@@ -174,7 +217,7 @@ export function probeReaching(attackerToken, targetToken, opts = {}) {
 
 /**
  * Everything the fire dialog needs for one attacker → target pair:
- * { artemisECM, narcECM, probe, c3 } (the ECM entries name the suite, or '').
+ * { artemisECM, narcECM, angelECM, probe, c3 } (the ECM entries name the suite, or '').
  */
 export function electronicWarfare(attackerToken, targetToken, opts = {}) {
   const tokens = opts.tokens ?? sceneTokens();
@@ -188,6 +231,7 @@ export function electronicWarfare(attackerToken, targetToken, opts = {}) {
   const atTarget = b ? enemyECM(side, b, b, o) : null;
   return {
     artemisECM: (atSelf ?? atTarget)?.name ?? own,
+    angelECM: [a, b].map(p => p && enemyECM(side, p, p, { ...o, angel: true })).find(Boolean)?.name ?? '',
     narcECM: atTarget ? atTarget.name : own,
     probe: probeReaching(attackerToken, targetToken, o),
     c3: c3Spotter(attackerToken, targetToken, o)

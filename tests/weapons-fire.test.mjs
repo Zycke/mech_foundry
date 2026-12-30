@@ -484,6 +484,13 @@ await section('Missiles', async () => {
   eq(card.lines.length, 2, 'a line each on the card');
 });
 
+await section('Streaks and Angel ECM', async () => {
+  const streak = { id: 'k', name: 'Streak SRM 6', location: 'RT', heat: 4, damage: 2, clusterSize: 6, streak: true, rangeMin: 0, rangeS: 4, rangeM: 8, rangeL: 12, ammoType: 'Streak SRM 6', ammo: 15 };
+  const shoot = async (gear, ...rolls) => { const t = mech({}, { name: 'Target' }); t.system.gear = { ...t.system.gear, ...gear }; await fire(mech({ weapons: [structuredClone(streak)] }, { name: 'Gunner' }), t, { rolls }); return 30 - t.system.armor.ct.value; };
+  eq(await shoot({ ecm: 'guardian' }, 10, 7, 7, 7, 7, 7, 7), 12, 'every missile hits, ECM or not');
+  eq(await shoot({ ecm: 'angel' }, 10, 7, 7, 7, 7, 7), 8, 'an Angel makes them roll: 4 of 6 on a 7');
+});
+
 await section('Narc pods', async () => {
   const inarc = { id: 'n', name: 'iNarc', location: 'LA', heat: 0, damage: 0, rangeMin: 0, rangeS: 4, rangeM: 9, rangeL: 15, ammoType: 'iNarc', ammo: 4 };
   eq(W.fireModes(inarc).map(m => m.value), ['homing', 'explosive', 'ecm', 'haywire', 'nemesis'], 'an iNarc launcher has five kinds'); eq(W.fireModes({ name: 'Narc Missile Beacon' }).map(m => m.value), ['homing', 'explosive'], 'a Narc two');

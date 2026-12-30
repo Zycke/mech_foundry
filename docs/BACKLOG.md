@@ -310,9 +310,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] Narc pods (0.10.55): homing and explosive; iNarc also ECM, haywire and nemesis. A pod sits on a location and goes with
       it. They can't be brushed off (core rulebook p. 193).
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
-      C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
-      extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech
-      C3, probes spotting hidden units, network size limits (reported, not enforced), boosted C3.
+      C3 / C3i range sharing by network name (tw-ecm.mjs). 0.10.67 (`tests/electronics.test.mjs`): ECCM (Tactical Operations; the core
+      rulebook has none), Angel ECM against Bloodhounds, boosted C3 and Streaks, Watchdog's probe; units in ambush and
+      what probes find (`helpers/tw-hidden.mjs`). Not modelled: TacOps ghost targets, BA / ProtoMech C3, network size
+      limits (reported, not enforced), stopping a move at the hidden unit it runs into.
 - [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
       time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
@@ -320,7 +321,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Settled by the core rulebook (pp. 182, 190; 0.10.55): an artillery cannon is fired as a normal attack, without the
       immobile −4; a homing round's splash falls in the hex of the unit it goes for. Not modelled: cluster, flechette,
       illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
-      flak, off-board and counter-battery fire, AMS against homing rounds, probes finding mines,
+      flak, off-board and counter-battery fire, AMS against homing rounds, 
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
       (the kind is picked when firing), mixed fields weakening each other.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
