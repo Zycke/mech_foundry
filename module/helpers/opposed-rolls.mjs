@@ -410,6 +410,7 @@ export class OpposedRollHelper {
         attackerName: data.attackerName,
         defenderName: actor.name,
         weaponName: data.weaponName || "Melee Attack",
+        modifier: Number(data.modifier) || 0, // (darkness)
         options: options
       }
     );

@@ -1,6 +1,7 @@
 import { OpposedRollHelper } from "./opposed-rolls.mjs";
 import { postRoll } from "./dice-mechanics.mjs";
 import { pixelsPerMeter } from "./tw-scale.mjs";
+import { lightMod } from './personal-shots.mjs';
 // AnimationHelper is imported lazily inside methods to avoid a load-time
 // circular import (animation-helper.mjs imports AOEHelper at module top level).
 
@@ -157,6 +158,8 @@ export class AOEHelper {
     const spotter = options.spotter || false;
     const indirectMod = indirectFire ? (spotter ? -2 : -4) : 0;
 
+    const visibilityMod = lightMod(options.light); // (darkness, AToW p. 236)
+
     // Find linked skill
     const skill = weaponData.skill ? actor.items.find(i => i.type === 'skill' && i.name === weaponData.skill) : null;
     const skillMods = actor.getSkillModifiers(skill);
@@ -167,7 +170,7 @@ export class AOEHelper {
     const itemCombatMod = ItemEffectsHelper.getCombatModifier(actor, 'ranged', weapon.id);
     const itemEffectMod = itemCombatMod.totalBonus + skillMods.effectMod;
 
-    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + aoeMod + indirectMod;
+    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + aoeMod + indirectMod + visibilityMod;
     const targetNumber = skill?.system.targetNumber || 7;
 
     // Roll the attack
@@ -312,6 +315,7 @@ export class AOEHelper {
         indirectFire,
         spotter,
         indirectMod,
+        visibilityMod,
         // Scatter info
         didScatter: !!scatterInfo,
         scatterInfo,

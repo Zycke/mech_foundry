@@ -8,6 +8,7 @@ import * as XP from '../helpers/xp-math.mjs';
 import { baTroopers } from '../helpers/tw-infantry.mjs';
 import { writePatient } from '../helpers/gm-relay.mjs';
 import { ATTRIBUTE_KEYS } from '../helpers/character-builder.mjs';
+import { BARRIERS, LIGHT, barrierOf, hasGuidance, lightMod, misfires, throughBarrier } from '../helpers/personal-shots.mjs';
 
 /**
  * Extend the base Actor document for Mech Foundry system
@@ -881,6 +882,7 @@ export class MechFoundryActor extends Actor {
   async rollWeaponAttack(weaponId, options = {}) {
     const weapon = this.items.get(weaponId);
     if (!weapon || weapon.type !== 'weapon') return;
+    if (weapon.system.destroyed) { ui.notifications.warn(`${weapon.name} is destroyed (its item sheet can mark it repaired).`); return; }
 
     const { hasFactor } = MechFoundryActor;
     const weaponData = weapon.system;
@@ -979,7 +981,18 @@ export class MechFoundryActor extends Actor {
       }
     }
 
-    const baseMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + splashMod + rangeMod - recoilMod - firingModeMod;
+    // Darkness, and what the rounds loaded make of it (A Time of War pp. 236, 285).
+    const light = LIGHT[options.light] ? options.light : 'day', effects = stats.specialEffects, notes = [];
+    const visibilityMod = lightMod(light, isMelee || (measuredDistance !== null && measuredDistance <= 1));
+    const tracerMod = effects.includes('tracer') && (isSuppression || LIGHT[light].mod < 0) ? 1 : 0;
+    if (effects.includes('tracer')) notes.push('Tracer ammunition: +2 to Perception rolls to spot the shooter.');
+    const guided = effects.includes('guided'), steered = guided && hasGuidance(this);
+    const guidedMod = steered && ammo.loaded?.system.ammoType === 'gyrojet' ? 2 : 0;
+    if (guided) notes.push(steered ? 'Guided rounds: the attack is a Complex Action.' : 'Guided rounds need a Guided Rifle Module, which the shooter doesn\'t carry: they fly like any other.');
+    if (/subsonic/i.test(ammo.loaded?.name ?? '')) notes.push('Subsonic rounds: −1 to Perception rolls to hear the shot.');
+    const barrier = barrierOf(options.barrier);
+
+    const baseMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + splashMod + rangeMod - recoilMod - firingModeMod + visibilityMod + tracerMod + guidedMod;
     const targetNumber = skill?.system.targetNumber || 7;
 
     // Damage values
@@ -1020,6 +1033,8 @@ export class MechFoundryActor extends Actor {
             fatigueDamage: isSubduing ? amount : amount > 0 ? 1 : 0
           };
         }
+        if (barrier !== null) damage = throughBarrier(damage, barrier, effects, weapon.name);
+        if (effects.includes('tagged')) notes.push(`${targetToken?.document?.hidden ? 'The target' : targetToken?.name ?? 'The target'} is tagged with a radioactive tracer: a tracker scanner finds it for a month.`);
         if (targetActor && damage.standardDamage + damage.fatigueDamage > 0) {
           hit = await OpposedRollHelper.resolveHit(damage, targetActor, diceResults, { targetToken, aimedLocation: aimedShot ? aimedLocation : null });
         }
@@ -1042,6 +1057,15 @@ export class MechFoundryActor extends Actor {
     }
 
     await ammo.spend();
+
+    // Explosive and air-burst rounds: a Fumble blows the weapon up, with half its AP and BD to whoever fires it (p. 285).
+    let misfire = null;
+    if (misfires(ammo.loaded) && results.some(r => r.specialRoll?.isFumble)) {
+      const amount = Math.floor((stats.bd || 0) / 2), own = AnimationHelper.getActorToken(this);
+      const damage = { isSubduing: false, ap: Math.floor((stats.ap || 0) / 2), apFactor: 'X', damageType: OpposedRollHelper.damageTypeOf('X'), standardDamage: amount, fatigueDamage: amount > 0 ? 1 : 0 };
+      misfire = { name: this.name, ap: damage.ap, bd: amount, hit: amount > 0 ? await OpposedRollHelper.resolveHit(damage, this, [1, 2], { targetToken: own }) : null };
+      await weapon.update({ 'system.destroyed': true });
+    }
 
     // Prepare aimed shot display info
     const aimedLocationLabels = {
@@ -1092,7 +1116,9 @@ export class MechFoundryActor extends Actor {
         // Range modifier
         rangeMod,
         rangeCategory,
-        measuredDistance
+        measuredDistance,
+        visibilityMod, lightLabel: visibilityMod ? LIGHT[light].label : '', tracerMod, guidedMod, notes: [...new Set(notes)], misfire,
+        barrierLabel: barrier !== null ? `BAR ${barrier} (${BARRIERS[barrier]})` : ''
       }
     );
 
@@ -1148,6 +1174,7 @@ export class MechFoundryActor extends Actor {
     if (!targetActor) return;
     // Only people can defend themselves in melee; against a unit it is a normal attack.
     if (!MechFoundryActor.isPersonalTarget(targetActor)) return this.rollWeaponAttack(weaponId, options);
+    if (weapon.system.destroyed) { ui.notifications.warn(`${weapon.name} is destroyed (its item sheet can mark it repaired).`); return; }
 
     const ammo = this._ammoFor(weapon);
     if (!ammo) return;
@@ -1167,7 +1194,8 @@ export class MechFoundryActor extends Actor {
       targetTokenId: target.id,
       sceneId: canvas.scene?.id || null,
       weaponName: weapon.name,
-      attackType: 'melee'
+      attackType: 'melee',
+      modifier: lightMod(options.light, true)
     };
     // The defender's player answers if they're here, else a GM, else whoever attacks.
     const responder = SocketHandler.responderFor(targetActor);
@@ -1203,7 +1231,7 @@ export class MechFoundryActor extends Actor {
     const itemEffectMod = ItemEffectsHelper.getCombatModifier(this, 'melee', weapon.id).totalBonus + skillMods.effectMod;
     const targetMods = this._targetModifiers(targetActor, true, options);
 
-    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod
+    const totalMod = skillMod + inputMod + injuryMod + fatigueMod + itemEffectMod + lightMod(options.light, true)
       + Object.values(targetMods).reduce((sum, m) => sum + m, 0);
     const targetNumber = skill?.system.targetNumber || 7;
 
@@ -1240,6 +1268,7 @@ export class MechFoundryActor extends Actor {
     const resolution = OpposedRollHelper.resolveMeleeOpposed(attackerResult, defenderResult);
     // This actor's own token (not another unlinked token of the same actor)
     const attackerToken = this.token?.object ?? this.getActiveTokens()[0] ?? null;
+    const barrier = barrierOf(options.barrier);
 
     const templateData = {
       attackerName: this.name,
@@ -1253,13 +1282,15 @@ export class MechFoundryActor extends Actor {
     // When the defender has the advantage, both sides' damage is worked out now
     // and counts only if they choose to trade blows.
     if (resolution.attackerDealsDefenderDamage || resolution.defenderChoice) {
-      const damage = OpposedRollHelper.calculateMeleeDamage(this, weapon, Math.max(0, attackerResult.mos));
+      let damage = OpposedRollHelper.calculateMeleeDamage(this, weapon, Math.max(0, attackerResult.mos));
+      if (barrier !== null) damage = throughBarrier(damage, barrier, [], weapon.name);
       templateData.attackerDamage = damage;
       templateData.attackerHit = await OpposedRollHelper.resolveHit(damage, targetActor, attackerResult.diceResults,
         { targetToken: target, aimedLocation: options.aimedShot ? options.aimedLocation : null });
     }
     if (resolution.defenderDealsAttackerDamage || resolution.defenderChoice) {
-      const damage = OpposedRollHelper.calculateMeleeDamage(targetActor, OpposedRollHelper.getDefenderWeapon(targetActor), Math.max(0, defenderResult.mos));
+      let damage = OpposedRollHelper.calculateMeleeDamage(targetActor, OpposedRollHelper.getDefenderWeapon(targetActor), Math.max(0, defenderResult.mos));
+      if (barrier !== null) damage = throughBarrier(damage, barrier);
       templateData.defenderDamage = damage;
       templateData.defenderHit = await OpposedRollHelper.resolveHit(damage, this, defenderResult.diceResults, { targetToken: attackerToken });
     }

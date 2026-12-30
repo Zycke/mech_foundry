@@ -49,6 +49,18 @@
       <i class="fas fa-ruler"></i> Range: {{rangeCategory}} ({{measuredDistance}}m{{#if rangeMod}}, {{#if (gte rangeMod 0)}}+{{/if}}{{rangeMod}}{{/if}})
     </div>
     {{/if}}
+    {{#if visibilityMod}}
+    <div class="combat-option"><i class="fas fa-moon"></i> {{lightLabel}} ({{visibilityMod}})</div>
+    {{/if}}
+    {{#if tracerMod}}
+    <div class="combat-option"><i class="fas fa-fire"></i> Tracers (+{{tracerMod}})</div>
+    {{/if}}
+    {{#if guidedMod}}
+    <div class="combat-option"><i class="fas fa-location-crosshairs"></i> Guided rounds (+{{guidedMod}})</div>
+    {{/if}}
+    {{#if barrierLabel}}
+    <div class="combat-option"><i class="fas fa-block-brick"></i> Through a barrier: {{barrierLabel}}</div>
+    {{/if}}
   </div>
 
   {{#each results}}
@@ -68,7 +80,7 @@
     {{/if}}
 
     <div class="roll-formula">
-      [{{this.diceResults.[0]}}]+[{{this.diceResults.[1]}}]{{#if ../skillMod}} {{signed ../skillMod}} skill{{/if}}{{#if ../inputMod}} {{signed ../inputMod}} modifier{{/if}}{{#if ../itemEffectMod}} {{signed ../itemEffectMod}} equipment/effects{{/if}}{{#if ../splashMod}} {{signed ../splashMod}} splash{{/if}}{{#if ../rangeMod}} {{signed ../rangeMod}} range{{/if}}{{#if this.mods.coverMod}} {{signed this.mods.coverMod}} cover{{/if}}{{#if this.mods.proneMod}} {{signed this.mods.proneMod}} prone{{/if}}{{#if this.mods.sizeMod}} {{signed this.mods.sizeMod}} size{{/if}}{{#if this.mods.friendlyInLoFMod}} {{signed this.mods.friendlyInLoFMod}} friendly in fire{{/if}}{{#if this.mods.aimedShotMod}} {{signed this.mods.aimedShotMod}} aimed{{/if}}{{#if ../recoilMod}} - {{../recoilMod}} recoil{{/if}}{{#if ../firingModeMod}} {{signed ../firingModeMod negate=true}} {{../attackType}}{{/if}}{{#if ../injuryMod}} {{signed ../injuryMod}} injury{{/if}}{{#if ../fatigueMod}} {{signed ../fatigueMod}} fatigue{{/if}}{{#if this.specialRoll.bonusTotal}} + {{this.specialRoll.bonusTotal}} bonus{{/if}} = {{this.total}}
+      [{{this.diceResults.[0]}}]+[{{this.diceResults.[1]}}]{{#if ../skillMod}} {{signed ../skillMod}} skill{{/if}}{{#if ../inputMod}} {{signed ../inputMod}} modifier{{/if}}{{#if ../itemEffectMod}} {{signed ../itemEffectMod}} equipment/effects{{/if}}{{#if ../splashMod}} {{signed ../splashMod}} splash{{/if}}{{#if ../rangeMod}} {{signed ../rangeMod}} range{{/if}}{{#if ../visibilityMod}} {{signed ../visibilityMod}} darkness{{/if}}{{#if ../tracerMod}} {{signed ../tracerMod}} tracers{{/if}}{{#if ../guidedMod}} {{signed ../guidedMod}} guided{{/if}}{{#if this.mods.coverMod}} {{signed this.mods.coverMod}} cover{{/if}}{{#if this.mods.proneMod}} {{signed this.mods.proneMod}} prone{{/if}}{{#if this.mods.sizeMod}} {{signed this.mods.sizeMod}} size{{/if}}{{#if this.mods.friendlyInLoFMod}} {{signed this.mods.friendlyInLoFMod}} friendly in fire{{/if}}{{#if this.mods.aimedShotMod}} {{signed this.mods.aimedShotMod}} aimed{{/if}}{{#if ../recoilMod}} - {{../recoilMod}} recoil{{/if}}{{#if ../firingModeMod}} {{signed ../firingModeMod negate=true}} {{../attackType}}{{/if}}{{#if ../injuryMod}} {{signed ../injuryMod}} injury{{/if}}{{#if ../fatigueMod}} {{signed ../fatigueMod}} fatigue{{/if}}{{#if this.specialRoll.bonusTotal}} + {{this.specialRoll.bonusTotal}} bonus{{/if}} = {{this.total}}
     </div>
     {{#if (ne this.total this.rawTotal)}}
     <div class="roll-raw">(Base roll: {{this.rawTotal}})</div>
@@ -82,6 +94,7 @@
     <div class="damage-section">
       <div class="damage-header">Damage{{#if this.targetName}} to {{this.targetName}}{{else if ../targetName}} to {{../targetName}}{{/if}}</div>
       <div class="damage-details">
+        {{#if this.damage.barrier}}<div class="armor-line"><span class="armor-label">Barrier:</span> <span class="armor-value">BAR {{this.damage.barrier.bar}} against AP {{this.damage.barrier.ap}}: {{#if this.damage.barrier.absorbed}}−{{this.damage.barrier.absorbed}} damage and AP{{else}}no effect{{/if}}</span></div>{{/if}}
         {{> "systems/mech-foundry/templates/chat/parts/personal-damage.hbs" damage=this.damage}}
         {{> "systems/mech-foundry/templates/chat/parts/personal-hit.hbs" hit=this.hit}}
       </div>
@@ -89,6 +102,17 @@
     {{/if}}
   </div>
   {{/each}}
+
+  {{#each notes}}<div class="ammo-info">{{this}}</div>{{/each}}
+  {{#if misfire}}
+  <div class="attack-roll">
+    <div class="special-roll fumble">The round goes off in the weapon: {{weaponName}} is destroyed</div>
+    <div class="damage-section">
+      <div class="damage-header">Damage to {{misfire.name}}: AP {{misfire.ap}}X, BD {{misfire.bd}}</div>
+      {{#if misfire.hit}}<div class="damage-details">{{> "systems/mech-foundry/templates/chat/parts/personal-hit.hbs" hit=misfire.hit targetName=misfire.name}}</div>{{/if}}
+    </div>
+  </div>
+  {{/if}}
 
   {{#if noTargets}}
   <div class="aoe-no-targets"><em>No one is in the suppressed area.</em></div>

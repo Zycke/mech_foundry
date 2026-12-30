@@ -182,9 +182,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       - Dodging a domino effect, falling onto a 'Mech below.
 - [x] **Specialty ammo codes** (AToW p. 284): the ammo's AP and BD codes replace the weapon's, except that a burst-fire
       weapon keeps its B; AP and BD never drop below 0.
-- [ ] Specialty ammo effects that are only shown on the card, not applied (p. 285): AP against barriers, tracer, tracker
-      and guided bonuses, and explosive rounds destroying the weapon on a Fumble. Bow and arrow ammunition isn't in, as
-      bows take no loose ammunition here.
+- [x] **Specialty rounds, darkness and barriers** (AToW pp. 185-188, 236, 285; `helpers/personal-shots.mjs`): AP
+      against barriers, tracers, guided rounds and their module, tracker rounds, explosive misfires. The light starts
+      from the scene's darkness. Not in: a barrier's integrity, fog, rain and wind (type a modifier), bow and arrow
+      ammunition, as bows take no loose ammunition here.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
       failure does not; a prone 'Mech makes no physical attacks on another 'Mech.
 - [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch

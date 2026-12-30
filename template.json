@@ -1254,6 +1254,7 @@
       "bd": 1,
       "bdFactor": "",
       "subduing": false,
+      "destroyed": false,
       "recoil": 0,
       "burstRating": 0,
       "range": {
