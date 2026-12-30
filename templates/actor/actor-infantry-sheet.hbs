@@ -93,7 +93,7 @@
     </div>
 
     <div class="mf-panel">
-      <h4>Attack {{#if editable}}{{#unless attached}}<button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button>{{/unless}}{{/if}}</h4>
+      <h4>Attack {{#if editable}}{{#unless attached}}<button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button> <button type="button" class="clear-mines" title="Clear the minefield the platoon stands in: takes its whole turn (10+; 5 or less sets it off)"><i class="fas fa-broom"></i> Clear mines</button>{{/unless}}{{/if}}</h4>
       <div class="penalty-line">▸ Damage at {{platoon.value}} troopers (all hitting): {{platoon.damage}} — the Cluster Hits Table decides how many hit; 2-point groups against units, all at once against infantry{{#if platoon.burst}}; +1D6 against conventional infantry{{/if}}.</div>
       {{#each platoon.notes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
       <table class="wt ci-range">
@@ -122,7 +122,7 @@
     </div>
 
     <div class="mf-panel">
-      <h4>Field Guns {{#if editable}}{{#if weapons.length}}<button type="button" class="fire-weapons" title="Fire the field guns"><i class="fas fa-crosshairs"></i> Fire…</button> {{/if}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+      <h4>Field Guns {{#if editable}}{{#if weapons.length}}<button type="button" class="fire-weapons" title="Fire the field guns"><i class="fas fa-crosshairs"></i> Fire…</button> {{#if hasArtillery}}<button type="button" class="fire-artillery" title="Order a fire mission: pick a hex on the map"><i class="fas fa-burst"></i> Artillery…</button> {{/if}}{{#if laysMines}}<button type="button" class="lay-mines" title="Lay mines: a dispenser where the unit stands (Movement Phase), or Thunder LRMs at a hex"><i class="fas fa-land-mine-on"></i> Lay mines…</button> {{/if}} {{/if}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
       {{#if weapons.length}}<div class="penalty-line">▸ Crewed: {{platoon.guns}} of {{weapons.length}}. They can't fire in a turn the platoon moved or used its own weapons.</div>{{/if}}
       {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="field"}}
     </div>

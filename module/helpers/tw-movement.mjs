@@ -39,6 +39,7 @@ export const MOVE_MODES = [
   { key: 'jumped', label: 'Jumped', vlabel: 'Jumped', mod: 3 }
 ];
 const MODE_MOD = Object.fromEntries(MOVE_MODES.map(m => [m.key, m.mod]));
+export { MODE_MOD as MODE_MODS };
 
 /**
  * A 'Mech's current MP after damage and heat (TW 'Mech Critical Hit Effects):
@@ -424,8 +425,9 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   // Terrain along the path (the map's terrain regions): extra MP, prohibited
   // terrain, Piloting Skill Rolls.
   const regions = d?.meters > 0 ? terrainRegions(scene) : [];
-  const t = regions.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
-    open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
+  const { mineRegions, minesAlong } = await import("./tw-mines.mjs"), fields = d?.meters > 0 ? mineRegions(scene) : [];
+  const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
+    mines: fields.length ? (pts, o) => minesAlong(actor, fields, pts, o) : null, open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
@@ -759,6 +761,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   // Skidding (TW p. 63): +1 to a skidding unit's attacks, +2 to attacks against it, that turn.
   const skidded = (a) => !!currentTurnKey() && a?.flags?.['mech-foundry']?.skid?.key === currentTurnKey();
   if (skidded(attacker)) add('attackerSkid', 'Attacker skidded', 1, '');
+  if (currentTurnKey() && attacker?.flags?.['mech-foundry']?.spotting?.key === currentTurnKey()) add('spotting', 'Spotting for indirect fire', 1, '');
 
   // The weapon's own to-hit modifier (pulse lasers −2 …).
   if (weapon) {

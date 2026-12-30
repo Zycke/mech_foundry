@@ -572,10 +572,10 @@ export function waterPSR(depth, verb = "Entered") {
  * - `road`: the whole move was on pavement (vehicles gain 1 MP for a turn of that).
  * Jumping and flying units pay no terrain costs.
  */
-export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null } = {}) {
+export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null, mines = null } = {}) {
   const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [], hazards: [], road: false,
     open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
-  if (!regions.length || !(pxPerHex > 0) || !points?.length) return out;
+  if ((!regions.length && !mines) || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
   let L = 0;
   for (let i = 1; i < points.length; i++) L += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
@@ -604,6 +604,15 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.hazards.push({ type, p: { x: at.x, y: at.y }, ...more });
     };
     const flying = AIRBORNE.has(motive), landing = jumped && k === H1;
+    // Mines on this hex's stretch, from the hex before to this one (`mines`: tw-mines.mjs minesAlong).
+    if (mines && !flying) {
+      const start = Math.max(0, (k - 1) * pxPerHex - before), stop = Math.min(L, k * pxPerHex - before), pts = Array.from({ length: 7 }, (_, i) => pointAlong(points, start + (stop - start) * i / 6));
+      for (const uuid of mines(pts, { jumped, landing, hex })) {
+        if (out.open.psr.includes(`!mine:${uuid}`)) continue;
+        out.open.psr.push(`!mine:${uuid}`);
+        out.hazards.push({ type: "mine", uuid, p: { x: at.x, y: at.y } });
+      }
+    }
     if (!flying && !jumped && k > H0) {
       if (prev.fire || prev.magma) hazard("heat", { heat: (prev.fire ? 2 : 0) + (prev.magma === "liquid" ? 5 : prev.magma ? 2 : 0), why: prev.fire && prev.magma ? "fire and magma" : prev.fire ? "fire" : "magma" });
     }
