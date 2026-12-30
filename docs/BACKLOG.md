@@ -358,6 +358,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
       survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
       their company's squadron its job (GM only).
+- [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
+      damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,
+      crashes, heat and ammunition. Sides meet at long range and close in; who gets the better angle is a roll (house
+      rule). Crippled squadron fighters break off. Not in: a squadron's strike on a ground unit weapon by weapon (it uses
+      its damage groupings), bombs carried by squadrons, evading.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

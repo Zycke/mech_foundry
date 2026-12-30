@@ -80,10 +80,10 @@ async function controlRoll(actor, label, extra = [], rolls = []) {
 }
 
 /** Roll every queued Control Roll; the first failure puts the unit out of control. */
-export async function rollPendingControl(actor) {
+export async function rollPendingControl(actor, { quiet = false } = {}) {
   const p = pendingPSR(actor);
   if (!p) { ui.notifications.info(`${actor.name} has no Control Roll pending.`); return null; }
-  beginRecording();
+  if (!quiet) beginRecording(); // (quiet: for a fight told as a whole, tw-air-detail.mjs)
   const rolls = [], results = [];
   let failed = false;
   for (const r of p.reasons) {
@@ -111,7 +111,7 @@ export async function rollPendingControl(actor) {
     if (!low) update['system.structuralIntegrity'] = { ...actor.system.structuralIntegrity, value: 0 };
   }
   await writeDoc(actor, update);
-  await postCard(actor, 'Control Roll', { results, notes }, rolls);
+  if (!quiet) await postCard(actor, 'Control Roll', { results, notes }, rolls);
   return { results, failed };
 }
 
@@ -124,13 +124,13 @@ export async function randomMovement(actor) {
 }
 
 /** End Phase: an out-of-control aerospace unit rolls to regain control. */
-export async function regainControl(actor) {
+export async function regainControl(actor, { quiet = false } = {}) {
   if (!isAero(actor) || !actor.system.conditions?.outOfControl) return null;
-  beginRecording();
+  if (!quiet) beginRecording();
   const rolls = [];
   const res = await controlRoll(actor, 'Regain control', [], rolls);
   if (res.success) await writeDoc(actor, { 'system.conditions': { ...(actor.system.conditions || {}), outOfControl: false } });
-  await postCard(actor, 'Control Roll', { results: [res], notes: [res.success ? `${actor.name} is back under control.` : `${actor.name} stays out of control.`] }, rolls);
+  if (!quiet) await postCard(actor, 'Control Roll', { results: [res], notes: [res.success ? `${actor.name} is back under control.` : `${actor.name} stays out of control.`] }, rolls);
   return res.success;
 }
 
@@ -179,7 +179,7 @@ const ammoCarried = (w) => ammoPools(w).filter(p => p.shots > 0).map(({ field, k
  * explosion (19+: the most damaging ammo per shot × rounds / 10 to SI, / 20
  * with CASE, minimum 1; the pilot takes 1) and pilot damage (21+).
  */
-export async function resolveAeroHeat(actor, preset = null) {
+export async function resolveAeroHeat(actor, preset = null, { quiet = false } = {}) {
   if (!isAero(actor)) return null;
   const sys = actor.system;
   const current = num(sys.heat?.value);
@@ -213,7 +213,7 @@ export async function resolveAeroHeat(actor, preset = null) {
     if (!r || r === "cancel") return null;
   }
 
-  beginRecording();
+  if (!quiet) beginRecording();
   const rolls = [];
   const newHeat = Math.max(0, current + r.weapons + r.engine + r.external + num(r.stealth) - r.sinks);
   const notes = [];
@@ -290,6 +290,7 @@ export async function resolveAeroHeat(actor, preset = null) {
     'system.weapons': weapons, 'system.crew': crew, 'flags.mech-foundry.fired': { key: currentTurnKey(), list: [] }
   });
   if (linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
+  if (quiet) return { newHeat, notes, conditions };
 
   const lines = [
     { label: 'Start of turn', value: current },

@@ -6932,3 +6932,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-entry .members button { flex: 0 1 auto; min-height: 20px; padding: 1px 7px; font-size: 12px; font-weight: 400; line-height: 1.4; border-color: rgba(255, 255, 255, 0.2); }
 .mf-air-entry .members .hurt b { color: #ffb070; }
 .mf-air-entry .members .gone { opacity: 0.5; text-decoration: line-through; }
+.mf-air-entry .top .away { font-size: 12px; font-style: normal; color: #ffb070; }
+.mf-air-side .mf-air-k { align-self: center; color: #b9cac8; }
+.mf-air-side .row > .mf-air-mode { flex: 1; }
+.mf-air-side .row > .mf-air-mode button { flex: 1; }

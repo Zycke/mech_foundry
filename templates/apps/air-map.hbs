@@ -14,8 +14,8 @@
       <h5>{{title}}</h5>
       {{#each list}}
       <div class="mf-air-entry{{#if lost}} lost{{/if}}{{#if through}} through{{/if}}">
-        <div class="top"><b>{{name}}</b>{{#if planes}}<span>{{planes}}</span>{{/if}}{{#if through}}<em>over the battle map</em>{{/if}}{{#if wing}}{{#if gm}}<button type="button" class="thin" data-action="unwing" data-id="{{id}}" title="Take this squadron out of the battle" aria-label="Remove {{name}}"><i class="fas fa-xmark"></i></button>{{/if}}{{/if}}</div>
-        <small title="Skill: what it needs to hit, before the target's Thrust. Damage × groupings and range. A Destroy Check comes at that much damage; its number drops by 1 for each it survives">{{line}}</small>
+        <div class="top"><b>{{name}}</b>{{#if planes}}<span>{{planes}}</span>{{/if}}{{#if away}}<i class="away">{{away}}</i>{{/if}}{{#if through}}<em>over the battle map</em>{{/if}}{{#if wing}}{{#if gm}}<button type="button" class="thin" data-action="unwing" data-id="{{id}}" title="Take this squadron out of the battle" aria-label="Remove {{name}}"><i class="fas fa-xmark"></i></button>{{/if}}{{/if}}</div>
+        <small title="{{lineTip}}">{{line}}</small>
         {{#if fuel}}<small class="fuel{{#if dry}} low{{/if}}"><i class="fas fa-gas-pump"></i> {{fuel}}</small>{{/if}}
         {{#if members}}<div class="members">{{#each members}}<button type="button" class="{{#if lost}}gone{{/if}}{{#if hurt}}hurt{{/if}}" data-action="sheet" data-uuid="{{uuid}}" title="{{tip}}">{{name}} <b>{{text}}</b></button>{{/each}}</div>{{/if}}
         {{#if own}}<div class="row"><select data-quick="job" data-id="{{id}}" aria-label="Job of {{name}}">{{#each jobs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{#if targets}}<select data-quick="target" data-id="{{id}}" aria-label="Whom {{name}} goes for">{{#each targets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}</div>
@@ -32,6 +32,8 @@
     <div class="mf-air-now">{{now}}</div>
     <p class="hint">Give everyone a job. Escorts fire first, then interceptors; attack runs that get through go on to the battle map, where ground units can fire at them.</p>
     {{#if gm}}
+    <div class="row"><span class="mf-air-k">Damage</span><div class="mf-air-mode"><button type="button" class="{{#unless detail}}on{{/unless}}" data-action="detail" data-detail="0" title="A few rolls a fighter: damage groupings and Destroy Checks">Simple</button><button type="button" class="{{#if detail}}on{{/if}}" data-action="detail" data-detail="1" title="Every weapon fired, every hit on armor, structure and systems, with Control Rolls and heat. They open at long range and close in round by round">Detailed</button></div></div>
+    {{#if detail}}<label class="chk" title="Crippled fighters of a squadron leave: half their structure, heavy engine or fire control damage, or a quarter of the armor left"><input type="checkbox" data-quick="breakOff" {{checked breakOff}}> Crippled fighters break off</label>{{/if}}
     <button type="button" class="go" data-action="resolve"><i class="fas fa-dice"></i> {{#if fought}}Fight another round{{else}}Fight this round{{/if}}</button>
     <div class="row"><button type="button" class="thin" data-action="finish" title="Round after round until one side is out of the air: for battles nobody is playing">Fight to the end</button><button type="button" class="thin" data-action="wing"><i class="fas fa-plus"></i> Squadron</button></div>
     {{/if}}

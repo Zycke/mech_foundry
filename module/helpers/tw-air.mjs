@@ -312,7 +312,7 @@ export async function airEndPhase(combat) {
     // A company's fighters burn their own; they go home together, with the first that runs dry.
     if (w.members) {
       let dry = false;
-      for (const a of w.home || !rounds ? [] : membersOf(w).filter(x => !unitDestroyed(x) && tracksFuel(x.system))) {
+      for (const a of w.home || !rounds ? [] : membersOf(w).filter(x => !unitDestroyed(x) && !w.away?.includes(x.id) && tracksFuel(x.system))) {
         const left = Math.max(0, num(a.system.fuel) - rounds * roundFuel(a.system));
         dry ||= !left;
         await a.update({ 'system.fuel': left, 'system.fuelMax': fuelTank(a.system) });
@@ -321,7 +321,7 @@ export async function airEndPhase(combat) {
       if (dry) home.push(w.name);
       continue;
     }
-    const up = num(w.count) > num(w.lost) && !w.home, fuel = up && rounds && Number.isFinite(w.fuel) ? Math.max(0, w.fuel - rounds) : w.fuel ?? null;
+    const up = num(w.count) > num(w.lost) + num(w.away) && !w.home, fuel = up && rounds && Number.isFinite(w.fuel) ? Math.max(0, w.fuel - rounds) : w.fuel ?? null;
     wings[id] = { ...w, through: false, struck: false, fuel, home: !!w.home || (up && fuel === 0) };
     if (up && fuel === 0) home.push(w.name);
   }

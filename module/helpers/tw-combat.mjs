@@ -3061,6 +3061,12 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   };
 }
 
+/** One fighter's shot at another from there (tw-air-detail.mjs): what resolveWeaponShot returns. */
+export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
+  const auto = [...autoAttackMods(actor, null, target).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, target)];
+  return resolveWeaponShot(actor, weapon, { name: target.name, actor: target }, { mode: 'aero', auto, heat: heatToHitMod(actor), range, direction: side, terrain: {}, other: 0, modes: {}, ew: {} }, rolls);
+}
+
 const TANDEM = { mod: -2, label: 'Tandem-charge' };
 
 /** A unit of the attacker's own side with a Nemesis pod, on the line to the target; the closest one, or null. */
