@@ -12,6 +12,7 @@
  * sheet-only pilots.
  */
 import { hasArmor } from "./tw-armor.mjs";
+import { industrialTSM } from "./tw-mech-gear.mjs";
 import { currentTurnKey, currentPhaseKey } from "./tw-turn.mjs";
 import { hasAES } from "./tw-gear.mjs";
 import { actuatorsInSlots } from "./tw-movement.mjs";
@@ -89,6 +90,7 @@ export function psrDamageMods(sys) {
     if (n) mods.push({ label: `${label} actuator${n > 1 ? 's' : ''} ×${n}`, value: n });
   }
   if (sys?.structure?.ct && hasArmor('mech', sys, 'hardened')) mods.push({ label: 'Hardened armor', value: 1 });
+  if (industrialTSM(sys)) mods.push({ label: 'Industrial TSM', value: 1 });
   if (/small|torso/i.test(sys?.cockpitType ?? '')) mods.push({ label: /torso/i.test(sys.cockpitType) ? 'Torso-mounted cockpit' : 'Small cockpit', value: 1 });
   if (hasAES({ type: 'mech', system: sys }, 'legs')) mods.push({ label: 'AES in the legs', value: -2 });
   const g = gyroState(sys);

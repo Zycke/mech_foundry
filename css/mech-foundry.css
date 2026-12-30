@@ -5793,8 +5793,8 @@
 .mech-foundry.mech-sheet table.wt .w-f select { width: auto; max-width: 130px; }
 .mech-foundry.mech-sheet table.wt .w-f.wide input { width: 130px; }
 .mech-foundry.mech-sheet .w-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.mech-foundry.mech-sheet .w-tools button, .mech-foundry.mech-sheet .weapon-unjam { width: auto; height: 22px; line-height: 1.2; padding: 1px 8px; font-size: 0.7rem; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; cursor: pointer; }
-.mech-foundry.mech-sheet .w-tools button:hover, .mech-foundry.mech-sheet .weapon-unjam:hover { border-color: var(--mf-amber); }
+.mech-foundry.mech-sheet .w-tools button, .mech-foundry.mech-sheet .weapon-unjam, .mech-foundry.mech-sheet .weapon-charge { width: auto; height: 22px; line-height: 1.2; padding: 1px 8px; font-size: 0.7rem; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; cursor: pointer; }
+.mech-foundry.mech-sheet .w-tools button:hover, .mech-foundry.mech-sheet .weapon-unjam:hover, .mech-foundry.mech-sheet .weapon-charge:hover { border-color: var(--mf-amber); }
 .mech-foundry.mech-sheet .w-tools .remove-weapon { margin-left: auto; color: var(--mf-danger); }
 .mech-foundry.mech-sheet .mf-panel > h4 .add-weapon { padding: 2px 9px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.68rem; cursor: pointer; width: auto; }
 .mech-foundry.mech-sheet .mf-panel > h4 .add-weapon:hover { border-color: var(--mf-amber); }
@@ -5984,8 +5984,8 @@
 .mech-foundry .mf-gear-chip.destroyed { opacity: 0.55; text-decoration: line-through; }
 .mech-foundry .mf-gear-chip.off { border-color: #c0504d; color: #c0504d; }
 .mech-foundry .mf-gear-none { opacity: 0.6; font-style: italic; }
-.mech-foundry .mf-gear .boost-arm { width: auto; height: 22px; line-height: 20px; padding: 0 6px; font-size: 0.75rem; }
-.mech-foundry .mf-gear .boost-arm.active { border-color: #e0a030; color: #e0a030; }
+.mech-foundry .mf-gear .boost-arm, .mech-foundry .mf-gear .shield-raise { width: auto; height: 22px; line-height: 20px; padding: 0 6px; font-size: 0.75rem; }
+.mech-foundry .mf-gear .boost-arm.active, .mech-foundry .mf-gear .shield-raise.active { border-color: #e0a030; color: #e0a030; }
 .mech-foundry .mf-gear-edit summary { cursor: pointer; opacity: 0.8; }
 .mech-foundry .mf-gear-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; margin-top: 4px; }
 .mech-foundry .mf-gear-grid label { display: flex; align-items: center; gap: 4px; }

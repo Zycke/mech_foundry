@@ -7,6 +7,7 @@ import { actuatorsInSlots, mechEffectiveMP } from "./tw-movement.mjs";
 import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { gyroState } from "./tw-psr.mjs";
 import { isAutocannon } from "./tw-weapons.mjs";
+import { structureKind } from "./tw-mech-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 const clone = (o) => foundry.utils.deepClone(o);
@@ -48,7 +49,7 @@ export function mechDamageEffects(actor) {
   const g = gyroState(sys);
   if (g.destroyed) out.push('Gyro destroyed: it falls and can\'t stand up');
   else if (g.hits) out.push(g.heavy ? `Heavy-duty gyro: +${g.hits} to Piloting rolls, and one is needed after jumping` : 'Gyro: +2 to Piloting rolls, and one is needed after running or jumping');
-  if (num(h.sensors) >= 2) out.push('Sensors destroyed: it can\'t fire weapons');
+  if (num(h.sensors) >= (structureKind(sys) === 'industrial' ? 1 : 2)) out.push('Sensors destroyed: it can\'t fire weapons');
   else if (num(h.sensors)) out.push('Sensors: +2 to hit with weapons');
   if (num(h.lifeSupport)) out.push('Life support: the warrior is hurt at 15 heat or more');
   if ((sys.critSlots?.head ?? []).some(s => s?.type === 'cockpit' && s.hit)) out.push('Cockpit destroyed: the \'Mech is out of action');

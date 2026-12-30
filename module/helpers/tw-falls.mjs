@@ -73,7 +73,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
 
   await writeUnit(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), prone: true } });
   const groups = fiveGroups(damage);
-  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true, kind: 'fall' }) : null;
+  const frag = groups.length ? await resolveDamageAgainst(actor, dir, groups, rolls, '', { noPSR: true, noIntercept: true, kind: 'fall', fell: levels }) : null;
 
   // The seatbelt check: Piloting and the height, nothing else.
   const mods = [...pilotingMods(actor)];

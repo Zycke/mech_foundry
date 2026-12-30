@@ -176,10 +176,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       - Buildings by class with Destroy Checks, forced and careful entry (ours have a CF, as in Total Warfare, which the
         infantry-in-buildings rules need).
       - Setting hexes on fire with 4 heat in a phase, no spreading (ours: Total Warfare rolls).
-      - Composite and reinforced structure, partial wings, coolant pods, radical heat sinks, Blue Shield, 'Mech shields,
-        spikes, PPC capacitors, bombast lasers, machine gun arrays, M-pods, Apollo saturation fire, Angel ECM against Streaks.
+      - Partial wings, coolant pods, radical heat sinks, Blue Shield, bombast lasers, M-pods, Apollo saturation fire.
       - A second explosion roll for inferno ammunition when overheating; vibroblades switched off.
       - Dodging a domino effect, falling onto a 'Mech below.
+- [x] **'Mech equipment** (0.10.69, `helpers/tw-mech-gear.mjs`, `tests/mech-gear.test.mjs`): composite and reinforced
+      structure, shields, spikes, PPC capacitors, machine gun arrays; IndustrialMechs (Total Warfare / MegaMek;
+      `helpers/tw-industrial.mjs`). Not in: a vehicle's or fighter's capacitor exploding, arrays on
+      battle armor, ejection, IndustrialMechs in vacuum. Shields count falls as outside damage, as the book words it.
 - [x] **Specialty ammo codes** (AToW p. 284): the ammo's AP and BD codes replace the weapon's, except that a burst-fire
       weapon keeps its B; AP and BD never drop below 0.
 - [x] **Specialty rounds, darkness and barriers** (AToW pp. 185-188, 236, 285; `helpers/personal-shots.mjs`): AP
@@ -325,12 +328,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       flak, off-board and counter-battery fire, AMS against homing rounds, 
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
       (the kind is picked when firing), mixed fields weakening each other.
-- [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
+- [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: prototype TSM, MASC on vehicles beyond the MP change.
 - [ ] Ammo bins in crit slots vs. the weapon's pooled ammo count (bin size from Shots/Ton).
 
 **'Mechs**
-- [ ] Four-legged 'Mechs (deferred by decision); IndustrialMechs; small cockpits (+1 PSR); heavy-duty gyros;
-      fission-engine radiation.
+- [ ] Four-legged 'Mechs (deferred by decision); fission-engine radiation.
 - [ ] Physical-attack restrictions while prone; wrecking ball self-hit on a 2; spot welder
       +2 heat.
 
@@ -365,7 +367,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       locations, ammo dumping, trailers / Large Support Vehicles (two units). (Rider tokens move with the
       carrier, and riders are lost with one destroyed in terrain they can't survive: 0.10.40,
       `helpers/tw-carry.mjs`.)
-- [ ] Anti-'Mech details: four-legged 'Mech swarm location column, IndustrialMech −1 (use Other),
+- [ ] Anti-'Mech details: four-legged 'Mech swarm location column,
       aimed shots on immobile targets, arms mounting physical weapons (the Pull off… dialog
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
@@ -373,7 +375,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open:
       tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
-- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, fighters' PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure. Done (0.10.59): bringing units already there up to date (pilot, crew, pictures, notes stay; damage goes),
       and importing a whole folder of unit files into a compendium, sorted by kind. No designs are shipped: MegaMek's
       unit files are CC BY-NC-SA.
@@ -383,8 +385,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
 - [x] Physical weapons (0.10.37, `tw-melee.mjs`): read from the critical slots into the attack window (hatchet, sword, saws, mace, lance,
-      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, shields, spikes,
-      industrial TSM, a chain whip's trip.
+      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, a chain whip's trip.
 - [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
       heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
       damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).

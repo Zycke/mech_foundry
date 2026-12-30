@@ -10,8 +10,9 @@ import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animat
 import { POD_KINDS, damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
-import { physicalAttack } from "../helpers/tw-physical.mjs";
+import { physicalAttack, physicalThisTurn } from "../helpers/tw-physical.mjs";
 import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear.mjs";
+import { buildNotes, capacitor, chargeCapacitor, raiseShield, raisedShield, shieldsOf } from "../helpers/tw-mech-gear.mjs";
 import { engageBoost } from "../helpers/tw-boost.mjs";
 import { sideslipCheck, skidCheck, vehicleCrash } from "../helpers/tw-skid.mjs";
 import { setFire } from "../helpers/tw-fire.mjs";
@@ -270,6 +271,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.duplicate-weapon', this._onDuplicateWeapon.bind(this));
     html.on('click', '.toggle-weapon-destroyed', this._onToggleWeaponDestroyed.bind(this));
     html.on('change', '.weapon-field', this._onWeaponFieldChange.bind(this));
+    html.on('click', '.weapon-charge', async (ev) => { ev.preventDefault(); const id = ev.currentTarget.dataset.weaponId; await this.#writes; chargeCapacitor(this.actor, id, { fired: !!currentTurnKey() && firedThisTurn(this.actor)[id] !== undefined }); });
+    html.on('click', '.shield-raise', (ev) => { ev.preventDefault(); raiseShield(this.actor, ev.currentTarget.dataset.loc, { acted: !!currentTurnKey() && (game.combat.phaseName === 'Physical Attack' ? physicalThisTurn(this.actor).length : Object.keys(firedThisTurn(this.actor)).length) > 0 }); });
     html.on('click', '.weapon-unjam', (ev) => { ev.preventDefault(); unjamWeapon(this.actor, ev.currentTarget.dataset.weaponId); });
     html.on('click', '.weapon-clear-state', (ev) => {
       ev.preventDefault();
@@ -554,6 +557,7 @@ function weaponSpecialContext(w, actor) {
   const auto = weaponOwnToHit({ ...w, toHit: undefined }, actor);
   const set = w.toHit === undefined || w.toHit === null ? '' : w.toHit;
   return {
+    capacitor: capacitor(actor, w), ppc: actor.type !== 'mech' && /PPC/i.test(w.name ?? ''),
     kind, guidable: guidable(w), lbx: kind === 'lbx', rotary: kind === 'rotary',
     damageTypes: Object.entries(DAMAGE_TYPES).map(([key, label]) => ({ key, label, selected: key === w.damageType })), autoDamageType: DAMAGE_TYPES[damageKind({ ...w, damageType: '' })] ?? 'none',
     toHitSet: set, autoToHitText: auto > 0 ? `+${auto}` : String(auto), clearable: !!(w.jammed || w.spent),
@@ -590,6 +594,10 @@ export function gearContext(actor) {
     chip(`C3 ${{ master: 'Master', slave: 'Slave', c3i: 'i' }[g.c3.role] ?? ''}${g.c3.network ? ` (${g.c3.network})` : ''}`.replace('C3 i', 'C3i'), g.c3, status);
   }
   if (jam) chips.push({ label: 'Enemy ECM', state: 'off', title: `Inside ${jam.name}'s ECM: no C3 link; Artemis / probe lines through it fail` });
+  for (const n of buildNotes(actor)) chip(n.label, { working: true, name: n.label }, { title: n.title });
+  const up = raisedShield(actor), shields = shieldsOf(actor).map(x => ({ loc: x.loc, up: up === x.loc, works: x.works, label: `${x.size[0].toUpperCase()}${x.size.slice(1)} shield (${x.loc.toUpperCase()})`,
+    left: x.works ? `${x.da} a hit, ${x.dc} left` : 'finished',
+    title: x.works ? `Takes ${x.da} off every hit on its arm, ${x.dc} times. Raise it at the start of the Weapon or Physical Attack Phase: it covers the center torso and that side too, and the weapons there can't fire.` : 'It no longer protects anything' }));
   const boosts = [];
   if (key) for (const [which, label] of [['masc', 'MASC'], ['supercharger', 'Supercharger']]) {
     if (!g[which].has) continue;
@@ -602,7 +610,7 @@ export function gearContext(actor) {
   }
   const opts = (list, cur) => list.map(([value, label]) => ({ value, label, selected: String(cur ?? '') === value }));
   return {
-    chips, boosts, mech: actor.type === 'mech',
+    chips, boosts, shields, mech: actor.type === 'mech',
     edit: { masc: !!rec.masc, supercharger: !!rec.supercharger, tsm: !!rec.tsm, tc: !!rec.tc, sweeper: !!rec.sweeper, c3Network: rec.c3Network ?? '' },
     ecmOptions: opts([['', '— (or from crits)'], ['guardian', 'Guardian ECM'], ['angel', 'Angel ECM'], ['clan', 'Clan ECM'], ['watchdog', 'Watchdog CEWS']], rec.ecm),
     ecmModes: g.ecm.has ? opts([['', 'ECM'], ['eccm', 'ECCM'], ...(g.ecm.kind === 'angel' ? [['both', 'ECM and ECCM']] : [])], rec.ecmMode) : null,

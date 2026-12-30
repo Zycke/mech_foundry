@@ -4,6 +4,9 @@
     <span class="k">Equipment</span>
     {{#each g.chips}}<span class="mf-gear-chip {{state}}" title="{{title}}">{{label}}</span>{{else}}<span class="mf-gear-none">none</span>{{/each}}
   </div>
+  {{#each g.shields}}
+  <div class="mf-gear-row"><span class="mf-gear-chip {{#if up}}on{{else if works}}ready{{else}}destroyed{{/if}}" title="{{title}}">{{label}}: {{left}}</span>{{#if ../editable}}{{#if works}}<button type="button" class="shield-raise{{#if up}} active{{/if}}" data-loc="{{loc}}" title="{{title}}"><i class="fas fa-shield-halved"></i> {{#if up}}Raised{{else}}Raise{{/if}}</button>{{/if}}{{/if}}</div>
+  {{/each}}
   {{#if g.boosts.length}}
   <div class="mf-gear-row">
     {{#each g.boosts}}

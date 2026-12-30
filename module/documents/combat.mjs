@@ -14,6 +14,7 @@ import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
+import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
@@ -107,7 +108,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
   }
 
   /** Twisted torsos come back in line with the legs. */

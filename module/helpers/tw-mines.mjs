@@ -179,7 +179,7 @@ async function explode(f, actor, name, hex, { rolls, notes, frags }) {
     if (r.groups?.length || r.lines) frags.push({ ...r, title: name });
   } else if (actor.type === 'infantry') {
     frags.push({ ...await resolvePlatoonHit(actor, { infantryDamage: f.density, clear: inTheOpen(hex) }, rolls), title: name });
-  } else frags.push({ ...await resolveDamageAgainst(actor, 'front', fiveGroups(f.density), rolls, name, { kind: 'fall', forceMotive: actor.type === 'ground_vehicle', locationRoller: actor.type === 'mech' ? rollKickLocation : null }), title: name });
+  } else frags.push({ ...await resolveDamageAgainst(actor, 'front', fiveGroups(f.density), rolls, name, { kind: 'fall', forceMotive: actor.type === 'ground_vehicle', noShield: true, locationRoller: actor.type === 'mech' ? rollKickLocation : null }), title: name });
 }
 
 /** A unit ran into a field on its way. Returns whether it went off. The GM alone hears of a near miss. */

@@ -29,6 +29,7 @@ import { crewedGuns,
 import { crewConditionMods, pilotingMods, skillMod } from "./tw-skills.mjs";
 import { hexAt, terrainRegions } from "./tw-terrain.mjs";
 import { beginUnsaved, endUnsaved } from "./tw-shield.mjs";
+import { isIndustrial } from "./tw-mech-gear.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -163,6 +164,7 @@ export function antiMechMods(actor, type, targetActor) {
     if (['targetMove', 'immobile', 'targetSkid'].includes(m.key)) mods.push({ label: m.label, value: m.value, key: m.key });
   }
   if (targetActor.type === 'mech' && targetActor.system?.conditions?.prone) mods.push({ label: "'Mech prone", value: -2 });
+  if (isIndustrial(targetActor)) mods.push({ label: 'IndustrialMech', value: -1 });
   if (type === 'swarm') {
     if (targetActor.type === 'ground_vehicle') mods.push({ label: 'Vehicle', value: -2 });
     if (actor.type === 'battle_armor' && manipulatorCount(actor, 'magneticClaw')) mods.push({ label: 'Magnetic claws', value: -1 });
@@ -205,7 +207,7 @@ export async function antiMechAttack(actor) {
         <p class="tw-atk-target">Target: <strong>${esc(target?.name || '')}</strong> (same hex)</p>
         <div class="form-group"><label>Attack</label><select name="type">${opts}</select></div>
         <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)'], ['ultra', 'Ultra-heavy woods (+3)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. −1 vs an IndustrialMech)</span></label><input type="number" name="other" value="0" /></div>
+        <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. for darkness)</span></label><input type="number" name="other" value="0" /></div>
       </div>`,
     buttons: [
       { action: "roll", label: "Roll", icon: "fa-solid fa-dice", default: true, callback: (e, b) => ({ type: b.form.elements.type.value, targetWoods: b.form.elements.targetWoods.value, other: num(b.form.elements.other.value) }) },

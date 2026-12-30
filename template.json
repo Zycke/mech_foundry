@@ -389,6 +389,8 @@
       "engineType": "",
       "gyroType": "",
       "cockpitType": "",
+      "structureType": "",
+      "shields": {},
       "engineRating": 0,
       "heatSinks": {
         "count": 0,

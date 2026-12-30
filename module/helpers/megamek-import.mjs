@@ -21,6 +21,7 @@ import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
 import { blkSpriteQuery, mtfSpriteQuery } from "./unit-sprites.mjs";
+import { isArray, isCapacitor, structureName } from "./tw-mech-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 export const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
@@ -176,11 +177,11 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
     const a = bin.ammo;
     const users = weapons.filter(w => {
       const cw = catalogOf.get(w.id);
-      if (!cw || cw.family !== a.family) return false;
+      if (!cw || cw.family !== a.family || isArray(w)) return false;
       const size = cw.cluster || cw.damage;
       return !a.rack || !size || a.rack === size;
     });
-    const fallback = users.length ? users : weapons.filter(w => catalogOf.get(w.id)?.family === a.family);
+    const fallback = users.length ? users : weapons.filter(w => catalogOf.get(w.id)?.family === a.family && !isArray(w));
     if (!fallback.length) { warnings.push(`Ammunition "${bin.raw}" doesn't match any weapon.`); continue; }
     // LB-X cluster rounds are counted apart from slugs; Narc-capable missiles mark the launcher.
     const cluster = a.family === 'AC_LBX' && /cluster/i.test(bin.raw);
@@ -360,6 +361,9 @@ function clanCaseLocations({ clan, nocrit, kv, critSlots }) {
   return [...out].filter(loc => !critSlots[loc]?.some(x => x.type === 'case'));
 }
 
+/** Equipment read from the critical slots by tw-mech-gear.mjs. */
+const OWN_RULES = /ppc\s*capacitor|(small|medium|large)\s*shield|spikes|environmental\s*sealing|industrial\s*(triple|tsm)/i;
+
 /** Parse a MegaMek .mtf 'Mech file. */
 export function parseMtf(text) {
   const warnings = [];
@@ -472,7 +476,7 @@ export function parseMtf(text) {
   }
   const equipNames = Object.values(critSlots).flat().filter(s => s.type === 'equipment' && !/artemis/i.test(s.name)).map(s => s.name);
   const known = gearFromNames(equipNames).used; // MASC, TSM, ECM, probes, C3: read from the slots (tw-gear.mjs)
-  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n)); // physical weapons: tw-melee.mjs
+  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n) && !OWN_RULES.test(n)); // physical weapons: tw-melee.mjs
   if (unknown.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(unknown)].join(', ')}.`);
 
   // Heat sinks: "20 Single" / "17 Clan Double" / "10 IS Double".
@@ -484,7 +488,7 @@ export function parseMtf(text) {
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
       engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0, gyroType: /standard/i.test(kv.gyro ?? '') ? '' : kv.gyro ?? '', cockpitType: /standard/i.test(kv.cockpit ?? '') ? '' : kv.cockpit ?? '',
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
-      armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
+      structureType: structureName(kv.structure), armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])
   };
   // "Ferro-Fibrous(Clan)"; patchwork names each location's type before its points.
@@ -604,7 +608,10 @@ function parseVehicle(b, warnings) {
   assignAmmo(weapons, bins, catalogOf, warnings);
   // Special equipment (MASC, supercharger, ECM, probes, C3) goes to the unit's gear record.
   const { gear, used } = gearFromNames(other);
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n));
+  // PPC capacitors: one for each PPC, as far as they go.
+  const caps = other.filter(n => isCapacitor({ name: n })).length;
+  for (const w of weapons.filter(x => /PPC/i.test(x.name)).slice(0, caps)) w.capacitor = true;
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n) && !isCapacitor({ name: n }));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   const structure = Math.ceil(tons / 10);
   warnings.push(`Internal structure set to ${structure} (⌈tonnage / 10⌉, the per-location value) for the sheet's single structure pool.`);

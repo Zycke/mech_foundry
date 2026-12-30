@@ -17,7 +17,7 @@ const SYSTEM_SLOTS = ['engine', 'gyro', 'sensors', 'lifeSupport'];
 
 const down = (x) => num(x?.value) < num(x?.max) || !!x?.half; // half: a hardened armor point half gone
 const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction || w.acHit);
-const restoreWeapon = (w) => { w.destroyed = false; w.jammed = false; w.malfunction = false; w.acHit = false; };
+const restoreWeapon = (w) => { if (w.capCharge) w.capCharge = ''; w.destroyed = false; w.jammed = false; w.malfunction = false; w.acHit = false; };
 const armorFull = (armor) => Object.fromEntries(Object.entries(armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a?.max), ...(a?.half ? { half: false } : {}) }]));
 
 /** Heat sinks combat took off the count for a location's hit slots: one per name (a double sink fills several slots). */
@@ -28,8 +28,8 @@ function sinksLost(slots) {
 
 function mechLocationDamaged(actor, loc) {
   const sys = actor.system;
-  return down(sys.armor?.[loc]) || down(sys.armor?.[REAR[loc]]) || down(sys.structure?.[loc])
-    || (sys.critSlots?.[loc] ?? []).some(x => x?.hit) || (sys.weapons ?? []).some(w => weaponDown(w) && mechWeaponLocation(w) === loc);
+  return !!(down(sys.armor?.[loc]) || down(sys.armor?.[REAR[loc]]) || down(sys.structure?.[loc])
+    || num(sys.shields?.[loc]?.used) || num(sys.shields?.[loc]?.floating) || (sys.critSlots?.[loc] ?? []).some(x => x?.hit) || (sys.weapons ?? []).some(w => weaponDown(w) && mechWeaponLocation(w) === loc));
 }
 
 /** The damaged parts of a unit that can be repaired: [{ key, label }]. */
@@ -73,7 +73,7 @@ function repairMech(actor, keys, heatSinks) {
   const locs = keys.filter(k => k in MECH_LOCATIONS);
   for (const loc of locs) {
     for (const k of [loc, REAR[loc]]) if (armor[k]) Object.assign(armor[k], { value: num(armor[k].max), ...(armor[k].half ? { half: false } : {}) });
-    if (structure[loc]) structure[loc].value = num(structure[loc].max);
+    if (structure[loc]) Object.assign(structure[loc], { value: num(structure[loc].max), ...(structure[loc].half ? { half: false } : {}) });
     for (const slot of critSlots[loc] ?? []) {
       if (!slot?.hit) continue;
       slot.hit = false;
@@ -90,6 +90,7 @@ function repairMech(actor, keys, heatSinks) {
   const flooded = actor.flags?.['mech-foundry']?.breached;
   return {
     ...(flooded?.some(l => locs.includes(l)) ? { 'flags.mech-foundry.breached': flooded.filter(l => !locs.includes(l)) } : {}),
+    ...Object.fromEntries(locs.filter(l => sys.shields?.[l]).map(l => [`system.shields.${l}`, { used: 0, floating: 0 }])),
     'system.armor': armor, 'system.structure': structure, 'system.critSlots': critSlots, 'system.systemHits': systemHits, 'system.weapons': weapons,
     'system.heatSinks': { ...(sys.heatSinks ?? {}), count: Math.max(0, num(heatSinks ?? repairedSinks(actor, locs))) }
   };

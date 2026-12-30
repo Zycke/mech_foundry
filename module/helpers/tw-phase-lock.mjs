@@ -14,7 +14,7 @@ const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_cr
 
 /** Sheet buttons by phase: { selector: phase }. */
 export const PHASE_ACTIONS = {
-  '.weapon-attack, .fire-weapons, .set-fire, .fire-artillery, .platoon-attack, .micro-bombs, .weapon-unjam, .anti-mech-attack, .swarm-attack, .release-swarm, .clear-jam, .clear-malfunction, .find-club': 'Weapon Attack',
+  '.weapon-attack, .fire-weapons, .set-fire, .fire-artillery, .platoon-attack, .micro-bombs, .weapon-charge, .weapon-unjam, .anti-mech-attack, .swarm-attack, .release-swarm, .clear-jam, .clear-malfunction, .find-club': 'Weapon Attack',
   '.physical-attack, .remove-swarmers, .vibro-attack': 'Physical Attack',
   '.boost-arm, .twist-set, .sub-dive, .stand-up, .skid-check, .sideslip-check, .jump-shakeoff, .drop-prone-shakeoff, .vehicle-shakeoff, .takeoff-shakeoff, .mount-carrier, .dismount-carrier, .aero-maneuver, .aero-landing': 'Movement',
   '.resolve-heat': 'Heat'
