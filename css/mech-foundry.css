@@ -6904,3 +6904,26 @@ body.mf-hud-on #hotbar { display: none !important; }
 .tw-run-list { list-style: none; margin: 0 0 8px; padding: 0; }
 .tw-run-list li { padding: 3px 0; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
 .tw-run-list strong { float: right; }
+
+.mf-air-board { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; min-height: 0; overflow: hidden auto; padding: 10px 12px; background: radial-gradient(circle at 50% 20%, #23384a, #142029 80%); scrollbar-width: thin; }
+.mf-air-board section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mf-air-board .friend h5 { color: #7db8ff; }
+.mf-air-board .foe h5 { color: #ff9a8c; }
+.mf-air-entry { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border: 1px solid rgba(255, 255, 255, 0.12); border-left: 3px solid #7db8ff; border-radius: 4px; background: rgba(12, 18, 24, 0.75); }
+.foe .mf-air-entry { border-left-color: #ff8d7c; }
+.mf-air-entry.through { box-shadow: inset 0 0 0 1px #ffa62b; }
+.mf-air-entry.lost { opacity: 0.45; }
+.mf-air-entry .top { display: flex; align-items: center; gap: 8px; }
+.mf-air-entry .top b { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-air-entry .top span { padding: 0 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); font-weight: 700; }
+.mf-air-entry .top em { font-style: normal; font-weight: 700; color: #ffcf87; }
+.mf-air-entry .top button { min-height: 20px; padding: 0 6px; border-color: transparent; background: none; }
+.mf-air-entry small { color: #b9cac8; }
+.mf-air-entry .job { font-weight: 700; }
+.mf-air-log { font-size: 12px; }
+.mf-air-log p { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.mf-air-mode { display: flex; }
+.mf-air-mode button { border-radius: 0; }
+.mf-air-mode button:first-child { border-radius: 4px 0 0 4px; }
+.mf-air-mode button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
+.mf-air-mode button.on, .mf-air-mode button.on:disabled { background: #59e0d0; color: #0d2326; opacity: 1; cursor: default; }

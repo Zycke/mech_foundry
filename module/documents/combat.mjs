@@ -200,7 +200,7 @@ export class MechFoundryCombat extends Combat {
   /** @override */
   _sortCombatants(a, b) {
     // Fighters fly once everything on the ground has moved (tw-air.mjs).
-    const late = airBattle(this).on && this.phaseName === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
+    const late = airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
     if (late) return late;
     return lowestFirst(this.phaseName) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -this._byInitiative(a, b) : this._byInitiative(a, b);
   }

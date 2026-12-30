@@ -18,7 +18,8 @@
  *
  * Where a fighter is: actor flag `air` = { combat, q, r, head (0-5), done (the turn
  * it has flown), trail: [[q, r] …], run (it attacks the ground this turn), entered }.
- * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode, space }.
+ * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode ('fly', or
+ * 'quick': tw-air-quick.mjs), space }.
  */
 import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, isAero, safeThrust } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
@@ -227,7 +228,7 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
-    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: true },
+    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0 },
     ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': Math.max(1, Math.ceil(num(sys.thrust?.safe) / 2)) }),
     ...(num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });
@@ -291,4 +292,6 @@ export async function airEndPhase(combat) {
     await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}) });
     if (state.over) await settle(actor);
   }
+  const wings = combat.flags?.['mech-foundry']?.air?.wings ?? {};
+  for (const [id, w] of Object.entries(wings)) if (w?.through) await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...w, through: false } });
 }

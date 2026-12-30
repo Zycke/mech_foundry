@@ -2,7 +2,8 @@
  * The air map: a window over the battle map where fighters fly on hexes of
  * 500 m (rules and state: helpers/tw-air.mjs). In the Movement Phase it plans a
  * flight hex by hex, in the Weapon Attack Phase it picks what to shoot at.
- * Whoever owns a fighter flies it; the GM opens and ends the air battle.
+ * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
+ * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
 import { SPECIAL_MANEUVERS } from "../helpers/tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, isAero } from "../helpers/tw-aero.mjs";
@@ -11,8 +12,10 @@ import {
   hexAtPoint, launch, setAirTarget, stepsTo, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { JOBS, addWing, cardLine, jobTargets, quickEntries, resolveQuick, setJob, wingStrike } from "../helpers/tw-air-quick.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
+import { askForm } from "../helpers/form-dialog.mjs";
 import { phaseBlock } from "../helpers/tw-phase-lock.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
@@ -67,13 +70,20 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       fire: function () { return this.#fire(); },
       run: function (_e, el) { return this.#run(el.dataset.type); },
       bombs: function (_e, el) { this.#drop = Math.max(1, Math.min(MOST_BOMBS, num(this.actor?.system.bombs), this.#drop + num(el.dataset.by))); this.render(); },
+      mode: function (_e, el) { return this.#battle({ mode: el.dataset.mode === 'quick' ? 'quick' : 'fly' }); },
+      resolve: async function () { await this.#settle(1); },
+      finish: async function () { await this.#settle(30); },
+      wing: function () { return this.#addWing(); },
+      unwing: function (_e, el) { return game.user.isGM && game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
+      strike: async function (_e, el) { const e = quickEntries().find(x => x.id === el.dataset.id); if (e) await wingStrike(e, [...(game.user.targets ?? [])][0]); },
+      go: function (_e, el) { this.#uuid = el.dataset.id; return this.#run(el.dataset.type); },
       hold: async function () { await holdFire(this.actor); this.render(); }
     }
   };
   /** @override */
   static PARTS = { body: { template: "systems/mech-foundry/templates/apps/air-map.hbs", scrollable: [".mf-air-side"] } };
 
-  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = 1;
+  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = 1; #busy = false;
 
   /* ---- Who ---- */
 
@@ -132,7 +142,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   async #run(type) {
     const a = this.actor;
     if (!a || !await inPhase(a, 'Weapon Attack')) return;
-    await attackRun(a, type, { ids: this.#chosen.has(a.uuid) ? [...this.#chosen.get(a.uuid)] : null, bombs: this.#drop });
+    await attackRun(a, type, { ids: this.#chosen.has(a.uuid) ? [...this.#chosen.get(a.uuid)] : null, bombs: airBattle().mode === 'quick' ? MOST_BOMBS : this.#drop });
     this.#chosen.delete(a.uuid);
     this.#drop = 1;
     this.render();
@@ -141,9 +151,32 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /* ---- The battle ---- */
 
   async #battle(patch) { if (game.user.isGM && game.combat) await game.combat.update({ 'flags.mech-foundry.air': { ...(game.combat.flags?.['mech-foundry']?.air ?? {}), ...patch } }); }
+  /** Quick: fight a round, or the whole battle. */
+  async #settle(rounds) {
+    if (!game.user.isGM || this.#busy) return;
+    const key = currentTurnKey();
+    if (rounds === 1 && key && game.combat.flags?.['mech-foundry']?.air?.resolved === key
+      && !await foundry.applications.api.DialogV2.confirm({ window: { title: 'Again this round?' }, content: '<p>This round of the air battle has been fought. Fight another now?</p>', rejectClose: false })) return;
+    if (rounds > 1 && !await foundry.applications.api.DialogV2.confirm({ window: { title: 'Fight to the end' }, content: '<p>Fight round after round until one side has no fighters left?</p>', rejectClose: false })) return;
+    this.#busy = true;
+    try { await resolveQuick({ rounds }); } finally { this.#busy = false; this.render(); }
+  }
+  async #addWing() {
+    const types = (game.actors ?? []).filter(a => isAero(a)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!types.length) { ui.notifications.warn('There are no fighters among the actors: import one first.'); return; }
+    const r = await askForm({ title: 'Add a squadron', label: 'Add', icon: 'fa-solid fa-plus',
+      content: `<div class="tw-attack-dialog"><div class="form-group"><label>Fighter</label><select name="uuid">${types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
+        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div>
+        <div class="form-group"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
+      read: (f) => ({ uuid: f.uuid.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), name: f.name.value.trim() }) });
+    const actor = r && types.find(a => a.uuid === r.uuid);
+    if (actor) await addWing(actor, r);
+  }
+
   async #stop() {
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'End the air battle' }, content: '<p>Take every fighter off the air map?</p>', rejectClose: false })) return;
-    await this.#battle({ on: false });
+    await this.#battle({ on: false, wings: Object.fromEntries(Object.entries(game.combat.flags?.['mech-foundry']?.air?.wings ?? {}).map(([id, w]) => [id, { ...w, uuid: '' }])) });
     for (const u of airUnits()) if (u.actor.flags?.['mech-foundry']?.air?.combat) await u.actor.update({ 'flags.mech-foundry.air': { combat: '' } });
   }
   async #launch(u) {
@@ -162,6 +195,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext() {
     const combat = game.combat, battle = airBattle(combat), units = airUnits(combat), gm = game.user.isGM;
     if (!battle.on) return { on: false, noCombat: !combat, gm, fighters: units.length, one: units.length === 1 };
+    if (battle.mode === 'quick') return this.#quickContext(combat, units);
     const actor = this.actor, state = actor ? airState(actor) : null, time = this.#time, key = combat.started ? combat.phaseName : '';
     const me = units.find(u => u.actor === actor), loose = !!actor?.system.conditions?.outOfControl, flown = actor ? hasFlown(actor) : false;
     const plan = actor && state && !state.entering && time === 'fly' && !flown && !loose ? this.#planContext(actor, state, units, me) : null;
@@ -178,6 +212,25 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
         text: u.lost ? 'lost' : !u.state ? 'not on the air map' : `${battle.space ? '' : `alt ${altitudeOf(u.actor)} · `}vel ${num(u.actor.system.flight?.velocity)}${combat.started ? hasFlown(u.actor) ? ' · flown' : ' · to fly' : ''}`,
         launch: !u.state && !u.lost && u.actor.isOwner, land: !!u.state && gm
       }))
+    };
+  }
+
+  /** The quick battle: who has which job, side by side. */
+  #quickContext(combat, units) {
+    const gm = game.user.isGM, entries = quickEntries(combat), air = combat.flags?.['mech-foundry']?.air ?? {}, phase = combat.started ? combat.phaseName : '', drop = (e) => Math.min(MOST_BOMBS, num(e.actor.system.bombs));
+    const rows = (foe) => entries.filter(e => (e.side < 0) === foe).map(e => {
+      const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0;
+      return {
+        id: e.id, name: e.name, wing: e.wing, lost: !e.planes, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: cardLine(e.card, e.worn), worn: e.worn, own: own && e.planes > 0, gm, through,
+        jobText: !e.planes ? 'shot down' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
+        targets: ['intercept', 'escort'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
+        runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
+        ways: through && own && !e.wing ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === airState(e.actor)?.head })) : null, strikes: through && e.wing && gm
+      };
+    });
+    return {
+      on: true, quick: true, gm, now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
+      roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner }))
     };
   }
 
@@ -286,6 +339,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     super._onRender(context, options);
     const map = this.element.querySelector('.mf-air-map'), svg = map?.querySelector('svg');
     for (const el of this.element.querySelectorAll('[data-air]')) el.addEventListener('change', () => this.#field(el));
+    for (const el of this.element.querySelectorAll('[data-quick]')) el.addEventListener('change', () => this.#quickField(el));
     if (!svg) return;
     const point = (ev) => { const m = svg.getScreenCTM()?.inverse(); if (!m) return { x: 0, y: 0 }; return { x: ev.clientX * m.a + m.e, y: ev.clientY * m.d + m.f }; };
     map.addEventListener('wheel', (ev) => { ev.preventDefault(); this.#zoom(ev.deltaY > 0 ? 1.12 : 0.89, point(ev)); }, { passive: false });
@@ -327,6 +381,12 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     this.render();
   }
 
+  async #quickField(el) {
+    const e = quickEntries().find(x => x.id === el.dataset.id);
+    if (!e) return;
+    if (el.dataset.quick === 'way') { const s = airState(e.actor); if (s) await e.actor.update({ 'flags.mech-foundry.air': { ...s, head: Number(el.value) } }); return; }
+    await setJob(e, el.dataset.quick === 'job' ? el.value : e.job, el.dataset.quick === 'target' ? el.value : '');
+  }
   async #field(el) {
     const a = this.actor, { air, id } = el.dataset;
     if (air === 'space') return this.#battle({ space: el.checked });

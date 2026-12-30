@@ -64,7 +64,7 @@ export function groundToken(actor, combat = globalThis.game?.combat) {
 export async function settleToken(actor, line = null) {
   const doc = groundToken(actor), state = airState(actor), scene = doc?.parent;
   if (!state) return;
-  const over = !!state.over && airBattle().mode === 'fly', way = over ? line ?? runLine(scene ?? globalThis.canvas?.scene, state.head) : null;
+  const over = !!state.over, way = over ? line ?? runLine(scene ?? globalThis.canvas?.scene, state.head) : null;
   if (over) await writeDoc(actor, { 'flags.mech-foundry.air': { ...airState(actor), line: way } });
   if (!doc || !scene) return;
   const size = num(scene.grid?.size) || 100, w = num(doc.width || 1) * size, h = num(doc.height || 1) * size, r = rectOf(scene);
