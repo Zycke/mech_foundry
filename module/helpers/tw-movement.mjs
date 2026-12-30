@@ -212,7 +212,7 @@ async function saveRecord(actor, rec, psr = null) {
 
 /**
  * Set this turn's movement by hand (the sheet, a sideslip): `hexes` replaces
- * the distance moved, `mode` the movement mode ('auto' to infer it again).
+ * the distance moved, `turns` the hexsides turned, `mode` the movement mode ('auto' to infer it again).
  * Declaring a jump after the token moved drops the Piloting Skill Rolls its
  * path over the ground queued (only the landing hex counts); taking it back
  * restores those not rolled yet.
@@ -221,11 +221,12 @@ export async function setMovement(actor, changes = {}) {
   if (actor && currentTurnKey()) await inOrder(actor, () => applyMovement(actor, changes));
 }
 
-async function applyMovement(actor, { hexes, mode }) {
+async function applyMovement(actor, { hexes, mode, turns }) {
   const rec = moveRecord(actor);
   if (!rec) return;
   const before = movedThisTurn(actor).mode;
   if (hexes != null) rec.meters = Math.max(0, num(hexes)) * GROUND_HEX_M;
+  if (turns != null) rec.turns = Math.max(0, Math.trunc(num(turns)));
   if (mode !== undefined) { rec.modeSet = mode !== 'auto'; rec.mode = mode; }
   const jumps = rec.modeSet && rec.mode === 'jumped';
   let psr = null;
@@ -432,8 +433,7 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
     mines: fields.length ? (pts, o) => minesAlong(actor, fields, pts, o) : null, open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
-  const stood = actor.flags?.['mech-foundry']?.justStood;
-  if (!meters && stood?.key === key && num(stood.meters) === rec.meters) turns = 0; // just stood up: any facing it likes
+  if (!meters && turnsFree(actor)) turns = 0;
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
     openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [], turned: rec.turned };
@@ -594,6 +594,62 @@ export async function spendMP(actor, label, mp) {
     rec.terrainParts[label] = num(rec.terrainParts[label]) + mp;
     await saveRecord(actor, rec);
   });
+}
+
+/** Has it just stood up? Then it turns to any facing it likes until it moves on. */
+export function turnsFree(actor) {
+  const rec = moveRecord(actor), stood = actor?.flags?.['mech-foundry']?.justStood;
+  return !!rec && stood?.key === rec.key && num(stood.meters) === rec.meters;
+}
+
+/** The turns in place since the unit last moved this turn, oldest first. */
+export function lastTurns(actor) {
+  const log = moveRecord(actor)?.log ?? [], out = [];
+  for (let i = log.length - 1; i >= 0 && !log[i].meters && samePoint(log[i].from, log[i].to) && log[i].token === log.at(-1).token; i--) out.unshift(log[i]);
+  return out;
+}
+
+const tokenOf = (actor, id) => globalThis.canvas?.scene?.tokens?.get?.(id) ?? (actor.token?.id === id ? actor.token : null) ?? actor.getActiveTokens?.().map(t => t.document).find(d => d?.id === id) ?? null;
+
+/** Turn the unit back to how it faced before its last turns in place, and give their MP back. */
+export async function undoTurns(actor) {
+  const turns = lastTurns(actor);
+  if (!turns.length) { ui.notifications.info(`${actor.name} hasn't turned since it last moved.`); return false; }
+  const doc = tokenOf(actor, turns[0].token);
+  if (!doc) { ui.notifications.warn(`${actor.name}'s token isn't on this scene.`); return false; }
+  await doc.update({ rotation: turns[0].from.rotation }, { isUndo: true });
+  return true;
+}
+
+/**
+ * Wipe this turn's movement (GM): all MP back, and the Piloting Skill Rolls it
+ * queued gone. `back`: put the token where, and as, it stood at the start.
+ */
+export async function resetMovement(actor, { back = false } = {}) {
+  await inOrder(actor, async () => {
+    const rec = moveRecord(actor);
+    if (!rec) return;
+    const first = rec.log[0], { mine, rest } = splitPSR(actor, rec.log), doc = back && first ? tokenOf(actor, first.token) : null;
+    await saveRecord(actor, { key: rec.key, meters: 0, turns: 0, backward: 0, terrain: 0, terrainParts: {}, mode: 'stationary', modeSet: false, openParts: {}, openPsr: [], heldPsr: [], log: [], turned: null, owesSkid: false, asked: false }, mine.length ? rest : null);
+    if (doc) await doc.update({ x: first.from.x, y: first.from.y, rotation: first.from.rotation }, { mfSystem: true });
+  });
+}
+
+/** Ask the GM how to reset a unit's movement, and do it. */
+export async function askResetMovement(actor) {
+  const mv = movedThisTurn(actor);
+  if (!mv.mp && !mv.modeSet) { ui.notifications.info(`${actor.name} has used no MP this turn.`); return; }
+  const answer = await foundry.applications.api.DialogV2.wait({
+    window: { title: `Reset movement — ${actor.name}`, icon: 'fa-solid fa-rotate-left' },
+    content: `<p>${foundry.utils.escapeHTML(actor.name)} has used ${mpBreakdown(mv)} this turn. Give it all back?</p>`,
+    buttons: [
+      { action: 'back', label: 'Yes, and put it back where it started', icon: 'fa-solid fa-backward', default: true },
+      { action: 'mp', label: 'Only the MP', icon: 'fa-solid fa-check' },
+      { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }
+    ],
+    rejectClose: false
+  });
+  if (answer === 'back' || answer === 'mp') await resetMovement(actor, { back: answer === 'back' });
 }
 
 /** An undone move or turn: take back what it (and any later move undone with it) charged. */

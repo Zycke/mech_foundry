@@ -5,6 +5,7 @@
  * stack is the units of all of its members, stacked again.
  */
 import { spaceLacking, unitDamageStatus } from "./cargo.mjs";
+import { crewState } from "./roster.mjs";
 import { blockTree, blockType, boxAnchor, boxBase, departmentType, lackingText, living, personnelAt } from "./locations.mjs";
 
 /** Unit readiness, worst last. `level` colors the dot. */
@@ -82,7 +83,7 @@ export function blockSummary(company, box) {
     const wounded = alive.filter(p => p.status === 'Wounded').length;
     if (wounded) parts.push(`${wounded} wounded`);
     if (!parts.length) parts.push('Empty');
-    if (def.paired && linked.some(l => !alive.some(p => p.vehicleId === l.actor?.id))) warnings.push('A vehicle has no crew');
+    if (def.paired && linked.some(l => !alive.some(p => p.vehicleId === l.actor?.id) && !crewState(l.actor)?.linked)) warnings.push('A vehicle has no crew');
   }
   return { people: count, text: parts.join(' · '), warnings };
 }

@@ -6684,3 +6684,20 @@
 .tw-attack-dialog details.tw-fold[open] > summary { margin-bottom: 5px; }
 .tw-attack-dialog details.tw-fold > :not(summary) { margin-left: 8px; margin-right: 8px; }
 .tw-attack-dialog details.tw-fold > table { width: calc(100% - 16px) !important; }
+
+/* This turn's movement: undo and reset. */
+.mech-foundry .mf-turnmove button { height: 24px; padding: 0 7px; font-size: 0.72rem; line-height: 1; width: auto; flex: none; }
+.mf-facing-hud .mf-undo { color: #f0a429; }
+
+/* The check boxes of the combat windows: light and large, amber with a dark tick when chosen; so is the row. */
+.tw-attack-dialog input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; min-width: 20px; margin: 0; padding: 0; border: 2px solid #f0a429; border-radius: 4px; background: #f3efe6 center / 14px 14px no-repeat; cursor: pointer; opacity: 1; }
+.tw-attack-dialog input[type="checkbox"]::before, .tw-attack-dialog input[type="checkbox"]::after { content: none; display: none; }
+.tw-attack-dialog input[type="checkbox"]:checked { background-color: #ffa62b; border-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.5l3.6 3.7L13.5 4' fill='none' stroke='%2314181d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.tw-attack-dialog input[type="checkbox"]:focus-visible { outline: 2px solid #5fd3e6; outline-offset: 2px; }
+.tw-fire-dialog table.tw-fire-weapons tr:has(input[type="checkbox"]:checked) { background: rgba(255, 166, 43, 0.16); box-shadow: inset 3px 0 0 #ffa62b; }
+.tw-fire-dialog table.tw-fire-weapons td:first-child { width: 34px; padding-left: 8px; }
+
+/* A player's camouflage request, as the GM sees it. */
+.mf-camo-ask .mf-camo-ask-units { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0; }
+.mf-camo-ask .mf-camo-ask-units figure { margin: 0; width: 128px; text-align: center; font-size: 0.78rem; }
+.mf-camo-ask .mf-camo-ask-units img { width: 126px; height: 108px; object-fit: contain; image-rendering: pixelated; border: none; border-radius: 4px; background: #6f7b59; }

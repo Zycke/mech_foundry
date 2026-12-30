@@ -39,6 +39,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   /** Active tab id, preserved across submitOnChange re-renders. */
   #activeTab = null;
   #dragDrop;
+  #drops = new WeakSet();
   /** The frame element the delegated listeners are currently bound to. */
   #boundElement = null;
 
@@ -191,6 +192,9 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
   _onDragOver(event) {}
 
   async _onDrop(event) {
+    // Foundry's own sheet class hears the drop as well as our handler: act on it once.
+    if (this.#drops.has(event)) return;
+    this.#drops.add(event);
     const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
     const allowed = Hooks.call("dropActorSheetData", this.actor, this, data);
     if (allowed === false) return;

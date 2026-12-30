@@ -1,7 +1,8 @@
 import { carriedMelee } from "../helpers/tw-melee.mjs";
 import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
 import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { MOVE_MODES, movedThisTurn, mpBreakdown, setMovement, weaponOwnToHit } from "../helpers/tw-movement.mjs";
+import { CLUBS, clubHeld, findClub } from "../helpers/tw-club.mjs";
+import { MOVE_MODES, askResetMovement, lastTurns, movedThisTurn, mpBreakdown, setMovement, undoTurns, weaponOwnToHit } from "../helpers/tw-movement.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
 import { damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
@@ -133,7 +134,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       const vehicle = this.actor.type === 'ground_vehicle';
       const label = (m) => vehicle ? m.vlabel : m.label;
       context.turnMove = {
-        hexes: mv.hexes,
+        hexes: mv.hexes, turns: mv.turns, canUndoTurns: lastTurns(this.actor).length > 0,
         meters: Math.round(mv.meters),
         mpNote: mv.mp > mv.hexes ? mpBreakdown(mv) : '',
         modes: [
@@ -142,6 +143,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
         ]
       };
     }
+    if (this.actor.type === 'mech') context.club = CLUBS[clubHeld(this.actor)]?.toLowerCase() ?? '';
     if (['mech', 'ground_vehicle'].includes(this.actor.type)) context.gear = gearContext(this.actor);
     if (isAero(this.actor)) context.aeroTurn = { ...aeroTurnState(this.actor), inCombat: !!currentTurnKey() };
     // Infantry swarming or riding this unit.
@@ -270,6 +272,9 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.clear-narc', (ev) => { ev.preventDefault(); this.actor.update({ 'flags.mech-foundry.narc': [] }); });
     html.on('click', '.boost-arm', (ev) => { ev.preventDefault(); engageBoost(this.actor, ev.currentTarget.dataset.which); });
     html.on('change', '.turn-move-field', this._onTurnMoveChange.bind(this));
+    html.on('click', '.undo-turns', (ev) => { ev.preventDefault(); undoTurns(this.actor); });
+    html.on('click', '.reset-move', (ev) => { ev.preventDefault(); if (game.user.isGM) askResetMovement(this.actor); });
+    html.on('click', '.find-club', (ev) => { ev.preventDefault(); findClub(this.actor); });
     html.on('change', '.weapon-flag', this._onWeaponFlagChange.bind(this));
     html.on('change', '.aero-evading', (ev) => setAeroTurn(this.actor, { evading: ev.currentTarget.checked }));
     html.on('click', '.physical-attack', (ev) => { ev.preventDefault(); physicalAttack(this.actor); });
@@ -312,6 +317,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   async _onTurnMoveChange(event) {
     const el = event.currentTarget;
     if (el.dataset.field === 'hexes') await setMovement(this.actor, { hexes: Math.max(0, parseInt(el.value) || 0) });
+    else if (el.dataset.field === 'turns') await setMovement(this.actor, { turns: Math.max(0, parseInt(el.value) || 0) });
     else await setMovement(this.actor, { mode: el.value });
   }
 

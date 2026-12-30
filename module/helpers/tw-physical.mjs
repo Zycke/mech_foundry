@@ -35,6 +35,7 @@ import {
 } from "./tw-combat.mjs";
 import { bearing, physicalArcCheck } from "./tw-facing.mjs";
 import { tsmActive } from "./tw-gear.mjs";
+import { CLUBS, clubHeld } from "./tw-club.mjs";
 import { formatMeters, GROUND_HEX_M, measureMeters } from "./tw-scale.mjs";
 import { skillHint, skillMod } from "./tw-skills.mjs";
 import { mapAttackTerrain, tokenCenter, unitElevation, unitHeight } from "./tw-terrain.mjs";
@@ -135,7 +136,7 @@ function bothLegsFired(actor) {
  * without counts as destroyed: it can't punch with it either (MegaMek). Arms
  * with no actuators listed in their critical slots are taken as complete.
  */
-function armActuators(actor, arm) {
+export function armActuators(actor, arm) {
   const act = destroyedActuators(actor, arm);
   const built = actuatorsInSlots((actor.system?.critSlots?.[arm] ?? []).map(s => ({ ...s, hit: true })));
   if (!built.shoulder && !built.upperArm) return act;
@@ -202,6 +203,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     if (destroyedActuators(actor, 'll').hip || destroyedActuators(actor, 'rl').hip) return 'Hip actuator hit: no kicking attacks.';
     if (bothLegsFired(actor)) return 'Weapons in both legs fired this turn: no kicking.';
   }
+  if (type === 'club' && !clubHeld(actor)) return `${actor.name} holds no club. It can pick one up in the Weapon Attack Phase, in woods, jungle or rubble (Find club on the Combat tab).`;
   if (type === 'club' || type === 'push') {
     for (const a of ['la', 'ra']) {
       if (locationGone(actor, a)) return `The ${a.toUpperCase()} is destroyed.`;
@@ -354,11 +356,13 @@ export async function physicalAttack(actor) {
   const choices = [
     ...carried.map(m => ({ value: `weapon:${m.key}:${m.loc}`, type: 'weapon', weaponKey: m.key, arm: m.loc, label: `${m.label} — ${MECH_LOC_LABEL[m.loc] ?? m.loc.toUpperCase()} (${signed(PHYSICAL_WEAPONS[m.key].mod)})` })),
     ...(isMech ? Object.entries(PHYSICAL_TYPES) : [['charge', PHYSICAL_TYPES.charge]])
-      .map(([k, v]) => ({ value: k, type: k, label: k === 'weapon' ? (carried.length ? 'Another physical weapon …' : 'Physical weapon …') : v.label }))
+      .map(([k, v]) => ({ value: k, type: k, label: k === 'weapon' ? 'A physical weapon not on its sheet (GM) …' : k === 'club' && clubHeld(actor) ? `${v.label} (${CLUBS[clubHeld(actor)].toLowerCase()})` : v.label }))
+      // Only what it has: its own physical weapons are listed above. The GM can still allow another.
+      .filter(c => c.type !== 'weapon' || game.user.isGM)
   ].map(c => ({ ...c, why: c.value === 'weapon' ? null : target?.building && ['charge', 'dfa', 'push'].includes(c.type) ? 'not against a building'
     : physicalBlock(actor, c.type, { arm: c.arm, weaponKey: c.weaponKey, target: targetActor, levelDiff }) }));
   const first = choices.find(c => !c.why && c.value !== 'weapon') ?? choices[0];
-  const typeOpts = choices.map(c => `<option value="${c.value}"${c === first ? ' selected' : ''}${c.why ? ` disabled title="${esc(c.why)}"` : ''}>${esc(c.label)}${c.why ? ' — not now' : ''}</option>`).join('');
+  const typeOpts = choices.filter(c => c.type !== 'club' || clubHeld(actor)).map(c => `<option value="${c.value}"${c === first ? ' selected' : ''}${c.why ? ` disabled title="${esc(c.why)}"` : ''}>${esc(c.label)}${c.why ? ' — not now' : ''}</option>`).join('');
   const blocked = choices.filter(c => c.why);
   const wpnOpts = Object.entries(PHYSICAL_WEAPONS).map(([k, w]) => `<option value="${k}">${w.label} (${signed(w.mod)})</option>`).join('');
   const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid', 'targetStuck'].includes(m.key));
@@ -554,6 +558,10 @@ export async function resolvePhysicalAttack(actor, target, r) {
 
   const notes = [];
   let hitResult = null, selfResult = null, fall = null;
+  if (hit && type === 'club' && clubHeld(actor) === 'tree' && (actor.isOwner || game.user.isGM)) {
+    await writeDoc(actor, { 'flags.mech-foundry.club': null });
+    notes.push('The tree it used as a club breaks');
+  }
   const tType = targetActor?.type;
   const tStanding = tType === 'mech' && !targetActor.system?.conditions?.prone;
 

@@ -15,7 +15,7 @@
  */
 import { arcSectors, facingRotation, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
 import { headingRuleOn } from "./tw-heading.mjs";
-import { moveRecord } from "./tw-movement.mjs";
+import { moveRecord, undoTurns } from "./tw-movement.mjs";
 import { moveBlockReason } from "./tw-phase.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
 
@@ -137,11 +137,13 @@ function addHudButtons(hud, html) {
   wrap.className = 'mf-facing-hud';
   const btn = (cls, icon, title) => `<button type="button" class="control-icon ${cls}" title="${title}" aria-label="${title}"><i class="fas ${icon}"></i></button>`;
   wrap.innerHTML = btn('mf-turn-l', 'fa-rotate-left', 'Turn left one hexside (Q)') + btn('mf-turn-r', 'fa-rotate-right', 'Turn right one hexside (E)')
+    + btn('mf-turn-undo', 'fa-arrow-rotate-left mf-undo', 'Undo turning: back to how it faced, with the MP')
     + (MARKED.has(token.actor.type) ? btn(`mf-arcs${setting('showFiringArcs', true) !== false ? ' active' : ''}`, 'fa-chart-pie', `${setting('showFiringArcs', true) !== false ? 'Hide' : 'Show'} firing arcs (Shift+F)`) : '');
   col.append(wrap);
   const on = (sel, fn) => wrap.querySelector(sel)?.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
   on('.mf-turn-l', () => turnSelected(-1, [token]));
   on('.mf-turn-r', () => turnSelected(1, [token]));
+  on('.mf-turn-undo', () => undoTurns(token.actor));
   on('.mf-arcs', async () => {
     const shown = await toggleFiringArcs();
     const b = wrap.querySelector('.mf-arcs');

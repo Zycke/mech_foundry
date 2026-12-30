@@ -55,6 +55,7 @@ const { MechFoundryInstallationSheet: BaseSheet } = await import('../module/shee
 const { transfer } = await import('../module/helpers/shared-writes.mjs');
 const L = await import('../module/helpers/locations.mjs');
 const roster = await import('../module/helpers/roster.mjs');
+const { mtoeChart: chartOf } = await import('../module/helpers/mtoe.mjs');
 const hooks = [];
 Hooks.on = (name, fn) => { if (name === 'updateActor') hooks.push(fn); };
 roster.registerRosterSync();
@@ -379,6 +380,32 @@ await check('a deleted unit sends everyone back', 4, async () => {
   await s._onRemoveBox(ev({ boxId: 'u1' }));
   return c.system.personnel.mechPilots;
 });
+{
+  Hooks.call ??= () => true;
+  foundry.applications.ux.TextEditor = { implementation: { getDragEventData: (e) => e.data } };
+  Actor.implementation = { fromDropData: async (d) => world[d.id] };
+  const f1 = add('Stuka A', 'aerospace_fighter'), f2 = add('Stuka B', 'aerospace_fighter');
+  for (const f of [f1, f2]) await f.update({ 'system.crew.actorId': add(`Pilot ${f.id}`, 'character').id });
+  const [c, s] = company('air', { personnel: pool({ aeroPilots: 1 }) });
+  const target = (box) => ({ closest: (q) => q.includes('tab') ? {} : box ? { dataset: { boxId: box, boxIds: box } } : null });
+  // Foundry's sheet class and ours each hand the same drop on.
+  const drop = async (id, box) => { const e = { data: { type: 'Actor', id }, target: target(box) }; await Promise.all([s._onDrop(e), s._onDrop(e)]); };
+  const chart = () => c.system.mtoe.map(b => [b.name, b.units.map(u => u.actorId).join()]);
+  await check('a fighter dropped on the MTOE is there once', [['Stuka A', 'Stuka A'], ['Stuka B', 'Stuka B']], async () => { await drop('Stuka A'); await drop('Stuka B'); return chart(); });
+  await check('dropped on a lance it moves there, and the unit it leaves empty goes', [['Lance', 'Stuka A,Stuka B']], async () => {
+    await s._addBlock({ name: 'Lance', type: 'aerospace' });
+    const lance = c.system.mtoe.at(-1).id;
+    await drop('Stuka A', lance); await drop('Stuka B', lance);
+    return chart();
+  });
+  await check('its linked pilot shows there', [['Pilot Stuka A', 'Pilot Stuka B'], ''], () => [s._blockDetail(c.system.mtoe[0]).roster.map(r => r.pilot?.name), chartOf(c).columns.concat(chartOf(c).hq ?? []).map(n => n.warn).join()]);
+  await check('a double from before is cleared up with the next change', [['Lance', 'Stuka A,Stuka B']], async () => {
+    c.system.mtoe.push({ ...c.system.mtoe[0], id: 'old', name: 'Stuka A 2', units: [{ actorId: 'Stuka A', status: 'Undamaged' }], personnel: [] });
+    c.system.mtoe[0].parentId = '';
+    await s._onBoxCallsignChange(ev({ boxId: c.system.mtoe[0].id }, 'Vultures'));
+    return chart();
+  });
+}
 const hunter = add('hunter', 'mech'), pc = add('pc', 'character');
 await check('a pilot\'s name is written to their Mech', true, async () => {
   const [c, s] = company('n5', { personnel: pool({ mechPilots: 2 }), mtoe: [lance('u1', '', 'hunter')] });

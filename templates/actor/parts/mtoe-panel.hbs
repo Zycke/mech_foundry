@@ -70,6 +70,7 @@
         <td>{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="status" aria-label="Medical condition of {{this.person.name}}">
               {{#each ../medicalConditions}}<option value="{{this}}" {{#if (eq this ../person.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
             {{else}}<span class="med-status med-{{this.person.status}}">{{this.person.status}}</span>{{/if}}</td>
+        {{else if this.pilot}}<td title="The character linked on its sheet">{{this.pilot.name}}</td><td><span class="med-status med-{{this.pilot.status}}">{{this.pilot.status}}</span></td>
         {{else}}<td class="mt-none">No crew</td><td></td>{{/if}}
         {{#if ../d.paired}}
         <td>{{#if this.person}}{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="vehicleId" aria-label="What {{this.person.name}} crews">

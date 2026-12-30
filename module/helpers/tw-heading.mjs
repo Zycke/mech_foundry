@@ -13,8 +13,8 @@
  * done instead: a jump, going as far as it can, or for the GM, to put the unit
  * there regardless.
  */
-import { HEXSIDE, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
-import { TRACKED_TYPES, mayMoveOutOfPhase, moveRecord, setMovement } from "./tw-movement.mjs";
+import { HEXSIDE, hexsideTurns, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { TRACKED_TYPES, mayMoveOutOfPhase, moveCounts, moveRecord, movedThisTurn, setMovement, turnsFree } from "./tw-movement.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { costText, movePreview, pathInReach } from "./tw-range.mjs";
 import { GROUND_HEX_M, measureMeters, metersToHexes } from "./tw-scale.mjs";
@@ -80,6 +80,18 @@ export function moveRefusal(doc, movement, options = {}) {
   return pathRefusal(doc, wholePath(doc, movement));
 }
 
+/** Why a unit can't turn in place to this rotation, or null: it hasn't the MP (only while its movement is counted). */
+export function turnRefusal(doc, rotation) {
+  const actor = doc?.actor;
+  if (!headingRuleOn() || !moveCounts(actor)) return null;
+  const rec = moveRecord(actor), set = rec?.modeSet ? rec.mode : '';
+  if (!rec || !turnsCostMP(actor, set) || turnsFree(actor)) return null;
+  const turns = hexsideTurns(tokenFacing(doc._source ?? doc), tokenFacing({ rotation }));
+  const mp = movedThisTurn(actor).mp, lim = movementLimit(actor, '') ?? {}, walks = set === 'walked' || rec.backward > 0;
+  const limit = num(walks ? lim.walk : lim.run), label = walks ? lim.walkLabel : lim.limitLabel;
+  return !turns || mp + turns <= limit ? null : `${doc.name || actor.name} has ${Math.max(0, limit - mp) || 'no'} MP left to turn with: ${mp} of ${limit} ${label} MP are used, and that takes ${turns}.`;
+}
+
 /** Could it jump there instead? Only in its Movement Phase, before it has moved or declared how, and as far as its jets carry it. */
 function mayJump(actor, path) {
   if (!currentTurnKey() || game.combat?.phaseName !== 'Movement' || !(actor.isOwner || game.user.isGM)) return false;
@@ -128,6 +140,18 @@ const place = (doc) => { const c = tokenCenter(doc, { x: 0, y: 0 }); return (p) 
 
 export function registerHeadingRule() {
   let refused = [], asking = false, told = 0;
+  Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
+    if (userId !== game.user.id || options.mfSystem || options.isUndo || !('rotation' in changes) || 'x' in changes || 'y' in changes || moveBlockReason(doc)) return;
+    const why = turnRefusal(doc, changes.rotation), { rotation } = changes;
+    if (!why) return;
+    if (!game.user.isGM) ui.notifications.warn(why);
+    else if (!asking) {
+      asking = true;
+      foundry.applications.api.DialogV2.confirm({ window: { title: 'No MP left to turn' }, content: `<p>${foundry.utils.escapeHTML(why)}</p><p>Turn it anyway, at no cost?</p>`, rejectClose: false })
+        .then(ok => ok ? doc.update({ rotation }, { mfSystem: true }) : null).finally(() => { asking = false; });
+    }
+    return false;
+  });
   Hooks.on("preMoveToken", (doc, movement, options = {}) => {
     const no = moveRefusal(doc, movement, options);
     if (!no || moveBlockReason(doc)) return;

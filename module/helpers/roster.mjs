@@ -101,6 +101,34 @@ export function pairUp(box, fresh = new Set()) {
   }
 }
 
+/** Move a vehicle, with whoever crews it, from one block to another. A block that held nothing else goes. */
+export function moveVehicle(boxes, from, to, actorId) {
+  const mine = (from.units || []).filter(u => u.actorId === actorId).slice(0, 1), crew = (from.personnel || []).filter(p => p.vehicleId === actorId);
+  from.units = (from.units || []).filter(u => u.actorId !== actorId);
+  from.personnel = (from.personnel || []).filter(p => p.vehicleId !== actorId);
+  (to.units ??= []).push(...mine);
+  (to.personnel ??= []).push(...crew);
+  dropEmpty(boxes, from);
+}
+
+/** Take a block with no vehicles, people or sub-units out of the list. */
+function dropEmpty(boxes, box) {
+  if ((box.units || []).length || (box.personnel || []).length || boxes.some(b => b.parentId === box.id)) return;
+  const i = boxes.indexOf(box);
+  if (i >= 0) boxes.splice(i, 1);
+}
+
+/** An actor is in one block only: of several that list it, the one that crews it keeps it, else one that is under another unit, else the first. */
+function oneEach(boxes) {
+  const held = new Map();
+  for (const b of boxes) for (const id of new Set((b.units || []).map(u => u.actorId))) held.set(id, [...(held.get(id) ?? []), b]);
+  for (const [id, list] of held) {
+    if (list.length < 2) continue;
+    const keep = list.find(b => (b.personnel || []).some(p => p.vehicleId === id)) ?? list.find(b => b.parentId) ?? list[0];
+    for (const b of list) if (b !== keep) { b.units = b.units.filter(u => u.actorId !== id); dropEmpty(boxes, b); }
+  }
+}
+
 const newPerson = (names) => ({ id: foundry.utils.randomID(), name: randomName(names), status: 'Healthy', hits: 0, vehicleId: '' });
 
 /** Take up to `n` people from the reserves into a block. Returns how many there were. */
@@ -133,6 +161,7 @@ export function updateRoster(company, mutator) {
   return inTurn(company, async () => {
     const before = company.system.mtoe || [], boxes = clone(before), reserves = { ...company.system.personnel };
     if (mutator({ boxes, reserves }) === false) return false;
+    oneEach(boxes);
     for (const box of boxes) { // nobody crews a vehicle that isn't in their unit
       const own = new Set((box.units || []).map(u => u.actorId));
       for (const p of box.personnel || []) if (p.vehicleId && !own.has(p.vehicleId)) p.vehicleId = '';

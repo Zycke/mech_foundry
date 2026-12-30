@@ -6,6 +6,7 @@
  */
 import { COLORS, camoFactions, camoFind, camoList, cleanCamo, sameCamo } from "../helpers/unit-camo.mjs";
 import { boxActors, camoDue, camoOf, loadPatterns, loadPixels, paintUnits, paintable, paintedPixels, plainUrl, setBoxCamo } from "../helpers/camo-paint.mjs";
+import { registerCamoRequests, requestCamo } from "./camo-request.mjs";
 import { SPRITE_TYPES, pooled } from "../helpers/megamek-sprites.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -43,6 +44,10 @@ export function openCamoPicker(o = {}) {
 
 /** Paint the units of a company unit that don't wear its camouflage yet. */
 export async function matchCompanyUnit(company, box) {
+  if (!game.user.isGM) {
+    for (const { camo, actors } of camoDue(company, box)) await requestCamo(actors, camo);
+    return;
+  }
   const total = { done: 0, skipped: 0, failed: 0, reason: null };
   for (const { camo, actors } of camoDue(company, box)) {
     const r = await paintUnits(actors, camo);
@@ -148,7 +153,7 @@ export class CamoPicker extends HandlebarsApplicationMixin(ApplicationV2) {
       scopes: scopes.map(s => ({ ...s, active: s.id === this.#scope })),
       boxes: boxes.length && scope?.id === "box" ? boxes.map(b => ({ ...b, selected: b.value === (this.#box ?? boxes[0].value) })) : null,
       skipped: scope ? scope.actors.length - scope.count : 0,
-      ready: !!scope?.count && !this.#busy && (this.#tab === "none" || !!current), busy: this.#busy
+      ready: !!scope?.count && !this.#busy && (this.#tab === "none" || !!current), busy: this.#busy, asks: !game.user.isGM
     };
   }
 
@@ -248,6 +253,12 @@ export class CamoPicker extends HandlebarsApplicationMixin(ApplicationV2) {
     const boxes = this.#boxes(), at = boxes.find(b => b.value === this.#box) ?? boxes[0];
     this.#busy = true;
     await this.render({ parts: ["side"] });
+    // A player's wish goes to the GM.
+    if (!game.user.isGM) {
+      const sent = await requestCamo(scope.actors.filter(paintable), camo, scope.id === "box" ? { company: at.company, id: at.box } : null);
+      this.#busy = false;
+      return sent ? this.close() : this.render({ parts: ["side"] });
+    }
     const result = await paintUnits(scope.actors, camo);
     if (scope.id === "box" && result.done) await setBoxCamo(at.company, at.box, camo);
     this.#busy = false;
@@ -287,6 +298,7 @@ function hudButton(hud, html) {
 }
 
 export function registerCamouflage() {
+  registerCamoRequests();
   Hooks.on("renderActorSheetV2", sheetButton);
   Hooks.on("renderTokenHUD", hudButton);
   Hooks.on("getActorContextOptions", (app, options) => {
