@@ -54,6 +54,7 @@ import { SocketHandler } from "./helpers/socket-handler.mjs";
 import { initGMRelay } from "./helpers/gm-relay.mjs";
 import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
+import { registerHeadingRule } from "./helpers/tw-heading.mjs";
 import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
@@ -524,6 +525,14 @@ function _registerSystemSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register("mech-foundry", "noSidewaysMoves", {
+    name: "MECHFOUNDRY.SettingNoSideways",
+    hint: "MECHFOUNDRY.SettingNoSidewaysHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
   game.settings.register("mech-foundry", "autoMoveRolls", {
     name: "MECHFOUNDRY.SettingAutoMoveRolls",
     hint: "MECHFOUNDRY.SettingAutoMoveRollsHint",
@@ -593,6 +602,7 @@ function _registerSystemSettings() {
 registerMovementTracking();
 registerCarriedTokens();
 registerPhaseEnforcement(); // after movement tracking: reads its measured distance
+registerHeadingRule();
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();

@@ -29,6 +29,8 @@ Priority things to test in a real v14 world:
 - [ ] **Next Turn** by a player on the last combatant starts the next phase (GM online).
 - [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
+- [ ] **Facing while moving** (0.10.44): a dragged token doesn't swing round on any screen; a sideways drag is refused,
+      and the GM (or a unit with jets) is asked what to do instead.
 - [ ] **Terrain Painter**: the brush at the bottom of the scene controls opens the hexes and the window; painting,
       Shift to erase, Alt to copy, Ctrl+Z; other sections close it; players see none of it but fires, smoke, rubble.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
@@ -340,7 +342,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: no torso twist (torso, head and
       leg weapons cover the front 180°, rear-mounted the rear 180°, each arm's half circle is turned 30° to its
       side); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing
-      as it moves (turns by hand only, moving sideways costs nothing extra). Also: actions held to their phase
+      as it moves (turns by hand only; since 0.10.44 'Mechs, ProtoMechs and vehicles go only within 30° of ahead or behind, `tw-heading.mjs`). Also: actions held to their phase
       (`tw-phase-lock.mjs`), critical slots ticked by hand take effect (`tw-crits.mjs`), Gauss rifles explode,
       water cooling.
 - [x] Special armor in combat (0.10.33, `helpers/tw-armor.mjs`): damage, criticals, heat, stealth; 42,120 hits compared

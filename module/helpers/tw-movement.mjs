@@ -158,7 +158,7 @@ const partsObject = (list) => Array.isArray(list) ? Object.fromEntries(list.map(
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
 
 /** This turn's stored record with every field present (a blank one when it is from another turn), or null outside combat. */
-function moveRecord(actor) {
+export function moveRecord(actor) {
   const key = currentTurnKey();
   if (!key) return null;
   const prev = actor?.flags?.['mech-foundry']?.moved;
@@ -347,7 +347,8 @@ function turnedRotation(from, to) {
 /**
  * Track token movement while a combat is running (metres → 30 m hexes), on the
  * moving user's client. A unit keeps its facing as it moves, whatever Foundry's
- * own auto-rotation wants; it turns only when it is turned. preUpdateToken notes
+ * own auto-rotation wants; it turns only when it is turned (preMoveToken is the
+ * one place Foundry lets auto-rotation be switched off). preUpdateToken notes
  * where the token stood (options.mfMove, by token id — one update can move
  * several tokens). moveToken then charges the path actually travelled, which is
  * right whether Foundry performs a waypoint drag as one move or many;
@@ -359,8 +360,6 @@ export function registerMovementTracking() {
     if (options.mfDisplaced) {
       if (!('x' in changes) && !('y' in changes)) return;
       delete changes.rotation;
-      const m = options.movement?.[doc.id];
-      if (m && !Object.isFrozen(m)) m.autoRotate = false;
     }
     if (userId !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
@@ -378,7 +377,11 @@ export function registerMovementTracking() {
     }
     if (!moved) { changes.rotation = turnedRotation(at.rotation, changes.rotation); return; }
     delete changes.rotation;
-    if (movement && !Object.isFrozen(movement)) movement.autoRotate = false;
+  });
+
+  // Without this the token swings round on every screen while it moves, then snaps back.
+  Hooks.on("preMoveToken", (doc, movement, options) => {
+    if (options?.mfDisplaced || FACING_TYPES.has(doc.actor?.type)) movement.autoRotate = false;
   });
 
   Hooks.on("moveToken", (doc, movement, options, user) => {

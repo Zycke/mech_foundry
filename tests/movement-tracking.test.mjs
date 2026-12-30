@@ -93,9 +93,10 @@ for (const split of [false, true]) {
 {
   combat();
   const a = mech(), t = token(a, 0, 0, 60);
-  const move1 = { waypoints: [{ x: 0, y: 600 }], autoRotate: true };
+  const move1 = { waypoints: [{ x: 0, y: 600 }] }, pending = { autoRotate: true, method: 'keyboard' };
+  for (const f of hooks.preMoveToken) f(t, pending, {});
   await operation([[t, { x: 0, y: 600, rotation: 180 }]], { movement: { [t.id]: move1 } });
-  eq([t.rotation, rec(a)[1], move1.autoRotate], [60, 0, false], "Foundry's own auto-rotation (W A S D) doesn't turn it");
+  eq([t.rotation, rec(a)[1], pending.autoRotate], [60, 0, false], "Foundry's own auto-rotation (W A S D) doesn't turn it");
   await move(t, { rotation: 75 });
   eq([t.rotation, rec(a)[1]], [120, 1], 'turning a little by hand turns one whole hexside');
   await move(t, { rotation: 100 });
