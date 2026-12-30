@@ -30,7 +30,7 @@ import { boostArmed, boostedRun, tsmActive, unitGear } from "./tw-gear.mjs";
 const num = (v) => Number(v) || 0;
 
 /** Actor types whose movement is tracked (ground units). */
-const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
+export const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
 
 export const MOVE_MODES = [
   { key: 'stationary', label: 'Stationary', vlabel: 'Stationary', mod: 0 },
@@ -147,7 +147,7 @@ export function inferMode(actor, hexes, turns = 0, terrain = 0, stand = 0) {
 }
 
 /** MP spent on attempts to stand this turn: 2 each, or 1 with only 1 Running MP (MegaMek GetUpStep). */
-function standMP(actor) {
+export function standMP(actor) {
   const stands = actor?.type === 'mech' ? standsThisTurn(actor) : 0;
   return stands ? stands * (mechEffectiveMP(actor).run === 1 ? 1 : 2) : 0;
 }
@@ -432,6 +432,8 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
     mines: fields.length ? (pts, o) => minesAlong(actor, fields, pts, o) : null, open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
+  const stood = actor.flags?.['mech-foundry']?.justStood;
+  if (!meters && stood?.key === key && num(stood.meters) === rec.meters) turns = 0; // just stood up: any facing it likes
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
     openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [], turned: rec.turned };

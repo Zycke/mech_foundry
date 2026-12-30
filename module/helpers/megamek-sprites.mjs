@@ -21,7 +21,7 @@ const FLAG = "megamekSprite";
 
 const t = (key, data) => data ? game.i18n.format(`MECHFOUNDRY.Sprites.${key}`, data) : game.i18n.localize(`MECHFOUNDRY.Sprites.${key}`);
 const picker = () => foundry.applications.apps.FilePicker.implementation;
-const spriteUrl = (commit, path) => `https://raw.githubusercontent.com/MegaMek/mm-data/${commit}/data/images/units/${path.split("/").map(encodeURIComponent).join("/")}`;
+export const spriteUrl = (commit, path) => `https://raw.githubusercontent.com/MegaMek/mm-data/${commit}/data/images/units/${path.split("/").map(encodeURIComponent).join("/")}`;
 
 /** Unit types that have MegaMek pictures. */
 export const SPRITE_TYPES = new Set(["mech", "ground_vehicle", "aerospace_fighter", "small_craft", "protomech", "battle_armor", "infantry", "naval_ship"]);
@@ -35,7 +35,7 @@ const needsArt = (actor) => isDefaultArt(actor.img) || isDefaultArt(actor.protot
 
 let library = null;
 /** The name tables (about 330 kB), loaded the first time they're needed. */
-const loadLibrary = () => library ??= import("../data/unit-sprites.mjs")
+export const loadLibrary = () => library ??= import("../data/unit-sprites.mjs")
   .then(m => ({ commit: m.SPRITE_COMMIT, index: spriteIndex(m.SPRITE_LINES) }))
   .catch(err => { library = null; throw err; });
 
@@ -50,7 +50,7 @@ function imageType(bytes) {
 }
 
 /** Why a picture couldn't be had: "missing", "offline", "permission" or "save". */
-class SpriteError extends Error {
+export class SpriteError extends Error {
   constructor(reason, detail) { super(detail ?? reason); this.reason = reason; }
 }
 
@@ -79,6 +79,9 @@ export class SpriteStore {
     for (const b of bytes) hash = ((hash * 33) ^ b) >>> 0;
     return this.#once(`embedded/${hash.toString(16)}-${bytes.length}.${type}`, async () => bytes);
   }
+
+  /** A picture made here (`make` → its bytes), saved under `file` unless it is there already. */
+  keep(file, make) { return this.#once(file, make); }
 
   #once(file, load) {
     if (!this.wanted.has(file)) this.wanted.set(file, this.#fetch(file, load));
@@ -149,7 +152,7 @@ export class SpriteStore {
 }
 
 /** Run a task over a list, a few at a time. */
-async function pooled(list, task) {
+export async function pooled(list, task) {
   const queue = [...list.entries()], out = [];
   await Promise.all(Array.from({ length: Math.min(PARALLEL, list.length) }, async () => {
     for (let next; (next = queue.shift());) out[next[0]] = await task(next[1]);
@@ -157,7 +160,7 @@ async function pooled(list, task) {
   return out;
 }
 
-const texture = (src, prefix) => ({ [`${prefix}.src`]: src, [`${prefix}.fit`]: ART.fit, [`${prefix}.scaleX`]: ART.scale, [`${prefix}.scaleY`]: ART.scale });
+export const texture = (src, prefix) => ({ [`${prefix}.src`]: src, [`${prefix}.fit`]: ART.fit, [`${prefix}.scaleX`]: ART.scale, [`${prefix}.scaleY`]: ART.scale });
 
 /** The change that gives an actor its picture: only where the default icon still stands. */
 export function artUpdate(actor, src) {

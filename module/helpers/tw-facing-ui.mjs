@@ -3,14 +3,21 @@
  * - Q / E turn the selected units one hexside (rebindable; counted as MP and
  *   held to the Movement Phase like any move). Foundry uses the same keys to
  *   change elevation: ours win while a unit token is selected;
- * - the same two controls on the token HUD;
+ * - W / S (and the arrow keys) step the selected units one hex forward or back
+ *   by their own facing, not up and down the map; A / D step sideways only where
+ *   the unit can (infantry, or jumping);
+ * - the same two turning controls on the token HUD;
  * - the token art always points where the unit faces;
  * - a facing marker on 'Mech, vehicle and aerospace tokens, and (client setting)
  *   the firing arcs of the selected unit — a short fan around the token (its
  *   length a client setting, in token widths), toggled with Shift+F or the
  *   token HUD button.
  */
-import { arcSectors, facingRotation, tokenFacing } from "./tw-facing.mjs";
+import { arcSectors, facingRotation, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { headingRuleOn } from "./tw-heading.mjs";
+import { moveRecord } from "./tw-movement.mjs";
+import { moveBlockReason } from "./tw-phase.mjs";
+import { sceneHexPixels } from "./tw-scale.mjs";
 
 const TURNING = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
 const MARKED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft']);
@@ -24,6 +31,44 @@ export async function turnSelected(dir, tokens = canvas?.tokens?.controlled ?? [
     const f = (tokenFacing(t.document) + dir + 6) % 6;
     await t.document.update({ rotation: facingRotation(f) });
   }
+  return units.length > 0;
+}
+
+const stepping = new Set(); // tokens still on their way from the last step
+let hinted = 0;
+/** A word to a held key, not one for every repeat. */
+function hint(text) {
+  if (Date.now() - hinted < 3000) return;
+  hinted = Date.now();
+  ui.notifications.warn(text);
+}
+
+/** Can this unit step sideways: infantry and battle armor, or one that is jumping? */
+function sidesteps(actor) {
+  if (!headingRuleOn()) return true;
+  if (['aerospace_fighter', 'small_craft'].includes(actor.type)) return false;
+  const rec = moveRecord(actor);
+  return !turnsCostMP(actor) || (!!rec?.modeSet && rec.mode === 'jumped');
+}
+
+/**
+ * Step the selected unit tokens one 30 m hex by their own facing: `turn` in
+ * hexsides ×60° from straight ahead (0 forward, 180 back, 270 left, 90 right).
+ */
+export async function stepSelected(turn, tokens = canvas?.tokens?.controlled ?? []) {
+  const units = tokens.filter(t => TURNING.has(t.actor?.type) && t.document?.isOwner);
+  await Promise.all(units.map(async (t) => {
+    const doc = t.document, id = doc.uuid ?? doc.id;
+    if (stepping.has(id)) return;
+    const why = moveBlockReason(doc);
+    if (why) return hint(why);
+    if (turn % 180 && !sidesteps(t.actor)) return hint(`${doc.name || t.actor.name} can't step sideways. Turn with Q / E, then move with W / S.`);
+    const at = doc._source ?? doc, a = (tokenFacing(at) * 60 + turn) * Math.PI / 180, px = sceneHexPixels(doc.parent ?? canvas.scene);
+    const to = { x: Math.round(at.x + Math.sin(a) * px), y: Math.round(at.y - Math.cos(a) * px) };
+    stepping.add(id);
+    try { await doc.move(to, { method: 'keyboard', autoRotate: false, showRuler: false, constrainOptions: t._getDragConstrainOptions?.() ?? {} }); }
+    finally { stepping.delete(id); }
+  }));
   return units.length > 0;
 }
 
@@ -65,6 +110,16 @@ export function registerFacingKeys() {
   });
   kb("turnLeft", "Turn unit left one hexside", "KeyQ", () => turnSelected(-1));
   kb("turnRight", "Turn unit right one hexside", "KeyE", () => turnSelected(1));
+  // Ahead of Foundry's own W A S D and arrows, which go up, down and across the map.
+  const step = (name, label, keys, turn) => game.keybindings.register("mech-foundry", name, {
+    name: label, editable: keys.map(key => ({ key, modifiers: [] })), repeat: true,
+    onDown: () => { if (!facingKeysApply()) return false; stepSelected(turn); return true; },
+    precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY
+  });
+  step("stepForward", "Move unit forward one hex", ["KeyW", "ArrowUp", "Numpad8"], 0);
+  step("stepBack", "Move unit back one hex", ["KeyS", "ArrowDown", "Numpad2"], 180);
+  step("stepLeft", "Move unit left one hex (infantry, jumping units)", ["KeyA", "ArrowLeft", "Numpad4"], 270);
+  step("stepRight", "Move unit right one hex (infantry, jumping units)", ["KeyD", "ArrowRight", "Numpad6"], 90);
   game.keybindings.register("mech-foundry", "toggleFiringArcs", {
     name: "Show / hide firing arcs", editable: [{ key: "KeyF", modifiers: ["Shift"] }],
     onDown: () => { toggleFiringArcs(); return true; },

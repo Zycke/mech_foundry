@@ -222,6 +222,18 @@ await section('Damage that could not be saved', async () => {
   eq([target.system.armor.ct.value, target.system.armor.la.value], [20, 15], '"Apply damage" writes all three hits');
 });
 
+await section('Undoing an attack', async () => {
+  inCombat();
+  const ac = { id: 'ac', name: 'AC/5', location: 'RA', damage: 5, heat: 1, ammoType: 'AC/5', ammo: 20, ...RANGES };
+  const target = mech(), attacker = mech({ weapons: [ac, { ...LASER }] });
+  const { message } = await fire(attacker, target, { rolls: [12, 7, 12, 7] });
+  eq([attacker.system.weapons[0].ammo, Object.keys(T.firedThisTurn(attacker)).sort(), target.system.armor.ct.value], [19, ['ac', 'ml'], 20], 'two weapons fired');
+  const card = new MockDocument({ documentName: 'ChatMessage', uuid: 'ChatMessage.u', flags: message.flags });
+  ok(await undoCard(card), 'Undo goes through');
+  eq([attacker.system.weapons[0].ammo, Object.keys(T.firedThisTurn(attacker)), target.system.armor.ct.value, card.deleted], [20, [], 30, true], 'the round is back, both can fire again, the damage is gone and so is the card');
+  game.combat = null;
+});
+
 await section('A shot that fails', async () => {
   const err = console.error;
   console.error = () => {};
@@ -311,7 +323,7 @@ await section('ProtoMechs', async () => {
   const foe = proto([]);
   const back = await fire(mech({ weapons: [LASER] }), foe, { rolls: [12, 7] });
   eq([foe.system.armor.torso.value, back.shots[0]?.hitResult?.proto], [3, true], 'and is hit in its own locations');
-  await undoCard({ ...back.message, id: 'proto', update: async () => {} });
+  await undoCard({ ...back.message, id: 'proto', update: async () => {}, delete: async () => {} });
   eq(foe.system.armor.torso.value, 8, 'which Undo takes back');
   const inferno = proto([]);
   const srm = { id: 's', name: 'SRM 6', location: 'RA', damage: 2, clusterSize: 6, heat: 4, ammoType: 'SRM 6', ammo: 0, infernoAmmo: 5, ...RANGES };
@@ -327,13 +339,13 @@ await section('Special armor through the fire dialog', async () => {
   eq(reactive.system.armor.ct.value, 26, 'each 5-missile group takes 2 off reactive armor');
   ok(/tw-fire-armor.*Reactive armor/s.test(r.html), 'the dialog says what armor the target has');
   ok(r.card.alerts.some(a => a.tag === 'ARMOR' && /10 missile damage takes off 4 armor/.test(a.text)), 'and the card what it did', JSON.stringify(r.card.alerts));
-  await undoCard({ ...r.message, id: 'reactive', update: async () => {} });
+  await undoCard({ ...r.message, id: 'reactive', update: async () => {}, delete: async () => {} });
   eq(reactive.system.armor.ct.value, 30, 'Undo puts it back');
   const hard = mech({ armorType: 'hardened' });
   for (const x of Object.values(hard.system.armor)) x.half = false; // as template.json fills it in
   const one = await fire(mech({ weapons: [LASER] }), hard, { form: FRONT, rolls: [12, 7] });
   eq([hard.system.armor.ct.value, hard.system.armor.ct.half], [28, true], 'a laser on hardened armor');
-  await undoCard({ ...one.message, id: 'hard', update: async () => {} });
+  await undoCard({ ...one.message, id: 'hard', update: async () => {}, delete: async () => {} });
   eq([hard.system.armor.ct.value, !!hard.system.armor.ct.half], [30, false], 'the half point too');
   inCombat();
   const cool = mech({ armorType: 'heatDissipating' });

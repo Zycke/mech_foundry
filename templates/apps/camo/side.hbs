@@ -1,0 +1,15 @@
+<aside class="mf-camo-side">
+  <div class="mf-camo-preview"><canvas width="84" height="72"></canvas></div>
+  <div class="mf-camo-picked"><strong>{{pickName}}</strong>{{#if pickFrom}}<small>{{pickFrom}}</small>{{/if}}</div>
+  <fieldset>
+    <legend>{{localize "MECHFOUNDRY.Camo.ApplyTo"}}</legend>
+    {{#each scopes}}<label><input type="radio" name="scope" value="{{id}}" {{#if active}}checked{{/if}} /><span>{{label}}</span><small>{{actors.length}}</small></label>{{/each}}
+    {{#if boxes}}<select name="box" aria-label="{{localize 'MECHFOUNDRY.Camo.CompanyUnit'}}">{{#each boxes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
+    {{#if skipped}}<p class="mf-camo-note">{{localize "MECHFOUNDRY.Camo.Skipped" count=skipped}}</p>{{/if}}
+  </fieldset>
+  <p class="mf-camo-credit">{{localize "MECHFOUNDRY.Camo.Credit"}}</p>
+  <div class="mf-camo-foot">
+    <button type="button" data-action="cancel">{{localize "MECHFOUNDRY.Camo.Cancel"}}</button>
+    <button type="button" data-action="apply" class="mf-camo-apply" {{#unless ready}}disabled{{/unless}}><i class="fas {{#if busy}}fa-spinner fa-spin{{else}}fa-check{{/if}}"></i> {{localize "MECHFOUNDRY.Camo.Apply"}}</button>
+  </div>
+</aside>

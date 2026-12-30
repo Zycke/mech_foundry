@@ -8,7 +8,7 @@ import {
 } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
-import { isImmobile, linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
+import { isImmobile, linkedCrew, moveRecord, pilotUnconscious } from "./tw-movement.mjs";
 import { consciousnessNumber, pendingPSR, phaseDamageSoFar, psrDamageMods, standsThisTurn, warriorDamage, psrRolled } from "./tw-psr.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { knockOff, ridersOf, swarmersOf } from "./tw-infantry.mjs";
@@ -179,7 +179,11 @@ export async function standUp(actor) {
   const roll = await new Roll("2d6").evaluate();
   rolls.push(roll);
   Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
-  if (res.success) update['system.conditions'] = { ...(sys.conditions || {}), prone: false };
+  if (res.success) {
+    update['system.conditions'] = { ...(sys.conditions || {}), prone: false };
+    // It gets up facing whichever way it likes: turns are free until it moves on (tw-movement.mjs).
+    if (key) update['flags.mech-foundry.justStood'] = { key, meters: moveRecord(actor).meters };
+  }
   if (Object.keys(update).length) await writeDoc(actor, update);
   const fall = res.success ? null : await resolveFall(actor, { levels: 0, rolls, plus20 });
   await postCard(actor, 'Stand Up', { results: [res], fall, stood: res.success }, rolls);

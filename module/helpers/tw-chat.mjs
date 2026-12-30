@@ -4,11 +4,12 @@
  *  - Roll PSR — for owners of units the card left with a Piloting Skill Roll pending:
  *    what it is for and its target number; greyed out once it has been rolled;
  *  - Apply (GM) — writes that couldn't be applied (no permission, no GM online);
- *  - Undo (GM) — restores every field the card changed to its prior value;
+ *  - Undo (GM) — restores every field the card changed to its prior value and
+ *    removes the card;
  *  - Remove blast area (GM) — deletes the Scene Region an area attack drew.
  * A Time of War damage to linked characters isn't part of Undo.
  */
-import { cardWriteBlock, DISPLACED } from "./gm-relay.mjs";
+import { cardFields, cardWriteBlock, DISPLACED } from "./gm-relay.mjs";
 import { pendingPSR, psrLine, psrRound } from "./tw-psr.mjs";
 import { pendingRolls, rollPendingPSR } from "./tw-falls.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
@@ -53,9 +54,10 @@ export function cardActionsHTML(message) {
  * flags, which any player can fill in, so all of them are checked first and
  * nothing is written if any is more than a combat change (gm-relay.mjs).
  */
-async function writeCardChanges(entries) {
+async function writeCardChanges(entries, { exact = false } = {}) {
   const writes = [];
-  for (const { uuid, data } of entries) {
+  for (const entry of entries) {
+    const { uuid } = entry, data = cardFields(entry);
     const doc = await fromUuid(uuid);
     if (!doc) continue; // deleted since
     const why = cardWriteBlock(doc, data);
@@ -66,8 +68,15 @@ async function writeCardChanges(entries) {
     }
     writes.push([doc, data]);
   }
-  for (const [doc, data] of writes) await doc.update(foundry.utils.deepClone(data), doc.documentName === 'Token' ? { ...DISPLACED } : {});
+  for (const [doc, data] of writes) await doc.update(exact ? Object.fromEntries(Object.entries(data).map(([k, v]) => [k, putBack(foundry.utils.getProperty(doc, k), v)])) : foundry.utils.deepClone(data), doc.documentName === 'Token' ? { ...DISPLACED } : {});
   return true;
+}
+
+/** A value to update with so that `prior` is all that is left: Foundry merges objects, so what came in since is set to null. */
+function putBack(now, prior) {
+  const plain = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  if (!plain(prior) || !plain(now)) return foundry.utils.deepClone(prior);
+  return { ...Object.fromEntries(Object.keys(now).filter(k => !(k in prior)).map(k => [k, null])), ...Object.fromEntries(Object.entries(prior).map(([k, v]) => [k, putBack(now[k], v)])) };
 }
 
 /** The document if it is a region an area attack drew (a card's flags could name any document), else null. */
@@ -82,13 +91,14 @@ export async function removeBlast(message) {
   return true;
 }
 
-/** Undo a card: restore the recorded prior values, then mark the card undone. */
+/** Undo a card: restore the recorded prior values, then take the card out of the chat. */
 export async function undoCard(message) {
   const f = message.flags?.['mech-foundry'];
   if (!game.user.isGM || !f?.undo?.length || f.undone) return false;
-  if (!await writeCardChanges(f.undo)) return false;
+  if (!await writeCardChanges(f.undo, { exact: true })) return false;
   await removeBlast(message);
-  await message.update({ 'flags.mech-foundry.undone': true });
+  await message.delete();
+  ui.notifications.info("Undone: every unit that card changed is as it was before.");
   return true;
 }
 
@@ -113,7 +123,7 @@ async function onAction(message, btn) {
   } else if (action === 'undo') {
     const ok = await DialogV2.confirm({
       window: { title: 'Undo this card?' },
-      content: '<p>Restore every unit this card changed to how it was before it. Changes made to those units since (later attacks, heat) are lost for the same fields. A Time of War damage to linked characters is not undone.</p>'
+      content: '<p>Restore every unit this card changed to how it was before it (ammunition, weapons fired, damage, heat), and remove the card. Changes made to those units since (later attacks, heat) are lost for the same fields. A Time of War damage to linked characters is not undone.</p>'
     });
     if (ok) await undoCard(message);
   }

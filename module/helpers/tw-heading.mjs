@@ -4,22 +4,28 @@
  * for four-legged 'Mechs, which aren't in yet). A hexside covers 60°, so on a
  * gridless map every leg of a move has to run within 30° of straight ahead or
  * straight back. Infantry and battle armor go where they like, and so does
- * anything that jumps, is pushed, or is put back with an undo.
+ * anything that jumps, is pushed, or is put back with an undo. Backing up, a unit
+ * can't change levels either; a prone 'Mech only turns or tries to stand; and in
+ * its Movement Phase no unit goes further than its MP (tw-range.mjs).
  *
  * Foundry asks before a move (preMoveToken) and only takes a yes or no at once.
- * So a sideways drag is refused, and whoever made it is then offered what may be
- * done instead: a jump, or for the GM, to put the unit there regardless.
+ * So such a drag is refused, and whoever made it is then offered what may be
+ * done instead: a jump, going as far as it can, or for the GM, to put the unit
+ * there regardless.
  */
-import { HEXSIDE, tokenFacing, relativeAngle, turnsCostMP } from "./tw-facing.mjs";
-import { mayMoveOutOfPhase, moveRecord, setMovement } from "./tw-movement.mjs";
+import { HEXSIDE, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { TRACKED_TYPES, mayMoveOutOfPhase, moveRecord, setMovement } from "./tw-movement.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
+import { costText, movePreview, pathInReach } from "./tw-range.mjs";
+import { GROUND_HEX_M, measureMeters, metersToHexes } from "./tw-scale.mjs";
+import { tokenCenter } from "./tw-terrain.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
 const SLACK = 1; // degrees: token positions are whole pixels
 const JITTER = 4; // px: shorter legs have no direction to speak of
 
-/** World setting: are units held to forward and backward? (on by default) */
+/** World setting: are units held to these rules? (on by default) */
 export function headingRuleOn() {
   try { return game.settings.get("mech-foundry", "noSidewaysMoves") !== false; } catch { return true; }
 }
@@ -35,68 +41,101 @@ export function goesSideways(facing, points) {
   });
 }
 
-/** The whole of a move, from where the token stands. Legs it is lifted over (Foundry's "displace") are free. */
+/** The whole of a move, centre to centre from where the token stands. Legs it is lifted over (Foundry's "displace") are free. */
 function wholePath(doc, movement) {
-  const from = movement.origin ?? doc._source, path = [{ x: num(from.x), y: num(from.y) }];
+  const from = movement.origin ?? doc._source, path = [{ x: num(from.x), y: num(from.y) }], centre = tokenCenter(doc, path[0]);
+  const dx = centre.x - path[0].x, dy = centre.y - path[0].y;
   for (const w of [...(movement.passed?.waypoints ?? []), ...(movement.pending?.waypoints ?? [])]) {
     const last = path.at(-1);
     path.push({ x: num(w.x ?? last.x), y: num(w.y ?? last.y), free: w.action === 'displace' });
   }
-  return path;
+  return path.map(p => ({ ...p, x: p.x + dx, y: p.y + dy }));
 }
 
-/** Is this a move by hand that the unit can't make because it goes sideways? */
-export function sidewaysMove(doc, movement, options = {}) {
+/**
+ * Why a unit can't follow this path (centre to centre), or null: { key, why }.
+ * - 'prone': a 'Mech on the ground can only turn or try to stand;
+ * - 'sideways': it goes neither forward nor backward;
+ * - 'level': it changes levels while backing up;
+ * - 'range': it hasn't the MP (only while its movement is counted).
+ */
+export function pathRefusal(doc, path) {
   const actor = doc?.actor;
-  if (!headingRuleOn() || options.mfSystem || !['dragging', 'keyboard'].includes(movement?.method) || !turnsCostMP(actor)) return false;
-  const rec = currentTurnKey() ? moveRecord(actor) : null;
-  if (rec?.modeSet && rec.mode === 'jumped') return false;
-  // Pushed, or displaced by an attack: moved by someone else, whichever way it goes.
-  if (currentTurnKey() && game.combat?.phaseName !== 'Movement' && mayMoveOutOfPhase(actor)) return false;
-  return goesSideways(tokenFacing(doc._source ?? doc), wholePath(doc, movement));
+  if (!TRACKED_TYPES.has(actor?.type) || path.slice(1).every(p => p.free)) return null;
+  if (actor.type === 'mech' && actor.system?.conditions?.prone) return { key: 'prone', why: "is prone: it can only turn, or stand up first" };
+  const facing = tokenFacing(doc._source ?? doc), rec = currentTurnKey() ? moveRecord(actor) : null, jumped = !!rec?.modeSet && rec.mode === 'jumped';
+  if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (Q / E), then move" };
+  if (path.some(p => p.free)) return null;
+  const p = movePreview(actor, path, { scene: doc.parent ?? globalThis.canvas?.scene, facing });
+  if (p?.backedLevels && !jumped && turnsCostMP(actor)) return { key: 'level', why: "can't change levels while moving backward. Turn around first" };
+  if (p?.over && p.counts) return { key: 'range', preview: p, why: `has ${p.limit} ${p.limitLabel} MP${p.backs && p.limit === p.walk ? ' (no running while backing up)' : ''}, and that would take ${p.mp}: ${costText(p)}${p.before ? `, after ${p.before} already used` : ''}` };
+  return null;
 }
 
-/** Could it jump there instead? Only in its Movement Phase, before it has moved or declared how. */
-function mayJump(actor) {
+/** The same for a move Foundry is about to make; moves that aren't the unit's own are never refused. */
+export function moveRefusal(doc, movement, options = {}) {
+  if (!headingRuleOn() || options.mfSystem || !['dragging', 'keyboard'].includes(movement?.method)) return null;
+  // Pushed, or displaced by an attack: moved by someone else, whichever way it goes.
+  if (currentTurnKey() && game.combat?.phaseName !== 'Movement' && mayMoveOutOfPhase(doc?.actor)) return null;
+  return pathRefusal(doc, wholePath(doc, movement));
+}
+
+/** Could it jump there instead? Only in its Movement Phase, before it has moved or declared how, and as far as its jets carry it. */
+function mayJump(actor, path) {
   if (!currentTurnKey() || game.combat?.phaseName !== 'Movement' || !(actor.isOwner || game.user.isGM)) return false;
   const rec = moveRecord(actor);
-  return !!rec && !rec.modeSet && !rec.meters && !rec.turns && num(movementLimit(actor, 'jumped')?.limit) > 0;
+  const far = metersToHexes(measureMeters(path).meters ?? 0, GROUND_HEX_M, { sameHex: false });
+  return !!rec && !rec.modeSet && !rec.meters && !rec.turns && num(movementLimit(actor, 'jumped')?.limit) >= Math.max(1, far);
 }
 
-const why = (list) => `${list.map(r => r.doc.name || r.doc.actor.name).join(', ')} can only move forward or backward. Turn first (Q / E), then move.`;
+/** "Atlas can only move …. Locust is prone …." */
+function why(list) {
+  const by = new Map();
+  for (const { doc, no } of list) by.set(no.why, [...(by.get(no.why) ?? []), doc.name || doc.actor.name]);
+  return [...by].map(([text, names]) => `${names.join(', ')} ${text}.`).join(' ');
+}
 
 /** Offer what can be done instead of the moves just refused. */
 async function offer(list) {
-  const jump = list.every(r => mayJump(r.doc.actor)), gm = game.user.isGM;
-  if (!jump && !gm) { ui.notifications.warn(why(list)); return; }
+  const jump = list.every(r => r.no.key !== 'prone' && mayJump(r.doc.actor, r.path)), gm = game.user.isGM;
+  // As far as each can get, when MP is all that is missing.
+  const reach = list.every(r => r.no.key === 'range') ? list.map(r => pathInReach(r.doc.actor, r.path, { scene: r.doc.parent, facing: tokenFacing(r.doc._source ?? r.doc) })) : [];
+  const near = reach.length > 0 && reach.some(Boolean);
+  if (!jump && !gm && !near) { ui.notifications.warn(why(list)); return; }
   const answer = await foundry.applications.api.DialogV2.wait({
-    window: { title: 'No sideways movement', icon: 'fa-solid fa-arrows-up-down' },
+    window: { title: "It can't move there", icon: 'fa-solid fa-arrows-up-down' },
     content: `<p>${foundry.utils.escapeHTML(why(list))}</p>`,
     buttons: [
       { action: 'stay', label: 'Stay', icon: 'fa-solid fa-ban', default: true },
+      ...(near ? [{ action: 'reach', label: 'Go as far as it can', icon: 'fa-solid fa-shoe-prints' }] : []),
       ...(jump ? [{ action: 'jump', label: 'Jump there', icon: 'fa-solid fa-jet-fighter-up' }] : []),
       ...(gm ? [{ action: 'place', label: 'Place it there (no MP)', icon: 'fa-solid fa-hand' }] : [])
     ],
     rejectClose: false
   });
-  for (const { doc, waypoints } of list) {
-    if (answer === 'place') await doc.update({ x: waypoints.at(-1).x, y: waypoints.at(-1).y }, { mfSystem: true });
-    else if (answer === 'jump' && mayJump(doc.actor)) {
+  for (const [i, { doc, path }] of list.entries()) {
+    // Back from centres to the token's corner.
+    const at = place(doc), to = path.slice(1).map(at);
+    if (answer === 'place') await doc.update(to.at(-1), { mfSystem: true });
+    else if (answer === 'reach' && reach[i]) await doc.move(reach[i].slice(1).map(at), { method: 'dragging', autoRotate: false });
+    else if (answer === 'jump' && mayJump(doc.actor, path)) {
       await setMovement(doc.actor, { mode: 'jumped' });
-      await doc.move(waypoints, { method: 'dragging', autoRotate: false });
+      await doc.move(to, { method: 'dragging', autoRotate: false });
     }
   }
 }
+const place = (doc) => { const c = tokenCenter(doc, { x: 0, y: 0 }); return (p) => ({ x: Math.round(p.x - c.x), y: Math.round(p.y - c.y) }); };
 
 export function registerHeadingRule() {
   let refused = [], asking = false, told = 0;
   Hooks.on("preMoveToken", (doc, movement, options = {}) => {
-    if (!sidewaysMove(doc, movement, options) || moveBlockReason(doc)) return;
+    const no = moveRefusal(doc, movement, options);
+    if (!no || moveBlockReason(doc)) return;
     if (movement.method === 'keyboard') { // a held key asks many times a second
-      if (Date.now() - told > 3000) { told = Date.now(); ui.notifications.warn(why([{ doc }])); }
+      if (Date.now() - told > 3000) { told = Date.now(); ui.notifications.warn(why([{ doc, no }])); }
       return false;
     }
-    refused.push({ doc, waypoints: wholePath(doc, movement).slice(1).map(({ x, y }) => ({ x, y })) });
+    refused.push({ doc, no, path: wholePath(doc, movement) });
     // Several tokens dragged together are asked about once.
     if (refused.length === 1) setTimeout(async () => {
       const list = refused;

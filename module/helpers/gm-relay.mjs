@@ -100,15 +100,34 @@ export function beginRecording() {
   return recorder;
 }
 
+/**
+ * A card's recorded change as it is stored: the fields as [path, value] pairs.
+ * As keys ("system.armor": …) Foundry would expand them into nested objects
+ * when it creates the message, and they'd no longer name the fields to write.
+ */
+const stored = ({ uuid, data }) => ({ uuid, fields: Object.entries(data) });
+
+/** The fields a card's stored change writes, { path: value }. Cards from before 0.10.48 have them expanded. */
+export function cardFields(entry) {
+  if (Array.isArray(entry?.fields)) return Object.fromEntries(entry.fields.filter(f => Array.isArray(f) && typeof f[0] === "string"));
+  const out = {};
+  for (const [k, v] of Object.entries(entry?.data ?? {})) {
+    if (k === "system" && v && typeof v === "object") for (const [f, x] of Object.entries(v)) out[`system.${f}`] = x;
+    else if (k === "flags" && v && typeof v === "object") for (const [f, x] of Object.entries(v["mech-foundry"] ?? {})) out[`flags.mech-foundry.${f}`] = x;
+    else out[k] = v;
+  }
+  return out;
+}
+
 /** Stop recording and return the chat-message flags to store (or {} if nothing). */
 export function endRecording() {
   const r = recorder;
   recorder = null;
   if (!r) return {};
-  const undo = [...r.undo].map(([uuid, data]) => ({ uuid, data }));
+  const undo = [...r.undo].map(([uuid, data]) => stored({ uuid, data }));
   const flags = {};
   if (undo.length) flags.undo = undo;
-  if (r.failed.length) flags.failed = r.failed;
+  if (r.failed.length) flags.failed = r.failed.map(stored);
   // psrRound: how often each had rolled by then, so its button knows when it is spent (tw-chat.mjs).
   if (r.psr.size) Object.assign(flags, { psr: [...r.psr.keys()], psrRound: [...r.psr.values()] });
   return flags;

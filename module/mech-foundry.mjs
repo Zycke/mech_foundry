@@ -55,6 +55,7 @@ import { initGMRelay } from "./helpers/gm-relay.mjs";
 import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
 import { registerHeadingRule } from "./helpers/tw-heading.mjs";
+import { registerMoveRuler } from "./helpers/tw-ruler.mjs";
 import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
@@ -72,6 +73,7 @@ import { registerToHitRefresh } from "./sheets/unit-sheet.mjs";
 import { registerCoreTheme } from "./helpers/core-theme.mjs";
 import { registerMegaMekImport } from "./helpers/megamek-import-ui.mjs";
 import { registerSprites } from "./helpers/megamek-sprites.mjs";
+import { registerCamouflage } from "./apps/camo-picker.mjs";
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -609,6 +611,7 @@ registerMovementTracking();
 registerCarriedTokens();
 registerPhaseEnforcement(); // after movement tracking: reads its measured distance
 registerHeadingRule();
+registerMoveRuler();
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();
@@ -625,6 +628,7 @@ Hooks.once("ready", () => registerToHitRefresh());
 // "Import MegaMek Units" button in the Actors sidebar.
 registerMegaMekImport();
 registerSprites();
+registerCamouflage();
 registerCoreTheme();
 registerRosterSync();
 

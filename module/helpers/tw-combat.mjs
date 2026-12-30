@@ -2186,21 +2186,26 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       <p class="tw-atk-target">${targetName ? `Target: <strong>${esc(targetName)}</strong>` : 'No target selected — enter range manually.'}</p>
       ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-tree"></i> From the map: ${esc(map.summary.join(' · '))}</p>` : ''}
-      <table class="tw-fire-weapons"><thead><tr><th></th><th>Weapon</th><th>Mode</th><th>Heat</th><th>To-hit</th></tr></thead><tbody>${weaponRows}</tbody></table>
+      <details class="tw-fold" data-fold="weapons" open><summary>Weapons</summary>
+      <table class="tw-fire-weapons"><thead><tr><th></th><th>Weapon</th><th>Mode</th><th>Heat</th><th>To-hit</th></tr></thead><tbody>${weaponRows}</tbody></table></details>
       <p class="tw-fire-heat">Heat from checked weapons: <strong class="tw-fire-heatsum">${ready.filter(w => preselect.includes(w.id)).reduce((t, w) => t + num(w.heat), 0)}</strong></p>
+      <details class="tw-fold" data-fold="numbers" open><summary>Range, skill and modifiers</summary>
       <div class="form-group"><label>Gunnery rating <span class="tw-hint">${esc(skillHint(actor, 'gunnery'))}</span></label><input type="number" name="gunnery" value="${gunnery}" /></div>
       <div class="form-group"><label>Range (hexes)</label><input type="number" name="range" value="${autoDist ?? ''}" /></div>
       ${aimLocs.length ? `<div class="form-group"><label>Aimed shot <span class="tw-hint">${immobile ? 'the target is immobile; at the head +3 instead of −4' : 'targeting computer: +3 instead of −1; not with pulse lasers, missiles or several shots'}. A 6–8 on 2D6 strikes there</span></label><select name="aim"><option value="">No</option>${aimLocs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>` : ''}
       ${modRows}
       <div class="form-group"><label>Heat</label><input type="number" name="heat" value="${heatMod}" /></div>
-      ${mode === 'a2g' ? `<fieldset class="tw-terrain"><legend>Air-to-ground attack</legend>
+      <div class="form-group"><label>Other modifier <span class="tw-hint">+ makes the roll harder, − easier</span></label><input type="number" name="other" value="0" /></div>
+      <div class="form-group"><label>Attack Direction</label><select name="direction">${dirOpts}</select></div>
+      </details>
+      ${mode === 'a2g' ? `<details class="tw-fold" data-fold="terrain" open><summary>Air-to-ground attack</summary>
         <div class="form-group"><label>Attack type</label><select name="a2gType"><option value="strafe">Strafing (+4; +2 more at NOE)</option><option value="strike">Striking (+2)</option><option value="bomb">Bombing (+2, + altitude; no terrain / target movement)</option></select></div>
-      </fieldset>` : ''}
-      ${mode === 'aero' ? `<fieldset class="tw-terrain"><legend>Aerospace</legend>
+      </details>` : ''}
+      ${mode === 'aero' ? `<details class="tw-fold" data-fold="terrain" open><summary>Aerospace</summary>
         <div class="form-group"><label>Atmospheric hexes fired through (+2 each)</label><input type="number" name="atmoHexes" value="0" min="0" /></div>
         <div class="form-group"><label>Firing into / out of a screen hex (+2)</label><input type="checkbox" name="screen" /></div>
         <div class="form-group"><label>Secondary target</label><select name="secondary"><option value="none">No (primary)</option><option value="front">Yes, forward arc (+1)</option><option value="side">Yes, side/rear arc (+2)</option></select></div>
-      </fieldset>` : `<fieldset class="tw-terrain"><legend>Terrain &amp; target</legend>
+      </details>` : `<details class="tw-fold" data-fold="terrain" open><summary>Terrain &amp; target</summary>
         <div class="form-group"><label>Light woods / smoke hexes between${fromMap}</label><input type="number" name="lightWoods" value="${map?.lightWoods ?? 0}" min="0" /></div>
         <div class="form-group"><label>Heavy woods / smoke hexes between${fromMap}</label><input type="number" name="heavyWoods" value="${map?.heavyWoods ?? 0}" min="0" /></div>
         <div class="form-group"><label>Target standing in${fromMap}${targetActor?.type === 'infantry' ? ` <span class="tw-hint">conventional infantry in the open take double damage${map && !map.inOpen ? ' (not in the open here)' : ''}</span>` : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)'], ['ultra', 'Ultra-heavy woods / jungle (+3)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -2209,14 +2214,12 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
         <div class="form-group"><label>Secondary target</label><select name="secondary"><option value="none">No (primary)</option>${isInfantry(actor)
           ? '<option value="front">Yes (+1; infantry have no arcs)</option>'
           : '<option value="front">Yes, front arc (+1)</option><option value="side">Yes, side/rear arc (+2)</option>'}</select></div>
-      </fieldset>`}
-      ${lobs.length ? `<fieldset class="tw-terrain tw-indirect"><legend>Indirect fire</legend>
+      </details>`}
+      ${lobs.length ? `<details class="tw-fold tw-indirect" data-fold="indirect" open><summary>Indirect fire</summary>
         <div class="form-group"><label>Spotter <span class="tw-hint">${blocked ? 'the target is out of sight; ' : ''}for ${esc(lobs.map(w => w.name).join(', '))}. +1, and the spotter pays +1 on its own attacks this turn</span></label><select name="spotter"><option value="">None — fire directly</option>${spotters.map(s => `<option value="${esc(s.id)}"${s.id === spotter0 ? ' selected' : ''}>${esc(s.name)}${s.mods.length ? ` (${esc(s.mods.map(m => `${m.label.toLowerCase()} +${m.value}`).join(', '))})` : ''}</option>`).join('')}${blind ? `<option value="none"${spotter0 === 'none' ? ' selected' : ''}>No spotter (TAG, Narc or mortar)</option>` : ''}</select></div>
         ${blocked && !spotters.length ? '<p class="tw-hint">No friendly unit on the map can see the target.</p>' : ''}
-      </fieldset>` : ''}
-      ${ewFields ? `<fieldset class="tw-terrain tw-ew"><legend>Electronics</legend>${ewFields}</fieldset>` : ''}
-      <div class="form-group"><label>Other modifier <span class="tw-hint">+ makes the roll harder, − easier</span></label><input type="number" name="other" value="0" /></div>
-      <div class="form-group"><label>Attack Direction</label><select name="direction">${dirOpts}</select></div>
+      </details>` : ''}
+      ${ewFields ? `<details class="tw-fold tw-ew" data-fold="ew" open><summary>Electronics</summary>${ewFields}</details>` : ''}
     </div>`;
 
   const read = (f) => ({
@@ -2274,10 +2277,12 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
     refresh();
+    keepFolds(form);
   };
 
   const result = await DialogV2.wait({
-    window: { title: `Fire Weapons — ${actor.name}`, icon: "fa-solid fa-crosshairs" },
+    window: { title: `Fire Weapons — ${actor.name}`, icon: "fa-solid fa-crosshairs", resizable: true, minimizable: true },
+    position: { width: 560 },
     content,
     render: (event, dialog) => wire(dialog?.element ?? event?.target?.element ?? (dialog instanceof HTMLElement ? dialog : null)),
     buttons: [
@@ -2372,6 +2377,14 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   if (hitBuilding?.occupants) await postOccupantCard(building.name, hitBuilding.occupants);
   const collapse = shielded?.collapse ?? hitBuilding?.collapse;
   if (collapse) await collapseBuilding(collapse.uuid, { cfBefore: collapse.cfBefore });
+}
+
+const folded = new Set(); // sections closed in the fire dialog, for the next one this session
+function keepFolds(form) {
+  for (const d of form.querySelectorAll('details[data-fold]')) {
+    if (folded.has(d.dataset.fold)) d.open = false;
+    d.addEventListener('toggle', () => { folded[d.open ? 'delete' : 'add'](d.dataset.fold); });
+  }
 }
 
 /**

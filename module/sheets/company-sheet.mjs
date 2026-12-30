@@ -5,6 +5,9 @@ import {
   BLOCK_TYPES, LOCATION_ACTOR_TYPES, PERSONNEL_TYPES, STAFF_TYPES, TROOP_TYPES, blockTree, blockType, boxAnchor, boxBase, companyLocations,
   departmentType, isLocation, lackingText, living, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
 } from '../helpers/locations.mjs';
+import { matchCompanyUnit, openCamoPicker } from '../apps/camo-picker.mjs';
+import { boxActors, camoDue, paintable } from '../helpers/camo-paint.mjs';
+import { boxCamo } from '../helpers/unit-camo.mjs';
 import { MEDICAL, addPeople, crewState, crewVehicle, dischargePeople, pairUp, updateRoster } from '../helpers/roster.mjs';
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
@@ -379,6 +382,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       loadout: def.loadout ? { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) } : null,
       supplyChips: [...ammo],
       vet: veterancy(unitXP(all, box)),
+      // Camouflage: the unit's own or taken from above, and how many of its actors don't wear it.
+      camo: boxCamo(all, box.id)?.name ?? '', canPaint: boxActors(this.actor, box.id).some(paintable),
+      camoDue: camoDue(this.actor, box.id).reduce((n, d) => n + d.actors.length, 0),
       locationId: box.locationId || '',
       // Still based somewhere that is no longer a company location.
       formerLocation: box.locationId && !(base && listed) ? (base?.name ?? 'Missing Location') : ''
@@ -675,6 +681,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.remove-mtoe-box', this._onRemoveBox.bind(this));
     html.on('click', '.duplicate-mtoe-box', this._onDuplicateBox.bind(this));
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
+    html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
+    html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('change', '.mtoe-box-name', this._onBoxNameChange.bind(this));
     html.on('change', '.mtoe-callsign', this._onBoxCallsignChange.bind(this));
     html.on('click', '.mtoe-gm-options', (ev) => { ev.preventDefault(); this.#gmEdit = !this.#gmEdit; this.render(false); });
