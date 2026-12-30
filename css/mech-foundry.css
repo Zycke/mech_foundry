@@ -6687,6 +6687,12 @@
 
 /* This turn's movement: undo and reset. */
 .mech-foundry .mf-turnmove button { height: 24px; padding: 0 7px; font-size: 0.72rem; line-height: 1; width: auto; flex: none; }
+/* A 'Mech's torso twist: sheet row and fire dialog. */
+.mech-foundry .mf-twist .mf-twist-state { flex: 1; color: var(--mf-ink-dim); }
+.mech-foundry .mf-twist .mf-twist-state.on { color: #5fd3e6; font-weight: 600; }
+.mech-foundry .mf-twist .twist-set.active { border-color: #5fd3e6; color: #5fd3e6; }
+.mech-foundry .mf-twist .twist-set:disabled { opacity: 0.4; }
+.tw-fire-dialog .tw-fire-twist { margin: 0 0 4px; font-size: 0.8rem; color: #5fd3e6; }
 .mf-facing-hud .mf-undo { color: #f0a429; }
 
 /* The check boxes of the combat windows: light and large, amber with a dark tick when chosen; so is the row. */

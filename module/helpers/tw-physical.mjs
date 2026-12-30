@@ -393,7 +393,7 @@ export async function physicalAttack(actor) {
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   // Facing: which attacks can reach the target (arcs), and the side it's hit on.
   const facing = attackerToken && target?.center ? facingContext(actor, attackerToken, target, targetActor) : null;
-  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing } : null;
+  const arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing, twist: facing.twist } : null;
   const outOfArc = arcCtx ? ['punchL', 'punchR', 'kick', 'club', 'push']
     .map(t => ({ t, c: physicalArcCheck({ type: t, ...arcCtx }) })).filter(x => !x.c.ok) : [];
   const dirOpts = ATTACK_DIRECTIONS.map(d => `<option value="${d.key}"${d.key === facing?.side ? ' selected' : ''}>${d.label}${d.key === facing?.side ? ' (from facing)' : ''}</option>`).join('');

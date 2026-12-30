@@ -233,7 +233,7 @@ console.log('Facing keys');
   const doc = (a) => ({ ...token(a), isOwner: true, updated: 0, async update() { this.updated++; } });
   const tk = { actor: unit, document: doc(unit), isDragged: false };
   ok(keys.turnLeft.precedence === CONST.KEYBINDING_PRECEDENCE.PRIORITY, "Q runs before Foundry's own Q");
-  eq([keys.turnLeft.editable[0].key, keys.turnRight.editable[0].key, 'twistLeft' in keys], ['KeyQ', 'KeyE', false], 'Q and E turn; torso twist is gone');
+  eq([keys.turnLeft.editable[0].key, keys.turnRight.editable[0].key, keys.twistLeft.editable[0], keys.twistRight.editable[0]], ['KeyQ', 'KeyE', { key: 'KeyQ', modifiers: ['Shift'] }, { key: 'KeyE', modifiers: ['Shift'] }], 'Q and E turn, with Shift they twist the torso');
   canvas.tokens.controlled = [];
   ok(!keys.turnLeft.onDown(), 'nothing selected: left to Foundry');
   canvas.tokens.controlled = [{ actor: other, document: doc(other) }];

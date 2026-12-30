@@ -9,6 +9,7 @@
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
+import { onlyTwists } from "./tw-facing.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { taserDown } from "./tw-taser.mjs";
@@ -100,6 +101,14 @@ export function moveBlockReason(doc, user = game.user) {
   if (!phase || mayMoveOutOfPhase(actor)) return null;
   if (phase === 'Movement') return turnBlock(actor);
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
+}
+
+/** Why a player can't twist this 'Mech's torso now, or null: that goes with its movement, even for one that can't move. */
+export function twistBlockReason(doc, user = game.user) {
+  const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
+  if (!phase) return null;
+  if (taserDown(actor)) return `${actor.name} is shut down by a taser and can't twist its torso.`;
+  return phase === 'Movement' ? turnBlock(actor) : `${actor.name} can only twist its torso in the Movement Phase (now: ${phase} Phase).`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -229,7 +238,7 @@ export function registerPhaseEnforcement() {
   Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
     if (userId !== game.user.id || options.mfSystem) return;
     if (!('x' in changes) && !('y' in changes) && !('rotation' in changes)) return;
-    const why = moveBlockReason(doc);
+    const why = (onlyTwists(doc, changes) ? twistBlockReason : moveBlockReason)(doc);
     if (why) { ui.notifications.warn(why); return false; }
   });
   // A displacing physical attack's move, once the token has arrived (a drag

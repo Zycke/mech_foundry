@@ -23,7 +23,7 @@ import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
-import { bearing, backwardLegs, facingRotation, hexsideTurns, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { bearing, backwardLegs, facingRotation, HEXSIDE, hexsideTurns, tokenFacing, torsoFacing, turnsCostMP, twistOf } from "./tw-facing.mjs";
 import { hexAt, pathTerrain, terrainPartsText, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { gyroState, pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
@@ -313,7 +313,10 @@ export function moveCounts(actor) {
   return !phase || phase === 'Movement' || (!phaseRuleOn() && !mayMoveOutOfPhase(actor));
 }
 
-const place = (p) => ({ x: num(p?.x), y: num(p?.y), rotation: num(p?.rotation) });
+/** Where a token stands and which way its legs point (a twisted torso takes the token's rotation with it). */
+const place = (p) => ({ x: num(p?.x), y: num(p?.y), rotation: turned(p?.rotation, -twistOf(p)) });
+/** A rotation turned some hexsides. */
+const turned = (rotation, hexsides) => hexsides ? ((num(rotation) + hexsides * HEXSIDE) % 360 + 360) % 360 : num(rotation);
 const samePoint = (a, b) => Math.hypot(num(a?.x) - num(b?.x), num(a?.y) - num(b?.y)) <= 1;
 const samePlace = (a, b) => samePoint(a, b) && (num(a.rotation) - num(b.rotation)) % 360 === 0;
 
@@ -353,7 +356,7 @@ function inOrder(actor, fn) {
 
 /** The rotation for a turn by hand: always one of the six facings, at least one hexside the way it was turned. */
 function turnedRotation(from, to) {
-  const was = tokenFacing({ rotation: from }), f = tokenFacing({ rotation: to });
+  const was = torsoFacing({ rotation: from }), f = torsoFacing({ rotation: to });
   if (f !== was) return facingRotation(f);
   const by = ((num(to) - facingRotation(was)) % 360 + 540) % 360 - 180;
   return facingRotation(Math.abs(by) < 1 ? was : (was + Math.sign(by) + 6) % 6);
@@ -387,10 +390,10 @@ export function registerMovementTracking() {
     (options.mfMove ??= {})[doc.id] = { ...at, turnOnly: !moved };
     if (undoing(doc, options)) {
       const undone = moved && !rotated ? undoneCharges(actor, doc.id, at, to) : [];
-      if (undone.length) changes.rotation = undone.at(-1).from.rotation;
+      if (undone.length) changes.rotation = turned(undone.at(-1).from.rotation, twistOf(doc._source));
       return;
     }
-    if (!moved) { changes.rotation = turnedRotation(at.rotation, changes.rotation); return; }
+    if (!moved) { changes.rotation = turnedRotation(doc._source.rotation, changes.rotation); return; }
     delete changes.rotation;
   });
 
@@ -402,7 +405,7 @@ export function registerMovementTracking() {
   Hooks.on("moveToken", (doc, movement, options, user) => {
     if ((user?.id ?? user) !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
-    const start = options.mfMove?.[doc.id] ?? { ...place(movement.origin), rotation: num(doc._source.rotation) };
+    const start = options.mfMove?.[doc.id] ?? { ...place(movement.origin), rotation: place(doc._source).rotation };
     if (start.turnOnly || !FACING_TYPES.has(actor?.type)) return;
     const end = place(doc._source);
     if (undoing(doc, options, movement)) return tracked(actor) ? inOrder(actor, () => refund(actor, doc.id, start, end)) : undefined;
@@ -414,13 +417,14 @@ export function registerMovementTracking() {
     return inOrder(actor, async () => { await askJump(actor, move); return charge(actor, move); }).then(t => t && afterMove(actor, t, move, doc));
   });
 
-  // Turning in place (Q / E, the HUD or the rotation handle).
+  // Turning in place (Q / E, the HUD or the rotation handle). A torso twist leaves the legs, so it costs nothing.
   Hooks.on("updateToken", (doc, changes, options, userId) => {
     const start = options.mfMove?.[doc.id];
     if (userId !== game.user.id || options.mfSystem || !start?.turnOnly || !('rotation' in changes)) return;
     const actor = doc.actor;
     if (!tracked(actor)) return;
     const end = place(doc._source);
+    if (samePlace(start, end)) return;
     if (undoing(doc, options)) return inOrder(actor, () => refund(actor, doc.id, start, end));
     const turns = hexsideTurns(tokenFacing(start), tokenFacing(end));
     if (!turns || !moveCounts(actor)) return;
@@ -654,7 +658,7 @@ export async function undoTurns(actor) {
   if (!turns.length) { ui.notifications.info(`${actor.name} hasn't turned since it last moved.`); return false; }
   const doc = tokenOf(actor, turns[0].token);
   if (!doc) { ui.notifications.warn(`${actor.name}'s token isn't on this scene.`); return false; }
-  await doc.update({ rotation: turns[0].from.rotation }, { isUndo: true });
+  await doc.update({ rotation: turned(turns[0].from.rotation, twistOf(doc._source ?? doc)) }, { isUndo: true });
   return true;
 }
 
@@ -668,7 +672,7 @@ export async function resetMovement(actor, { back = false } = {}) {
     if (!rec) return;
     const first = rec.log[0], { mine, rest } = splitPSR(actor, rec.log), doc = back && first ? tokenOf(actor, first.token) : null;
     await saveRecord(actor, { key: rec.key, meters: 0, turns: 0, backward: 0, terrain: 0, terrainParts: {}, mode: 'stationary', modeSet: false, openParts: {}, openPsr: [], heldPsr: [], log: [], turned: null, owesSkid: false, asked: false }, mine.length ? rest : null);
-    if (doc) await doc.update({ x: first.from.x, y: first.from.y, rotation: first.from.rotation }, { mfSystem: true });
+    if (doc) await doc.update({ x: first.from.x, y: first.from.y, rotation: turned(first.from.rotation, twistOf(doc._source ?? doc)) }, { mfSystem: true });
   });
 }
 

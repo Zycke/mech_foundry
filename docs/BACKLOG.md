@@ -170,7 +170,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       damage, criticals, explosions, heat, Piloting rolls, falls, warriors, weapons, munitions, electronics and special
       armor follow it (`tests/core-rules.test.mjs` checks its worked examples). The book covers vehicles, infantry, battle
       armor, ProtoMechs and aerospace only as abstract Assets, so those keep Total Warfare; attack modifiers, weapons and
-      armor are the same for everyone. House decisions stand: no torso twists, initiative kept, warriors hurt by heat at
+      armor are the same for everyone. House decisions stand: torso twists in the Movement Phase, initiative kept, warriors hurt by heat at
       15 and 25 with life support gone (the book: 10 and 20).
 - [ ] **From the core rulebook, not in yet:**
       - Buildings by class with Destroy Checks, forced and careful entry (ours have a CF, as in Total Warfare, which the
@@ -243,7 +243,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 **Map / movement**
 - [x] Elevation and level differences (physical attacks by level, LOS, falls into lower
       hexes when displaced) — from the map's terrain regions.
-- [x] Facing (Q/E; auto-facing and torso twist removed in 0.10.34), facing MP costs, firing arcs, attack direction
+- [x] Facing (Q/E; auto-facing removed in 0.10.34), torso twists (back since 0.10.64), facing MP costs, firing arcs, attack direction
       from facing, physical-attack arcs (punch / kick / club / push). Deferred (by decision):
       quad 'Mechs, mule kicks. Open: lateral shifts, rear-facing arm flips, turret facing for locked turrets (assumed forward),
       facing costs for aerospace (thrust, via the Maneuver helper today).
@@ -385,9 +385,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
       heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
       damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).
-- [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: no torso twist (torso, head and
-      leg weapons cover the front 180°, rear-mounted the rear 180°, each arm's half circle is turned 30° to its
-      side); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing
+- [x] Combat flow (0.10.34). House rules, don't "correct" them toward the book: a torso twists in
+      the Movement Phase, free and as often as wanted, instead of with the attacks (since 0.10.64; the arcs are the
+      book's again: forward and rear 120°, 60° at each side for the arms); initiative is rolled once and kept, later rounds start in the Movement Phase; a unit keeps its facing
       as it moves (turns by hand only; since 0.10.44 'Mechs, ProtoMechs and vehicles go only within 30° of ahead or behind, `tw-heading.mjs`; since 0.10.46 no level changes while backing up, no moving while prone, free facing after standing up). Also: actions held to their phase
       (`tw-phase-lock.mjs`), critical slots ticked by hand take effect (`tw-crits.mjs`), Gauss rifles explode,
       water cooling.

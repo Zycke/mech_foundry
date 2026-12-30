@@ -133,29 +133,27 @@ criticals and cluster grouping:
   combat with the defaults (this turn's movement, weapons fired, engine hits, sinks); a unit
   resolved by hand first is skipped, and a second resolution in one turn is blocked.
 - **Facing, arcs and attack direction** (`module/helpers/tw-facing.mjs`, `tw-facing-ui.mjs`;
-  geometry from MegaMek's ComputeArc / sideTable). Six hexside facings read from the token
-  rotation (world setting for which way the art faces). Moving a unit token turns it to its
-  direction of travel along the path (auto-facing, world setting); a leg straight back is
-  backing up (facing kept); Alt while dropping keeps the facing. Auto-facing and MP apply only in
-  the Movement Phase during a combat. Q / E (rebindable; they win over Foundry's elevation keys
-  only while a unit token is selected) and token
-  HUD buttons turn one hexside; Shift+Q / Shift+E twist a 'Mech's torso one hexside for the
-  turn (not while prone). Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles
+  geometry from MegaMek's ComputeArc / sideTable). Six hexside facings (world setting for which way
+  the art faces). **A 'Mech's or ProtoMech's token points the way its torso does; the arrow on it points
+  the way its legs do**, which is forward for moving. The token flag `twist` (−1, 0, +1) is the
+  difference: `tokenFacing` gives the legs, `torsoFacing` the token. Units keep their facing as they
+  move. Q / E (rebindable; they win over Foundry's elevation keys only while a unit token is selected)
+  and token HUD buttons turn one hexside, torso and all; Shift+Q / Shift+E twist the torso up to one
+  hexside (60°) from the legs: no MP, in the Movement Phase (also when stuck or out of MP), not while
+  prone or shut down. It straightens in the End Phase, in a fall and when the combat ends.
+  Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles
   (free when jumping; infantry and battle armor turn freely): MP spent = hexes + turns + terrain
   + 2 per attempt to stand (1 with only 1 Running MP) drives
   the walked / ran inference, the over-MP warnings, the checklist and the round summary;
   running while backing up is flagged. Undoing a move (Ctrl+Z) takes back exactly what it charged,
   pending rolls included. Turning is held to the Movement Phase like moving.
-  Tokens show the legs' facing as a small amber arrowhead on the edge (the token's rotation —
-  it also sets the hit table). A twisted torso adds the same arrowhead in cyan where the torso
-  faces. The selected unit's arcs are
-  shaded from the torso's facing — forward amber, the two sides blue-grey, rear red — each
-  outlined in its colour and lettered F / S / S / R (client settings). The arcs are a short fan
-  sized from the token — they reach "Firing Arc Length" token widths past its edge (default 1) —
-  and Shift+F or the token HUD's pie-chart button shows / hides them. The hit table still goes
-  by the legs (the amber arrow), twisted or not. The twist also shows on the
-  'Mech sheet's movement panel ("Torso: twisted right", with left / straighten / right
-  buttons), in the fire dialog's header, on the attack card's context line ("twisted R") and
+  The small amber arrowhead on the edge is the way forward: the legs, which also set the hit table,
+  twisted or not. The selected unit's arcs are shaded from the torso's facing — forward amber, the two
+  sides blue-grey, rear red — each outlined in its colour and lettered F / S / S / R (client settings).
+  The arcs are a short fan sized from the token — they reach "Firing Arc Length" token widths past its
+  edge (default 1) — and Shift+F or the token HUD's pie-chart button shows / hides them. The twist also
+  shows on the sheet's movement panel ("Torso: twisted right", with left / straighten / right buttons),
+  in the fire dialog's header, on the attack card's context line ("twisted R") and
   in the token HUD tooltips. Arcs: forward 300–60°, left arm 240–60°, right arm
   300–120°, rear 120–240°, vehicle sides 60–120° / 240–300°, aerospace nose / wings / aft;
   turrets, battle armor and infantry all round (a locked turret fires forward); torso and arm

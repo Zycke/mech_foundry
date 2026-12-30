@@ -14,7 +14,7 @@ import {
 } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { AERO_HEX_M, GROUND_HEX_M, measureHexes, pixelsPerMeter, sceneHexPixels } from "./tw-scale.mjs";
-import { arcCheck, attackSide, tokenFacing } from "./tw-facing.mjs";
+import { arcCheck, attackSide, tokenFacing, twistOf } from "./tw-facing.mjs";
 import { hexAt, mapAttackTerrain, terrainRegions, terrainRowBlock, unitElevation } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
 import { MECH_TRANSFER, locationGone, locationHasCase, mechWeaponLocation } from "./tw-mech-locations.mjs";
@@ -2114,7 +2114,7 @@ export function weaponToHitPreview(actor) {
     const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
     const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared, terrain: map ?? {}, ew }, targetActor), ...targetingMods(w, mode0, { computer: unitGear(actor).tc.working }), { label: 'Only its legs are under water: no cover', value: wet?.legsOnly && map.partialCover ? -1 : 0 }].filter(m => m.value);
     const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
+    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
     const blocked = terrainRowBlock(map, actor, w);
     if (blocked) { out[w.id] = { text: map.line.blocked ? 'LOS' : 'N/A', oor: true, title: `Can't fire at ${target.name}: ${blocked}` }; continue; }
@@ -2135,7 +2135,7 @@ export function weaponToHitPreview(actor) {
 
 /**
  * Facing data for an attack, or null without both tokens:
- * { from, to, attackerFacing, side } — side = attack direction from the
+ * { from, to, attackerFacing (legs), twist (torso), side } — side = attack direction from the
  * target's facing ('Mech or vehicle / aerospace table).
  */
 export function facingContext(actor, attackerToken, target, targetActor) {
@@ -2143,7 +2143,7 @@ export function facingContext(actor, attackerToken, target, targetActor) {
   const from = attackerToken.center, to = target.center;
   const targetFacing = tokenFacing(target.document ?? target);
   return {
-    from, to, attackerFacing: tokenFacing(attackerToken.document ?? attackerToken),
+    from, to, attackerFacing: tokenFacing(attackerToken.document ?? attackerToken), twist: twistOf(attackerToken.document ?? attackerToken),
     side: attackSide(targetActor, targetFacing, to, from)
   };
 }
@@ -2292,7 +2292,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const lobMod = (w, fmode, id, terrain) => { const s = indirect(w, fmode, id, terrain); return s ? (s.why ? NaN : s.mods.reduce((t, m) => t + m.value, 0)) : isMortar(w) ? 3 : 0; };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
+    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) return `Out of arc: ${arc.why}`;
     const t = terrainRowBlock(spotter0 && firesIndirectly(w) ? lobbed(map) : map, actor, w);
     return t ? `Can't fire: ${t}` : '';
@@ -2333,6 +2333,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       <p class="tw-atk-target">${targetName ? `Target: <strong>${esc(targetName)}</strong>` : 'No target selected — enter range manually.'}</p>
       ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-tree"></i> From the map: ${esc(map.summary.join(' · '))}</p>` : ''}
+      ${facing?.twist ? `<p class="tw-fire-twist">Torso twisted ${facing.twist > 0 ? 'right' : 'left'}: head, torso and arm weapons fire from the torso's facing, leg weapons from the legs'.</p>` : ''}
       <details class="tw-fold" data-fold="weapons" open><summary>Weapons</summary>
       <table class="tw-fire-weapons"><thead><tr><th></th><th>Weapon</th><th>Mode</th><th>Heat</th><th>To-hit</th></tr></thead><tbody>${weaponRows}</tbody></table></details>
       <p class="tw-fire-heat">Heat from checked weapons: <strong class="tw-fire-heatsum">${ready.filter(w => preselect.includes(w.id)).reduce((t, w) => t + num(w.heat), 0)}</strong></p>
@@ -2482,7 +2483,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
         await markSpotting(spotter.actor);
         (shot.notes ??= []).push(`Fired indirectly: ${spotter.name} spots (+1 on its own attacks for the rest of the turn).`);
       } else if (lob) (shot.notes ??= []).push(`Fired indirectly${lob.by === 'nobody' ? ' without a spotter' : `, guided by ${lob.by === 'TAG' ? 'TAG' : lob.by}`}.`);
-      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
+      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
       const seen = lob ? lobbed(map) : map;
       if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
       else if (terrainRowBlock(seen, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(seen, actor, weapon)} — allowed by the firing player / GM.`);
@@ -2507,7 +2508,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     title: shots.length === 1 ? `${shots[0].weaponName} Attack` : 'Weapons Fire',
     icon: 'fa-crosshairs',
     attackerName: actor.name, targetName,
-    ctxLine: [result.range != null ? `Range ${result.range}` : '', targetName ? dir : '', result.heat ? `heat +${result.heat}` : ''].filter(Boolean).join(' · '),
+    ctxLine: [result.range != null ? `Range ${result.range}` : '', targetName ? dir : '', facing?.twist ? `twisted ${facing.twist > 0 ? 'R' : 'L'}` : '', result.heat ? `heat +${result.heat}` : ''].filter(Boolean).join(' · '),
     round: roundLabel(),
     baseMods: shots[0].baseMods,
     shots,
@@ -2655,7 +2656,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       notes.push(`${lured.name} carries a Nemesis pod in the line of fire: the missiles meant for ${targetName} strike it instead.`);
       const c = actorToken(actor).token.center;
       target = lured; targetActor = unitNow(lured.actor); targetName = lured.name || lured.actor.name;
-      result = { ...result, direction: attackSide(targetActor, tokenFacing(lured), lured.center, c), terrain: { ...result.terrain, partialCover: false }, aim: '' };
+      result = { ...result, direction: attackSide(targetActor, tokenFacing(lured.document ?? lured), lured.center, c), terrain: { ...result.terrain, partialCover: false }, aim: '' };
     }
   }
 
@@ -2904,7 +2905,7 @@ async function swarmOn(actor, weapon, target, result, rolls, swarm, notes) {
   const shot = await resolveWeaponShot(actor, weapon, next, {
     ...result, aim: '', missIntoBuilding: false, building: null, spotterMap: null, lob: result.lob ? { ...result.lob, mods: result.lob.mods.filter(m => !/terrain/i.test(m.label)) } : null,
     auto: [...result.auto.filter(m => own.has(m.key)), ...autoAttackMods(actor, null, next.actor).filter(m => !own.has(m.key) && !WEAPON_SPECIFIC.includes(m.key)).map(({ key, label, value }) => ({ key, label, value }))],
-    direction: attackSide(next.actor, tokenFacing(next), next.center, token.center),
+    direction: attackSide(next.actor, tokenFacing(next.document ?? next), next.center, token.center),
     terrain: map ? { lightWoods: map.lightWoods, heavyWoods: map.heavyWoods, targetWoods: map.targetWoods, partialCover: map.partialCover, secondary: 'none', inOpen: map.inOpen, extras: map.extras ?? [], extra: null, targetFortified: !!map.targetFortified } : result.terrain,
     ew: { ...result.ew, narcECM: !!electronicWarfare(token, next)?.narcECM }
   }, rolls, swarm);
