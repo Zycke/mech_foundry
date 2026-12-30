@@ -4,6 +4,15 @@
     <span class="mf-painter-gap">Brush</span>
     {{#each sizes}}<button type="button" data-action="size" data-size="{{n}}" class="{{#if active}}active{{/if}}" title="{{title}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{n}}</button>{{/each}}
   </div>
+  {{#if mines}}
+  <section class="mf-painter-layer">
+    <span class="mf-painter-tick"><span class="mf-painter-swatch" style="background: #c0392b"></span>Mines</span>
+    <select data-mine="kind" aria-label="Kind of mines">{{#each mines.kinds}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <label class="mf-painter-set"><span>Density (damage)</span><select data-mine="density">{{#each mines.densities}}<option value="{{n}}" {{#if selected}}selected{{/if}}>{{n}}</option>{{/each}}</select></label>
+    {{#if mines.vibra}}<label class="mf-painter-set"><span>Set off by about (tons)</span><input type="number" data-mine="setting" value="{{mines.setting}}" min="10" max="100" step="5" /></label>{{/if}}
+  </section>
+  <p class="mf-painter-note">Only the GM sees a minefield until it goes off. Hold Shift to take mines away.</p>
+  {{else}}
   {{#each layers}}
   <section class="mf-painter-layer{{#unless on}} off{{/unless}}">
     <label class="mf-painter-tick" title="Only ticked layers are painted and erased"><input type="checkbox" data-layer="{{id}}" {{checked on}} /><span class="mf-painter-swatch" style="background: {{color}}"></span>{{label}}</label>
@@ -16,6 +25,7 @@
     {{/each}}
   </section>
   {{/each}}
+  {{/if}}
   {{#if single}}<p class="mf-painter-note">Each stroke is one building or bridge with its own CF. Start on an existing one to extend or change it.</p>{{/if}}
   <p class="mf-painter-hover" aria-live="polite"></p>
   <div class="mf-painter-bar">

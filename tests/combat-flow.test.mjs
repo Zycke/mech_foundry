@@ -82,17 +82,18 @@ await tick('lt', 0); await tick('lt', 1);
 eq(m.system.heatSinks.count, 14, 'a double heat sink is lost once, however many slots it fills');
 eq(C.slotToggleUpdate(m.system, 'ct', 0, true), null, 'ticking a slot already hit does nothing');
 const says = C.mechDamageEffects(m).join(' | ');
-ok(/Engine: \+5 heat/.test(says) && /Gyro: \+3/.test(says) && /Sensors: \+2/.test(says), 'the sheet says what the damage does', says);
+ok(/Engine: \+5 heat/.test(says) && /Gyro: \+2/.test(says) && /Sensors: \+2/.test(says), 'the sheet says what the damage does', says);
 await tick('ct', 0, false); await tick('ct', 3, false); await tick('head', 1, false);
 eq(C.mechDamageEffects(m), [], 'and nothing once it is taken back');
 
 console.log('A Gauss rifle is hit');
 m.system.armor.ra = bar(0, 20);
-// Right arm; critical roll 8: one hit, upper row, slot 5; no criticals from the blast in arm or torso; the warrior's two consciousness rolls.
-dice.length = 0; dice.push(4, 8, 2, 5, 7, 7, 12, 12);
+// Right arm; critical roll 8: one hit, upper row, slot 5; no critical from the blast; the warrior's consciousness roll.
+dice.length = 0; dice.push(4, 8, 2, 5, 7, 12);
 const boom = await T.resolveDamageAgainst(m, 'front', [1], [], m.name);
-ok(boom.explosionLines.some(l => /WEAPON EXPLOSION — Gauss Rifle .*20 internal/.test(l)), 'it explodes for 20', boom.explosionLines.join(' | '));
-eq([m.system.structure.ra.value, m.system.weapons[0].destroyed, m.system.pilot.hits], [0, true, 2], 'inside the arm, and hurts the warrior');
+ok(boom.explosionLines.some(l => /WEAPON EXPLOSION — Gauss Rifle .*: 4 internal/.test(l)), 'it explodes for 2 a slot', boom.explosionLines.join(' | '));
+eq([m.system.structure.ra.value, m.system.weapons[0].destroyed, m.system.pilot.hits], [12, true, 1], 'inside the arm, and hurts the warrior');
+eq(dice.length, 0, 'every die used');
 eq(['Heavy Gauss Rifle', 'Light Gauss Rifle', 'HAG/30', 'AP Gauss Rifle', 'Medium Laser'].map(name => T.weaponExplosion({ name })), [25, 16, 15, 3, 0], 'by weapon');
 
 console.log('Heat');

@@ -91,7 +91,7 @@ eq(m5.system.pilot.hits, 0, 'two engine hits do not');
 const m6 = mech();
 m6.system.armor.ct.value = 0;
 m6.system.structure.ct.value = 5;
-const f6 = await hit(m6, 5, 7, 2); // front hit location 7: center torso; critical roll 2: none
+const f6 = await hit(m6, 5, 7); // front hit location 7: center torso; a destroyed location rolls no criticals
 eq([f6.destroyedByCrit, m6.system.pilot.hits, f6.warriorLines], [true, 0, []], 'a center torso destroyed by ordinary damage leaves the warrior unharmed');
 const m7 = mech();
 m7.system.systemHits.engine = 3;

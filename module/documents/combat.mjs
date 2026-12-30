@@ -1,10 +1,14 @@
 import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
-import { endPhaseRecovery } from "../helpers/tw-falls.mjs";
+import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
 import { movementPSRReasons } from "../helpers/tw-movement.mjs";
 import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs";
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
 import { isAero } from "../helpers/tw-aero.mjs";
 import { groundHeatPhase, spreadFires, tryUnstick } from "../helpers/tw-ground.mjs";
+import { taserPhase } from "../helpers/tw-taser.mjs";
+import { thinSmoke } from "../helpers/tw-smoke.mjs";
+import { floodPhase } from "../helpers/tw-water.mjs";
+import { lowestFirst, turnOrder } from "../helpers/tw-phase-lock.mjs";
 import { landArtillery } from "../helpers/tw-artillery.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
@@ -84,22 +88,24 @@ export class MechFoundryCombat extends Combat {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') await this._queueMovementPSRs();
+    await consciousnessChecks(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;
     if (i >= MechFoundryCombat.TW_PHASES.length) return this.nextRound();
-    // The phase starts with the first combatant.
+    // The phase starts with the first combatant (whose turn that is may depend on the phase).
+    if (lowestFirst(MechFoundryCombat.TW_PHASES[i]) !== lowestFirst(this.phaseName)) { await this.update({ 'flags.mech-foundry.phase': i }); this.setupTurns?.(); }
     const first = this.settings?.skipDefeated ? Math.max(0, this.turns.findIndex(c => !c.isDefeated)) : 0;
     await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
     if (this.phaseName === 'Movement') await tryUnstick(this);
     // Artillery: shells land as the Weapon Attack Phase starts, homing rounds once TAG has had its turn.
-    if (this.phaseName === 'Weapon Attack') await landArtillery(this);
+    if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); }
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); }
+    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await taserPhase(this); }
   }
 
   /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */
@@ -177,8 +183,19 @@ export class MechFoundryCombat extends Combat {
     });
   }
 
+  /** @override The order of turns can change with the phase (tw-phase-lock.mjs turnOrder). */
+  _onUpdate(changed, options, userId) {
+    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && turnOrder() === 'low') this.setupTurns?.();
+    super._onUpdate?.(changed, options, userId);
+  }
+
   /** @override */
   _sortCombatants(a, b) {
+    return lowestFirst(this.phaseName) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -this._byInitiative(a, b) : this._byInitiative(a, b);
+  }
+
+  /** The highest initiative first. */
+  _byInitiative(a, b) {
     const ia = Number.isFinite(a.initiative) ? a.initiative : null;
     const ib = Number.isFinite(b.initiative) ? b.initiative : null;
 

@@ -119,7 +119,7 @@ export async function resolveBuildingWalls(actor, walls, { backward = false, sce
   const rolls = [], results = [], frags = [], notes = [];
   const collapsed = [];
   const isMech = actor.type === "mech";
-  const base = isMech ? [...pilotingMods(actor), ...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed)]
+  const base = isMech ? [...pilotingMods(actor), ...psrDamageMods(actor.system)]
     : [...pilotingMods(actor), ...vehicleDrivingMods(actor)];
   const toBldg = Math.ceil(num(actor.system?.tonnage) / 10);
   for (const w of walls) {

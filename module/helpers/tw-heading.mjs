@@ -4,8 +4,8 @@
  * for four-legged 'Mechs, which aren't in yet). A hexside covers 60°, so on a
  * gridless map every leg of a move has to run within 30° of straight ahead or
  * straight back. Infantry and battle armor go where they like, and so does
- * anything that jumps, is pushed, or is put back with an undo. Backing up, a unit
- * can't change levels either; a prone 'Mech only turns or tries to stand; and in
+ * anything that jumps, is pushed, or is put back with an undo. Backing up, a
+ * 'Mech can change one level at a time, with a Piloting roll, and other units none; a prone 'Mech only turns or tries to stand; and in
  * its Movement Phase no unit goes further than its MP (tw-range.mjs).
  *
  * Foundry asks before a move (preMoveToken) and only takes a yes or no at once.
@@ -56,7 +56,7 @@ function wholePath(doc, movement) {
  * Why a unit can't follow this path (centre to centre), or null: { key, why }.
  * - 'prone': a 'Mech on the ground can only turn or try to stand;
  * - 'sideways': it goes neither forward nor backward;
- * - 'level': it changes levels while backing up;
+ * - 'level': it changes levels while backing up (a 'Mech with sound legs may, one level at a time);
  * - 'range': it hasn't the MP (only while its movement is counted).
  */
 export function pathRefusal(doc, path) {
@@ -67,7 +67,7 @@ export function pathRefusal(doc, path) {
   if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (Q / E), then move" };
   if (path.some(p => p.free)) return null;
   const p = movePreview(actor, path, { scene: doc.parent ?? globalThis.canvas?.scene, facing });
-  if (p?.backedLevels && !jumped && turnsCostMP(actor)) return { key: 'level', why: "can't change levels while moving backward. Turn around first" };
+  if (p?.backedLevels && !jumped && turnsCostMP(actor)) return { key: 'level', why: actor.type === 'mech' ? "can't back up or down more than one level (none with a damaged hip or leg). Turn around first" : "can't change levels while moving backward. Turn around first" };
   if (p?.over && p.counts) return { key: 'range', preview: p, why: `has ${p.limit} ${p.limitLabel} MP${p.backs && p.limit === p.walk ? ' (no running while backing up)' : ''}, and that would take ${p.mp}: ${costText(p)}${p.before ? `, after ${p.before} already used` : ''}` };
   return null;
 }

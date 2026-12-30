@@ -19,7 +19,7 @@ import { fiveGroups, FACING_AFTER_FALL, postCard, resolveFall } from "./tw-falls
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { queuePSR } from "./tw-psr.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
-import { hexAt, hexCost, infantryRide, motiveOf, terrainRegions, tokenCenter, unitBase, unitElevation, waterPSR } from "./tw-terrain.mjs";
+import { hexAt, hexCost, infantryRide, motiveOf, terrainRegions, tokenCenter, unitBase, unitElevation } from "./tw-terrain.mjs";
 
 const num = (v) => Number(v) || 0;
 const isMech = (a) => a?.type === 'mech';
@@ -161,7 +161,7 @@ export async function carryOut(moves, { notes = [], rolls = [] } = {}) {
   const out = { falls: [], walls: [], landed: [], fell: new Set() };
   // From the far end, so no two units stand on the same spot meanwhile.
   for (const m of [...moves].reverse()) {
-    const { actor, doc, from, to, drop = 0, hex = null, water = 0, walls = [] } = m, half = tokenCenter(doc, { x: 0, y: 0 });
+    const { actor, doc, from, to, drop = 0, hex = null, walls = [] } = m, half = tokenCenter(doc, { x: 0, y: 0 });
     const moved = await writeToken(doc, { x: Math.round(to.x - half.x), y: Math.round(to.y - half.y) });
     if (!moved) { notes.push(`${actor.name}'s token could not be moved (no GM online?): move it one hex ${compass(bearing(from, to))}`); }
     // Displaced out of soft ground, it is free of it (and a 'Mech falls).
@@ -180,7 +180,6 @@ export async function carryOut(moves, { notes = [], rolls = [] } = {}) {
       continue;
     }
     const reasons = m.domino && isMech(actor) ? [{ key: 'domino', label: 'Displaced (domino effect)', mod: 0 }] : [];
-    if (water && !airborne) reasons.push(waterPSR(water, 'Displaced into'));
     if (hex?.water && hex.depth > 0 && !hex.ice && !airborne) {
       if (['tracked', 'wheeled'].includes(motiveOf(actor))) notes.push(`${actor.name} ends up in water: a ${motiveOf(actor)} vehicle is destroyed there`);
     }

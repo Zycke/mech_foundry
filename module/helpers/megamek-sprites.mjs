@@ -18,6 +18,7 @@ const TIMEOUT = 10000;    // ms for one picture
 const BATCH = 25;         // actors updated together
 const ART = { fit: "contain", scale: 84 / 72 }; // a picture spans MegaMek's hex, 84 px corner to corner; 72 px (side to side) is 30 m, one token space
 const FLAG = "megamekSprite";
+export { FLAG as SPRITE_FLAG };
 
 const t = (key, data) => data ? game.i18n.format(`MECHFOUNDRY.Sprites.${key}`, data) : game.i18n.localize(`MECHFOUNDRY.Sprites.${key}`);
 const picker = () => foundry.applications.apps.FilePicker.implementation;

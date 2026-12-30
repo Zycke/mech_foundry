@@ -106,5 +106,14 @@ p = proto(); p.system.pilot.hits = 6;
 ok(unitDestroyed(p), 'a killed sheet-only pilot takes it out');
 p = proto(); p.system.pilot.unconscious = true;
 ok(M.isImmobile(p), 'an unconscious one leaves it an immobile target');
+console.log('Frenzy and armor-piercing rounds');
+eq([5, 7, 12].map(tonnage => phys.physicalDamage(proto({ tonnage }), 'frenzy')), [1, 2, 3], 'a frenzy’s damage by tonnage');
+eq([phys.physicalDamage(proto({ gear: { melee: 'weapon' } }), 'frenzy'), phys.physicalDamage(proto({ gear: { melee: 'quad' } }), 'frenzy')], [4, 6], 'more with a melee weapon');
+ok(phys.physicalBlock(proto(), 'frenzy') === null && phys.physicalBlock(proto(), 'punchL') && phys.physicalBlock(new MockDocument({ type: 'mech', name: 'M', system: { ...templateData('Actor', 'mech') } }), 'frenzy'), 'only ProtoMechs have one, and nothing else');
+eq(phys.physicalMods(proto(), null, { type: 'frenzy', piloting: 5, auto: [], terrain: {}, other: 0 }).mods.reduce((t, m) => t + m.value, 0), 4, 'it needs a 4');
+{
+  const q = proto(); dice.length = 0; dice.push(TORSO, 12, 6, 12); await T.resolveDamageAgainst(q, 'front', [2], [], q.name, { specialCrit: { mod: -3, label: 'Armor-piercing' } });
+  eq([q.system.armor.torso.value, q.system.crits.torso, dice.length], [6, 1, 0], 'armor-piercing: a hit the armor stopped still rolls, at a penalty');
+}
 eq(warnings, [], 'no warnings');
 done('ProtoMech');

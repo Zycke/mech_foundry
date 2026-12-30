@@ -4,7 +4,8 @@
  */
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
-import { boostArmed, boostLevel, boostTarget, superchargerHits, unitGear } from "./tw-gear.mjs";
+import { locationGone } from "./tw-mech-locations.mjs";
+import { boostArmed, boostLevel, boostTarget, boostHits, unitGear } from "./tw-gear.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { postCard } from "./tw-falls.mjs";
 
@@ -43,20 +44,23 @@ export async function engageBoost(actor, which) {
   if (success) {
     notes.push(`${label} armed: Running MP is now ${actor.type === 'ground_vehicle' ? 'Flanking' : 'Running'} ${boostArmed(actor, which === 'masc' ? 'supercharger' : 'masc', key) ? 'Walking × 2.5' : 'Walking × 2'} this turn.`);
     notes.push(`Next turn's failure number: ${boostTarget(actor, which, nextKey(key))} if used again.`);
-  } else if (which === 'masc') {
-    notes.push('MASC fails: a critical hit on each leg; it can\'t be used this turn.');
-    if (actor.type === 'mech') {
-      frags.push(await resolveDamageAgainst(actor, 'front', [], rolls, actor.name, {
-        noIntercept: true, forceCrits: [{ loc: 'll', count: 1, text: 'MASC failure' }, { loc: 'rl', count: 1, text: 'MASC failure' }]
-      }));
-    }
   } else {
     const r2 = await new Roll("2d6").evaluate();
     rolls.push(r2);
-    const hits = superchargerHits(r2.total);
-    notes.push(`Supercharger fails: damage roll ${r2.total} — ${hits ? `${hits} ${actor.type === 'mech' ? 'engine' : 'motive'} hit${hits === 1 ? '' : 's'}` : 'no damage'}; it can't be used this turn.`);
-    if (hits) frags.push(await resolveDamageAgainst(actor, 'front', [], rolls, actor.name,
-      actor.type === 'mech' ? { noIntercept: true, engineHits: hits } : { noIntercept: true, motiveSteps: hits }));
+    const hits = boostHits(r2.total), mech = actor.type === 'mech', masc = which === 'masc';
+    let leg = '';
+    if (masc && mech && hits) { const r = await new Roll("1d6").evaluate(); rolls.push(r); leg = r.total <= 3 ? 'rl' : 'll'; if (locationGone(actor, leg)) leg = leg === 'rl' ? 'll' : 'rl'; }
+    const what = !mech ? 'motive hit' : masc ? `critical hit${hits === 1 ? '' : 's'} on the ${leg === 'rl' ? 'right' : 'left'} leg` : `engine hit${hits === 1 ? '' : 's'}`;
+    notes.push(`${label} fails: damage roll ${r2.total} — ${hits ? `${hits} ${what}` : 'no damage'}; it can't be used this turn.`);
+    if (hits) frags.push(await resolveDamageAgainst(actor, 'front', [], rolls, actor.name, { noIntercept: true,
+      ...(!mech ? { motiveSteps: hits } : masc ? { forceCrits: [{ loc: leg, count: hits, text: 'MASC failure' }] } : { engineHits: hits }) }));
+    // A supercharger that fails is gone.
+    if (!masc && mech) {
+      const critSlots = foundry.utils.deepClone(actor.system.critSlots ?? {}), slot = Object.values(critSlots).flat().find(x => !x?.hit && /supercharger/i.test(x?.name ?? ''));
+      if (slot) slot.hit = true;
+      await writeDoc(actor, slot ? { 'system.critSlots': critSlots } : { 'system.gear.destroyed': { ...(actor.system.gear?.destroyed ?? {}), supercharger: true } });
+      notes.push('The supercharger is destroyed.');
+    }
   }
   const res = { label: `Arm ${label}`, mods: [{ label: `Failure number (level ${level})`, value: tn }], tn, total: roll.total, dice: diceOf(roll), success };
   await postCard(actor, `${label} ${success ? 'Armed' : 'Failure'}`, { results: [res], frags, notes }, rolls);

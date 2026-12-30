@@ -80,7 +80,7 @@ export function findAmmo(name, opts = {}) {
     if (hit) return hit;
   }
   // Munition variants named in one word ("ISArrowIVHomingAmmo") → the standard bin.
-  const base = String(name ?? '').replace(/(Homing|Cluster|Illumination|Smoke|Inferno|Swarm\w*|Thunder\w*|Fragmentation|Precision|Armou?r-?Piercing|Flechette|Tracer|Incendiary|DeadFire|Tandem\w*|Artemis\w*|Narc\w*|Semi-?guided|ADA|Laser\w*)(?=\s*Ammo)/i, '');
+  const base = String(name ?? '').replace(/(Homing|Cluster|Illumination|Flak|Caseless|Acid|Smoke|Inferno|Swarm\w*|Thunder\w*|Fragmentation|Precision|Armou?r-?Piercing|Flechette|Tracer|Incendiary|DeadFire|Tandem\w*|Artemis\w*|Narc\w*|Semi-?guided|ADA|Laser\w*)(?=\s*Ammo)/i, '');
   return base !== name ? findAmmo(base, opts) : null;
 }
 
@@ -100,7 +100,16 @@ export function findAmmoLabel(label, opts = {}) {
 /** The special munition an ammunition bin holds (tw-weapons.mjs MUNITIONS), or null for standard rounds. */
 export function ammoMunition(name) {
   const n = String(name ?? '');
+  if (/inferno[\s-]*iv/i.test(n) || (/inferno/i.test(n) && /arrow/i.test(n))) return 'inferno4';
   if (/inferno/i.test(n)) return 'inferno';
+  if (/smoke/i.test(n)) return 'smoke';
+  if (/swarm/i.test(n)) return 'swarm';
+  if (/fragmentation/i.test(n)) return 'frag';
+  if (/tandem/i.test(n)) return 'tandem';
+  if (/acid|\bax\b|ax[\s-]?head/i.test(n)) return 'acid';
+  if (/fl[eé]chette/i.test(n)) return 'flechette';
+  if (/caseless/i.test(n)) return 'caseless';
+  if (/\bflak\b/i.test(n)) return 'flak';
   if (/thunder(?!bolt)/i.test(n)) return 'thunder';
   if (/homing|copperhead/i.test(n)) return 'homing';
   if (/fascam/i.test(n)) return 'fascam';
@@ -186,7 +195,7 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
     if (!groups.has(key)) groups.set(key, { users: fallback, shots: 0, perTon: 0, label: ammoLabel(a), cluster, munition });
     const g = groups.get(key);
     // Precision and armor-piercing rounds: half the shots a ton.
-    g.shots += bin.shots ?? (['precision', 'ap'].includes(munition) ? Math.floor(a.shots / 2) : a.shots);
+    g.shots += bin.shots ?? (['precision', 'ap'].includes(munition) ? Math.floor(a.shots / 2) : munition === 'caseless' ? a.shots * 2 : a.shots);
     g.perTon = Math.max(g.perTon, a.name.includes('[Half]') ? a.shots * 2 : a.shots);
     feeds.set(bin, fallback[0].id);
   }
@@ -293,7 +302,7 @@ function classifyMechSlot(raw, clan) {
   // sinkSlots: the slots one sink fills (double: 2 for a Clan or laser one, else 3).
   if (/heat\s*sink/i.test(n) && !/radical/i.test(n)) return /double|laser/i.test(n)
     ? { ...c, type: 'heatSink', name: 'Double Heat Sink', sinkSlots: /^cl|laser/i.test(n) ? 2 : 3 } : { ...c, type: 'heatSink', name: 'Heat Sink', sinkSlots: 1 };
-  if (/jump\s*jet|jumpjet|jump booster/i.test(n)) return { ...c, type: 'jumpJet', name: 'Jump Jet' };
+  if (/jump\s*jet|jumpjet|jump booster/i.test(n)) return { ...c, type: 'jumpJet', name: /improved|\bUJJ|\bIJJ/i.test(n) ? 'Improved Jump Jet' : 'Jump Jet' };
   if (/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(c.name)) return { ...c, type: 'case', name: /ii$/i.test(c.name) ? 'CASE II' : 'CASE' };
   if (STRUCTURAL.test(n)) return { ...c, type: 'empty', name: c.name, structural: true };
   const ammo = /ammo|pods/i.test(n) ? findAmmo(c.name, { clan }) : null;
@@ -473,7 +482,7 @@ export function parseMtf(text) {
   const system = {
       tonnage: tons, weightClass: mechWeightClass(tons), techBase: kv.techbase || '', omni: /omni/i.test(config), era: kv.era || '',
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
-      engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0,
+      engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0, gyroType: /standard/i.test(kv.gyro ?? '') ? '' : kv.gyro ?? '', cockpitType: /standard/i.test(kv.cockpit ?? '') ? '' : kv.cockpit ?? '',
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
       armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])
@@ -674,7 +683,7 @@ function parseBattleArmor(b, warnings) {
   const each = Array.from({ length: troopers }, (_, i) => b[`Trooper ${i + 1} Equipment`] || []), dispenser = /mine\s*dispenser/i;
   const own = (each[0] ?? []).filter(l => !dispenser.test(l) && each.every(t => t.includes(l))), some = [...new Set(each.flat().filter(l => !dispenser.test(l) && !each.every(t => t.includes(l))))];
   const lines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || []), ...own, ...some.map(l => /ammo/i.test(l) ? l : `${l}:SSWM`)];
-  const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' };
+  const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' }, mineClearing = Object.values(b).flat().some(l => /MineClearance/i.test(String(l)));
   const equipment = { stealth: BA_ARMOR[num(first(b, 'armor_type'))] || 'none', mimetic: num(first(b, 'armor_type')) === 36, camo: false,
     fireResistant: num(first(b, 'armor_type')) === 35, magneticClamps: false, bodyMissiles: false, missilesJettisoned: false };
   const other = [], bins = [];
@@ -731,7 +740,7 @@ function parseBattleArmor(b, warnings) {
       squadSize: troopers, techBase: clan ? 'clan' : 'is', weightClass: BA_WEIGHT[num(first(b, 'weightclass'))] || 'medium',
       chassis: /quad/i.test(first(b, 'chassis')) ? 'quad' : 'humanoid', armorValue: num(first(b, 'armor')), troopers: [],
       movement: { ground: num(first(b, 'cruiseMP')), jump: motion === 'jump' ? jumpish : 0, vtol: motion === 'vtol' ? jumpish : 0, umu: motion === 'umu' ? jumpish : 0 },
-      manipulators, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
+      manipulators, mineClearing, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
       ...blkSuitArmor(b, 'battle_armor', { armorValue: num(first(b, 'armor')) }, num(first(b, 'armor')))
     }
   };
@@ -762,10 +771,10 @@ function parseProtoMech(b, warnings) {
   const has = (re) => other.some(n => re.test(n));
   const gear = {
     ecm: has(/ECM/i) ? ecmKind(other.find(n => /ECM/i.test(n))) : '', probe: has(/probe/i) ? probeKind(other.find(n => /probe/i.test(n))) : '',
-    booster: has(/myomer\s*booster/i), magneticClamp: has(/magnetic\s*clamp/i), destroyed: {}
+    booster: has(/myomer\s*booster/i), magneticClamp: has(/magnetic\s*clamp/i), melee: has(/quad\s*melee/i) ? 'quad' : has(/melee/i) ? 'weapon' : '', destroyed: {}
   };
   const wing = has(/partial\s*wing/i);
-  const extras = other.filter(n => !/jump\s*jet|EI\s*Interface|ECM|probe|myomer\s*booster|magnetic\s*clamp|partial\s*wing/i.test(n));
+  const extras = other.filter(n => !/jump\s*jet|EI\s*Interface|ECM|probe|myomer\s*booster|magnetic\s*clamp|partial\s*wing|melee/i.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (wing) warnings.push('Partial wing: +2 Jumping MP (standard atmosphere) included.');
   return {
@@ -820,7 +829,8 @@ function parseInfantry(b, warnings) {
   return {
     type: 'infantry', name: blkName(b), warnings,
     system: {
-      ...sys, arms, kit, weapons, troopers: { value: troopers, max: troopers, wound: 0 },
+      ...sys, arms, kit, mineClearing: !!(num(first(b, 'specialization')) & 8), // MegaMek's Minesweeping Engineers
+      weapons, troopers: { value: troopers, max: troopers, wound: 0 },
       movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };

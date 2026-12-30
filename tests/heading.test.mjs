@@ -127,8 +127,13 @@ console.log('Backing up, prone, standing up');
     if (on) combat(); else game.combat = null;
     answer = 'stay';
     const w = on ? 'in combat' : 'out of combat', t = (rot, type) => token(unit(type), rot);
-    eq([await go(t(0), [off(180, 900)]), await go(t(180), [off(180, 900)]), await go(t(0), [off(180, 300)])], [false, true, true], `up a hill forward, not backward; backward on the level is fine (${w})`);
-    eq([await go(t(180), [off(0, 900)]), await go(t(180, 'ground_vehicle'), [off(0, 900)]), await go(t(0), [off(0, 900)])], [false, true, true], `nor backward into water, which a wading 'Mech goes down into (${w})`);
+    eq([await go(t(0), [off(180, 900)]), await go(t(180), [off(180, 900)]), await go(t(0), [off(180, 300)])], [true, true, true], `up a hill forward, and one level backward (${w})`);
+    const steep = canvas.scene.regions[0].behaviors[0].system; steep.level = 2;
+    eq([await go(t(0), [off(180, 900)]), await go(t(180), [off(180, 900)])], [false, true], `but two only forward (${w})`);
+    steep.level = 1;
+    const lame = t(0); lame.actor.system.critSlots = { ll: [{ type: 'actuator', name: 'Hip', hit: true }] };
+    eq(await go(lame, [off(180, 900)]), false, `and none backward with a damaged hip (${w})`);
+    eq([await go(t(180), [off(0, 600)]), await go(t(180, 'ground_vehicle'), [off(0, 600)]), await go(t(0), [off(0, 600)])], [true, true, true], `backward into shallow water too (${w})`);
   }
   combat();
   const j = unit('mech', { jump: 5 }); j.flags = {}; await mv.setMovement(j, { mode: 'jumped' });

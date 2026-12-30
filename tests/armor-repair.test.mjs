@@ -8,7 +8,7 @@ const { eq, ok, done } = checks();
 MockDocument.prototype.testUserPermission = () => true;
 
 const bar = { m: 3, b: 1, e: 6, x: 1 };
-const vest = (o = {}) => { const v = new MechFoundryItem({ type: 'armor', name: 'Ablative Vest', documentName: 'Item' }); v.system = { cost: 400, patchCost: 20, armorDamage: 2, bar, ...o }; return v; };
+const vest = (o = {}) => { const v = new MechFoundryItem({ type: 'armor', name: 'Ablative Vest', documentName: 'Item' }); v.system = { cost: 400, patchCost: 20, armorDamage: 2, bar: { ...bar }, ...o }; return v; };
 const gear = (name, o = {}) => ({ type: 'supplies', name, system: { quantity: 1, ...o } });
 const skill = (name, xp) => ({ id: name, type: 'skill', name, system: { xp, targetNumber: 9 } });
 const person = (cbills, items = [], type = 'character') => {
@@ -51,6 +51,15 @@ eq(cards.length, 2, 'one check per patch');
 eq(await repair(person(100, [tech]), {}, vest(), hits, misses), [1, 60, 1], 'a failed check wastes its patch');
 eq(await repair(person(100, [tech]), { patches: 1 }, vest(), hits), [1, 80, 1], 'one patch at a time');
 eq(await repair(person(100, [tech]), { mod: -3, patches: 1 }, vest(), [3, 9 - mod - 3]), [0, 80, 2], 'the modifiers count');
+// Two BAR down is -2 on the first patch; -1 on the second once the first has held (p. 259).
+const just = (short) => { const sum = 9 - mod + short; return [sum - Math.floor(sum / 2), Math.floor(sum / 2)]; };
+eq(await repair(person(100, [tech]), {}, vest(), just(2), just(1)), [2, 60, 0], 'each level lost makes the check 1 harder, fewer as patches hold');
+eq(await repair(person(100, [tech]), {}, vest(), just(1), just(1)), [0, 60, 2], 'a failed patch leaves the penalty where it was');
+const fumbled = vest();
+eq([...await repair(person(100, [tech]), {}, fumbled, [1, 1], hits), fumbled.system.bar], [1, 60, 1, { m: 2, b: 0, e: 5, x: 0 }], 'a fumble costs the armor 1 BAR for good');
+ok(/1 lower for good/.test(JSON.stringify(messages)), 'and the card says so');
+const wreck = vest({ armorDamage: 6 });
+eq([(await repair(person(200, [tech]), { patches: 6 }, wreck, ...Array(6).fill([1, 1])))[0], wreck.system.bar], [0, { m: 0, b: 0, e: 0, x: 0 }], 'and can ruin it altogether');
 eq(await repair(person(39, [tech]), {}), [0, 39, 2], 'too few C-bills: nothing happens');
 ok(warnings[0]?.includes('Not enough'), 'and the user is told why');
 eq(await repair(person(100, [tech]), { free: true }, vest(), hits, hits), [2, 100, 0], 'the GM can waive the price');

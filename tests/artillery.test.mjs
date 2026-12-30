@@ -103,7 +103,7 @@ console.log('Indirect fire');
   ok(line?.hit && line.mods.some(m => m.label === 'Indirect fire') && line.notes.some(x => /Scout spots/.test(x)), 'the volley goes over the hill', JSON.stringify([line?.mods, line?.notes, warnings]));
   eq(mv.autoAttackMods(s, null, foe).find(m => m.key === 'spotting')?.value, 1, 'and the spotter pays for it');
   foe.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } };
-  eq(IND.indirectShot(LRM, 'semiguided', foe, { terrain: 2 }).mods.map(m => m.value), [-2], 'semi-guided at a TAGged target: no terrain, no indirect modifier');
+  eq(IND.indirectShot(LRM, 'semiguided', foe, { terrain: 2 }).mods.map(m => m.value), [1, -2], 'semi-guided at a TAGged target: no terrain, no spotter');
   eq(IND.indirectShot({ name: "'Mech Mortar 8" }, null, unit('mech')).mods.map(m => m.value), [1, 2], 'a mortar without a spotter');
   void sp;
 }
@@ -114,7 +114,7 @@ console.log('Artillery tables');
   eq([k(TOM), k({ name: 'Sniper', rangeL: 18 }), k({ name: 'Thumper', rangeL: 21 }), k({ name: 'Arrow IV', rangeL: 8 }), k({ name: 'Long Tom Cannon', rangeL: 20 }), k({ name: 'Sniper Rifle', ap: true })],
     [[25, 2, 510], [20, 1, 306], [15, 1, 357], [20, 1, 136], [20, 1, 20], null], 'damage, radius and range');
   eq([5, 17, 18, 136, 137, 255, 357, 442, 500].map(h => A.flightTurns(h)), [0, 0, 1, 1, 2, 2, 3, 4, 5], 'flight times');
-  eq([A.artilleryMod(10, true), A.artilleryMod(10, false), A.artilleryMod(40, false)], [4, 4, 7], 'base modifiers');
+  eq(A.ARTILLERY_MOD, 4, 'the base modifier, near or far');
 }
 
 const I_live = (a) => (a.system.troopers ?? []).filter(t => t.damage < 6).length;
@@ -127,7 +127,7 @@ console.log('A fire mission');
   answer({ a_tom: { checked: true } });
   await A.orderFire(gun, gt, { x: 50 * HEX, y: 0 });
   const m = gun.flags['mech-foundry'].fireMissions?.[0];
-  eq([m?.lands, m?.mods.reduce((t, x) => t + x.value, 0), gun.system.weapons[0].ammo, /value="direct"/.test(html)], [2, 11, 4, false], 'fifty hexes away: Gunnery 4 + 7, lands next turn');
+  eq([m?.lands, m?.mods.reduce((t, x) => t + x.value, 0), gun.system.weapons[0].ammo, /value="direct"/.test(html)], [2, 8, 4, false], 'fifty hexes away: Gunnery 4 + 4, lands next turn');
   ok(scene.regions.some(r => r.visibility === 1), 'the GM alone sees where');
   await A.landArtillery(game.combat);
   eq(armor(near), armor(unit('mech')), 'nothing lands this turn');
@@ -148,15 +148,15 @@ console.log('A fire mission');
   const gun = unit('ground_vehicle', { weapons: [TOM] }, 'Long Tom'), gt = place(gun, 0), eye = unit('mech', {}, 'Eye'); place(eye, 45);
   answer({ a_tom: { checked: true } });
   await A.orderFire(gun, gt, { x: 60 * HEX, y: 0 });
-  combat('Weapon Attack', 2); dice.push(9, 1);
+  combat('Weapon Attack', 2); dice.push(6, 1);
   await A.landArtillery(game.combat);
   const mark = scene.regions.find(r => r.flags['mech-foundry']?.mark === 'blast');
   eq([mark?.shapes[0].x, mark?.shapes[0].y], [60 * HEX, -2 * HEX], 'missed by two: two hexes off');
   eq(gun.flags['mech-foundry'].artilleryLog[0].adjust, 1, 'watched by a friend, the next is 1 easier');
   await A.orderFire(gun, gt, { x: 60 * HEX, y: 0 });
-  combat('Weapon Attack', 3); dice.length = 0; dice.push(10); cards = [];
+  combat('Weapon Attack', 3); dice.length = 0; dice.push(7); cards = [];
   await A.landArtillery(game.combat);
-  ok(gun.flags['mech-foundry'].artilleryLog[0].hit, 'and hits on a 10 instead of an 11');
+  ok(gun.flags['mech-foundry'].artilleryLog[0].hit, 'and hits on a 7 instead of an 8');
   // In sight and close: direct fire lands at once.
   answer({ a_tom: { checked: true }, how: { value: 'direct' } }); dice.length = 0; dice.push(8);
   await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 });
@@ -177,6 +177,52 @@ console.log('Homing');
   combat('Physical Attack'); dice.push(4, 7, 7, 7);
   await A.landArtillery(game.combat, { homing: true });
   eq(armor(unit('mech')) - armor(foe), 20, 'then it strikes the designated unit for 20 in one place');
+
+  // The splash is in the target's hex, not the one aimed at; a Nemesis pod next to it may draw the round.
+  clear();
+  const b = unit('mech', { weapons: [structuredClone(ARROW)] }, 'Catapult'), bt = place(b, 0), lit = unit('mech', {}, 'Lit'), beside = unit('mech', {}, 'Beside'), aimed = unit('mech', {}, 'Aimed at');
+  place(lit, 14, 0, -1); place(beside, 14.1, 0, -1); place(aimed, 10, 0, -1);
+  lit.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } };
+  answer({ a_arrow: { checked: true } });
+  await A.orderFire(b, bt, { x: 10 * HEX, y: 0 }); combat('Physical Attack'); dice.push(4, 7, 7, 7, 7);
+  await A.landArtillery(game.combat, { homing: true });
+  const lost = (x) => armor(unit('mech')) - armor(x); dice.length = 0;
+  eq([lost(lit), lost(beside), lost(aimed)], [20, 5, 0], 'and 5 to whatever shares its hex');
+  clear();
+  const c = unit('mech', { weapons: [structuredClone(ARROW)] }, 'Catapult'), ct = place(c, 0), lure = unit('mech', {}, 'Lure'), lit2 = unit('mech', {}, 'Lit');
+  place(lit2, 14, 0, -1); place(lure, 15, 0, -1);
+  lit2.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } }; lure.flags = { 'mech-foundry': { narc: [{ by: 'y', kind: 'nemesis' }] } };
+  answer({ a_arrow: { checked: true } });
+  await A.orderFire(c, ct, { x: 10 * HEX, y: 0 }); combat('Physical Attack'); dice.push(2, 9, 7, 7);
+  await A.landArtillery(game.combat, { homing: true }); dice.length = 0;
+  eq([lost(lit2), lost(lure)], [0, 20], 'a Nemesis pod next to it draws the round on a 1–3');
+}
+
+console.log('Smoke and Inferno IV');
+{
+  const SM = await import('../module/helpers/tw-smoke.mjs'), { hexAt, terrainRegions } = await import('../module/helpers/tw-terrain.mjs');
+  const at = (x, y = 0) => hexAt({ x: x * HEX, y: y * HEX }, terrainRegions(scene));
+  clear();
+  const gun = unit('mech', { weapons: [{ ...TOM, id: 'arrow', name: 'Arrow IV', rangeL: 8, ammoType: 'Arrow IV', ammo: 0, smokeAmmo: 2, inferno4Ammo: 1 }] }, 'Catapult'), gt = place(gun, 0);
+  answer({ a_arrow: { checked: true }, r_arrow: { value: 'smoke' }, how: { value: 'direct' } }); dice.push(12);
+  await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 });
+  eq([at(10).smoke, at(11).smoke, at(12).smoke, gun.system.weapons[0].smokeAmmo], ['heavy', 'heavy', null, 1], 'smoke over the hex and the six around it');
+  const set = (o, d) => { for (const [k, v] of Object.entries(d)) { const ks = k.split('.'); let t = o; while (ks.length > 1) t = t[ks.shift()] ??= {}; t[ks[0]] = v; } };
+  scene.regions.forEach(r => { r.update = async (d) => set(r, d); });
+  const ages = []; for (const round of [1, 2, 3]) { combat('End', round); await SM.thinSmoke(game.combat); ages.push(at(10).smoke); }
+  eq(ages, ['heavy', 'light', null], 'light at the end of the next turn, gone after the one that follows');
+  combat(); const foe = unit('mech', {}, 'Foe'), tank = unit('ground_vehicle', {}, 'Tank'); place(foe, 11, 0, -1); place(tank, 14, 0, -1);
+  answer({ a_arrow: { checked: true }, r_arrow: { value: 'inferno4' }, how: { value: 'direct' } }); dice.push(12);
+  await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 }); dice.length = 0;
+  eq([!!at(10).fire, !!at(11).fire, !!at(12).fire, foe.flags['mech-foundry'].externalHeat.value], [true, true, false, 10], 'Inferno IV: seven hexes burn, 10 heat to a ’Mech in them');
+  // Missiles: heavy smoke from a rack worth more than 5, light from a small one; 15 points sweep mines.
+  clear(); const lrm = (n, o) => ({ id: 'l', name: `LRM ${n}`, location: 'LT', damage: 1, clusterSize: n, heat: 1, rangeMin: 0, rangeS: 7, rangeM: 14, rangeL: 21, ammoType: 'LRM', ammo: 5, ...o });
+  const shoot = async (w, extra) => { const u = unit('mech', { weapons: [w] }, 'Launcher'); place(u, 0); answer({ w_l: { checked: true } }); dice.push(12); await T.fireWeapons(u, ['l'], { target: groundTarget(scene, { x: 5 * HEX, y: 0 }, 'x', extra) }); return u; };
+  await shoot(lrm(5, { smokeAmmo: 2 }), { smoke: true }); eq(at(5).smoke, 'light', 'an LRM 5 lays light smoke');
+  scene.regions = []; const u = await shoot(lrm(10, { smokeAmmo: 2 }), { smoke: true }); eq([at(5).smoke, u.system.weapons[0].smokeAmmo, u.system.weapons[0].ammo], ['heavy', 1, 5], 'an LRM 10 heavy, from its own rounds');
+  scene.regions = []; await M.layField(scene, { x: 5 * HEX, y: 0 }, { density: 10 }); dice.length = 0; const u2 = unit('mech', { weapons: [lrm(15)] }, 'Sweeper'); place(u2, 0); answer({ w_l: { checked: true } }); dice.push(12, 5);
+  await T.fireWeapons(u2, ['l'], { target: groundTarget(scene, { x: 5 * HEX, y: 0 }, 'x', { sweep: true }) }); eq(M.mineRegions(scene).length, 0, 'fifteen points of missiles clear a minefield on 5+');
+  eq([SM.hexShots(unit('mech', { weapons: [lrm(10)] })), SM.hexShots(unit('mech', { weapons: [lrm(15, { smokeAmmo: 1 })] }))], [{ smoke: false, sweep: false }, { smoke: true, sweep: true }], 'the buttons show when a launcher can');
 }
 
 const field = (x0, x1, system) => box(x0, x1, 'mech-foundry.minefield', { kind: 'conventional', density: 10, setting: 50, revealed: false, ...system });
@@ -244,5 +290,51 @@ console.log('Import');
   const blk = (tags) => Object.entries(tags).map(([k, v]) => `<${k}>\n${v}\n</${k}>\n`).join('\n'), each = Object.fromEntries([1, 2, 3, 4].map(i => [`Trooper ${i} Equipment`, 'ISBAMineDispenser:Body\nISBATaser:RA']));
   const u = parseUnitFile(blk({ UnitType: 'BattleArmor', Name: 'Minelayers', 'Trooper Count': 4, type: 'IS Level 3', motion_type: 'jump', cruiseMP: 1, jumpingMP: 3, armor: 5, weightclass: 2, 'Squad Equipment': '', ...each }), 'x.blk');
   eq(u.system.weapons.map(x => [x.name, x.ammo, !!x.support]), [['Battle Armor Taser', 0, false], ['Mine Dispenser', 8, false]], 'what each trooper carries comes in too', JSON.stringify(u.warnings));
+}
+console.log('Minesweepers and the brush');
+{
+  const { unitGear, gearFromNames } = await import('../module/helpers/tw-gear.mjs');
+  eq(gearFromNames(['ISMineSweeper', 'Light Minesweeper']).gear.sweeper, true, 'the importer knows a minesweeper');
+  clear('Movement'); field(3, 4, { density: 20 });
+  const v = unit('ground_vehicle', { gear: { ...templateData('Actor', 'ground_vehicle').gear, sweeper: true } }, 'Sweeper'), full = armor(v), vt = place(v, 0);
+  dice.push(6); await move(vt, 3.5);
+  eq([M.mineRegions(scene).length, armor(v) - full, unitGear(v).sweeper.armor], [0, 0, 24], 'a 6 clears the field before it goes off, for 6 of the sweeper’s armor');
+  v.system.gear.sweeperArmor = 6; field(6, 7, { density: 20 }); dice.push(9); await move(vt, 6.5); ok(!unitGear(v).sweeper.working, 'which wears it out in the end');
+  const foot = (o) => unit('infantry', { troopers: L(28), ...o }, 'Foot'), clearWith = async (u, roll) => { clear('Movement'); field(-1, 1, { density: 10 }); place(u, 0); dice.push(roll, 7, 7, 7); await M.clearMines(u); dice.length = 0; return M.mineRegions(scene).length; };
+  eq([await clearWith(foot(), 9), await clearWith(foot({ mineClearing: true }), 9)], [1, 0], 'engineers clear mines on a 9');
+  clear(); const at = { x: 5 * HEX, y: 0 };
+  eq([await M.setField(scene, at, { kind: 'conventional', density: 20, setting: 50 }), await M.setField(scene, at, { kind: 'conventional', density: 20, setting: 50 }), M.mineRegions(scene).length], [true, false, 1], 'the brush lays a field once');
+  await M.setField(scene, at, { kind: 'vibrabomb', density: 10, setting: 60 }); eq(M.mineRegions(scene).map(f => [f.kind, f.density, f.setting]), [['vibrabomb', 10, 60]], 'painting over it changes it');
+  await M.setField(scene, at, null); eq(M.mineRegions(scene).length, 0, 'and takes it away');
+}
+console.log('Under water');
+{
+  const WA = await import('../module/helpers/tw-water.mjs');
+  const LASER = { id: 'ml', name: 'Medium Laser', location: 'RT', damage: 5, heat: 3, rangeMin: 0, rangeS: 3, rangeM: 6, rangeL: 9, ammoType: '', ammo: 0 }, AC = { ...LASER, id: 'ac', name: 'AC/5', ammoType: 'AC/5', ammo: 20 }, LEG = { ...LASER, id: 'leg', location: 'LL' };
+  const pool = (depth) => { clear(); terrain(-2, 40, { terrain: 'water', depth }); };
+  const pair = (weapons, x = 2, at = {}, foeAt = {}) => { const a = unit('mech', { weapons, ...at }, 'Diver'), b = unit('mech', foeAt, 'Foe'); place(a, 0); const t = place(b, x, 0, -1); game.user.targets = new Set([t]); return { a, b, t }; };
+  const row = (a, id) => T.weaponToHitPreview(a)[id];
+  pool(2); let { a, b } = pair([LASER, AC, LEG]);
+  eq([row(a, 'ml').text, /only energy/.test(row(a, 'ac').title)], ['6+', true], 'submerged: a laser’s short range counts as medium, an autocannon can’t fire');
+  pool(2); ({ a, b } = pair([LASER], 7)); eq(row(a, 'ml').text, 'OOR', 'and its long range is out of reach');
+  pool(1); ({ a, b } = pair([LASER, LEG]));
+  eq([row(a, 'ml').text, row(a, 'leg').text], ['5+', '6+'], 'standing in depth 1: the torso fires over the water at a target in cover, a leg under it at the legs');
+  answer({ w_leg: { checked: true } }); dice.push(12, 1, 7); await T.fireWeapons(a, ['leg']);
+  eq([b.system.armor.rl.value + b.system.armor.ll.value, dice.length], [75, 0], 'its shot strikes a leg'); dice.length = 0;
+  // Breaches: a 4 or less floods the location.
+  pool(2); b = unit('mech', { weapons: [structuredClone(AC)] }, 'Foe'); place(b, 0); b.system.weapons[0].location = 'RA'; b.system.critSlots = T.standardMechSlots();
+  dice.push(3, 5); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq(b.flags['mech-foundry']?.breached ?? null, null, 'a 5 holds');
+  dice.push(3, 4); let f = await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe');
+  eq([b.flags['mech-foundry'].breached, b.system.weapons[0].destroyed, b.system.structure.ra.value, f.explosionLines.some(l => /HULL BREACH/.test(l))], [['ra'], true, 20, true], 'a 4 floods the arm: its gun is out of action, the arm still there');
+  dice.push(5, 2); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); ok(b.system.structure.rl.value === 0 && b.flags['mech-foundry'].psr, 'a flooded leg counts as destroyed');
+  dice.push(7, 2); f = await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq([f.destroyedByCrit, b.system.pilot.hits], [true, 0], 'a flooded center torso ends the ’Mech, not its warrior');
+  pool(1); b = unit('mech', {}, 'Foe'); place(b, 0); dice.push(3); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq(dice.length, 0, 'standing in depth 1 only the legs are checked');
+  b.system.armor.ll.value = 0; combat('End'); game.combat.combatants = [{ actor: b, token: canvas.tokens.placeables.at(-1).document }]; await WA.floodPhase(game.combat); eq(b.flags['mech-foundry'].breached, ['ll'], 'a leg without armor floods when it stands in water');
+  pool(2); b = unit('mech', {}, 'Foe'); place(b, 0); b.system.systemHits = { lifeSupport: 1 }; game.combat.combatants = [{ actor: b, token: canvas.tokens.placeables.at(-1).document }]; dice.push(12); await WA.floodPhase(game.combat, { end: true }); eq(b.system.pilot.hits, 1, 'no life support under water: a hit each End Phase'); dice.length = 0;
+  b.system.critSlots = T.standardMechSlots(); b.system.critSlots.la[8] = { type: 'equipment', name: 'HarJel', hit: false }; dice.push(11); await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe'); eq([dice.length, b.flags['mech-foundry']?.breached ?? null], [0, null], 'HarJel keeps a location sealed');
+  dice.push(11); const before = b.system.armor.la.value; await T.resolveDamageAgainst(b, 'front', [5], [], 'Foe', { kind: 'physical' }); eq(before - b.system.armor.la.value, 2, 'physical attacks do half');
+  // Torpedoes.
+  const SRT = { ...LASER, id: 'srt', name: 'SRT 4', damage: 2, clusterSize: 4 };
+  pool(2); ({ a, b } = pair([SRT])); eq(row(a, 'srt').text, '4+', 'torpedoes keep their own ranges'); clear(); terrain(10, 12, { terrain: 'water', depth: 1 }); ({ a, b } = pair([SRT])); ok(/under water/.test(row(a, 'srt').title), 'and don’t fire on land');
 }
 done('artillery');

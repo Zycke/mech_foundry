@@ -80,4 +80,24 @@ await refuse({ 'system.damage.value': 9 }, 'adding damage');
 await refuse({ 'system.cbills': 5 }, 'any other field');
 await refuse({ 'system.wounds': [{ type: 'concussion', severity: 1 }] }, 'a wound the patient lacks');
 await refuse({ 'system.wounds': [{ type: 'dazed', severity: 9 }] }, 'a worse wound');
+{
+  const { AMMO_SEED } = await import('../module/data/ammo.mjs');
+  const loaded = (name, weapon) => {
+    const a = character([{ id: 'w', type: 'weapon', name: 'Gun', system: { ap: 4, apFactor: 'B', bd: 4, bdFactor: 'B', range: {}, loadedAmmo: 'r', ...weapon } },
+      { ...AMMO_SEED.find(e => e.item.name === name).item, id: 'r' }]);
+    const s = a.getWeaponEffectiveStats('w');
+    return `${s.ap}${s.apFactor}/${s.bd}${s.bdFactor}`;
+  };
+  eq(loaded('Flechette Rounds'), '1B/5BS', "the book's example (p. 284): an automatic rifle with flechettes keeps its burst fire");
+  eq(loaded('Flechette Rounds', { bdFactor: '' }), '1B/5S', 'a single-shot weapon gains none');
+  eq(loaded('Subsonic Rounds', { ap: 1, bd: 0 }), '0B/0B', 'AP and BD stop at 0');
+  eq(loaded('GDPC Rounds (Gauss)', { ap: 9, bd: 8, bdFactor: '' }), '1S/5ACD', 'GDPC rounds do what a Class D gas grenade does');
+  const { correctAmmo } = await import('../module/helpers/ammo-seeder.mjs');
+  const sent = [];
+  globalThis.Item = { ...globalThis.Item, updateDocuments: async (u) => sent.push(...u), createDocuments: async () => [] };
+  const stored = (notes) => ({ id: 'g', name: 'GDPC Rounds (Gauss)', system: { ammoCategory: 'ballistics', notes } });
+  const pack = (...docs) => ({ collection: 'mech-foundry.ammunition', locked: false, configure: async () => {}, folders: [], getDocuments: async () => docs });
+  eq([await correctAmmo(pack(stored('penetrating discarding-sabot rounds'))), sent[0]?.system.ammoCategory], [['GDPC Rounds (Gauss)'], 'ordnance'], 'a stored one is corrected');
+  eq(await correctAmmo(pack(stored('My own'))), [], 'one the GM rewrote is not');
+}
 done('personal ammunition and medical');

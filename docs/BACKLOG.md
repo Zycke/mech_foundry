@@ -44,7 +44,8 @@ Priority things to test in a real v14 world:
       Since 0.10.51 the dolls show armor (a band inside each outline, thinner and recoloured as it goes) apart from
       structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well.
       Since 0.10.53: pin and unit list at the top left; edges to drag (double-click: usual size); weapons in one column,
-      more columns or a scroll bar when the bar is too low for them. Seen working in Foundry (0.10.52). Checked in Chromium with imported units, not in Foundry itself: its place
+      more columns or a scroll bar when the bar is too low for them. Seen working in Foundry (0.10.53).
+      Since 0.10.54 its header moves it (double-click: back to its place); the hotbar shows again while it is elsewhere. Checked in Chromium with imported units, not in Foundry itself: its place
       among Foundry's own panels needs a live look.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
       jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;
@@ -147,11 +148,10 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       Not covered: the ProtoMech dates and Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
       to University Skills, Think Tank's "non-combat", Organized Crime without Attribute/Trait XP for Clan characters,
       and the -100 Reputation of a Rasalhagian who joins a mercenary command.
-- [?] Needs the rulebook's pages 71-91: **Word of Blake** grants 10 XP less than it costs (p. 73); **Merchant** lacks its
-      four trader types (380 XP each, pp. 84-91); the Lost Limb / Dark Secret that comes with Covert Operations / Free
-      Worlds League is taken as -100 XP because that balances the module.
-- [x] Checked against the book's text (pp. 64-70): the Great Houses, Rasalhague, the three Periphery affiliations and the
-      Invading Clans match in full. Not checked: Homeworld Clans, Independent, ComStar / Word of Blake and Stages 1-4.
+- [x] Checked against the book's text (pp. 64-95): every affiliation, Stage 1-4 module, school and Skill Field. That
+      settled Word of Blake's missing Protocol Skill, Merchant's four trader types (p. 88), and the Lost Limb / Dark Secret
+      of Covert Operations / Free Worlds League: -50 XP as printed (p. 86), which leaves that sub-module 50 XP ahead of the
+      others. The Sibko's advanced Elemental and ProtoMech training (p. 79) is in too.
 - [?] Wizard readings (current behaviour in parentheses): a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
@@ -166,19 +166,37 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
-- [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
+- [x] **Decided: 'Mechs fight by the 2026 BattleTech core rulebook.** Movement, attack modifiers, physical attacks,
+      damage, criticals, explosions, heat, Piloting rolls, falls, warriors, weapons, munitions, electronics and special
+      armor follow it (`tests/core-rules.test.mjs` checks its worked examples). The book covers vehicles, infantry, battle
+      armor, ProtoMechs and aerospace only as abstract Assets, so those keep Total Warfare; attack modifiers, weapons and
+      armor are the same for everyone. House decisions stand: no torso twists, initiative kept, warriors hurt by heat at
+      15 and 25 with life support gone (the book: 10 and 20).
+- [ ] **From the core rulebook, not in yet:**
+      - Buildings by class with Destroy Checks, forced and careful entry (ours have a CF, as in Total Warfare, which the
+        infantry-in-buildings rules need).
+      - Setting hexes on fire with 4 heat in a phase, no spreading (ours: Total Warfare rolls).
+      - Composite and reinforced structure, partial wings, coolant pods, radical heat sinks, Blue Shield, 'Mech shields,
+        spikes, PPC capacitors, bombast lasers, machine gun arrays, M-pods, Apollo saturation fire, Angel ECM against Streaks.
+      - A second explosion roll for inferno ammunition when overheating; vibroblades switched off.
+      - Dodging a domino effect, falling onto a 'Mech below.
+- [x] **Specialty ammo codes** (AToW p. 284): the ammo's AP and BD codes replace the weapon's, except that a burst-fire
+      weapon keeps its B; AP and BD never drop below 0.
+- [ ] Specialty ammo effects that are only shown on the card, not applied (p. 285): AP against barriers, tracer, tracker
+      and guided bonuses, and explosive rounds destroying the weapon on a Fumble. Bow and arrow ammunition isn't in, as
+      bows take no loose ammunition here.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
-      failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
+      failure does not; a prone 'Mech makes no physical attacks on another 'Mech.
 - [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
       (its patch cost) and its own Technician/Mechanical check, never untrained (p. 39), and gives
       back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values
       of the p. 41 table.
 - [x] **Decided:** a failed armor repair check wastes the patch.
-- [?] Check against p. 259 (read only as a summary): the
-      penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
-      House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
-- [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
-      standard Aerospace Fighter record-sheet heat scale. One table in code
+- [x] Checked against p. 259: the check takes -1 per BAR still lost, a fumble lowers every BAR by 1 for good, and the time
+      counts undamaged BAR. House rules: *-3* without tools (the book asks for a penalty but gives no number), workbench
+      +1, full workshop +2; armor with no patch cost uses 10% of its price.
+- [x] **Aerospace heat-scale avoid numbers**: the same as MegaMek's (TWGameManager checkRandomAeroMovement,
+      HeatResolver). The core rulebook's fighters don't track heat. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):
       - Random movement avoid: 5+ at 5 heat, 6+ at 10, 7+ at 15, 8+ at 20, 10+ at 25.
       - Pilot damage avoid: 6+ at 21 heat, 9+ at 27.
@@ -235,8 +253,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       reach 30 m (the GM can waive it) (0.10.38). Not modelled: the Piloting roll to step out of a domino effect, units that
       haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
-      checklist, End Phase round summary; facing changes count against MP. Open: movement order
-      by initiative isn't enforced.
+      checklist, End Phase round summary; facing changes count against MP. Units can be held to
+      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase", off by default).
 - [~] Terrain from the map (Scene Region "Mech Foundry Terrain" behaviour). Done: terrain
       lookup, woods / smoke between and target terrain, woods / smoke line of sight, water cover
       and submerged units, infantry in the open, sheet to-hit preview; movement terrain and
@@ -257,16 +275,18 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       0.10.43: the **Terrain Painter** (`apps/terrain-painter.mjs`, `helpers/tw-hexpaint.mjs`): a GM section in the
       scene controls that lays 30 m hexes over the map and paints ground, elevation, structure and condition onto
       them, saved as ordinary terrain regions. Checked in Chromium with real PIXI, not in Foundry itself: that the
-      section opens without a canvas layer of its own, and the region outlines, need a live look. Possible later:
-      a minefield brush.
+      section opens without a canvas layer of its own, and the region outlines, need a live look. Since 0.10.56 it lays minefields too (GM only sees them).
       Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
-      fires burning out or being put out, terrain wearing down (woods, snow and ice melting), geysers, industrial
+      fires burning out (the core rulebook, p. 123, lets them burn for the rest of the game) or being put out by hand,
+      terrain wearing down (woods, snow and ice melting; the same book doesn't have it), geysers, industrial
       zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed
       line of sight, a hull-down vehicle that backed in, per-hex CF within one building region.
 - [x] Buildings: movement, damage absorption, collapse, building PSRs — from the map's terrain
       regions (see the terrain item for what's not modelled).
-- [ ] Underwater combat, life support while submerged; hover vehicles sinking
-      when immobilized over water.
+- [x] Underwater combat for 'Mechs (0.10.57, `helpers/tw-water.mjs`; core rulebook pp. 62, 77, 98, 127): energy weapons
+      one bracket further, torpedoes, legs only against a 'Mech standing in depth 1, hull breaches and HarJel, physical
+      attacks at half damage, no air without life support.
+- [ ] Submarines and battle armor (UMU) under water; hover vehicles sinking when immobilized over water.
 - [ ] Motive-damage timing (TW applies it at the end of the phase; applied immediately).
 - [ ] Crew Stunned "no faster than Cruising" and Flight Stabilizer "Cruising only" (noted,
       not enforced).
@@ -282,10 +302,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       sides for ECM / C3 come from token disposition (a secret token counts as hostile).
 - [x] Special munitions: Inferno SRM, semi-guided LRM, precision and armor-piercing AC, each
       with its own count on the weapon (tw-weapons.mjs MUNITIONS).
-- [ ] More munitions: swarm LRMs (with the other swarm rules), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
-      separate munitions.
-- [ ] Removing Narc pods by physical action / when the location is destroyed; iNarc pod types
-      (ECM, haywire, nemesis, homing).
+- [x] More munitions (0.10.55): flak, caseless and fléchette autocannon rounds; acid, tandem-charge, fragmentation, swarm and
+      smoke missiles; missiles worth 15+ damage clear mines; smoke and Inferno IV artillery rounds (`tw-weapons.mjs`,
+      `tw-smoke.mjs`). From the BattleTech core rulebook pp. 190–194, else MegaMek. Not in: tracer, incendiary, heat-seeking,
+      listen-kill, follow-the-leader, dead-fire and magnetic-pulse rounds; caseless rounds in rotary autocannons;
+      Narc / Artemis-capable bins counted apart (the launcher's guidance setting covers them).
+- [x] Narc pods (0.10.55): homing and explosive; iNarc also ECM, haywire and nemesis. A pod sits on a location and goes with
+      it. They can't be brushed off (core rulebook p. 193).
 - [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
@@ -294,11 +317,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
       time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
-      active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry and by artillery.
-      Readings to confirm: an artillery cannon fired at a unit uses that unit's to-hit modifiers; the splash of a
-      homing round falls on the hex it was aimed at. Not modelled: smoke, cluster, flechette, inferno-IV,
+      active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry (mine engineers and battle armor kits better), by artillery and by a vehicle's minesweeper (0.10.56).
+      Settled by the core rulebook (pp. 182, 190; 0.10.55): an artillery cannon is fired as a normal attack, without the
+      immobile −4; a homing round's splash falls in the hex of the unit it goes for. Not modelled: cluster, flechette,
       illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
-      flak, off-board and counter-battery fire, AMS against homing rounds, minesweepers, probes finding mines,
+      flak, off-board and counter-battery fire, AMS against homing rounds, probes finding mines,
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
       (the kind is picked when firing), mixed fields weakening each other.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
@@ -344,11 +367,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
 - [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
-      weapon packs and jettisoning, pop-up mines, vibro-claws. Open: micro bomb racks,
-      tasers, tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open: micro bomb racks,
+      tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
 - [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
-      structure, re-importing over an existing actor, a compendium of common designs.
+      structure. Done (0.10.59): bringing units already there up to date (pilot, crew, pictures, notes stay; damage goes),
+      and importing a whole folder of unit files into a compendium, sorted by kind. No designs are shipped: MegaMek's
+      unit files are CC BY-NC-SA.
 - [ ] Damage log / struck-location highlight on the unit sheets.
 - [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the
@@ -397,8 +422,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       stack, details open below; Naval Ship units; ships and installations dropped into units.
       Personnel tab: a line per location. Try the drag and drop and the lines in the app.
 - [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
-- [ ] ProtoMechs: frenzy attack, points of five, magnetic clamps, glider altitude; an armor-piercing
-      critical check from AP ammunition.
+- [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
+- [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.
       Journals and tables were styled without Foundry's own stylesheet: check them in the app.
 

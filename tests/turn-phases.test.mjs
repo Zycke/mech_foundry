@@ -152,10 +152,11 @@ console.log('Physical attacks');
   const prone = unit('mech', { conditions: { prone: true } }), up = unit('mech');
   const block = (type, target, levelDiff = 0, more = {}) => !!phys.physicalBlock(a, type, { target, levelDiff, ...more });
   eq([block('punchL', prone), block('punchL', prone, 1), block('punchL', up)], [true, false, false], "a prone 'Mech is punched only from a level below");
-  eq([block('club', unit('mech', { conditions: { prone: true } })), block('kick', prone), block('kick', prone, -1), block('kick', up, -1)], [true, false, true, false], 'and kicked only on the same level');
+  eq([block('club', unit('mech', { conditions: { prone: true } })), block('kick', prone), block('kick', prone, -1), block('kick', up, -1)], [true, false, true, false], 'and kicked only on the same level (no club in hand)');
   ok(/prone/i.test(phys.physicalBlock(a, 'push', { target: prone }) ?? ''), 'and never pushed');
-  const why = (type) => /it can only punch/.test(phys.physicalBlock(prone, type, { target: up, arm: 'ra', weaponKey: 'hatchet' }) ?? '');
-  eq(['kick', 'club', 'push', 'weapon', 'punchL'].map(why), [true, true, true, true, false], "a prone 'Mech can only punch");
+  const why = (type) => /can't make physical attacks on another/.test(phys.physicalBlock(prone, type, { target: up, arm: 'ra', weaponKey: 'hatchet' }) ?? '');
+  eq(['kick', 'club', 'push', 'weapon', 'punchL'].map(why), [true, true, true, true, true], "a prone 'Mech attacks no other 'Mech");
+  eq(phys.physicalBlock(prone, 'punchL', { target: unit('ground_vehicle'), levelDiff: 1 }), null, 'but it can punch a vehicle');
   a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }] } } };
   eq(block('kick', up), false, 'one leg fired: the other can kick');
   a.flags = { 'mech-foundry': { fired: { key: 'C:1', list: [{ id: 'l', heat: 3 }, { id: 'r', heat: 3 }] } } };
@@ -165,7 +166,7 @@ console.log('Physical attacks');
   eq([eff.mods.reduce((t, m) => t + m.value, 0), eff.halvings], [3, 1], 'an arm built without a lower arm and hand punches at +3 and half damage');
   eq(phys.actuatorEffects(a, 'punchL'), { mods: [], halvings: 0 }, 'a complete arm is unaffected');
   eq(phys.actuatorEffects(unit('mech'), 'punchR'), { mods: [], halvings: 0 }, 'an arm with no critical slots recorded counts as complete');
-  eq(['hatchet', 'chainsaw'].map(weaponKey => block('weapon', up, 0, { arm: 'ra', weaponKey })), [true, false], 'no hand: no hatchet, but a built-in chainsaw works');
+  eq(['hatchet', 'chainsaw'].map(weaponKey => block('weapon', up, 0, { arm: 'ra', weaponKey })), [false, false], 'built without a hand: hatchet and chainsaw work all the same');
 }
 
 console.log('Falls');
@@ -173,10 +174,12 @@ console.log('Falls');
   const a = unit('mech', { armor: {}, structure: {} });
   const doc = { isOwner: true, rotation: 0, async update(d) { Object.assign(this, d); } };
   a.getActiveTokens = () => [{ document: doc }];
-  dice.push(2, 8); // facing 2: one hexside right; the warrior passes
+  dice.push(2, 8); // 2: on its front; the warrior passes
   a.system.tonnage = 0;
-  await falls.resolveFall(a, {});
-  eq(doc.rotation, 60, 'a fall turns the token on a gridless map');
+  const f = await falls.resolveFall(a, {});
+  eq([doc.rotation, f.location], [0, 'Front'], 'a fall leaves its facing alone');
+  dice.push(1, 8);
+  eq((await falls.resolveFall(a, {})).location, 'Rear', 'and is on its back on a 1');
   dice.length = 0;
 }
 
@@ -226,5 +229,20 @@ console.log('Status icons');
   for (const f of hooks.deleteCombat ?? []) await f(c);
   const { crewStunnedNow } = await import('../module/helpers/tw-combat.mjs');
   eq(v.on.includes('mfStunned'), crewStunnedNow(v), 'and is checked again when the combat is deleted');
+}
+console.log('Turn order');
+{
+  const L = await import('../module/helpers/tw-phase-lock.mjs'), PH = await import('../module/helpers/tw-phase.mjs'), was = game.settings.get;
+  const mk = (name) => new MockDocument({ type: 'mech', name, uuid: `T.${name}`, system: { conditions: {}, movement: { walk: 4 } }, flags: {} });
+  const fast = mk('Fast'), slow = mk('Slow'), c = new MechFoundryCombat([{ actor: fast, name: 'Fast', initiative: 9 }, { actor: slow, name: 'Slow', initiative: 4 }], { phase: 1 });
+  let order = 'off'; game.settings.get = (s, k) => k === 'turnOrder' ? order : was(s, k);
+  const sorted = (phase) => { c.flags['mech-foundry'].phase = phase; return [...c.combatants].sort((a, b) => c._sortCombatants(a, b)).map(x => x.name); };
+  eq([L.turnBlock(slow), PH.moveBlockReason({ actor: slow }, player)], [null, null], 'off: anyone moves in the Movement Phase');
+  order = 'high'; ok(/Fast's turn/.test(PH.moveBlockReason({ actor: slow }, player)) && L.turnBlock(fast) === null, 'on: only the unit whose turn it is');
+  eq(sorted(1), ['Fast', 'Slow'], 'highest first');
+  order = 'low'; eq([sorted(1), sorted(2), sorted(4)], [['Slow', 'Fast'], ['Slow', 'Fast'], ['Fast', 'Slow']], 'lowest first in the phases where units act, not in the Heat Phase');
+  c.flags['mech-foundry'].phase = 2; ok(/turn/.test(L.phaseBlock(slow, 'Weapon Attack')) && /belongs to/.test(L.phaseBlock(slow, 'Movement')), 'weapons wait for their turn too');
+  c.flags['mech-foundry'].phase = 4; eq(L.phaseBlock(slow, 'Heat'), null, 'heat is anyone’s');
+  game.settings.get = was;
 }
 done('turn and phase');

@@ -1,5 +1,5 @@
 /**
- * Electronic warfare on the map (Total Warfare; details checked against MegaMek
+ * Electronic warfare on the map (core rulebook pp. 196–201; details checked against MegaMek
  * ComputeECM / ComputeC3Spotter / ComputeTerrainMods): ECM suites, active
  * probes and C3 networks. What a unit carries comes from tw-gear.mjs.
  *
@@ -7,19 +7,19 @@
  * differ (a secret token counts as hostile).
  *
  * - ECM suite: a 6-hex bubble around the unit (not while shut down or destroyed).
- *   Against an enemy's attack, an ECM bubble over any hex on the line from the
- *   attacker to the target cancels Artemis IV / V; one over the target's hex
- *   cancels the Narc-capable missile bonus. A unit inside an enemy ECM bubble
- *   drops out of its C3 network, and an active probe can't see through one.
- * - Active probe (Beagle 4, Clan 5, Bloodhound 8, light 3 hexes): −1 to-hit
- *   against a target in or behind woods within the probe's range (a C3
- *   network mate's probe counts too).
+ *   Against an enemy's attack, an ECM bubble over the attacker or the target
+ *   cancels Artemis IV / V; one over the target cancels the Narc-capable missile
+ *   bonus. An active probe can't see out of one or into one (a Bloodhound can).
+ * - Active probe (Beagle 4, Clan 5, Bloodhound 8, light 3 hexes): smoke adds
+ *   nothing to hit a target within the probe's range (a C3 network mate's
+ *   probe counts too).
  * - C3: units sharing a network name on their sheets (and a side) fire with the
  *   range bracket of the member closest to the target that can see it — the
  *   attacker's own distance still sets the minimum range modifier and whether
  *   the target is in range at all. A standard network needs a working C3
- *   master; a C3i network is C3i units only. A member inside an enemy ECM
- *   bubble, or whose link to the master crosses one, is cut off.
+ *   master; a C3i network is C3i units only. With the attacker, that member or
+ *   the master inside an enemy ECM bubble it still works, but each range
+ *   bracket gained costs +1 (core rulebook p. 199).
  * - A unit with its stealth armor on uses its ECM for that: no bubble, C3,
  *   probe, Artemis or Narc bonus of its own (tw-armor.mjs).
  */
@@ -28,6 +28,7 @@ import { stealthActive, stealthOn } from "./tw-armor.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
 import { mapAttackTerrain, unitElevation } from "./tw-terrain.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
+import { narcPods } from "./tw-weapons.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -49,11 +50,12 @@ function operating(actor) {
   return !!actor && !actor.system?.conditions?.shutdown && !unitDestroyed(actor);
 }
 
-/** Working ECM suites on the scene: [{ token, name, range (hexes), side }]. */
+/** Working ECM suites on the scene: [{ token, name, range (hexes), side }], and the ECM pods ({ pod: true, side: the side of the unit they jam }). */
 export function ecmSources(tokens = sceneTokens()) {
   const out = [];
   for (const t of tokens) {
     const a = t?.actor;
+    if (a && centerOf(t) && narcPods(a, 'ecm').length) out.push({ token: t, name: 'an ECM pod', range: 0, side: sideOf(t), pod: true });
     // A suite running its unit's stealth armor makes no bubble.
     if (!a || !centerOf(t) || !operating(a) || stealthOn(a)) continue;
     const ecm = unitGear(a).ecm;
@@ -84,6 +86,8 @@ function segDist(p, a, b) {
 export function enemyECM(side, a, b = a, { sources = ecmSources(), pxPerHex = pxHex() } = {}) {
   if (!a || !b || !(pxPerHex > 0)) return null;
   for (const s of sources) {
+    // A pod only jams the unit it sits on: lines that start or end there, for its own side.
+    if (s.pod) { const c = centerOf(s.token); if (s.side === side && [a, b].some(p => Math.hypot(p.x - c.x, p.y - c.y) < 1)) return s; continue; }
     if (s.side === side) continue;
     if (hexesFromPx(segDist(centerOf(s.token), a, b), pxPerHex) <= s.range) return s;
   }
@@ -114,16 +118,16 @@ export function c3Network(token, { tokens = sceneTokens(), sources = ecmSources(
   // Standard C3 needs a working master; every member links to it.
   const master = own.role === 'c3i' ? null : all.find(t => unitGear(t.actor).c3.role === 'master');
   if (own.role !== 'c3i' && !master) return null;
-  const linked = (t) => !enemyECM(side, centerOf(t), undefined, { sources, pxPerHex })
-    && (!master || t === master || !enemyECM(side, centerOf(t), centerOf(master), { sources, pxPerHex }));
-  if (!linked(token)) return null;
-  const members = all.filter(linked);
-  return { role: own.role, name: own.network, members, master: master ?? null };
+  // Enemy ECM on a member, or on its master, degrades the link instead of cutting it (core rulebook p. 199).
+  const at = (t) => enemyECM(side, centerOf(t), undefined, { sources, pxPerHex });
+  const jam = new Map(all.map(t => [t, (at(t) ?? (master ? at(master) : null))?.name ?? '']));
+  return { role: own.role, name: own.network, members: all, jam, master: master ?? null };
 }
 
 /**
- * The network mate that lends its range: the closest (to the target) linked
- * member with line of sight, closer than the attacker. { token, name, range } or null.
+ * The network mate that lends its range: the closest (to the target) member with
+ * line of sight, closer than the attacker; one free of enemy ECM if there is any.
+ * { token, name, range, jammed (the ECM's name, or '') } or null.
  */
 export function c3Spotter(attackerToken, targetToken, opts = {}) {
   const net = c3Network(attackerToken, opts);
@@ -131,15 +135,17 @@ export function c3Spotter(attackerToken, targetToken, opts = {}) {
   const pxPerHex = opts.pxPerHex ?? pxHex();
   const own = hexDist(attackerToken, targetToken, pxPerHex);
   let best = null;
+  const mine = net.jam.get(attackerToken) ?? '';
   for (const t of net.members) {
     if (t === attackerToken || t === targetToken) continue;
     const d = hexDist(t, targetToken, pxPerHex);
-    if (d == null || d >= (best?.range ?? own ?? Infinity)) continue;
+    const jammed = mine || net.jam.get(t) || '';
+    if (d == null || d >= (own ?? Infinity) || (best && (!!jammed === !!best.jammed ? d >= best.range : !!jammed))) continue;
     // Line of sight from the spotter, levels included (no terrain regions: clear).
     const map = mapAttackTerrain(t.actor, targetToken.actor, centerOf(t), centerOf(targetToken), {
       pxPerHex, attackerElevation: unitElevation(t.actor, t.document), targetElevation: unitElevation(targetToken.actor, targetToken.document) });
     if (map?.line?.blocked) continue;
-    best = { token: t, name: t.actor?.name ?? t.name ?? '', range: d };
+    best = { token: t, name: t.actor?.name ?? t.name ?? '', range: d, jammed };
   }
   return best;
 }
@@ -160,7 +166,7 @@ export function probeReaching(attackerToken, targetToken, opts = {}) {
     if (!p?.working) continue;
     const d = hexDist(t, targetToken, pxPerHex);
     if (d == null || d > num(p.range)) continue;
-    if (enemyECM(sideOf(t), centerOf(t), centerOf(targetToken), { sources, pxPerHex })) continue;
+    if (p.kind !== 'bloodhound' && [t, targetToken].some(x => enemyECM(sideOf(t), centerOf(x), undefined, { sources, pxPerHex }))) continue;
     return { name: p.name || 'Active probe', owner: t.actor.name, range: p.range };
   }
   return null;
@@ -178,10 +184,10 @@ export function electronicWarfare(attackerToken, targetToken, opts = {}) {
   const side = sideOf(attackerToken);
   const a = centerOf(attackerToken), b = centerOf(targetToken);
   const own = stealthActive(attackerToken?.actor) ? 'its own stealth armor' : '';
-  const line = a && b ? enemyECM(side, a, b, o) : null;
+  const atSelf = a ? enemyECM(side, a, a, o) : null;
   const atTarget = b ? enemyECM(side, b, b, o) : null;
   return {
-    artemisECM: line ? line.name : own,
+    artemisECM: (atSelf ?? atTarget)?.name ?? own,
     narcECM: atTarget ? atTarget.name : own,
     probe: probeReaching(attackerToken, targetToken, o),
     c3: c3Spotter(attackerToken, targetToken, o)

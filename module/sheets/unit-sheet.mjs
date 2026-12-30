@@ -5,7 +5,7 @@ import { CLUBS, clubHeld, findClub } from "../helpers/tw-club.mjs";
 import { MOVE_MODES, askResetMovement, lastTurns, movedThisTurn, mpBreakdown, setMovement, undoTurns, weaponOwnToHit } from "../helpers/tw-movement.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
-import { damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
+import { POD_KINDS, damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
@@ -13,6 +13,7 @@ import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear
 import { engageBoost } from "../helpers/tw-boost.mjs";
 import { sideslipCheck, skidCheck, vehicleCrash } from "../helpers/tw-skid.mjs";
 import { setFire } from "../helpers/tw-fire.mjs";
+import { fireAtHex, hexShots } from "../helpers/tw-smoke.mjs";
 import { fireArtillery } from "../helpers/tw-artillery.mjs";
 import { clearMines, laysMines, layMines } from "../helpers/tw-mines.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
@@ -95,6 +96,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     context.isGM = game.user.isGM;
     context.hasArtillery = (this.actor.system.weapons ?? []).some(isArtillery);
     context.laysMines = laysMines(this.actor);
+    context.hexShots = hexShots(this.actor);
     context.hullDownBlock = ['mech', 'ground_vehicle'].includes(this.actor.type) ? hullDownBlock(this.actor) : null;
     context.weightClasses = WEIGHT_CLASSES;
     context.armorInfo = this._armorInfo();
@@ -122,7 +124,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       animSize: Number(w.animationSize) > 0 ? Number(w.animationSize) : 1
     }));
     const turnKey = currentTurnKey();
-    const markers = { narc: narcPods(this.actor), tagged: taggedThisTurn(this.actor, turnKey), extHeat: Math.min(EXTERNAL_HEAT_CAP, externalHeat(this.actor, turnKey)) };
+    const markers = { narc: narcPods(this.actor, null).map(p => { const k = POD_KINDS[p.kind ?? 'homing'] ?? POD_KINDS.homing; return { by: p.by, label: (p.kind ?? 'homing') === 'homing' ? 'NARC POD' : k.label.toUpperCase(), tip: k.tip, loc: p.loc ? p.loc.toUpperCase() : '' }; }), tagged: taggedThisTurn(this.actor, turnKey), extHeat: Math.min(EXTERNAL_HEAT_CAP, externalHeat(this.actor, turnKey)) };
     markers.any = !!(markers.narc.length || markers.tagged || markers.extHeat);
     context.weaponMarkers = markers;
     // Weapon-fire animations (tw-animate.mjs): which animation modules are running.
@@ -282,6 +284,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.fire-artillery', async (ev) => { ev.preventDefault(); await this.#writes; fireArtillery(this.actor); });
     html.on('click', '.lay-mines', async (ev) => { ev.preventDefault(); await this.#writes; layMines(this.actor); });
     html.on('click', '.clear-mines', (ev) => { ev.preventDefault(); clearMines(this.actor); });
+    html.on('click', '.fire-hex', async (ev) => { ev.preventDefault(); const what = ev.currentTarget.dataset.what; await this.#writes; fireAtHex(this.actor, what); });
     html.on('click', '.set-fire', async (ev) => { ev.preventDefault(); await this.#writes; setFire(this.actor); });
     html.on('click', '.hull-down', (ev) => { ev.preventDefault(); toggleHullDown(this.actor); });
     html.on('click', '.skid-check', (ev) => { ev.preventDefault(); skidCheck(this.actor); });
@@ -565,6 +568,7 @@ export function gearContext(actor) {
   if (g.tsm.has) chip('TSM', g.tsm, tsmActive(actor) ? { state: 'on', title: 'active (heat 9+): +2 Walking MP, double punch / kick / club damage' } : { title: 'active at heat 9+' });
   for (const m of carriedMelee(actor, { fittings: true })) chip(`${m.label} (${m.loc.toUpperCase()})`, { working: m.works, name: m.label },
     { title: m.key === 'claw' ? 'punches at +1 for tonnage / 7' : m.key === 'talons' ? 'kicks do half as much again' : 'in the Physical Attack window' });
+  if (g.sweeper.has) chip('Minesweeper', g.sweeper, { title: `clears mines it drives into on 6+; ${g.sweeper.armor} of 30 armor left` });
   if (g.tc.has) chip('Targeting Computer', g.tc, { title: '−1 to hit with direct-fire weapons, or an aimed shot at +3' });
   if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, stealthOn(actor) ? { state: 'on', title: 'running the stealth armor: no ECM bubble' } : { title: `${g.ecm.range} hexes` });
   if (g.probe.has) chip(`${{ beagle: 'Beagle', bloodhound: 'Bloodhound', clan: 'Clan', light: 'Light' }[g.probe.kind] ?? ''} Probe`, g.probe, { title: `${g.probe.range} hexes` });
@@ -593,7 +597,7 @@ export function gearContext(actor) {
   const opts = (list, cur) => list.map(([value, label]) => ({ value, label, selected: String(cur ?? '') === value }));
   return {
     chips, boosts, mech: actor.type === 'mech',
-    edit: { masc: !!rec.masc, supercharger: !!rec.supercharger, tsm: !!rec.tsm, tc: !!rec.tc, c3Network: rec.c3Network ?? '' },
+    edit: { masc: !!rec.masc, supercharger: !!rec.supercharger, tsm: !!rec.tsm, tc: !!rec.tc, sweeper: !!rec.sweeper, c3Network: rec.c3Network ?? '' },
     ecmOptions: opts([['', '— (or from crits)'], ['guardian', 'Guardian ECM'], ['angel', 'Angel ECM'], ['clan', 'Clan ECM'], ['watchdog', 'Watchdog CEWS']], rec.ecm),
     probeOptions: opts([['', '— (or from crits)'], ['beagle', 'Beagle (4)'], ['clan', 'Clan (5)'], ['bloodhound', 'Bloodhound (8)'], ['light', 'Light (3)']], rec.probe),
     c3Options: opts([['', '— (or from crits)'], ['master', 'C3 Master'], ['slave', 'C3 Slave'], ['c3i', 'C3i']], rec.c3)

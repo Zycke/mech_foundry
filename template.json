@@ -387,6 +387,8 @@
         "jump": 0
       },
       "engineType": "",
+      "gyroType": "",
+      "cockpitType": "",
       "engineRating": 0,
       "heatSinks": {
         "count": 0,
@@ -519,7 +521,8 @@
         "hits": 0,
         "actorId": "",
         "unconscious": false,
-        "unconsciousKey": ""
+        "unconsciousKey": "",
+        "checkDue": false
       },
       "gear": {
         "masc": false,
@@ -957,6 +960,7 @@
         "probe": "",
         "booster": false,
         "magneticClamp": false,
+        "melee": "",
         "destroyed": {}
       },
       "weapons": [],
@@ -968,6 +972,7 @@
     },
     "battle_armor": {
       "biography": "",
+      "mineClearing": false,
       "squadSize": 0,
       "armorType": "standard",
       "techBase": "is",
@@ -1015,6 +1020,7 @@
     "infantry": {
       "biography": "",
       "techBase": "is",
+      "mineClearing": false,
       "platoonType": "foot",
       "mechanizedType": "tracked",
       "weaponType": "rifleBallistic",

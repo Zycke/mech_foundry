@@ -63,6 +63,7 @@ export class MechFoundryProtoMechSheet extends MechFoundryUnitSheet {
     context.glider = isGlider(this.actor);
     context.destroyed = protoDestroyed(sys);
     context.clampLost = !!sys.gear?.destroyed?.magneticClamp;
+    context.meleeChoices = { '': '—', weapon: 'Melee weapon', quad: 'Quad melee system' };
     const arm = (key) => protoCrits(sys, key);
     context.effects = [
       ...protoAttackMods(this.actor).map(m => `${m.label}: +${m.value} to hit with every weapon${m.value >= 2 ? ', and nothing past medium range' : ''}`),

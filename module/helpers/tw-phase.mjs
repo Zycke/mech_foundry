@@ -10,10 +10,11 @@
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
-import { phaseHolding } from "./tw-phase-lock.mjs";
+import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
+import { taserDown } from "./tw-taser.mjs";
 import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
-import { pendingPSR, psrPurpose, queuePSR } from "./tw-psr.mjs";
+import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
 import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -21,7 +22,7 @@ import { GROUND_HEX_M } from "./tw-scale.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
 import { attachedCarrier, attachment, infantryMP } from "./tw-infantry.mjs";
 import { isProto, protoEffectiveMP } from "./tw-proto.mjs";
-import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation, waterPSR } from "./tw-terrain.mjs";
+import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation } from "./tw-terrain.mjs";
 
 const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,10 +93,12 @@ export function mpText(mv) {
 export function moveBlockReason(doc, user = game.user) {
   const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
   const stuck = actor?.flags?.['mech-foundry']?.stuck?.why;
+  if (phase && taserDown(actor)) return `${actor.name} is shut down by a taser and can't move.`;
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
-  if (!phase || phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
+  if (!phase || mayMoveOutOfPhase(actor)) return null;
+  if (phase === 'Movement') return turnBlock(actor);
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
 }
 
@@ -205,24 +208,20 @@ async function tell(actor, text, icon) {
 /**
  * A unit displaced by a physical attack (pushed, charged, death from above) has
  * moved: that uses up its out-of-phase move. Displaced into a hex more than one
- * level lower it falls (TW; MegaMek displacement); a 'Mech displaced into water
- * makes the Piloting Skill Roll for entering it (MegaMek doEntityDisplacement).
+ * level lower it falls (core rulebook p. 113).
  */
 async function displaced(doc, from) {
   const actor = doc.actor;
   const regions = terrainRegions(doc.parent ?? globalThis.canvas?.scene);
-  let drop = 0, water = null;
+  let drop = 0;
   if (regions.length) {
     const elev = unitElevation(actor, doc);
     const a = hexAt(tokenCenter(doc, from), regions), b = hexAt(tokenCenter(doc, doc._source ?? doc), regions);
     drop = unitBase(actor, a, elev) - unitBase(actor, b, elev);
-    if (actor.type === 'mech' && !actor.system?.conditions?.prone && !elev && b.water && b.depth > 0 && !b.ice) water = waterPSR(b.depth, 'Displaced into');
   }
   const falls = drop > 1 && !(actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(actor.system?.movementType));
-  await actor.update({ 'flags.mech-foundry.mayMove': null, ...(falls ? { 'flags.mech-foundry.fallDrop': { key: currentTurnKey(), levels: drop } } : {}),
-    ...(water && !falls ? { 'flags.mech-foundry.psr': queuePSR(actor, [water]) } : {}) });
+  await actor.update({ 'flags.mech-foundry.mayMove': null, ...(falls ? { 'flags.mech-foundry.fallDrop': { key: currentTurnKey(), levels: drop } } : {}) });
   if (falls) await tell(actor, `${actor.name} was displaced ${drop} levels down and falls: use Fall… on its sheet (${drop} levels filled in).`, 'fa-person-falling');
-  else if (water) await tell(actor, `${actor.name}: a Piloting Skill Roll is pending (${water.label}).`, 'fa-person-falling');
   if (regions.length) await (await import("./tw-ground.mjs")).arrival(doc);
 }
 

@@ -147,7 +147,7 @@ export function damageTrooper(trooper, amount) {
  * live trooper for its full value.
  * @returns a chat fragment { ba: true, groups, killed, remaining, destroyed, applied }
  */
-export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false, kind = areaEffect ? 'area' : '' } = {}) {
+export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false, kind = areaEffect ? 'area' : '', pierce = false } = {}) {
   target = unitNow(target);
   const troopers = baTroopers(target);
   const tracker = armorTracker('battle_armor', target.system, kind);
@@ -177,7 +177,14 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
       const pick = await rollRandomTrooper(troopers, rolls);
       if (!pick) { groups.push({ damage: g, trooper: null, dice: [], dealt: 0, wasted: g, killed: false }); continue; }
       const t = troopers[pick.index];
-      groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...strike(t, g) });
+      const res = strike(t, g);
+      // Tandem-charge missiles kill the trooper outright on 10+.
+      if (pierce && t.alive && res.dealt > 0) {
+        const r = await new Roll("2d6").evaluate();
+        rolls.push(r);
+        if (r.total >= 10) { const rest = damageTrooper(t, t.capacity); res.killed = rest.killed; res.dealt += rest.dealt; res.notes = [...(res.notes ?? []), `Tandem charge: a ${r.total} (10+) goes right through the suit`]; }
+      }
+      groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...res });
     }
   }
   const applied = await writeUnit(target, { 'system.troopers': troopersForWrite(troopers) });

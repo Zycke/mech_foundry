@@ -76,18 +76,18 @@ const inCombat = (o = {}) => { game.combat = { started: true, id: 'c1', round: 3
 
 await section('Head destroyed', async () => {
   const m = mech();
-  const f = await hit(m, 12, [12, 2]);
+  const f = await hit(m, 12, [12]);
   eq([m.system.structure.head.value, f.destroyedByCrit, m.system.pilot.hits], [0, true, 6], "a destroyed head destroys the 'Mech and kills its pilot");
   ok(f.warriorLines.some(l => /Head destroyed/.test(l)), 'the card says so', f.warriorLines.join(' | '));
   const kai = new MockDocument({ type: 'character', name: 'Kai', system: { unconscious: false }, applyDamage: async () => ({}) });
   const linked = mech({ pilot: { name: 'Kai', gunnery: 4, piloting: 5, hits: 0, actorId: kai.id, unconscious: false } });
-  await hit(linked, 12, [12, 2]);
+  await hit(linked, 12, [12]);
   eq([kai.system.unconscious, linked.system.pilot.hits], [true, 1], 'a linked pilot is knocked unconscious instead (house rule)');
 });
 
 await section('Center torso destroyed', async () => {
   const m2 = mech();
-  const f2 = await hit(m2, 60, [7, 2]);
+  const f2 = await hit(m2, 60, [7]);
   eq([m2.system.structure.ct.value, f2.destroyedByCrit, m2.system.pilot.hits], [0, true, 0], "a destroyed center torso destroys the 'Mech, not the pilot");
   eq(f2.psrReasons, [], 'and it no longer rolls to stay standing');
 });
@@ -104,11 +104,23 @@ await section('CASE', async () => {
     return m.system.structure;
   };
   const none = await explode(null);
-  eq([none.la.value, none.lt.value, none.ct.value], [0, 0, 0], 'without it, the explosion goes through to the center torso');
+  eq([none.la.value, none.lt.value, none.ct.value], [0, 7, 23], '5 rounds of 20 do 20 at most: the arm goes, 7 more in the torso');
   const slotted = await explode('lt');
-  eq([slotted.la.value, slotted.lt.value, slotted.ct.value], [0, 0, 23], 'CASE in the next torso contains an explosion that began in the arm');
-  const clan = await explode(null, { caseLocations: ['lt', 'rt'] });
-  eq([clan.lt.value, clan.ct.value], [0, 23], 'and so does CASE without a critical slot (system.caseLocations)');
+  eq([slotted.la.value, slotted.lt.value, slotted.ct.value], [0, 7, 23], 'CASE in the next torso takes the rest of an explosion that began in the arm');
+  // What the explosion does, by itself: [structure of the arm and both torsos, the rear armor of the side torso].
+  const blast = (base, at, cases = {}, lt = 14) => {
+    const st = { armor: { la: L(20), lt: L(20), ltRear: L(8), ct: L(30), ctRear: L(10) }, structure: { la: L(10), lt: L(lt), ct: L(23) } };
+    const r = T.explosionToState(st, at, base, (l) => cases[l] ?? 0);
+    return [st.structure.la.value, st.structure.lt.value, st.structure.ct.value, st.armor.ltRear.value, st.armor.ctRear.value, r.structureHits.length];
+  };
+  eq(blast(15, 'lt'), [10, 0, 22, 8, 10, 2], '15 in a torso: it goes on into the center');
+  eq(blast(400, 'lt'), [10, 0, 17, 8, 0, 2], '400 is 20 at most, and blows the rear armor off where it ends');
+  eq(blast(400, 'lt', { lt: 1 }), [10, 4, 23, 0, 10, 1], 'CASE: 10 inside, up to 10 off the rear armor, nothing further');
+  eq(blast(14, 'lt', { lt: 1 }), [10, 4, 23, 4, 10, 1], '14 with CASE: 10 inside and 4 off the armor');
+  eq(blast(400, 'lt', { lt: 1 }, 8), [10, 0, 23, 8, 10, 1], 'CASE stops it even when the torso goes');
+  eq(blast(400, 'lt', { lt: 2 }), [10, 13, 23, 0, 10, 1], 'CASE II: 1 inside');
+  const clan = await explode(null, { caseLocations: ['la'] });
+  eq([clan.la.value, clan.lt.value], [clan.la.max - 11, clan.lt.max], 'CASE without a critical slot (system.caseLocations) works too');
 });
 
 await section('Special munitions explode too', async () => {
@@ -185,8 +197,9 @@ await section('Battle armor infernos and flamers', async () => {
   const r = await fire(squad([srm]), target, { form: { m_s: { value: 'inferno' } }, rolls: [12, 7] });
   eq([r.shots[0]?.hitResult?.clusterInfo?.size, target.flags['mech-foundry']?.externalHeat?.value], [8, 10], 'four troopers fire 8 infernos: 5 hit for 10 heat');
   const t2 = mech();
-  const f = await fire(squad([{ id: 'f', name: 'Flamer', damage: 2, ...RANGES }]), t2, { form: { m_f: { value: 'heat' } }, rolls: [12, 7] });
-  eq([f.shots[0]?.hitResult?.baFire?.hits, t2.flags['mech-foundry']?.externalHeat?.value], [3, 6], 'flamers heat for each trooper that hits');
+  const f = await fire(squad([{ id: 'f', name: 'Flamer', damage: 2, ...RANGES }]), t2, { form: {}, rolls: [12, 7, 7, 7, 7] });
+  eq([f.shots[0]?.hitResult?.baFire?.hits, t2.flags['mech-foundry']?.externalHeat?.value], [3, 6], 'flamers burn and heat for each trooper that hits');
+  eq(t2.system.armor.ct.value, 24, 'both at once');
   game.combat = null;
 });
 
@@ -336,9 +349,9 @@ await section('Special armor through the fire dialog', async () => {
   const reactive = mech({ armorType: 'reactive' });
   const lrm = { id: 'l', name: 'LRM 10', location: 'RA', damage: 1, clusterSize: 10, clusterGroup: 5, heat: 4, ammoType: 'LRM 10', ammo: 12, ...RANGES };
   const r = await fire(mech({ weapons: [lrm] }), reactive, { form: FRONT, rolls: [12, 12, 7, 7] }); // hits; all 10 missiles; both groups on the center torso
-  eq(reactive.system.armor.ct.value, 26, 'each 5-missile group takes 2 off reactive armor');
+  eq(reactive.system.armor.ct.value, 24, 'each 5-missile group takes 3 off reactive armor');
   ok(/tw-fire-armor.*Reactive armor/s.test(r.html), 'the dialog says what armor the target has');
-  ok(r.card.alerts.some(a => a.tag === 'ARMOR' && /10 missile damage takes off 4 armor/.test(a.text)), 'and the card what it did', JSON.stringify(r.card.alerts));
+  ok(r.card.alerts.some(a => a.tag === 'ARMOR' && /10 missile damage takes off 6 armor/.test(a.text)), 'and the card what it did', JSON.stringify(r.card.alerts));
   await undoCard({ ...r.message, id: 'reactive', update: async () => {}, delete: async () => {} });
   eq(reactive.system.armor.ct.value, 30, 'Undo puts it back');
   const hard = mech({ armorType: 'hardened' });
@@ -350,12 +363,12 @@ await section('Special armor through the fire dialog', async () => {
   inCombat();
   const cool = mech({ armorType: 'heatDissipating' });
   const flamer = { id: 'f', name: 'Flamer', location: 'RA', damage: 2, heat: 3, ...RANGES };
-  await fire(mech({ weapons: [flamer] }), cool, { form: { ...FRONT, m_f: { value: 'heat' } }, rolls: [12, 7] });
-  eq(cool.flags['mech-foundry'].externalHeat.value, 1, 'a flamer\'s heat on heat-dissipating armor');
+  await fire(mech({ weapons: [flamer] }), cool, { form: FRONT, rolls: [12, 7] });
+  eq([cool.system.armor.ct.value, cool.flags['mech-foundry']?.externalHeat], [29, undefined], 'a flamer on heat-dissipating armor: half damage and no heat');
   const srm = { id: 's', name: 'SRM 6', location: 'RA', damage: 2, clusterSize: 6, heat: 4, ammoType: 'SRM 6', ammo: 0, infernoAmmo: 5, ...RANGES };
   const cool2 = mech({ armorType: 'heatDissipating' });
-  await fire(mech({ weapons: [srm] }), cool2, { form: { ...FRONT, m_s: { value: 'inferno' } }, rolls: [12, 7, 7, 7, 7, 7] }); // 4 missiles, each its own location
-  eq(cool2.flags['mech-foundry'].externalHeat.value, 4, 'and infernos\': 1 a missile');
+  await fire(mech({ weapons: [srm] }), cool2, { form: { ...FRONT, m_s: { value: 'inferno' } }, rolls: [12, 7] });
+  eq(cool2.flags['mech-foundry']?.externalHeat, undefined, 'nor from infernos');
   game.combat = null;
   const ghost = mech({ armorType: 'stealth', stealthOn: true, gear: { ...templateData('Actor', 'mech').gear, ecm: 'guardian' } });
   const far = await fire(mech({ weapons: [LASER] }), ghost, { distance: 450, rolls: [9] }); // range 15, long
@@ -376,16 +389,13 @@ await section('Damage that falls with range', async () => {
   ok(/data-wid="v">7\+/.test(r.html), 'as the dialog said');
 });
 
-await section('Heavy Gauss recoil and Gauss ammunition', async () => {
+await section('Heavy Gauss rifles and Gauss ammunition', async () => {
   const hgr = { id: 'h', name: 'Heavy Gauss Rifle', location: 'RA', damage: 25, damageM: 20, damageL: 10, heat: 2, ammoType: 'Heavy Gauss', ammo: 4, ...RANGES };
   inCombat();
   const me = mech({ weapons: [hgr] });
   me.flags = { 'mech-foundry': { moved: { key: 'c1:3', meters: 60, hexes: 2 } } };
   await fire(me, mech(), { form: { direction: { value: 'front' } }, rolls: [2] }); // a miss; walked: needs more than 2
-  eq(me.flags['mech-foundry'].psr?.reasons?.[0], { key: 'recoil', label: 'Heavy Gauss recoil after moving', mod: 0 }, 'firing after moving calls for a Piloting roll');
-  const still = mech({ weapons: [hgr] });
-  await fire(still, mech(), { form: { direction: { value: 'front' } }, rolls: [2] });
-  eq(still.flags['mech-foundry']?.psr, undefined, 'not from a standstill');
+  eq(me.flags['mech-foundry'].psr, undefined, 'firing one on the move no longer calls for a Piloting roll');
   game.combat = null;
   const loaded = mech({ weapons: [hgr], armor: { ...mech().system.armor, lt: L(0, 20) } });
   loaded.system.critSlots.lt = Array.from({ length: 12 }, () => slot('ammo', 'Heavy Gauss Ammo', { weaponId: 'h' }));
@@ -420,19 +430,87 @@ await section('Targeting computers and aimed shots', async () => {
   eq(plain.shots[0].tn, 3, 'on the shot');
   ok(/data-wid="ml">3\+/.test(plain.html) && /name="aim"/.test(plain.html) && !/value="head"/.test(plain.html.split('name="aim"')[1].split('</select>')[0]), 'and in the dialog, which offers an aimed shot (never the head)');
   const foe = mech();
-  const aimed = await fire(mech({ weapons: [LASER, PULSE], ...tc }), foe, { form: { direction: { value: 'front' }, aim: { value: 'll' }, w_ml: { checked: true }, w_p: { checked: true } }, rolls: [12, 7, 12, 7] });
-  eq([aimed.shots[0].tn, foe.system.armor.ll.value, foe.system.armor.ct.value], [7, 15, 25], 'aimed: +3, and a 7 strikes the leg; a pulse laser fires as usual');
+  const aimed = await fire(mech({ weapons: [LASER, PULSE], ...tc }), foe, { form: { direction: { value: 'front' }, aim: { value: 'll' }, w_ml: { checked: true }, w_p: { checked: true } }, rolls: [12, 4, 12, 7] });
+  eq([aimed.shots[0].tn, foe.system.armor.ll.value, foe.system.armor.ct.value], [7, 15, 25], 'aimed: +3, and a 4 strikes the leg; a pulse laser fires as usual');
   ok(aimed.shots[1].notes.some(n => /can't make an aimed shot/.test(n)), 'and says so');
   const off = mech();
-  await fire(mech({ weapons: [LASER], ...tc }), off, { form: { direction: { value: 'front' }, aim: { value: 'll' } }, rolls: [12, 10, 7] });
-  eq([off.system.armor.ll.value, off.system.armor.ct.value], [20, 25], 'a 10 misses the mark: the usual hit location');
+  await fire(mech({ weapons: [LASER], ...tc }), off, { form: { direction: { value: 'front' }, aim: { value: 'll' } }, rolls: [12, 3, 7] });
+  eq([off.system.armor.ll.value, off.system.armor.ct.value], [20, 25], 'a 3 misses the mark: the usual hit location');
   const down = mech({ conditions: { shutdown: true, prone: false } });
   const head = await fire(mech({ weapons: [LASER] }), down, { form: { direction: { value: 'front' }, aim: { value: 'head' } }, rolls: [12, 6, 12] });
   eq([head.shots[0].tn, down.system.armor.head.value], [7, 4], 'at an immobile \'Mech anyone may aim, even at the head (+3 instead of −4)');
   const v = tank();
   v.system.conditions.immobile = true;
-  await fire(mech({ weapons: [LASER] }), v, { form: { direction: { value: 'front' }, aim: { value: 'turret' } }, rolls: [12, 8] });
-  eq(v.system.armor.turret.value, v.system.hasTurret ? 15 : 20, 'and at a vehicle');
+  await fire(mech({ weapons: [LASER] }), v, { form: { direction: { value: 'front' }, aim: { value: 'left' } }, rolls: [12, 4] });
+  eq([v.system.armor.left.value, v.system.armor.front.value], [15, 20], 'and at a vehicle');
+});
+
+await section('Autocannon rounds', async () => {
+  const ac = (o) => ({ id: 'a', name: 'AC/10', location: 'RT', heat: 3, damage: 10, rangeMin: 0, rangeS: 5, rangeM: 10, rangeL: 15, ammoType: 'AC/10', ammo: 5, ...o });
+  const by = (f, n) => mech({ weapons: [ac({ [f]: n })] }, { name: 'Gunner' }), who = () => mech({}, { name: 'Target' });
+  const shoot = (a, b, mode, rolls, o = {}) => fire(a, b, { form: { w_a: { checked: true }, m_a: { value: mode } }, rolls, ...o });
+  let t = who(), r = await shoot(by('flakAmmo', 4), t, 'flak', [10, 7, 7, 7]);
+  eq([r.shots[0]?.hitResult?.clusterInfo?.size, t.system.armor.ct.value], [10, 24], 'flak: the cannon’s size on the cluster table, a point each'); 
+  eq(W.munitionToHit(ac(), 'flak', { flying: true })[0]?.value, -2, '−2 at a flier'); eq(W.munitionToHit(ac(), 'flak', {}).length, 0, 'none at a unit on the ground');
+  t = who(); const a = by('caselessAmmo', 10); await shoot(a, t, 'caseless', [2, 9]);
+  eq([a.system.weapons[0].jammed, a.system.weapons[0].destroyed, a.system.weapons[0].caselessAmmo], [true, true, 9], 'caseless: a natural 2 ruins the feed, 8+ the gun');
+  ok(t.system.armor.ct.value === 30, 'and nothing is hit');
+  t = who(); await shoot(by('flechetteAmmo', 5), t, 'flechette', [10, 7]); eq(t.system.armor.ct.value, 25, 'fléchettes: half damage to a ’Mech');
+  const foot = unit('infantry', { troopers: { value: 28, max: 28 } }, { name: 'Foot' }); await shoot(by('flechetteAmmo', 5), foot, 'flechette', [10]); eq(foot.system.troopers.value, 8, 'all of it to a platoon, twice in the open');
+});
+
+await section('Missiles', async () => {
+  const srm = (o) => ({ id: 's', name: 'SRM 6', location: 'RT', heat: 4, damage: 2, clusterSize: 6, rangeMin: 0, rangeS: 3, rangeM: 6, rangeL: 9, ammoType: 'SRM 6', ammo: 15, ...o });
+  const lrm = (o) => ({ id: 'l', name: 'LRM 10', location: 'RT', heat: 4, damage: 1, clusterSize: 10, rangeMin: 6, rangeS: 7, rangeM: 14, rangeL: 21, ammoType: 'LRM 10', ammo: 12, ...o });
+  const shoot = (w, b, mode, rolls, o = {}) => fire(mech({ weapons: [w] }, { name: 'Gunner' }), b, { form: { [`w_${w.id}`]: { checked: true }, [`m_${w.id}`]: { value: mode } }, rolls, ...o });
+  const { hitArmor } = await import('../module/helpers/tw-armor.mjs');
+  const acid = (key, value) => { const s = { value }; hitArmor(key, s, 2, 'acid'); return s.value; };
+  eq([acid('reactive', 10), acid('ferroLamellor', 10), acid('ballistic', 2), acid('standard', 10)], [7, 7, 0, 8], 'acid: 3 a missile off special armor, 2 off anything else');
+  let t = mech({}, { name: 'Target' }), r = await shoot(srm({ fragAmmo: 10 }), t, 'frag', [10]); eq(t.system.armor.ct.value, 30, 'fragmentation: nothing to a ’Mech');
+  const foot = unit('infantry', { troopers: { value: 28, max: 28 } }, { name: 'Foot' }); await shoot(srm({ fragAmmo: 10 }), foot, 'frag', [10]); eq(foot.system.troopers.value, 4, 'every missile’s damage to a platoon');
+  // Tandem: 2 missiles on a 2 (SRM 6), each a location and a critical roll at −2.
+  t = mech({}, { name: 'Target' }); r = await shoot(srm({ tandemAmmo: 10 }), t, 'tandem', [10, 2, 7, 9, 7, 7]);
+  eq(t.system.armor.ct.value, 26, 'tandem-charge: 2 a missile, each with its own roll to pierce');
+  // Swarm: 6 of 10 hit the target, the other 4 roll against the unit beside it.
+  const own = mech({ weapons: [lrm({ swarmAmmo: 6 })] }, { name: 'Gunner' }), a = mech({}, { name: 'First' }), b = mech({}, { name: 'Second' });
+  const at = (actor, x, y, d) => ({ center: { x, y }, name: actor.name, document: { rotation: 0, elevation: 0, disposition: d }, actor });
+  const near = at(b, 270, 25, -1), wait = foundry.applications.api.DialogV2.wait;
+  dice.push(11, 7, 7, 7, 12, 7, 7);
+  const from = at(own, 0, 0, 1), tt = at(a, 270, 0, -1); own.getActiveTokens = () => [from]; canvas.tokens.placeables = [from, tt, near]; game.user.targets = new Set([tt]);
+  foundry.applications.api.DialogV2.wait = async (o) => { const f = parseForm(o.content); f.w_l.checked = true; f.m_l.value = 'swarm'; let out; await Promise.resolve(); out = o.buttons[0].callback(null, { form: { elements: f } }); return out; };
+  await T.fireWeapons(own); foundry.applications.api.DialogV2.wait = wait;
+  eq([a.system.armor.ct.value, b.system.armor.ct.value, own.system.weapons[0].swarmAmmo], [24, 27, 5], 'swarm: what misses the first unit strikes the next, for one round of ammunition');
+  eq(card.lines.length, 2, 'a line each on the card');
+});
+
+await section('Narc pods', async () => {
+  const inarc = { id: 'n', name: 'iNarc', location: 'LA', heat: 0, damage: 0, rangeMin: 0, rangeS: 4, rangeM: 9, rangeL: 15, ammoType: 'iNarc', ammo: 4 };
+  eq(W.fireModes(inarc).map(m => m.value), ['homing', 'explosive', 'ecm', 'haywire', 'nemesis'], 'an iNarc launcher has five kinds'); eq(W.fireModes({ name: 'Narc Missile Beacon' }).map(m => m.value), ['homing', 'explosive'], 'a Narc two');
+  const t = mech({}, { name: 'Target' }), put = (kind, rolls) => fire(mech({ weapons: [structuredClone(inarc)] }, { name: 'Gunner' }), t, { form: { w_n: { checked: true }, m_n: { value: kind } }, rolls });
+  await put('haywire', [10, 3]);
+  const mv = await import('../module/helpers/tw-movement.mjs');
+  eq(mv.autoAttackMods(t, null, null).find(m => m.key === 'haywire')?.value, 1, 'haywire: +1 on its own attacks'); eq(W.narcPods(t).length, 0, 'and no help to Narc missiles');
+  eq(t.flags['mech-foundry'].narc[0].loc, 'ra', 'the pod sits on a location'); t.system.structure.ra.value = 0; eq(W.narcPods(t, 'haywire').length, 0, 'and goes with it'); t.system.structure.ra.value = 12;
+  const before = t.system.armor.ct.value; await put('explosive', [10, 7]); eq(t.system.armor.ct.value, before - 6, 'explosive: 6 from an iNarc');
+  await put('ecm', [10, 7]);
+  const { enemyECM } = await import('../module/helpers/tw-ecm.mjs'), tok = { center: { x: 0, y: 0 }, document: { disposition: 1 }, actor: t }, src = (await import('../module/helpers/tw-ecm.mjs')).ecmSources([tok]);
+  ok(enemyECM(1, tok.center, { x: 900, y: 0 }, { sources: src, pxPerHex: 30 }) && !enemyECM(-1, { x: 900, y: 0 }, tok.center, { sources: src, pxPerHex: 30 }) && !enemyECM(1, { x: -90, y: 0 }, { x: 90, y: 0 }, { sources: src, pxPerHex: 30 }), 'ECM pod: jams the unit it sits on, nobody else');
+});
+
+await section('Tasers', async () => {
+  const TA = await import('../module/helpers/tw-taser.mjs'), M = await import('../module/helpers/tw-movement.mjs');
+  const TASER = { id: 't', name: "'Mech Taser", location: 'RT', heat: 6, damage: 1, rangeMin: 0, rangeS: 1, rangeM: 2, rangeL: 4, ammoType: 'Taser', ammo: 5 };
+  inCombat(); const zap = async (t, ...rolls) => { game.combat = { started: true, id: 'c1', round: 3, getFlag: () => null }; await fire(mech({ weapons: [structuredClone(TASER)] }, { name: 'Gunner' }), t, { rolls, distance: 25 }); return t; };
+  let t = await zap(mech({}, { name: 'Target' }), 10, 7, 11);
+  eq([t.system.conditions.shutdown, TA.taserDown(t), t.flags['mech-foundry'].taser.until, t.system.armor.ct.value], [true, true, 6, 29], 'an 11 shuts a ’Mech down for three turns, after a point of damage');
+  ok(!!T.weaponBlock(t, LASER) && M.isImmobile(t), 'it can’t act and is an immobile target');
+  t = await zap(mech({}, { name: 'Target' }), 10, 7, 6);
+  eq([!!t.system.conditions.shutdown, M.autoAttackMods(t, null, null).find(m => m.key === 'taser')?.value, TA.taserState(t).heat], [false, 2, 5], 'less scrambles it: +2 on its attacks and 5 heat a turn');
+  game.combat.round = 7; eq(TA.taserState(t), null, 'until it wears off');
+  t = await zap(tank({}, { name: 'Tank' }), 10, 7, 8); ok(TA.taserDown(t), 'a vehicle shuts down on an 8');
+  t = await zap(mech({ armorType: 'reactive' }, { name: 'Target' }), 10, 7); eq(TA.taserState(t), null, 'reactive armor keeps the charge out');
+  const ba = squad([]); await zap(ba, 10, 2, 5); eq(I.baTroopers(ba).filter(x => x.alive).length, 3, 'and a suit it hits is lost');
+  game.combat = null;
 });
 
 done('weapons fire');

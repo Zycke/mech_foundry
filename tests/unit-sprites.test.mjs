@@ -188,4 +188,27 @@ registerSprites(); hooks.getActorContextOptions({}, menu);
 const li = (a) => ({ dataset: { entryId: a.id } });
 eq([menu[0].visible(li(unit())), menu[0].visible(li(unit({ img: 'a.png', prototypeToken: { texture: { src: 'a.png' } } }))), menu[0].visible(li(unit({ type: 'character' })))], [true, false, false], 'the menu entry shows for units on the default icon');
 
+console.log('Updating units, and compendiums');
+{
+  const { templateData } = await import('./support/foundry-mock.mjs');
+  settings.importMegaMekSprites = false;
+  const file = (o) => [{ name: 'a.mtf', text: mtf('Atlas', 'AS7-D', o) }];
+  Actor.implementation = class { constructor(d) { this.d = d; } toObject() { return { system: foundry.utils.mergeObject(templateData('Actor', this.d.type), structuredClone(this.d.system)) }; } };
+  const mine = unit({ isOwner: true, system: { ...templateData('Actor', 'mech'), tonnage: 1, biography: 'My notes', pilot: { name: 'Kai', gunnery: 2, actorId: 'x' }, systemHits: { engine: 2 }, armor: { ct: { value: 1, max: 9 } } }, img: 'mine.png' });
+  mine.flags = { 'mech-foundry': { breached: ['ll'], camo: 'keep' } }; let how = null; const plain = mine.update.bind(mine); mine.update = async (d, o) => { how ??= o; if (o?.recursive === false) mine.system = d.system; else await plain(d); };
+  game.actors[Symbol.iterator] = function* () { yield mine; };
+  let r = await importMegaMekTexts(file(), { existing: 'skip' }); eq([r.created.length, r.skipped], [0, 1], 'one already there can be left alone');
+  r = await importMegaMekTexts(file(), { existing: 'update' });
+  eq([r.created.length, r.updated, mine.system.tonnage, mine.system.pilot.name, mine.system.biography, mine.img], [0, 1, 50, 'Kai', 'My notes', 'mine.png'], 'or brought up to date: the design changes, pilot, notes and picture stay');
+  eq([mine.system.systemHits.engine, mine.flags['mech-foundry'].breached, mine.flags['mech-foundry'].camo, how.recursive], [0, [], 'keep', false], 'its damage is gone, and the old data with it');
+  r = await importMegaMekTexts(file(), {}); eq(r.created.length, 1, 'or another one is created, as before');
+  // Into a new compendium, in folders by kind.
+  const made = [], pack = { collection: 'world.mm', title: 'MegaMek Units', folders: [], getIndex: async () => [] };
+  foundry.documents = { ...(foundry.documents ?? {}), collections: { CompendiumCollection: { createCompendium: async (m) => { made.push(m); return pack; } } } };
+  globalThis.Folder = { createDocuments: async (l, o) => { made.push([l.map(f => f.name), o.pack]); return l.map((_f, k) => ({ id: `F${k}` })); } };
+  const create = Actor.createDocuments, sizes = []; Actor.createDocuments = async (l, o) => { sizes.push([l.length, o.pack, l[0].folder]); return create(l); };
+  r = await importMegaMekTexts(Array.from({ length: 120 }, (_, k) => ({ name: `${k}.mtf`, text: mtf('Atlas', `AS7-${k}`) })), { pack: { label: 'MegaMek Units' }, sprites: true });
+  eq([r.created.length, made, sizes], [120, [{ type: 'Actor', label: 'MegaMek Units' }, [['TYPES.Actor.mech'], 'world.mm']], [[50, 'world.mm', 'F0'], [50, 'world.mm', 'F0'], [20, 'world.mm', 'F0']]], 'a library goes into a compendium, fifty units at a time');
+  Actor.createDocuments = create;
+}
 done('Unit pictures');

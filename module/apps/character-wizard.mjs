@@ -747,7 +747,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
    * choices with the character's actual Field skills before applying it. */
   #prepareStage4Module(sys, cost) {
     const flexibleXP = this._asArray(sys.flexibleXP).map(pool =>
-      pool.fromFields ? { ...pool, choices: CharacterBuilder.fieldSkillKeys(this.#state, pool.fieldTypes) } : pool);
+      pool.fromFields ? { ...pool, choices: [...new Set([...this._asArray(pool.choices), ...CharacterBuilder.fieldSkillKeys(this.#state, pool.fieldTypes)])] } : pool);
     return { ...sys, xpCost: cost, flexibleXP };
   }
 
@@ -1141,7 +1141,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
           grants: this.#moduleGrants({ fixedXP: v.fixedXP }),
           flexible: this.#flexibleSummaries({ flexibleXP: v.flexibleXP }),
           notes: v.notes || '',
-          banned: this.#restriction(variantBan(this.#state, v.key, this.#traitLimitFn()))
+          banned: this.#restriction(variantBan(this.#state, v.key, this.#traitLimitFn(), { subKeys: this.#subKeys(), casteGroup: this.#characterCasteGroup() }))
         }))
       }));
   }

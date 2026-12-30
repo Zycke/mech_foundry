@@ -76,6 +76,7 @@
             <label>ECM <select name="system.gear.ecm" {{#unless editable}}disabled{{/unless}}>{{#each ecmOptions}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
             <label>Active probe <select name="system.gear.probe" {{#unless editable}}disabled{{/unless}}>{{#each probeOptions}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
             <label class="chk" title="Running MP is twice Walking MP"><input type="checkbox" name="system.gear.booster" {{checked system.gear.booster}} {{#unless editable}}disabled{{/unless}}> Myomer booster</label>
+            <label title="Adds to its frenzy's damage: 1 per 5 tons, a quad melee system twice that">Melee <select name="system.gear.melee">{{selectOptions meleeChoices selected=system.gear.melee}}</select></label>
             <label class="chk" title="Destroyed by any torso critical"><input type="checkbox" name="system.gear.magneticClamp" {{checked system.gear.magneticClamp}} {{#unless editable}}disabled{{/unless}}> Magnetic clamp</label>
           </div>
           {{#if clampLost}}<div class="penalty-line">▸ Magnetic clamp destroyed</div>{{/if}}
@@ -88,7 +89,7 @@
     {{!-- ===================== COMBAT ===================== --}}
     <div class="tab" data-tab="combat">
       <div class="mf-panel">
-        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> <button type="button" class="physical-attack" title="Frenzy: claws and fists at a unit next to it"><i class="fas fa-hand-fist"></i> Physical</button> {{#if hexShots.smoke}}<button type="button" class="fire-hex" data-what="smoke" title="Fire smoke missiles at a hex: heavy smoke from a launcher worth more than 5 damage, for two turns"><i class="fas fa-smog"></i> Smoke…</button> {{/if}}{{#if hexShots.sweep}}<button type="button" class="fire-hex" data-what="sweep" title="Fire missiles worth 15 damage or more at a hex to clear its mines (5+)"><i class="fas fa-burst"></i> Clear mines…</button> {{/if}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button> <button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
         <p class="hint">Main gun and arm weapons can't fire in the same turn. ProtoMechs track no heat.</p>
         {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="proto"}}

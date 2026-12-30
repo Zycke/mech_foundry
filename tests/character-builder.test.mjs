@@ -281,7 +281,7 @@ ok(applyOk, 'all seed modules apply through the engine without error');
   // Trueborn is 1,600 XP except ProtoMech, which is 1,500.
   ok(tb.system.variants.every(v => {
     const total = tb.system.xpCost + v.xpCost;
-    return v.key === 'protomech' ? total === 1500 : total === 1600;
+    return v.key.startsWith('protomech') ? total === 1500 : total === 1600;
   }), 'Trueborn Sibko branches total 1,600 XP (1,500 for ProtoMech)');
 
   // A branch bundle applies cleanly on top of its parent, carrying its own cost + grants.
@@ -750,8 +750,7 @@ const LISTS = await import('../module/data/atow-lists.mjs');
 await part(() => {
   // Grants minus cost that don't cancel out, and why. Anything new here is a data error.
   const KNOWN = {
-    'ComStar / Word of Blake/Word of Blake': -10, // needs the rulebook
-    Merchant: -380                    // its Diamond Shark sub-module is not modelled
+    'Covert Operations/Free Worlds League': 50 // as printed (p. 86)
   };
   /** Everything the engine granted or queued, less what it charged. */
   const surplus = (...bundles) => {
@@ -840,6 +839,58 @@ await part(async () => {
   ok(read.grantsFields[0] === 'Clan Basic Training' && read.variants.every(v => v.grantsFields.length === 1) && read.prerequisites.phenotypes.length === 3,
     'an old Sibko entry still trains its Fields');
   ok(sibko.system.grantsFields.length === 0, 'without touching the stored one');
+});
+
+/* ---- What the book settled: Word of Blake, traders, advanced Sibko training -- */
+await part(() => {
+  const copy = (name) => JSON.parse(JSON.stringify(SEED.find(x => x.name === name).system));
+  const fix = (name, system) => LM.lifeModuleCorrection(name, system);
+
+  const wob = copy('ComStar / Word of Blake'), blake = wob.subAffiliations.find(s => s.key === 'word-of-blake');
+  blake.fixedXP.skills = blake.fixedXP.skills.filter(s => !s.added);
+  const wobFix = fix('ComStar / Word of Blake', wob)?.['system.subAffiliations'].find(s => s.key === 'word-of-blake');
+  ok(wobFix?.fixedXP.skills.some(s => s.name === 'Protocol' && s.subskill === 'Word of Blake' && s.xp === 10), 'a stored Word of Blake gets its missing Protocol Skill');
+  blake.fixedXP.skills[0].xp = 99;
+  ok(fix('ComStar / Word of Blake', wob) === null, 'one the GM edited does not');
+
+  const trade = copy('Merchant');
+  Object.assign(trade, { variants: [], variantLabel: '', variantRequired: false });
+  const tradeFix = fix('Merchant', trade);
+  ok(tradeFix?.['system.variants'].length === 4 && tradeFix['system.variantRequired'] === true && tradeFix['system.variantLabel'] === 'Trader Type', 'a stored Merchant gets the four kinds of trader');
+  ok(copy('Clan Warrior Washout').variantRequired && fix('Clan Warrior Washout', { ...copy('Clan Warrior Washout'), variantRequired: false })?.['system.variantRequired'], 'a washout must choose the new caste');
+  const sibko = copy('Trueborn Sibko');
+  sibko.variants = sibko.variants.filter(v => !v.added);
+  sibko.variants[0].xpCost = 5;
+  const sibkoFix = fix('Trueborn Sibko', sibko)?.['system.variants'];
+  ok(sibkoFix?.length === 6 && sibkoFix[0].xpCost === 5, 'a stored Sibko gets the advanced branches, its own values kept');
+  const fewer = copy('Trueborn Sibko');
+  fewer.variants = fewer.variants.slice(0, 2);
+  ok(fix('Trueborn Sibko', fewer) === null, 'one whose branches the GM thinned out stays');
+  const spies = copy('Covert Operations'), marik = spies.variants.find(v => v.key === 'marik').flexibleXP[0];
+  marik.pairs = { 'Implant/Prosthetic': ['Lost Limb', -100], Attractive: ['Dark Secret', -100] };
+  ok(fix('Covert Operations', spies)?.['system.variants'].find(v => v.key === 'marik').flexibleXP[0].pairs.Attractive[1] === -50, 'the League spy\'s Dark Secret is -50 XP');
+
+  const st = CB.createState();
+  Object.assign(st, { affiliationKey: 'davion' });
+  CB.applyModule(st, { stage: 4, xpCost: 0, flexibleXP: copy('Merchant').variants.find(v => v.key === 'merchant-master').flexibleXP }, { id: 'm' });
+  const pool = st.flexiblePending[0];
+  ok(pool.count === 6 && pool.choices.includes('Leadership') && pool.choices.includes('Zero-G Operations') && new Set(pool.choices).size === pool.choices.length, 'a Merchant Master picks six Skills from three Fields');
+  CB.assignFlexible(st, pool.id, { kind: 'skill', key: 'Protocol/Affiliation' });
+  ok(st.skills['Protocol/FedSuns'] === 35, "Protocol/Affiliation goes to the character's own realm", JSON.stringify(st.skills));
+});
+await part(async () => {
+  const { variantBan, affiliationBreaches } = await import('../module/helpers/creation-rules.mjs');
+  const st = { traits: {}, skills: {}, rules: [], fields: [] };
+  const ban = (key, subKeys, casteGroup, traits = {}) => variantBan({ ...st, traits }, key, null, { subKeys, casteGroup });
+  ok(!ban('warrior-merchant', ['diamond-shark'], 'warrior') && !ban('warrior-merchant', ['diamond-shark'], 'merchant') && /Diamond Shark/.test(ban('warrior-merchant', ['wolf'], 'warrior'))
+    && /caste/.test(ban('warrior-merchant', ['diamond-shark'], 'laborer')) && /TDS/.test(ban('warrior-merchant', ['diamond-shark'], 'warrior', { TDS: -100 })), 'only Diamond Shark warriors and merchants without TDS become warrior-merchants');
+  ok(!ban('protomech-advanced', ['blood-spirit'], 'warrior') && ban('protomech-advanced', ['snow-raven'], 'warrior'), 'only Blood Spirit trains ProtoMech pilots further');
+  const { rulesFor } = await import('../module/helpers/creation-rules.mjs');
+  const clan = (sub) => variantBan({ ...st, rules: rulesFor('Invading Clan', sub) }, 'elemental-advanced', null, { subKeys: [sub], casteGroup: 'warrior' });
+  ok(!clan('ghost-bear') && !clan('hells-horses') && clan('wolf') && clan('jade-falcon'), 'only Ghost Bear and Hell\'s Horses train Elementals further');
+  const total = (bod) => ({ attributes: Object.fromEntries(['bod', 'dex', 'rfl', 'wil'].map(k => [k, { total: k === 'bod' ? bod : 4 }])) });
+  const breaches = (bod) => affiliationBreaches(st, { derived: total(bod), variants: [{ key: 'elemental-advanced', name: 'Advanced' }] });
+  ok(breaches(6).length === 0 && /BOD 6 \(have 5\)/.test(breaches(5).join()), 'which takes BOD 6');
 });
 
 /* ---- Rules the engine enforces -------------------------------------------- */

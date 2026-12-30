@@ -11,13 +11,13 @@
  * marked destroyed in `system.gear.destroyed`, doesn't work.
  *
  * MASC / supercharger: armed for a turn before moving with a 2D6 roll — a
- * result below the failure number (3, 5, 7, 11, 13, rising each consecutive
+ * result below the failure number (3, 5, 7, 10, 11, rising each consecutive
  * turn of use and falling again when rested) fails. Armed, Running MP becomes
- * Walking × 2 (× 2.5, rounded up, with both). A MASC failure puts a critical
- * hit on each leg; a supercharger failure rolls 2D6 for engine damage (8–9: 1
- * hit, 10–11: 2, 12: 3; motive damage steps on a vehicle). Either way the
- * system can't be used that turn.
- * TSM: at heat 9+ it adds 2 Walking MP (not with a destroyed leg) and doubles
+ * Walking × 2 (× 2.5, rounded up, with both). A failure rolls 2D6 for damage (8–9:
+ * 1 hit, 10–11: 2, 12: 3): criticals on one leg for MASC, engine hits for a
+ * supercharger, which is destroyed whatever the roll (motive damage steps on a
+ * vehicle). Either way the system can't be used that turn (core rulebook pp. 180, 204).
+ * TSM: at heat 9+ it adds 2 Walking MP and doubles
  * punch, kick and club / hatchet / sword damage.
  */
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -25,8 +25,8 @@ import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
 
 const num = (v) => Number(v) || 0;
 
-/** Failure numbers by consecutive-use level (MegaMek TWRulesEquipment). */
-export const BOOST_FAILURE = [3, 5, 7, 11, 13, 13, 13];
+/** Escalating Failure Table (core rulebook p. 180): failure numbers by consecutive-use level. */
+export const BOOST_FAILURE = [3, 5, 7, 10, 11];
 
 // MegaMek names run together ("ISMASC", "ISTSM", "ISGuardianECM", "CLECMSuite"), so no word boundaries.
 const SLOT_MATCH = {
@@ -36,6 +36,7 @@ const SLOT_MATCH = {
   tc: (n) => /targeting\s*computer/i.test(n),
   ecm: (n) => /ECM/i.test(n) && !/pods?\b/i.test(n),
   probe: (n) => /active\s*probe|activeprobe|beagle|bloodhound|\bBAP\b/i.test(n),
+  sweeper: (n) => /mine\s*sweeper/i.test(n) && !/light/i.test(n),
   c3: (n) => /\bC3\b|C3i|C3Slave|C3Master|improved\s*C3|C3\s*(slave|master|computer|boosted)/i.test(n) && !/remote sensor/i.test(n)
 };
 
@@ -66,7 +67,7 @@ export function c3Role(n = '') {
 
 /**
  * What a unit carries and whether it works:
- * { masc, supercharger, tsm, tc, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
+ * { masc, supercharger, tsm, tc, sweeper, ecm, probe, c3 } — each { has, working, name, kind?, range?, role?, network? }.
  */
 export function unitGear(actor) {
   const sys = actor?.system ?? {};
@@ -91,6 +92,7 @@ export function unitGear(actor) {
     if (key === 'ecm' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : ecmKind(name); rec.range = ECM_RANGE[rec.kind] ?? 6; }
     if (key === 'probe' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : probeKind(name); rec.range = PROBE_RANGE[rec.kind] ?? 4; }
     if (key === 'c3' && has) { rec.role = cw.length ? 'master' : typeof manual === 'string' && ['master', 'slave', 'c3i'].includes(manual) && !found.length ? manual : c3Role(name); rec.network = String(g.c3Network ?? '').trim(); }
+    if (key === 'sweeper') rec.armor = g.sweeperArmor === undefined || g.sweeperArmor === null || g.sweeperArmor === '' ? 30 : num(g.sweeperArmor);
     out[key] = rec;
   }
   return out;
@@ -140,13 +142,22 @@ export function boostedRun(walk, masc, supercharger) {
   return null;
 }
 
-/** Supercharger failure: 2D6 for hits (8–9: 1, 10–11: 2, 12: 3). */
-export function superchargerHits(total) {
+/** MASC or supercharger failure: 2D6 for hits (8–9: 1, 10–11: 2, 12: 3). */
+export function boostHits(total) {
   const t = num(total);
   return t >= 12 ? 3 : t >= 10 ? 2 : t >= 8 ? 1 : 0;
 }
 
-/** Is TSM working now (heat 9+, no destroyed leg)? */
+/** A working Actuator Enhancement System in this location (an arm; for the legs, in both)? (core rulebook p. 206) */
+export function hasAES(actor, loc) {
+  if (actor?.type !== 'mech') return false;
+  return (loc === 'legs' ? ['ll', 'rl'] : [loc]).every(l => {
+    const aes = (actor.system?.critSlots?.[l] ?? []).filter(x => /\bAES\b|actuator enhancement/i.test(x?.name ?? ''));
+    return aes.length > 0 && !aes.some(x => x.hit) && !locationGone(actor, l);
+  });
+}
+
+/** Is TSM working now (heat 9+)? */
 export function tsmActive(actor) {
   if (actor?.type !== 'mech' || !unitGear(actor).tsm.working) return false;
   return num(actor.system?.heat?.value) >= 9;
@@ -157,7 +168,7 @@ export function tsmActive(actor) {
  * critical slots): { gear, used: names it recognised }.
  */
 export function gearFromNames(names = []) {
-  const gear = { masc: false, supercharger: false, tsm: false, tc: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
+  const gear = { masc: false, supercharger: false, tsm: false, tc: false, sweeper: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
   const used = [];
   for (const n of names) {
     const s = String(n ?? '');
@@ -165,6 +176,7 @@ export function gearFromNames(names = []) {
     else if (SLOT_MATCH.supercharger(s)) { gear.supercharger = true; used.push(n); }
     else if (SLOT_MATCH.tsm(s)) { gear.tsm = true; used.push(n); }
     else if (SLOT_MATCH.tc(s)) { gear.tc = true; used.push(n); }
+    else if (SLOT_MATCH.sweeper(s)) { gear.sweeper = true; used.push(n); }
     else if (SLOT_MATCH.ecm(s)) { gear.ecm = ecmKind(s); used.push(n); }
     else if (SLOT_MATCH.probe(s)) { gear.probe = probeKind(s); used.push(n); }
     else if (SLOT_MATCH.c3(s)) { gear.c3 = c3Role(s); used.push(n); }

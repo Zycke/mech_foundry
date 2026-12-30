@@ -548,5 +548,14 @@ let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }
 ok(/Unsupported unit type/.test(threw || ''), 'gun emplacements are refused with a clear message');
 
+{
+  const I = await import('../module/helpers/megamek-import.mjs'), blk = (t) => Object.entries(t).map(([k, v]) => `<${k}>\n${v}\n</${k}>\n`).join('\n');
+  const load = (gun, ammo) => { const u = I.parseUnitFile(blk({ UnitType: 'Tank', Name: 'Carrier', tonnage: 60, cruiseMP: 3, motion_type: 'Tracked', type: 'IS Level 2', engine_type: 0, armor: '20\n20\n20\n20\n20', 'Body Equipment': ammo, 'Turret Equipment': gun }), 'x.blk'); return [u.system.weapons[0], u.warnings.filter(w => /ammunition|munition/i.test(w))]; };
+  const rounds = { 'IS Flak Ammo AC/10': ['ISAC10', 'flakAmmo', 10], 'IS Caseless Ammo AC/10': ['ISAC10', 'caselessAmmo', 20], 'IS Flechette Ammo AC/10': ['ISAC10', 'flechetteAmmo', 10],
+    'IS Ammo SRM-6 Tandem-Charge': ['ISSRM6', 'tandemAmmo', 15], 'IS Ammo SRM-6 Acid': ['ISSRM6', 'acidAmmo', 15], 'IS Ammo SRM-6 Fragmentation': ['ISSRM6', 'fragAmmo', 15], 'IS Ammo SRM-6 Smoke': ['ISSRM6', 'smokeAmmo', 15],
+    'IS Ammo LRM-15 Swarm-I': ['ISLRM15', 'swarmAmmo', 8], 'IS Ammo LRM-15 Smoke': ['ISLRM15', 'smokeAmmo', 8] };
+  for (const [name, [gun, field, shots]] of Object.entries(rounds)) { const [w, warn] = load(gun, name); ok(w?.[field] === shots && !w.ammo && !warn.length, `${name} is counted by itself`, JSON.stringify([w?.[field], w?.ammo, warn])); }
+}
+
 console.log(failed ? `\n${failed} FAILED` : '\nAll MegaMek import checks passed.');
 process.exit(failed ? 1 : 0);

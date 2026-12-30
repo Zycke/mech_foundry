@@ -67,12 +67,12 @@ console.log('What each terrain costs');
   eq(row('lightWoods'), [1, 1, 'no', 'no', 0], 'light woods');
   eq(row('heavyWoods'), [2, 'no', 'no', 'no', 1], 'heavy woods');
   eq(row('ultraWoods'), ['no', 'no', 'no', 'no', 2], 'ultra-heavy woods');
-  eq(row('lightJungle'), [2, 'no', 'no', 'no', 2], 'light jungle');
+  eq(row('lightJungle'), [1, 'no', 'no', 'no', 2], 'light jungle: like woods to a ’Mech');
   eq(row('ultraJungle'), ['no', 'no', 'no', 'no', 4], 'ultra-heavy jungle');
   eq(row('rough'), [1, 1, 'no', 1, 1], 'rough');
   eq(row('ultraRough'), [2, 'no', 'no', 'no', 2], 'ultra-rough');
   eq(row('sand'), [0, 0, 1, 0, 1], 'sand');
-  eq(row('mud'), [1, 1, 1, 0, 1], 'mud');
+  eq(row('mud'), [0, 1, 1, 0, 1], 'mud: nothing to a ’Mech');
   eq(row('deepSnow'), [1, 1, 'no', 0, 1], 'deep snow');
   eq(row('thinSnow'), [0, 0, 1, 0, 1], 'thin snow');
   eq(cost('infantry', 'thinSnow', suits), 0, 'battle armor ignores thin snow');
@@ -90,10 +90,10 @@ console.log('Rolls and soft ground');
 {
   const mods = (m, ...t) => T.groundRollMods(m, hexOf(...t)).map(x => `${x.label} ${x.value}`);
   eq([mods('mech', 'heavyJungle'), mods('tracked', 'swamp'), mods('mech', 'mud', 'tundra'), mods('hover', 'ice'), mods('mech', 'ice'), mods('mech', 'mud', 'paved')],
-    [['Jungle 2'], ['Swamp 2'], ['Tundra 1', 'Mud 1'], [], ['Ice 4'], []], 'the ground adds to Piloting Skill Rolls');
+    [[], ['Swamp 2'], ['Tundra 1'], [], ['Ice 1'], []], 'the ground adds to Piloting Skill Rolls');
   const bog = (m, ...t) => T.bogMod(m, hexOf(...t));
   eq([bog('mech', 'swamp'), bog('mech', 'mud'), bog('tracked', 'mud'), bog('infantry', 'mud'), bog('mech', 'deepSnow'), bog('mech', 'quicksand'), bog('hover', 'swamp'), bog('tracked', 'swamp', 'paved')],
-    [0, null, -1, 0, -1, 'auto', null, null], 'who bogs down where');
+    [null, null, -1, 0, -1, 'auto', null, null], 'who bogs down where (a ’Mech not in a swamp)');
 }
 
 console.log('Line of sight');
@@ -120,34 +120,36 @@ console.log('Line of sight');
 console.log('What waits along the way');
 {
   clear();
-  region(1.6, 0, 9, 3, { terrain: 'swamp' });
+  region(1.6, 0, 9, 3, { terrain: 'deepSnow' });
   const a = mech(), t = place(a, 1, 1);
   const p = path(a, 1, 4);
-  eq(p.hazards.map(h => h.type), ['bog', 'bog', 'bog'], 'a roll for each hex of swamp');
+  eq(p.hazards.map(h => h.type), ['bog', 'bog', 'bog'], 'a roll for each hex of deep snow');
   dice.push(2);
   t.document.x = 4 * HEX - 5;
   const r = await G.resolveHazards(a, t.document, p.hazards);
-  eq([stuck(a), Math.round(t.center.x / HEX), r.results.length], ['swamp', 2, 1], 'bogs down in the first and stops there');
+  eq([stuck(a), Math.round(t.center.x / HEX), r.results.length], ['deep snow', 2, 1], 'bogs down in the first and stops there');
   game.combat.combatants = [{ actor: a, token: t.document }];
-  ok(/bogged down in the swamp/.test(phase.moveBlockReason(t.document, { isGM: false }) || ''), 'and can’t move', phase.moveBlockReason(t.document, { isGM: false }));
+  ok(/bogged down in the deep snow/.test(phase.moveBlockReason(t.document, { isGM: false }) || ''), 'and can’t move', phase.moveBlockReason(t.document, { isGM: false }));
   eq(mv.autoAttackMods(tank(), null, a).filter(m => m.key === 'targetStuck').map(m => m.value), [-2], 'easier to hit');
   game.combat.combatants = [{ actor: a, token: t.document }];
   dice.push(2); await G.tryUnstick(game.combat);
-  eq(stuck(a), 'swamp', 'a failed roll keeps it there');
+  eq(stuck(a), 'deep snow', 'a failed roll keeps it there');
   dice.push(12); await G.tryUnstick(game.combat);
   eq(stuck(a), null, 'a good one frees it');
   const j = mech(), u = place(j, 4, 1);
   await G.resolveHazards(j, u.document, path(j, 1, 4, { mode: 'jumped' }).hazards);
-  eq(stuck(j), 'swamp', 'jumping into a swamp sinks in for sure');
+  eq(stuck(j), 'deep snow', 'jumping into deep snow sinks in for sure');
 }
 {
   clear();
   region(1.6, 0, 9, 3, { terrain: 'water', depth: 1 }); region(1.6, 0, 9, 3, { terrain: 'ice' });
-  const a = mech(), t = place(a, 3, 1), p = path(a, 1, 3);
-  eq([p.hazards.map(h => h.type), p.psr.length], [['ice', 'ice'], 0], 'ice over water: a die a hex, no water rolls');
-  dice.push(3, 6, 1, 7, 7, 7, 7, 7, 7);
+  const m = path(mech(), 1, 3);
+  eq([m.mp, m.psr.map(r => [r.key, r.mod])], [0, [['ice', 0], ['ice', 0]]], 'a ’Mech walks on it at no extra cost, rolling each hex');
+  const a = tank('tracked'), t = place(a, 3, 1), p = path(a, 1, 3);
+  eq([p.hazards.map(h => h.type), p.psr.length], [['ice', 'ice'], 0], 'ice over water: a die a hex for a tank');
+  dice.push(3, 6);
   await G.resolveHazards(a, t.document, p.hazards);
-  ok(scene.regions.some(r => r.behaviors[0].system.terrain === 'brokenIce') && a.system.conditions.prone, 'a 6 breaks it: the ’Mech falls in', lastCard().slice(0, 400));
+  ok(scene.regions.some(r => r.behaviors[0].system.terrain === 'brokenIce') && a.system.structure.value === 0, 'a 6 breaks it: the tank sinks', lastCard().slice(0, 400));
   const h = T.hexAt(t.center, T.terrainRegions(scene));
   eq([h.ice, h.water], [false, true], 'open water there now');
 }

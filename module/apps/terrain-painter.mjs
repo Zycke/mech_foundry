@@ -11,6 +11,7 @@
 import { HexPaint, LAYERS, LAYER_KEYS, SETTINGS, handDrawn, hexGrid, isSingle, planRegions, readPaint, takeOver, thing, thingName } from "../helpers/tw-hexpaint.mjs";
 import { TERRAIN_BEHAVIOR, TERRAIN_TYPES } from "../helpers/tw-terrain.mjs";
 import { sceneHexPixels, sceneUnitMeters } from "../helpers/tw-scale.mjs";
+import { MINE_KINDS, mineRegions, setField } from "../helpers/tw-mines.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -19,7 +20,8 @@ const TOOLS = {
   paint: { title: "Paint terrain", icon: "fa-solid fa-paintbrush" },
   erase: { title: "Erase the ticked layers (or hold Shift)", icon: "fa-solid fa-eraser" },
   fill: { title: "Fill an area that has the same terrain", icon: "fa-solid fa-fill-drip" },
-  pick: { title: "Copy a hex's terrain (or hold Alt)", icon: "fa-solid fa-eye-dropper" }
+  pick: { title: "Copy a hex's terrain (or hold Alt)", icon: "fa-solid fa-eye-dropper" },
+  mines: { title: "Lay mines, seen by the GM only (hold Shift to take them away)", icon: "fa-solid fa-land-mine-on" }
 };
 const MOST_HEXES = 40000, SMALLEST = 8, STEPS = 50;
 const hexColor = (c) => Number.parseInt(String(c).replace("#", ""), 16) || 0;
@@ -33,7 +35,7 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: "mf-terrain-painter", classes: ["mech-foundry", "mf-painter"], tag: "div",
     window: { title: "Terrain Painter", icon: "fa-solid fa-paintbrush", resizable: false },
-    position: { width: 340, top: 80, left: 130 },
+    position: { width: 384, top: 80, left: 130 },
     actions: {
       tool: function (_e, el) { ui.controls?.activate?.({ control: CONTROL, tool: el.dataset.tool }); this.useTool(el.dataset.tool); },
       size: function (_e, el) { this.brush.size = Number(el.dataset.size) || 1; this.render(); },
@@ -50,6 +52,8 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
   scene = null;
   tool = "paint";
   brush = { size: 1, on: { ground: true, elevation: false, structure: false, condition: false }, type: { ground: "lightWoods", elevation: "clear", structure: "paved", condition: "fire" }, values: {} };
+  mines = { kind: "conventional", density: 10, setting: 50 };
+  #mining = null;
   #steps = [];
   #stroke = null;
   #hover = null;
@@ -170,8 +174,10 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
         return { id, label: LAYERS[id].label, on: b.on[id], settings, color: id === "elevation" ? "#ffd27a" : TERRAIN_TYPES[type]?.color ?? "transparent",
           options: id === "elevation" ? null : [{ value: "", label: "— nothing (clears this layer) —", selected: !type }, ...LAYERS[id].types.map(t => ({ ...terrain(t), selected: t === type }))] };
       }),
-      single: b.on.structure && isSingle(b.type.structure),
-      canUndo: this.#steps.length > 0,
+      mines: this.tool !== "mines" ? null : { ...this.mines, vibra: this.mines.kind === "vibrabomb", kinds: Object.entries(MINE_KINDS).map(([value, label]) => ({ value, label, selected: value === this.mines.kind })),
+        densities: [5, 10, 15, 20, 25, 30].map(n => ({ n, selected: n === this.mines.density })) },
+      single: this.tool !== "mines" && b.on.structure && isSingle(b.type.structure),
+      canUndo: this.tool !== "mines" && this.#steps.length > 0,
       painted: this.paint.hexes.size,
       byHand: this.grid ? handDrawn(this.scene, this.grid).length : 0
     };
@@ -183,7 +189,8 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.element.dataset.wired) return;
     this.element.dataset.wired = "1";
     this.element.addEventListener("change", (ev) => {
-      const { layer, field, terrain } = ev.target.dataset, b = this.brush;
+      const { layer, field, terrain, mine } = ev.target.dataset, b = this.brush;
+      if (mine) { this.mines[mine] = mine === "kind" ? ev.target.value : Math.max(5, Math.min(mine === "setting" ? 100 : 30, Number(ev.target.value) || 10)); return this.render(); }
       if (!layer) return;
       if (ev.target.type === "checkbox" && !field) b.on[layer] = ev.target.checked;
       else {
@@ -205,8 +212,8 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
   #listeners = {
     pointerdown: (ev) => this.#down(ev),
     pointermove: (ev) => this.#move(ev),
-    pointerup: (ev) => { if (this.#stroke && ev.button === 0) { this.#eat(ev); this.#finish(); } },
-    pointercancel: () => { if (this.#stroke) this.#finish(); },
+    pointerup: (ev) => { if (this.#mining && ev.button === 0) { this.#eat(ev); this.#mining = null; } if (this.#stroke && ev.button === 0) { this.#eat(ev); this.#finish(); } },
+    pointercancel: () => { this.#mining = null; if (this.#stroke) this.#finish(); },
     keydown: (ev) => {
       if (!(ev.ctrlKey || ev.metaKey) || ev.key?.toLowerCase() !== "z" || ev.shiftKey || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target?.tagName ?? "") || ev.target?.isContentEditable) return;
       this.#eat(ev);
@@ -222,6 +229,7 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#eat(ev);
     const p = this.#point(ev), k = this.grid.at(p), tool = ev.altKey ? "pick" : ev.shiftKey ? "erase" : this.tool;
     if (!k) return;
+    if (this.tool === "mines") { this.#mining = { away: ev.shiftKey, last: p, done: new Set() }; return this.#mine(this.grid.brush(k, this.brush.size)); }
     if (tool === "pick") return this.pick(k);
     if (!LAYER_KEYS.some(l => this.brush.on[l])) { ui.notifications.warn("Tick a layer to paint first."); return; }
     const things = tool === "erase" ? Object.fromEntries(LAYER_KEYS.filter(l => this.brush.on[l]).map(l => [l, null])) : this.things();
@@ -241,7 +249,7 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   #move(ev) {
-    if (!this.#stroke && !this.#onMap(ev)) { if (this.#hover) { this.#hover = null; this.#draw(); } return; }
+    if (!this.#stroke && !this.#mining && !this.#onMap(ev)) { if (this.#hover) { this.#hover = null; this.#draw(); } return; }
     const p = this.#point(ev), k = this.grid.at(p);
     if (k !== this.#hover) {
       this.#hover = k;
@@ -249,10 +257,28 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#say(k ? here.join(" · ") || "Nothing painted here" : "");
       this.#draw();
     }
+    if (this.#mining) {
+      this.#eat(ev);
+      for (const h of this.grid.between(this.#mining.last, p)) this.#mine(this.grid.brush(h, this.brush.size));
+      this.#mining.last = p;
+      return;
+    }
     if (!this.#stroke) return;
     this.#eat(ev);
     for (const h of this.grid.between(this.#stroke.last, p)) this.#lay(this.grid.brush(h, this.brush.size));
     this.#stroke.last = p;
+  }
+
+  /** Lay mines on these hexes, or take them away; each hex once a stroke. */
+  #mine(keys) {
+    const { away, done } = this.#mining, { scene, grid } = this, field = away ? null : { ...this.mines };
+    const fresh = keys.filter(k => !done.has(k));
+    if (!fresh.length) return;
+    for (const k of fresh) done.add(k);
+    this.#saving++;
+    this.#queue = this.#queue.then(async () => { for (const k of fresh) await setField(scene, grid.centre(k), field); })
+      .catch(err => { console.error("mech-foundry | terrain painter", err); ui.notifications.error("The mines could not be laid."); })
+      .finally(() => { this.#saving--; if (this.grid === grid) this.#draw(); });
   }
 
   /** Put the stroke's things on these hexes. */
@@ -388,6 +414,14 @@ export class TerrainPainter extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!label) continue;
       const t = new PIXI.Text(label, { fontFamily: "Signika, Roboto, sans-serif", fontSize: g.px * (h.structure?.cf ? 0.26 : 0.36), fontWeight: "700", fill: 0xffffff, stroke: 0x111111, strokeThickness: g.px * 0.05, align: "center" }), m = g.centre(k);
       t.anchor.set(0.5); t.position.set(m.x, m.y);
+      marks.addChild(t);
+    }
+    for (const f of mineRegions(this.scene)) {
+      const m = f.patch;
+      if (!m) continue;
+      fills.lineStyle(g.px / 30, 0x000000, 0.7).beginFill(f.revealed ? 0xe67e22 : 0xc0392b, 0.95).drawCircle(m.x, m.y + g.px * 0.26, g.px * 0.17).endFill().lineStyle(0);
+      const t = new PIXI.Text(`${{ conventional: "", inferno: "I", active: "A", vibrabomb: "V" }[f.kind]}${f.density}`, { fontFamily: "Signika, Roboto, sans-serif", fontSize: g.px * 0.19, fontWeight: "700", fill: 0xffffff });
+      t.anchor.set(0.5); t.position.set(m.x, m.y + g.px * 0.26);
       marks.addChild(t);
     }
     cursor.clear();

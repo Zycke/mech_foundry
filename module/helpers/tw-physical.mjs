@@ -1,21 +1,21 @@
 /**
- * Total Warfare physical attacks: punch, kick, club, push, physical weapons,
- * charge and death from above (TW pp. 144–151; Physical Attack Modifiers,
- * Punch / Kick Location, Physical Weapon Attacks tables; the physical rows of
- * the Attack Modifiers Table).
+ * Physical attacks: punch, kick, club, push, physical weapons, charge and death
+ * from above. 'Mechs fight by the BattleTech core rulebook (pp. 76–83); vehicle
+ * charges, ProtoMech frenzies and attacks on vehicles and infantry are as in
+ * Total Warfare (pp. 144–151).
  *
  * To-hit is the attacker's Piloting + the attack's modifier + the shared
  * movement / target / terrain modifiers (never heat or sensors) + actuator
  * damage. With terrain regions on the map, the level difference between the
- * units decides what's allowed and which location table a hit uses (MegaMek
- * Punch / Kick / Club / Push / Charge attack actions): punches reach a 'Mech on
- * the same level or one level higher (legs: Kick Location Table), a vehicle or
- * infantry only one level higher; kicks a 'Mech on the same level or one level
- * lower (Punch Location Table); clubs one level either way; pushes the same
- * level; charges within a unit's height. A prone 'Mech can be punched or
- * clubbed only when it is a level higher, kicked only on the same level and
- * never pushed. Without terrain regions both units are
- * taken to stand at the same level.
+ * units decides what's allowed and which location table a hit uses (Different
+ * Levels Table, p. 77): punches reach a 'Mech on the same level or one level
+ * higher (legs: Kick Location Table), a vehicle or infantry only one level
+ * higher; kicks a 'Mech on the same level or one lower (Punch Location Table);
+ * clubs and physical weapons one level either way; pushes the same level;
+ * charges one level either way. A prone 'Mech is kicked, clubbed or struck with
+ * a weapon on the same level, punched, clubbed or struck a level higher, and
+ * never pushed. A prone 'Mech attacks no other 'Mech. Without terrain regions
+ * both units are taken to stand at the same level.
  */
 import { PHYSICAL_WEAPONS, carriedMelee, hasClaw, hasTalons } from "./tw-melee.mjs";
 import { ANYWHERE, canEnter, carryOut, compass, displaceOn, displacement, displacementCards, mapOf, preferredDisplacement } from "./tw-displace.mjs";
@@ -23,8 +23,8 @@ import { armorLine } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import {
-  actuatorsInSlots, autoAttackMods, destroyedActuators, locationDestroyed, movedThisTurn,
-  pilotUnconscious, terrainMods, weaponArm
+  actuatorsInSlots, autoAttackMods, destroyedActuators, isImmobile, locationDestroyed, movedThisTurn,
+  pilotUnconscious, targetMoveMod, terrainMods, weaponArm
 } from "./tw-movement.mjs";
 import { queuePSR } from "./tw-psr.mjs";
 import { isInfantry, untargetableReason } from "./tw-infantry.mjs";
@@ -34,25 +34,26 @@ import {
   ATTACK_DIRECTIONS, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
 } from "./tw-combat.mjs";
 import { bearing, physicalArcCheck } from "./tw-facing.mjs";
-import { tsmActive } from "./tw-gear.mjs";
+import { hasAES, tsmActive } from "./tw-gear.mjs";
 import { CLUBS, clubHeld } from "./tw-club.mjs";
 import { formatMeters, GROUND_HEX_M, measureMeters } from "./tw-scale.mjs";
 import { skillHint, skillMod } from "./tw-skills.mjs";
 import { mapAttackTerrain, tokenCenter, unitElevation, unitHeight } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
 import { activeShield, shieldMiss } from "./tw-shield.mjs";
+import { taserDown } from "./tw-taser.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
 const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
-// Actuator damage halves punch / kick damage, rounding down (TW p. 127).
+// Each upper / lower actuator hit halves punch / kick damage, rounding down.
 const halve = (n, times) => { let d = n; for (let i = 0; i < times; i++) d = Math.floor(d / 2); return d; };
 
 /** What to move by hand after an attack that displaces units. */
 function byHand(type, hit, attacker, target) {
   if (type === 'push') return [`${target} is pushed one hex directly away and ${attacker} moves into its hex — move both tokens`];
   if (type === 'charge') return [hit ? `${attacker} advances into the target's hex; ${target} is pushed one hex away — move both tokens`
-    : `${attacker} misses: place it in the hex to the right or left of its forward arc`];
+    : `${attacker} misses: both units stay where they are`];
   return [hit ? `${attacker} lands in the target's hex; ${target} is pushed one hex away from the attack — move both tokens`
     : `${target} moves to an adjacent hex of its choice and ${attacker} into its hex — move both tokens`];
 }
@@ -65,14 +66,15 @@ function levelText(d) {
 
 /** Physical Attack Modifiers Table. */
 export const PHYSICAL_TYPES = {
-  punchL: { label: 'Punch (left arm)', mod: 0 },
-  punchR: { label: 'Punch (right arm)', mod: 0 },
-  kick: { label: 'Kick', mod: -2 },
+  punchL: { label: 'Punch (left arm)', mod: -1 },
+  punchR: { label: 'Punch (right arm)', mod: -1 },
+  kick: { label: 'Kick', mod: -1 },
   club: { label: 'Club', mod: -1 },
   push: { label: 'Push', mod: -1 },
   weapon: { label: 'Physical weapon', mod: 0 },
   charge: { label: 'Charge', mod: 0 },
-  dfa: { label: 'Death from above', mod: 0 }
+  dfa: { label: 'Death from above', mod: 0 },
+  frenzy: { label: 'Frenzy', mod: 0 }
 };
 
 /* ------------------------------------------------------------------ */
@@ -155,7 +157,8 @@ export function armActuators(actor, arm) {
 export function physicalBlock(actor, type, { arm = null, weaponKey = null, target = null, levelDiff = null } = {}) {
   const sys = actor.system;
   const isMech = actor.type === 'mech';
-  if (!isMech && !(actor.type === 'ground_vehicle' && type === 'charge')) return 'Only BattleMechs make physical attacks (vehicles may charge).';
+  if (actor.type === 'protomech' ? type !== 'frenzy' : type === 'frenzy' || (!isMech && !(actor.type === 'ground_vehicle' && type === 'charge'))) return "Only BattleMechs make these attacks (vehicles may charge, ProtoMechs have their frenzy).";
+  if (taserDown(actor)) return `${actor.name} is shut down by a taser.`;
   if (actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(sys.movementType)) return 'VTOLs and WiGEs cannot charge.';
   if (sys.conditions?.shutdown || sys.conditions?.immobile) return `${actor.name} is shut down or immobile.`;
   if (pilotUnconscious(actor)) return `${actor.name}'s warrior is unconscious.`;
@@ -164,8 +167,8 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   const bothPunches = done.length === 1 && ['punchL', 'punchR'].includes(done[0]) && ['punchL', 'punchR'].includes(type) && done[0] !== type;
   if (done.length && !bothPunches) return `${actor.name} has already made a physical attack this turn (only two punches can combine).`;
 
-  // Clubs include swung physical weapons, as in MegaMek. Punches stay possible at +2.
-  if (isMech && sys.conditions?.prone && ['kick', 'club', 'push', 'weapon'].includes(type)) return `${actor.name} is prone: it can only punch.`;
+  // Down, it can only punch at what is no 'Mech (Total Warfare).
+  if (isMech && sys.conditions?.prone && !(['punchL', 'punchR'].includes(type) && target?.type && target.type !== 'mech')) return `${actor.name} is prone: it can't make physical attacks${target?.type === 'mech' ? " on another 'Mech" : ''}.`;
   if (isMech && sys.conditions?.hullDown && type === 'kick') return `${actor.name} is hull down: it can't kick.`;
 
   const tt = target?.type;
@@ -187,13 +190,13 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     // One mounted in the torso needs no arm (and no arm actuators).
     const inArm = ARMS.has(a), act = inArm ? armActuators(actor, a) : { shoulder: 0, hand: 0 };
     if (act.shoulder) return `Shoulder hit: no ${type === 'weapon' ? 'physical weapon attacks' : 'punching'} with the ${a.toUpperCase()}.`;
-    if (type === 'weapon' && act.noHand && PHYSICAL_WEAPONS[weaponKey]?.held) return `The ${a.toUpperCase()} has no hand actuator to hold a ${PHYSICAL_WEAPONS[weaponKey].label.toLowerCase()}.`;
     if (type === 'weapon' && act.hand && !act.noHand && !PHYSICAL_WEAPONS[weaponKey]?.ignoresHand) return `Hand actuator hit: no physical weapon attacks with the ${a.toUpperCase()}.`;
     if (inArm && armFired(actor, a)) return `A weapon in the ${a.toUpperCase()} fired this turn.`;
     if (lowTarget && d === 0) return "A 'Mech can't punch, club or swing at vehicles or infantry on the same level.";
     if (lowTarget && d !== 1) return `The target is ${lv(d)}: a 'Mech can only punch or swing at a vehicle or infantry one level higher.`;
-    if (prone && d !== 1) return "A prone 'Mech can be punched or struck only when it is one level higher (it can be kicked on the same level).";
-    if (!lowTarget && d !== 0 && d !== 1) return `The target is ${lv(d)}: punches and swings reach only the same level or one level higher.`;
+    const swung = type === 'weapon';
+    if (prone && d !== 1 && !(swung && d === 0)) return swung ? `The target is prone and ${lv(d)}: a physical weapon reaches a prone 'Mech on the same level or one level higher.` : "A prone 'Mech can be punched only when it is one level higher (kick, club or strike it on the same level).";
+    if (!lowTarget && d !== 0 && d !== 1 && !(swung && d === -1)) return swung ? `The target is ${lv(d)}: a physical weapon reaches only one level up or down.` : `The target is ${lv(d)}: punches reach only the same level or one level higher.`;
   }
   if (type === 'kick') {
     if (lowTarget && d !== 0) return `The target is ${lv(d)}: a 'Mech can only kick a vehicle or infantry on the same level.`;
@@ -214,7 +217,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     }
     if (type === 'club' && lowTarget && d === 0) return "A 'Mech can't club vehicles or infantry on the same level.";
     if (type === 'club' && lowTarget && d !== 1) return `The target is ${lv(d)}: a 'Mech can only club a vehicle or infantry one level higher.`;
-    if (type === 'club' && prone && d !== 1) return "A prone 'Mech can be clubbed only when it is one level higher (it can be kicked on the same level).";
+    if (type === 'club' && prone && d !== 0 && d !== 1) return `The target is prone and ${lv(d)}: a prone 'Mech can be clubbed only on the same level or one level higher.`;
     if (type === 'club' && !lowTarget && Math.abs(d) > 1) return `The target is ${lv(d)}: clubs reach only one level up or down.`;
     if (type === 'push' && tt && tt !== 'mech') return "Only 'Mechs can be pushed.";
     if (type === 'push' && prone) return "A prone 'Mech can't be pushed.";
@@ -229,6 +232,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     if (type === 'charge' && tt === 'protomech') return 'ProtoMechs cannot be charged.';
     if (type === 'charge' && isMech && tt === 'ground_vehicle') return "Vehicles may not be charged by 'Mechs.";
     if (type === 'charge' && tt === 'mech' && target.system?.conditions?.prone) return 'The target has fallen: the charge cannot be made.';
+    if (type === 'charge' && isMech && tt === 'mech' && Math.abs(d) > 1) return `The target is ${lv(d)}: a charge only reaches a target within one level.`;
     if (type === 'charge' && (d > unitHeight(actor) || -d > unitHeight(target))) return `The target is ${lv(d)}: a charge only reaches a target within one level.`;
   }
   return null;
@@ -247,17 +251,23 @@ export function actuatorEffects(actor, type, arm, weaponKey) {
     const n = act.upperArm + act.lowerArm;
     if (n) mods.push({ label: `Arm actuators missing or destroyed ×${n}`, value: 2 * n });
     if (type !== 'weapon' && act.hand) mods.push({ label: act.noHand ? 'No hand actuator' : 'Hand actuator', value: 1 });
-    if (type !== 'weapon' || PHYSICAL_WEAPONS[weaponKey]?.halves) halvings = n;
+    if (type !== 'weapon') halvings = n;
+    if (hasAES(actor, a)) mods.push({ label: 'AES', value: -1 });
   } else if (type === 'kick') {
     const l = destroyedActuators(actor, 'll'), r = destroyedActuators(actor, 'rl');
     const n = l.upperLeg + l.lowerLeg + r.upperLeg + r.lowerLeg;
     const f = l.foot + r.foot;
     if (n) mods.push({ label: `Leg actuators ×${n}`, value: 2 * n });
     if (f) mods.push({ label: `Foot actuator${f > 1 ? 's' : ''}`, value: f });
+    if (hasAES(actor, 'legs')) mods.push({ label: 'AES', value: -1 });
     halvings = n;
   } else if (type === 'club') {
     const n = ['la', 'ra'].reduce((t, a) => { const x = armActuators(actor, a); return t + x.upperArm + x.lowerArm; }, 0);
     if (n) mods.push({ label: `Arm actuators missing or destroyed ×${n}`, value: 2 * n });
+    if (['la', 'ra'].some(a => hasClaw(actor, a))) mods.push({ label: 'Claw', value: 2 });
+    if (['la', 'ra'].every(a => hasAES(actor, a))) mods.push({ label: 'AES', value: -1 });
+  } else if (type === 'charge') {
+    if (hasAES(actor, 'legs')) mods.push({ label: 'AES', value: -1 });
   } else if (type === 'push') {
     const n = ['la', 'ra'].reduce((t, a) => t + destroyedActuators(actor, a).shoulder, 0);
     if (n) mods.push({ label: `Shoulder hit${n > 1 ? 's' : ''}`, value: 2 * n });
@@ -271,12 +281,15 @@ export function physicalDamage(actor, type, { weaponKey = null, hexes = 0, halvi
   // TSM at heat 9+ doubles punches, kicks, clubs and bladed physical weapons (not saws, drills and the like; MegaMek).
   const tsm = tsmActive(actor) && (['punchL', 'punchR', 'kick', 'club'].includes(type) || (type === 'weapon' && PHYSICAL_WEAPONS[weaponKey]?.tsm)) ? 2 : 1;
   switch (type) {
-    case 'punchL': case 'punchR': return tsm * halve(Math.ceil(t / (hasClaw(actor, type === 'punchL' ? 'la' : 'ra') ? 7 : 10)), halvings);
-    case 'kick': return tsm * halve(Math.round(Math.ceil(t / 5) * (hasTalons(actor) ? 1.5 : 1)), halvings);
+    case 'punchL': case 'punchR': return halve(tsm * Math.ceil(t / (hasClaw(actor, type === 'punchL' ? 'la' : 'ra') ? 7 : 10)), halvings);
+    // By weight, and more with a melee weapon (a quad melee system twice that).
+    case 'frenzy': return (t < 6 ? 1 : t <= 9 ? 2 : 3) + Math.ceil(t / 5) * ({ quad: 2, weapon: 1 }[actor.system.gear?.melee] ?? 0);
+    case 'kick': return halve(tsm * Math.round(Math.ceil(t / 5) * (hasTalons(actor) ? 1.5 : 1)), halvings);
     case 'club': return tsm * Math.ceil(t / 5);
-    case 'weapon': return tsm * halve(PHYSICAL_WEAPONS[weaponKey]?.dmg(t) ?? 0, halvings);
-    case 'charge': return Math.ceil((t / 10) * Math.max(0, num(hexes)));
-    case 'dfa': return Math.ceil((t / 10) * 3);
+    case 'weapon': return tsm * (PHYSICAL_WEAPONS[weaponKey]?.dmg(t) ?? 0);
+    // A 'Mech: a fifth of its weight × its target movement modifier + 1, the target's own hex counted (p. 78); a vehicle by the hex.
+    case 'charge': return actor.type === 'mech' ? Math.ceil((t / 5) * (targetMoveMod(Math.max(0, num(hexes)) + 1) + 1)) : Math.ceil((t / 10) * Math.max(0, num(hexes)));
+    case 'dfa': { const n = Math.ceil((t / 10) * 3); return hasTalons(actor) ? Math.ceil(n * 1.5) : n; }
     default: return 0;
   }
 }
@@ -296,6 +309,9 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   if (actor.type === 'ground_vehicle' && standing) opts.locationRoller = rollKickLocation;
   if (tt === 'mech') opts.extraPSR = [{ key: 'charged', label: kind === 'charge' ? 'Successfully charged' : 'Struck by a skidding unit', mod: 2 }];
   if (tt === 'ground_vehicle') opts.forceMotive = true;
+  // Lances in a charge (p. 194).
+  const lances = kind === 'charge' ? carriedMelee(actor).filter(m => m.key === 'lance' && m.works).length : 0;
+  if (lances && tt === 'mech') opts.lance = { need: 5, checks: lances };
   const hitResult = damage > 0 ? { total: damage, ...await resolveDamageAgainst(targetActor, direction, fiveGroups(damage), rolls, targetName, opts) } : null;
   const back = Math.ceil(num(targetActor?.system?.tonnage) / 10);
   const selfResult = back > 0 ? await resolveDamageAgainst(actor, 'front', fiveGroups(back), rolls, actor.name, {
@@ -306,24 +322,31 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   return { hitResult, selfResult };
 }
 
+/** The Punch / Kick Location Table chosen for a physical weapon at +4, or '' (levels that settle the table leave no choice). */
+const tableChoice = (r, targetActor) => r.type === 'weapon' && PHYSICAL_WEAPONS[r.weaponKey]?.option && targetActor?.type === 'mech' && ['punch', 'kick'].includes(r.table)
+  && !(num(r.levelDiff) && !targetActor.system?.conditions?.prone) ? r.table : '';
+
 /** Every to-hit modifier of a physical attack, its first entry the Piloting rating, and what damaged actuators do to it. */
 export function physicalMods(actor, targetActor, r) {
   const { type, weaponKey, arm } = r;
   const spec = PHYSICAL_TYPES[type], pw = type === 'weapon' ? PHYSICAL_WEAPONS[weaponKey] : null;
   const act = actuatorEffects(actor, type, arm, weaponKey);
-  const mods = [
+  // A ProtoMech's frenzy needs a 4 before modifiers, whoever pilots it.
+  const mods = type === 'frenzy' ? [{ key: 'piloting', label: 'Frenzy', value: 4 }, ...r.auto] : [
     skillMod(actor, 'piloting', r.piloting),
     { label: pw ? pw.label : spec.label, value: pw ? pw.mod : spec.mod },
+    ...(tableChoice(r, targetActor) ? [{ label: `Aimed at the ${r.table === 'punch' ? 'upper body' : 'legs'}`, value: 4 }] : []),
     ...r.auto,
     ...act.mods
   ];
   if (targetActor?.type === 'mech' && targetActor.system?.conditions?.prone) mods.push({ label: 'Target prone (adjacent)', value: -2 });
   if ((type === 'charge' || type === 'dfa') && targetActor && !isInfantry(targetActor)) {
-    const diff = r.piloting - pilotingFor(targetActor);
+    // Nobody dodges for an immobile target: it counts as Piloting 4.
+    const diff = r.piloting - (targetActor.type === 'mech' && isImmobile(targetActor) ? 4 : pilotingFor(targetActor));
     if (diff) mods.push({ label: 'Relative Piloting', value: diff });
   }
   if ((type === 'kick' || type === 'dfa') && isInfantry(targetActor)) mods.push({ label: 'Infantry target', value: 3 });
-  if (type !== 'dfa') mods.push(...terrainMods(r.terrain));
+  if (type !== 'dfa') mods.push(...terrainMods(type === 'charge' ? { ...r.terrain, partialCover: false } : r.terrain));
   if (r.other) mods.push({ label: 'Other', value: r.other });
   return { mods, act };
 }
@@ -355,7 +378,7 @@ export async function physicalAttack(actor) {
   const signed = (n) => `${n >= 0 ? '+' : '−'}${Math.abs(n)}`;
   const choices = [
     ...carried.map(m => ({ value: `weapon:${m.key}:${m.loc}`, type: 'weapon', weaponKey: m.key, arm: m.loc, label: `${m.label} — ${MECH_LOC_LABEL[m.loc] ?? m.loc.toUpperCase()} (${signed(PHYSICAL_WEAPONS[m.key].mod)})` })),
-    ...(isMech ? Object.entries(PHYSICAL_TYPES) : [['charge', PHYSICAL_TYPES.charge]])
+    ...(isMech ? Object.entries(PHYSICAL_TYPES).filter(([k]) => k !== 'frenzy') : actor.type === 'protomech' ? [['frenzy', PHYSICAL_TYPES.frenzy]] : [['charge', PHYSICAL_TYPES.charge]])
       .map(([k, v]) => ({ value: k, type: k, label: k === 'weapon' ? 'A physical weapon not on its sheet (GM) …' : k === 'club' && clubHeld(actor) ? `${v.label} (${CLUBS[clubHeld(actor)].toLowerCase()})` : v.label }))
       // Only what it has: its own physical weapons are listed above. The GM can still allow another.
       .filter(c => c.type !== 'weapon' || game.user.isGM)
@@ -365,7 +388,7 @@ export async function physicalAttack(actor) {
   const typeOpts = choices.filter(c => c.type !== 'club' || clubHeld(actor)).map(c => `<option value="${c.value}"${c === first ? ' selected' : ''}${c.why ? ` disabled title="${esc(c.why)}"` : ''}>${esc(c.label)}${c.why ? ' — not now' : ''}</option>`).join('');
   const blocked = choices.filter(c => c.why);
   const wpnOpts = Object.entries(PHYSICAL_WEAPONS).map(([k, w]) => `<option value="${k}">${w.label} (${signed(w.mod)})</option>`).join('');
-  const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid', 'targetStuck'].includes(m.key));
+  const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid', 'targetStuck', 'largeTarget'].includes(m.key));
   const modRows = auto.map(x => `
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   // Facing: which attacks can reach the target (arcs), and the side it's hit on.
@@ -386,6 +409,8 @@ export async function physicalAttack(actor) {
       ${isMech ? `
       <div class="form-group tw-phys-weapon"><label>Physical weapon <span class="tw-hint">one not in the critical slots</span></label><select name="weaponKey">${wpnOpts}</select></div>
       <div class="form-group tw-phys-weapon"><label>Weapon arm</label><select name="arm"><option value="ra">Right arm</option><option value="la">Left arm</option></select></div>` : ''}
+      ${isMech && targetActor?.type === 'mech' ? `<div class="form-group tw-phys-table"><label>Location table <span class="tw-hint">upper body or legs: +4 to hit</span></label><select name="table"><option value="">Standard</option><option value="punch">Upper body (Punch Location Table)</option><option value="kick">Legs (Kick Location Table)</option></select></div>` : ''}
+      ${carried.some(m => m.key === 'retractableBlade' && m.works) ? `<div class="form-group tw-phys-blade"><label>Extend the blade <span class="tw-hint">a hit rolls for a critical; 1 in 6 to break it</span></label><input type="checkbox" name="blade" /></div>` : ''}
       ${far && game.user.isGM ? `<div class="form-group"><label>Ignore reach <span class="tw-hint">GM: allow it from this far away (noted on the card)</span></label><input type="checkbox" name="ignoreReach" /></div>` : ''}
       <p class="tw-phys-preview" aria-live="polite"></p>
       ${blocked.length ? `<details class="tw-phys-blocked"><summary>${blocked.length} attack${blocked.length === 1 ? '' : 's'} not possible now</summary><ul>${blocked.map(c => `<li><b>${esc(c.label)}</b>: ${esc(c.why)}</li>`).join('')}</ul></details>` : ''}
@@ -412,6 +437,8 @@ export async function physicalAttack(actor) {
       arm: c.arm ?? f.arm?.value ?? null,
       piloting: num(f.piloting.value),
       auto: auto.map(x => ({ label: x.label, value: num(f[`auto_${x.key}`]?.value) })),
+      table: f.table?.value ?? '',
+      blade: !!f.blade?.checked,
       hexes: Math.max(0, num(f.hexes.value)),
       terrain: {
         lightWoods: Math.max(0, num(f.lightWoods.value)),
@@ -434,6 +461,9 @@ export async function physicalAttack(actor) {
     const refresh = () => {
       show('.tw-phys-weapon', form.elements.type.value === 'weapon');
       show('.tw-phys-charge', form.elements.type.value === 'charge');
+      const now = read(form.elements);
+      show('.tw-phys-table', now.type === 'weapon' && !!PHYSICAL_WEAPONS[now.weaponKey]?.option && !(num(levelDiff) && !targetActor?.system?.conditions?.prone));
+      show('.tw-phys-blade', !!bladeIn(actor, now.type));
       const line = form.querySelector('.tw-phys-preview');
       if (line) line.innerHTML = physicalPreview(actor, target, read(form.elements));
     };
@@ -455,6 +485,9 @@ export async function physicalAttack(actor) {
   if (!r || r === "cancel") return;
   return resolvePhysicalAttack(actor, target, r);
 }
+
+/** A working retractable blade in the arm of this punch. */
+const bladeIn = (actor, type) => ['punchL', 'punchR'].includes(type) && carriedMelee(actor).some(m => m.key === 'retractableBlade' && m.works && m.loc === (type === 'punchL' ? 'la' : 'ra'));
 
 /**
  * Why the target is out of reach, or null: a physical attack reaches the next
@@ -495,6 +528,8 @@ async function physicalDisplacement(actor, target, type, hit, rolls) {
     if (!d.moves) return { stay: `${name} can't be displaced (${d.why}): nobody moves`, moves: [], notes: [] };
     return { moves: [...d.moves, follow()], notes: [`${said(d.moves, `${name} is ${type === 'push' ? 'pushed' : 'driven'} one hex`)}; ${actor.name} moves into its place`] };
   }
+  // A 'Mech that misses its charge never leaves its hex, nor does the target (p. 78).
+  if (type === 'charge' && actor.type === 'mech') return { stay: 'The charge misses: both units stay where they are', moves: [], notes: [] };
   if (type === 'charge') {
     // Past the target: the hex to the left or right, the higher one or either.
     const sides = [60, -60].map(o => displacement(actor, mover, away + o, map)).filter(x => x.moves);
@@ -571,18 +606,29 @@ export async function resolvePhysicalAttack(actor, target, r) {
     let groups = [damage];
     let direction = r.direction;
     const armAttack = type === 'punchL' || type === 'punchR' || type === 'weapon';
-    if ((armAttack || type === 'club') && d === 1) {
+    const swing = type === 'weapon' || type === 'club', name = target?.name || 'The target', aimed = tableChoice(r, targetActor);
+    if ((armAttack || type === 'club') && d === 1 && (tType !== 'mech' || tStanding)) {
       // Reaching up a level: a 'Mech's legs (Kick Location Table); a vehicle / infantry: the normal table.
       if (tType === 'mech') opts.locationRoller = rollKickLocation;
-      notes.push(`${target?.name || 'The target'} is a level higher: ${tType === 'mech' ? 'the blow lands on its legs (Kick Location Table)' : 'normal hit location table'}`);
-    } else if (type === 'kick' && tType === 'mech' && d === -1) {
+      notes.push(`${name} is a level higher: ${tType === 'mech' ? 'the blow lands on its legs (Kick Location Table)' : 'normal hit location table'}`);
+    } else if ((type === 'kick' || swing) && tStanding && d === -1) {
       opts.locationRoller = rollPunchLocation;
-      notes.push(`${target?.name || 'The target'} is a level lower: the kick lands high (Punch Location Table)`);
-    } else if (type === 'club' && tType === 'mech' && d === -1) {
-      opts.locationRoller = rollPunchLocation;
-      notes.push(`${target?.name || 'The target'} is a level lower: Punch Location Table`);
-    } else if (type === 'punchL' || type === 'punchR' || pw?.table === 'punch') opts.locationRoller = rollPunchLocation;
-    else if (type === 'kick' && tType === 'mech') opts.locationRoller = rollKickLocation;
+      notes.push(`${name} is a level lower: ${type === 'kick' ? 'the kick lands high' : 'the blow lands high'} (Punch Location Table)`);
+    } else if (type === 'punchL' || type === 'punchR' || pw?.table === 'punch' || aimed === 'punch') opts.locationRoller = rollPunchLocation;
+    // (A 'Mech on the ground is kicked anywhere: the normal table.)
+    else if (((type === 'kick' && tStanding) || type === 'frenzy' || aimed === 'kick') && tType === 'mech') opts.locationRoller = rollKickLocation;
+    if (pw?.lance) opts.lance = { need: 9, checks: 1 };
+    // A retractable blade driven in with the punch: a critical roll where it struck; on a 1 it breaks.
+    if (r.blade && bladeIn(actor, type)) {
+      opts.autoCrit = true;
+      const br = await new Roll("1d6").evaluate(), arm = type === 'punchL' ? 'la' : 'ra';
+      rolls.push(br);
+      notes.push(`The retractable blade goes in: a critical roll${br.total === 1 ? '; it breaks off (1)' : ''}`);
+      if (br.total === 1) {
+        const slots = foundry.utils.deepClone(actor.system.critSlots?.[arm] ?? []), blade = slots.find(x => !x.hit && PHYSICAL_WEAPONS.retractableBlade.name.test(x.name ?? ''));
+        if (blade) { blade.hit = true; await writeDoc(actor, { [`system.critSlots.${arm}`]: slots }); }
+      }
+    }
     if (type === 'dfa') {
       groups = fiveGroups(damage);
       if (tType === 'ground_vehicle') direction = 'front';
@@ -591,6 +637,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       if (tType === 'mech') opts.extraPSR = [{ key: 'dfa', label: 'Hit by death from above', mod: 2 }];
     }
     if (type === 'kick' && tType === 'mech') opts.extraPSR = [{ key: 'kicked', label: 'Was kicked', mod: 0 }];
+    if (type === 'club' && tType === 'mech') opts.extraPSR = [{ key: 'clubbed', label: 'Was hit by a club', mod: 0 }];
 
     if (type === 'push') {
       if (targetActor && !targetActor.system?.conditions?.prone) {
@@ -608,7 +655,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       selfResult = await resolveDamageAgainst(actor, 'front', fiveGroups(Math.ceil(num(actor.system.tonnage) / 5)), rolls, actor.name, {
         noIntercept: true, kind: 'physical',
         locationRoller: rollKickLocation,
-        extraPSR: [{ key: 'dfaMade', label: 'Made death from above', mod: 4 }]
+        extraPSR: [{ key: 'dfaMade', label: 'Made death from above', mod: 2 }]
       });
     }
   } else {
@@ -621,10 +668,6 @@ export async function resolvePhysicalAttack(actor, target, r) {
       await writeDoc(actor, { 'flags.mech-foundry.psr': queuePSR(actor, [{ key: 'missedKick', label: 'Missed a kick', mod: 0 }]) });
       notes.push(`${actor.name} missed a kick: Piloting Skill Roll required`);
     }
-    if (pw?.missPSR) {
-      await writeDoc(actor, { 'flags.mech-foundry.psr': queuePSR(actor, [{ key: 'missedMace', label: `Missed with a ${pw.label.toLowerCase()}`, mod: pw.missPSR }]) });
-      notes.push(`${actor.name} must make a Piloting Skill Roll`);
-    }
     if (pw?.selfHit && roll.total === 2) {
       // It swings round and strikes its owner for half its damage.
       const back = Math.ceil(physicalDamage(actor, type, { weaponKey, halvings: act.halvings }) / 2);
@@ -636,7 +679,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       fall = await resolveFall(actor, { levels: 2, rearOnly: true, rolls });
     }
   }
-  if (hit && (type === 'kick' || type === 'charge' || type === 'dfa') && tType === 'mech' && tStanding) {
+  if (hit && ['kick', 'club', 'charge', 'dfa'].includes(type) && tType === 'mech' && tStanding) {
     notes.push(`${target?.name || 'Target'} must make a Piloting Skill Roll`);
   }
   if (hit && (type === 'charge' || type === 'dfa') && actor.type === 'mech') notes.push(`${actor.name} must make a Piloting Skill Roll`);
@@ -655,7 +698,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
       if (d.choice?.length) notes.push(`${d.choice[0].name} may choose another hex: move its token once`);
     } else notes.push(...byHand(type, hit, actor.name, target?.name || 'the target'));
     const turnKey = currentTurnKey();
-    const free = d ? d.choice ?? [] : type === 'push' ? [targetActor, actor] : type === 'charge' ? [actor, ...(hit ? [targetActor] : [])] : [actor, targetActor];
+    const free = type === 'charge' && !hit && actor.type === 'mech' ? [] : d ? d.choice ?? [] : type === 'push' ? [targetActor, actor] : type === 'charge' ? [actor, ...(hit ? [targetActor] : [])] : [actor, targetActor];
     if (turnKey) for (const a of free.filter(Boolean)) await writeDoc(a, { 'flags.mech-foundry.mayMove': { key: turnKey } });
   }
 

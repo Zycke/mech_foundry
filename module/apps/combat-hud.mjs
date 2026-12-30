@@ -104,6 +104,7 @@ export function readout(token) {
 }
 
 const ROW = 26, LEAST = { w: 640, h: 146 }, NARROW = 950, USUAL = 1290; // px: a weapon's line, the smallest size, where the weapons get a row of their own, the usual width
+const FOOT = 8, isMoved = (size) => size?.t !== undefined || size?.b !== undefined; // px: how far it usually is from the window's foot
 
 /* ------------------------------------------------------------------ */
 /*  The bar                                                             */
@@ -166,9 +167,8 @@ class CombatHud {
       this.#body = Object.assign(document.createElement('div'), { className: 'mf-hud-body' });
       this.#el.append(this.#body, ...['w', 'e', 'n', 'nw', 'ne'].map(edge => Object.assign(document.createElement('div'), { className: `mf-hud-edge ${edge}`, title: 'Drag to resize; double-click for the usual size' })));
       document.body.append(this.#el);
-      document.body.classList.add('mf-hud-on');
       this.#listen(this.#el);
-      this.#resizing(this.#el);
+      this.#dragging(this.#el);
     }
     this.#el.classList.toggle('folded', get("hudFolded", false));
     this.#body.innerHTML = html;
@@ -189,7 +189,7 @@ class CombatHud {
     }
     return {
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })),
-      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle'].includes(actor.type), foe,
+      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe,
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
       more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)
@@ -228,11 +228,11 @@ class CombatHud {
     });
   }
 
-  /** The room it has: from the players' list to the sidebar. */
-  #room() {
+  /** The room it has: from the players' list to the sidebar; once moved, from the window's edge to the sidebar. */
+  #room(moved = false) {
     const box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width && r.height ? r : null; }, W = window.innerWidth, H = window.innerHeight;
     const players = box('players'), side = box('sidebar');
-    return { left: players && players.right < W * 0.4 && players.bottom > H - 260 ? players.right + 8 : 10, right: side && side.left > W * 0.5 ? side.left - 8 : W - 10 };
+    return { left: moved ? 4 : players && players.right < W * 0.4 && players.bottom > H - 260 ? players.right + 8 : 10, right: side && side.left > W * 0.5 ? side.left - 8 : W - 10 };
   }
 
   /**
@@ -244,8 +244,7 @@ class CombatHud {
    */
   place() {
     if (!this.#el) return;
-    const H = window.innerHeight, { left: L, right: R } = this.#room(), room = Math.max(300, R - L);
-    const own = this.#drag ?? get("hudSize", {}) ?? {}, folded = this.#el.classList.contains('folded');
+    const own = this.#drag ?? get("hudSize", {}) ?? {}, H = window.innerHeight, { left: L, right: R } = this.#room(isMoved(own)), room = Math.max(300, R - L), folded = this.#el.classList.contains('folded');
     const limit = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
     const list = this.#count * ROW + 16, most = Math.max(150, H * 0.5), width = Math.round(own.w ? limit(own.w, Math.min(LEAST.w, room), room) : Math.min(room, USUAL));
     const narrow = width < NARROW, least = narrow ? 252 : LEAST.h, high = Math.round(limit(own.h ?? (narrow ? 140 + Math.min(list, 160) : Math.min(list, most)), least, H - 110));
@@ -258,6 +257,10 @@ class CombatHud {
     this.#el.style.setProperty('--mf-hud-gauge', `${gauge}px`);
     this.#el.classList.toggle('narrow', narrow);
     this.#el.classList.toggle('snug', narrow ? width < 730 : gauge < 180);
+    // In the upper half of the window its header keeps its place, in the lower half its foot does: so it folds towards the nearer side.
+    const tall = this.#el.offsetHeight, foot = Math.round(limit(own.t !== undefined ? H - own.t - tall : own.b ?? FOOT, 4, H - tall - 4));
+    this.#el.style.bottom = `${foot}px`;
+    document.body.classList.toggle('mf-hud-on', foot < 90); // it takes the hotbar's place only while it is there
     const weapons = this.#el.querySelector('.mf-hud-weapons');
     if (folded || !weapons || !this.#count) return;
     const wide = weapons.clientWidth - 12, rows = Math.max(1, Math.floor((weapons.clientHeight - 12) / ROW)), columns = Math.min(Math.ceil(this.#count / rows), Math.max(1, Math.floor(wide / 285)));
@@ -268,34 +271,56 @@ class CombatHud {
     weapons.classList.toggle('bare', each < 270);
   }
 
-  /** Its edges and upper corners can be dragged; the size is this user's own. */
-  #resizing(el) {
+  /** Its header moves it, its edges and upper corners size it; place and size are this user's own. */
+  #dragging(el) {
+    const GRIP = '.mf-hud-top', keep = (size) => set("hudSize", Object.fromEntries(Object.entries(size).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, Math.round(v)])));
+    const grip = (ev) => ev.target.closest(GRIP) && !ev.target.closest('button, select, a, input');
     el.addEventListener('pointerdown', (ev) => {
       const edge = ev.target.closest('.mf-hud-edge');
-      if (!edge || ev.button !== 0) return;
+      if (ev.button !== 0 || !(edge || grip(ev))) return;
       ev.preventDefault();
-      const row = el.querySelector('.mf-hud-row'), r = el.getBoundingClientRect(), from = { px: ev.clientX, py: ev.clientY, x: r.left, w: r.width, h: row?.getBoundingClientRect().height ?? null };
-      const at = edge.className.split(' ').pop(), is = (d) => at.includes(d);
-      const stored = get("hudSize", {}) ?? {}, room = this.#room(), end = from.x + from.w; // a dragged edge stops where the room does; the other one stays put
+      if (document.activeElement?.tagName === 'SELECT' && el.contains(document.activeElement)) document.activeElement.blur();
+      const r = el.getBoundingClientRect(), high = el.querySelector('.mf-hud-row')?.getBoundingClientRect().height, stored = get("hudSize", {}) ?? {}, H = window.innerHeight;
+      const at = edge?.className.split(' ').pop() ?? '', is = (d) => at.includes(d), room = this.#room(!edge || isMoved(stored));
+      const limit = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
       const move = (e) => {
-        const dx = e.clientX - from.px, dy = e.clientY - from.py, size = { ...stored, ...this.#drag };
-        if (Math.abs(dx) + Math.abs(dy) < 3 && !this.#drag) return;
-        if (is('e')) Object.assign(size, { x: from.x, w: Math.max(LEAST.w, Math.min(room.right - from.x, from.w + dx)) });
-        if (is('w')) { const w = Math.max(LEAST.w, Math.min(end - room.left, from.w - dx)); Object.assign(size, { x: end - w, w }); }
-        if (is('n') && from.h) size.h = Math.max(LEAST.h, from.h - dy);
+        const dx = e.clientX - ev.clientX, dy = e.clientY - ev.clientY, size = { ...stored, ...this.#drag };
+        if (Math.abs(dx) + Math.abs(dy) < 4 && !this.#drag) return;
+        if (!edge) {
+          const top = limit(r.top + dy, 4, H - r.height - 4), foot = H - top - r.height;
+          delete size.t; delete size.b;
+          size.x = limit(r.left + dx, room.left, room.right - r.width);
+          if (top + r.height / 2 < H / 2) size.t = top;
+          else size.b = foot < 24 ? FOOT : foot; // near the foot of the window it snaps to its usual height
+        }
+        // A dragged edge stops where the room does; the others stay put.
+        if (is('e')) Object.assign(size, { x: r.left, w: Math.max(LEAST.w, Math.min(room.right - r.left, r.width + dx)) });
+        if (is('w')) { const w = Math.max(LEAST.w, Math.min(r.right - room.left, r.width - dx)); Object.assign(size, { x: r.right - w, w }); }
+        if (is('n') && high) {
+          size.h = limit(high - dy, LEAST.h, high + r.top - 4);
+          if (size.t !== undefined) size.t = r.top + high - size.h;
+        }
         this.#drag = size;
+        el.classList.toggle('moving', !edge);
         this.place();
       };
       const up = async () => {
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        for (const type of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(type, type === 'pointermove' ? move : up);
         const size = this.#drag;
         this.#drag = null;
-        if (size) await set("hudSize", Object.fromEntries(Object.entries(size).map(([k, v]) => [k, Math.round(v)])));
+        el.classList.remove('moving');
+        if (size) await keep(size);
         if (this.#waiting) { this.#waiting = false; this.refresh(); }
       };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+      window.addEventListener('pointermove', move);
+      for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, up);
     });
-    el.addEventListener('dblclick', (ev) => { if (ev.target.closest('.mf-hud-edge')) set("hudSize", {}); });
+    // A double click undoes it: on an edge the size, on the header the place.
+    el.addEventListener('dblclick', (ev) => {
+      const { x, t, b, w, h } = get("hudSize", {}) ?? {};
+      if (ev.target.closest('.mf-hud-edge')) keep(isMoved({ t, b }) ? { x, t, b } : {});
+      else if (grip(ev)) keep({ w, h });
+    });
   }
 
   #remove() {

@@ -1,9 +1,10 @@
 /**
- * Skidding, sideslipping and VTOL / WiGE crashes (Total Warfare pp. 62–63, 67;
+ * Skidding, sideslipping and VTOL / WiGE crashes of vehicles (Total Warfare pp. 62–63, 67;
+ * 'Mechs no longer skid in the 2026 core rulebook;
  * Skid modifiers from the Piloting/Driving Skill Roll Table, p. 60).
  *
  * The controlling player starts these checks from the unit sheet when the
- * situation arises (a running 'Mech / flanking vehicle turning on pavement, or a
+ * situation arises (a flanking vehicle turning on pavement, or a
  * flanking hover / VTOL / WiGE turning), with the hexes moved so far and the
  * direction of travel taken from the turn's movement record. A failure moves the
  * token 30 m at a time until something along the way stops it (MegaMek processSkid): the edge of
@@ -19,7 +20,6 @@ import { bogMod, bogName, foliageHeight, groundMods, hexAt, hexCost, infantryRid
 import { chargeDamage } from "./tw-physical.mjs";
 import { collapseBuilding, currentCF, damageBuilding } from "./tw-buildings.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
-import { phaseDamageSoFar, psrDamageMods } from "./tw-psr.mjs";
 import { fiveGroups, pilotingFor, postCard, resolveFall } from "./tw-falls.mjs";
 import { actorToken, resolveDamageAgainst } from "./tw-combat.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
@@ -236,16 +236,15 @@ async function aftermath(actor, { after, crash, collapse }) {
 }
 
 /**
- * Skid check: a running 'Mech or flanking ground vehicle (not hover / VTOL /
- * WiGE) turned on pavement and is entering a new hex. Piloting / Driving roll
+ * Skid check: a flanking ground vehicle (not hover / VTOL /
+ * WiGE) turned on pavement and is entering a new hex. Driving roll
  * + the skid modifier; a failure skids ⌈hexes / 2⌉ hexes in the old direction
- * of travel and ends its movement. A 'Mech falls first (normal falling damage),
- * then takes half its falling damage per hex skidded, in 5-point groups on the
- * fall's column. A vehicle rolls once on the Motive System Damage Table.
+ * of travel and ends its movement. It rolls once on the Motive System Damage Table.
  * `at`: where it turned; `onFail`: runs before it slides (tw-movement.mjs puts the token back there).
  */
 export async function skidCheck(actor, { hexes = null, other = 0, heading = null, at = null, onFail = null } = {}) {
   if (!actor) return null;
+  if (actor.type !== 'ground_vehicle') { ui.notifications.warn(`${actor.name} doesn't skid: only ground vehicles do.`); return null; }
   if (sideslips(actor)) { ui.notifications.warn(`${actor.name} sideslips rather than skids — use Sideslip.`); return null; }
   if (hexes === null) {
     const r = await askHexes(actor, `Skid Check — ${actor.name}`, 'Hexes moved this turn so far');
@@ -254,14 +253,8 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   }
   beginRecording();
   const rolls = [];
-  const isMech = actor.type === 'mech';
-  const plus20 = isMech && phaseDamageSoFar(actor) >= 20;
-  const mods = [...pilotingMods(actor)];
-  if (isMech) mods.push(...psrDamageMods(actor.system).filter(m => !m.gyroDestroyed));
-  else mods.push(...drivingMods(actor));
-  mods.push(...groundMods(actor, at));
+  const mods = [...pilotingMods(actor), ...drivingMods(actor), ...groundMods(actor, at)];
   mods.push({ label: `Skid (${hexes} hex${hexes === 1 ? '' : 'es'})`, value: skidModifier(hexes) });
-  if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   if (other) mods.push({ label: 'Other', value: other });
   const res = { label: 'Avoid skidding', mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'warrior unconscious — automatic failure'; res.success = false; }
@@ -279,9 +272,6 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
     let skid = Math.ceil(hexes / 2);
     await writeDoc(actor, { 'flags.mech-foundry.skid': { key: currentTurnKey() } });
     ctx.notes = ['Its movement ends. This turn: +1 to its attacks, +2 to attacks against it.'];
-    // A 'Mech goes down first.
-    const fall = isMech ? await resolveFall(actor, { levels: 0, rolls, plus20 }) : null;
-    if (fall) ctx.fall = fall;
     const token = mover(actor), way = heading ?? lastHeading(actor) ?? (token ? tokenFacing(token.doc) * HEXSIDE : 0);
     if (token) {
       ctx.notes.unshift(`${actor.name} skids ${compass(way)}, up to ${skid} hex${skid === 1 ? '' : 'es'}.`);
@@ -289,17 +279,8 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
       take(ctx, s);
       skid = s.hexes;
     } else ctx.notes.unshift(`${actor.name} SKIDS ${skid} hex${skid === 1 ? '' : 'es'} in its direction of travel before the turn — move the token.`);
-    if (isMech) {
-      const perHex = Math.ceil(fall.damage / 2);
-      const total = perHex * skid;
-      if (total > 0) {
-        ctx.skidFrag = await resolveDamageAgainst(actor, fall.dir, fiveGroups(total), rolls, actor.name, { noPSR: true, noIntercept: true, kind: 'fall' });
-        ctx.notes.push(`Skid damage: ${skid} hex${skid === 1 ? '' : 'es'} × ${perHex} = ${total}, on the ${fall.location} column`);
-      }
-    } else {
-      ctx.skidFrag = await resolveDamageAgainst(actor, 'front', [], rolls, actor.name, { forceMotive: true, noIntercept: true });
-      ctx.notes.push(`Loses control: one roll on the Motive System Damage Table.${token ? '' : ' No other damage unless it hits something or drops more than one level.'}`);
-    }
+    ctx.skidFrag = await resolveDamageAgainst(actor, 'front', [], rolls, actor.name, { forceMotive: true, noIntercept: true });
+    ctx.notes.push(`Loses control: one roll on the Motive System Damage Table.${token ? '' : ' No other damage unless it hits something or drops more than one level.'}`);
   }
   await postCard(actor, 'Skid Check', ctx, rolls);
   await aftermath(actor, ctx);

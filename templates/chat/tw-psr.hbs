@@ -28,7 +28,7 @@
   <div class="tw-v-list tw-v-more">
     <details class="tw-v-w"><summary><span class="mark"></span><span class="wn"><span class="nm">Hit locations &amp; damage rolls</span></span><span class="roll"><span class="tw-v-chev">›</span></span></summary>
       <div class="tw-v-wd">
-        {{#if fall}}<div class="tw-hl-event">▸ Facing roll {{fall.facingRoll}}: {{fall.facing}} · hits on the {{fall.location}} column</div>
+        {{#if fall}}<div class="tw-hl-event">▸ Rolled {{fall.sideRoll}}: hits on the {{fall.location}} column{{#if fall.wet}} · half damage in water{{/if}}</div>
         {{#if fall.frag}}{{> "systems/mech-foundry/templates/chat/parts/tw-hit-result.hbs" hr=fall.frag}}{{/if}}{{/if}}
         {{#if skidFrag}}{{> "systems/mech-foundry/templates/chat/parts/tw-hit-result.hbs" hr=skidFrag}}{{/if}}
         {{#each frags}}
