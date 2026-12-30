@@ -26,11 +26,14 @@ const company = (id, list) => { const c = new MockDocument({ id, type: 'company'
 
 console.log('Closing in');
 {
-  const a = jet('Red'), b = jet('Blue'); b.side = -1; battle([a, b]); rest = 2; // nobody hits
+  const slow = { thrust: { safe: 5, max: 8 } }, a = jet('Red', slow), b = jet('Blue', slow); b.side = -1; battle([a, b]); rest = 2; // nobody hits
   const seen = [];
   const fire = async () => { const r = await Q.resolveQuick(); seen.push([/, (long range|medium range|close in):/.exec(r.notes[0])[1], Object.keys(T.firedThisTurn(a))]); game.combat.round++; };
   for (let i = 0; i < 4; i++) await fire();
-  eq(seen.map(s => s[0]), ['long range', 'medium range', 'close in', 'close in'], 'long, medium, then close in');
+  eq(seen.map(s => s[0]), ['long range', 'medium range', 'close in', 'close in'], 'two slow ones: long, medium, then close in');
+  const at = (p, q, n) => { const side = (safe) => ({ seen: n, list: [{ actor: jet(`s${safe}`, { thrust: { safe, max: 9 } }) }] }); return D.gap(side(p), side(q)); };
+  eq([at(5, 5, 0), at(5, 5, 1), at(10, 6, 1), at(6, 6, 1), at(5, 5, 2)], [18, 8, 4, 6, 4], 'by the Safe Thrust of both each round: fast ones are close in at once');
+  eq(D.gap({ seen: 1, list: [{ actor: jet('q', { thrust: { safe: 10, max: 15 } }) }, { actor: jet('r', { thrust: { safe: 4, max: 6 } }) }] }, { seen: 1, list: [{ actor: jet('t', { thrust: { safe: 5, max: 8 } }) }] }), 9, 'a squadron flies as fast as its slowest');
   eq(seen.map(s => s[1]), [['LRM 20'], ['LRM 20', 'Large Laser'], ['LRM 20', 'Medium Laser', 'Large Laser'], ['LRM 20', 'Medium Laser', 'Large Laser']], 'each weapon from where it reaches; none aft without somebody there');
   eq([a.system.weapons[0].ammo, a.system.heat.value], [2, 0], 'ammunition is spent; its heat waits for the Heat Phase');
   await Q.setJob(entry(a.uuid), 'station'); await Q.setJob(entry(b.uuid), 'station'); await Q.resolveQuick(); eq(A.airState(a).seen, 0, 'apart for a round they start again');
@@ -65,7 +68,7 @@ console.log('Squadrons');
   const own = [1, 2, 3].map(i => jet(`Viper ${i}`)), type = jet('Bandit'), co = company('Kestrel', own); battle();
   const id = await Q.addCompanyWing(co, 'a'), foe = await Q.addWing(type, { count: 3, side: -1, name: 'Bandits' });
   rest = seeded(11); let n = 0;
-  await game.combat.update({ 'flags.mech-foundry.air.breakOff': false });
+  await game.combat.update({ 'flags.mech-foundry.air.retreat': 'never' });
   while (n < 3) { await Q.resolveQuick(); n++; game.combat.round++; }
   eq([wing(foe).seen, wing(id).seen], [3, 3], 'they remember how close they are');
   const st = wing(foe).states;
@@ -80,7 +83,7 @@ function num(v) { return Number(v) || 0; }
 
 console.log('Breaking off');
 {
-  const own = [jet('Hurt', { structuralIntegrity: L(3, 6) }), jet('Fine')], co = company('Hawk', own), go = async (breakOff) => { battle(); await game.combat.update({ 'flags.mech-foundry.air.breakOff': breakOff }); const id = await Q.addCompanyWing(co, 'a'); await Q.addWing(jet('Drone', { weapons: [gun('Pop', 1, 0, 'long')] }), { count: 1, side: -1 }); rest = 4; const r = await Q.resolveQuick(); return [id, r]; };
+  const own = [jet('Hurt', { structuralIntegrity: L(3, 6) }), jet('Fine')], co = company('Hawk', own), go = async (breakOff) => { battle(); await game.combat.update({ 'flags.mech-foundry.air.retreat': breakOff ? 'crippled' : 'never' }); const id = await Q.addCompanyWing(co, 'a'); await Q.addWing(jet('Drone', { weapons: [gun('Pop', 1, 0, 'long')] }), { count: 1, side: -1 }); rest = 4; const r = await Q.resolveQuick(); return [id, r]; };
   let [id] = await go(false); eq([entry(id).planes, wing(id).away], [2, []], 'told to stay they stay');
   let r; [id, r] = await go(true);
   eq([entry(id).planes, wing(id).away, wing(id).lost, /breaks off: Hurt/.test(r.notes.join())], [1, ['Hurt'], 0, true], 'a crippled one leaves, and isn\'t lost');
@@ -111,6 +114,8 @@ console.log('To the end');
   ok(r.rounds >= 3 && r.rounds <= 20 && (!entry(id).planes || !entry(foe).planes), `one side has the air after ${r.rounds} rounds`);
   eq(messages.length, 1, 'on one card');
   eq(own.filter(a => a.system.structuralIntegrity.value <= 0).length, wing(id).lost, 'the losses are those on the sheets');
-  ok(/long range[\s\S]*medium range[\s\S]*close in/.test(r.notes.join('\n')), 'from long range in');
+  ok(/long range[\s\S]*close in/.test(r.notes.join('\n')), 'from long range in');
+  const [x, y] = [jet('Solo'), jet('Lone', { structuralIntegrity: L(3, 6) })]; y.side = -1; x.air = y.air = { seen: 5 }; battle([x, y]); rest = 7; const s = await Q.resolveQuick({ rounds: 30 });
+  eq([/Lone: .*breaks off/.test(s.notes.join()), A.airState(y), y.system.structuralIntegrity.value > 0], [true, null, true], 'one flying alone breaks off too, when nobody plays it');
 }
 done('detailed air battle');

@@ -56,6 +56,7 @@ console.log('Squadrons');
   eq(entries().map(e => [e.name, e.planes, e.side]), [['Wasps', 6, -1], ['Hammers', 3, 1]], 'any number of fighters in one entry');
   // Wasps: 12 shots; Hammers fire back, 15.
   let seq = 0; const R = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { this.total = [7, 9, 4, 11, 6, 8, 10, 3, 5, 7][seq++ % 10]; this.dice = [{ results: [] }]; return this; } };
+  await game.combat.update({ 'flags.mech-foundry.air.retreat': 'never' });
   const res = await Q.resolveQuick({ rounds: 50 });
   globalThis.Roll = R;
   const w = game.combat.flags['mech-foundry'].air.wings, left = [w[x], w[y]].map(q => q.count - q.lost);

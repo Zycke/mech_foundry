@@ -96,7 +96,7 @@ console.log('Ground fire at a squadron');
   clear('Weapon Attack');
   const type = fighter('Stuka', -1), gun = (id) => ({ id, name: 'Gauss Rifle', location: 'RA', damage: 15, heat: 1, rangeMin: 2, rangeS: 7, rangeM: 15, rangeL: 22 });
   const a = unit('mech', { tonnage: 75, weapons: [gun('g1'), gun('g2')] }, 'Atlas'), b = unit('mech', { tonnage: 75, weapons: [gun('g1')] }, 'Bull'); place(a, 0, 0); place(b, 0, 1); a.getActiveTokens()[0].document.object = a.getActiveTokens()[0];
-  battle([a, b], { mode: 'quick' });
+  battle([a, b], { mode: 'quick', retreat: 'never' });
   const id = await Q.addWing(type, { count: 3, side: -1, name: 'Hawks' });
   const hawks = () => Q.quickEntries().find(e => e.id === id);
   await Q.setJob(hawks(), 'support');

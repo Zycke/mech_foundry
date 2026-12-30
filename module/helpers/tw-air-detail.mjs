@@ -5,16 +5,18 @@
  * back when the fighting is done.
  *
  * What the air map decides by flying is settled here by rule (this system's own):
- * - Two sides meet at long range (18 hexes), nose to nose, are at medium range (10) the round after and
- *   close in (4) from the third on; a new squadron starts again at long range.
+ * - Two sides meet nose to nose at long range, 18 hexes, and come closer each round by the Safe Thrust of both (a
+ *   squadron's slowest), to 4: most are close in (6 or less) in the second round, two slow ones are at medium range
+ *   first. A new squadron starts again at long range.
  * - Close in, attacker and target each roll 2D6 + half their Safe Thrust - Piloting (4 less out of
  *   control). 4 or more ahead: on its tail; ahead: its side; behind: nose to nose; more than 5 behind, it
- *   gets no closer than medium range. Escorts, and interceptors against an attack run, have 2 more.
+ *   gets no closer than medium range (10). Escorts, and interceptors against an attack run, have 2 more.
  * - Whoever has an enemy on the tail fires back with what points aft.
  * - Weapons are fired by damage for their heat, up to 4 heat over what the sinks take.
  * - It climbs back to altitude 5 (3 on an attack run) when it can, 1 altitude for 2 points of Safe Thrust.
  * - Fighters of a squadron break off when crippled (structure or heavy system damage, or a quarter of
- *   the armor left), unless the GM has them stay.
+ *   the armor left), unless the GM has them stay; one flying on its own only when a
+ *   battle is fought to the end. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
@@ -30,8 +32,12 @@ import { endRecording, writeDoc } from "./gm-relay.mjs";
 const num = (v) => Number(v) || 0;
 const sum = (list) => list.reduce((t, x) => t + num(x), 0);
 const clone = (v) => foundry.utils.deepClone(v);
-export const REACH = [{ name: 'long range', at: 18 }, { name: 'medium range', at: 10 }, { name: 'close in', at: 4 }];
-export const reachOf = (seen) => REACH[Math.min(REACH.length - 1, num(seen))];
+const MEET = 18, CLOSE = 4, MEDIUM = 10;
+/** How fast an entry closes: the Safe Thrust of its slowest. */
+const pace = (e) => Math.min(...e.list.map(x => safeThrust((x.copy ?? x.actor ?? e.actor).system)));
+/** The hexes between two entries this round. */
+export const gap = (e, t, speeds = pace(e) + pace(t)) => Math.max(CLOSE, MEET - Math.min(num(e.seen), num(t.seen)) * speeds);
+export const reachName = (hexes) => hexes <= 6 ? 'close in' : hexes <= 12 ? 'medium range' : 'long range';
 const armorOf = (sys) => sum(Object.values(sys.armor ?? {}).map(a => a?.value)), fullOf = (sys) => sum(Object.values(sys.armor ?? {}).map(a => a?.max));
 const dead = (c) => num(c.system.structuralIntegrity?.value) <= 0;
 const aft = (w) => /aft|rear/i.test(w.location ?? '');
@@ -107,24 +113,24 @@ async function openFire(a, x, target, { at, side, rear = false }, tally) {
 }
 
 /** One side's attacks on an entry: for tw-air-quick.mjs fightRound, in place of its damage groupings. */
-async function shoot(target, attackers, mod, what, { lines, checked, firstMark, engaged }) {
+async function shoot(target, attackers, mod, what, { lines, checked, firstMark, engaged, paces }) {
   const marks = [...target.list], told = [], names = [], all = { damage: 0, crits: 0 };
   if (!marks.length) return;
-  let i = firstMark(marks.length), near = 0;
+  let i = firstMark(marks.length), near = Infinity;
   for (const { e, list = e.list, extra = 0 } of attackers) {
-    const tally = { hits: 0, shots: 0, damage: 0, crits: 0 }, stage = Math.min(num(e.seen), num(target.seen), REACH.length - 1);
+    const tally = { hits: 0, shots: 0, damage: 0, crits: 0 }, apart = gap(e, target, paces.get(e) + paces.get(target));
     for (const x of list) {
       const a = what === 'Dogfight' ? x.gun : x.copy;
       if (!canFight(a)) continue;
       const t = marks[i++ % marks.length], still = !canFight(t.copy);
       engaged.add(e); engaged.add(target);
-      near = Math.max(near, stage);
+      near = Math.min(near, apart);
       if (dead(t.copy)) continue; // (the shots go through what is left of it)
-      let at = REACH[stage].at, side = 'front';
-      if (stage === REACH.length - 1) {
+      let at = apart, side = 'front';
+      if (apart <= 6) {
         const flies = async (c) => await d2() + safeThrust(c.system) / 2 - num(c.system.crew.piloting) - (c.system.conditions.outOfControl ? 4 : 0);
         const lead = await flies(a) - await flies(t.copy) - mod - extra;
-        if (still || lead >= 4) side = 'rear'; else if (lead >= 0) side = await d2() % 2 ? 'left' : 'right'; else if (lead < -5) at = REACH[1].at;
+        if (still || lead >= 4) side = 'rear'; else if (lead >= 0) side = await d2() % 2 ? 'left' : 'right'; else if (lead < -5) at = MEDIUM;
       }
       await openFire(a, x, t.copy, { at, side }, tally);
       // It has a gun or two pointing that way.
@@ -133,11 +139,12 @@ async function shoot(target, attackers, mod, what, { lines, checked, firstMark, 
     if (tally.shots) told.push(`${e.name} ${tally.hits} of ${tally.shots} hit`);
     all.damage += tally.damage; all.crits += tally.crits;
   }
+  if (near < Infinity) for (const { e } of [...attackers, { e: target }]) if (engaged.has(e)) e.reach = reachName(near);
   for (const x of marks) if (dead(x.copy)) names.push(x.name);
   target.list = target.list.filter(x => !dead(x.copy));
   target.planes = target.list.length;
   if (all.crits || names.length) checked.add(target);
-  if (told.length) lines.push({ text: `${what} — ${target.name}, ${REACH[near].name}: ${told.join('; ')}. ${all.damage || 'No'} damage${names.length ? `, ${target.wing && target.real ? `shot down: ${names.join(', ')}` : names.length === 1 && !target.planes ? 'shot down' : `${names.length} shot down`}` : ''}.` });
+  if (told.length) lines.push({ text: `${what} — ${target.name}, ${reachName(near)}: ${told.join('; ')}. ${all.damage || 'No'} damage${names.length ? `, ${target.wing && target.real ? `shot down: ${names.join(', ')}` : names.length === 1 && !target.planes ? 'shot down' : `${names.length} shot down`}` : ''}.` });
 }
 
 /* ---------------- A round ---------------- */
@@ -186,7 +193,8 @@ export async function fightDetailed(entries, { space = false, single = false, br
     x.gun = asItIs(x.copy);
     x.start = clone({ crits: x.copy.system.crits });
   }
-  const { lines } = await fightRound(entries, { shoot: (t, a, m, w, ctx) => shoot(t, a, m, w, { ...ctx, firstMark, engaged }) });
+  const paces = new Map(entries.map(e => [e, pace(e)]));
+  const { lines } = await fightRound(entries, { shoot: (t, a, m, w, ctx) => shoot(t, a, m, w, { ...ctx, firstMark, engaged, paces }) });
   for (const [e, list] of all) {
     const news = new Map(), add = (what, x) => news.set(what, [...(news.get(what) ?? []), x.name]);
     for (const x of list) {
@@ -202,13 +210,14 @@ export async function fightDetailed(entries, { space = false, single = false, br
         await regainControl(c, { quiet: true });
       }
       for (const k of damaged(x.start, c.system)) add(`${k} hit`, x);
-      const why = e.wing && engaged.has(e) && (breakOff || pilotUnconscious(c)) ? leaves(c) : '';
+      const why = (e.wing || !single) && engaged.has(e) && (breakOff || pilotUnconscious(c)) ? leaves(c) : '';
       if (why) { add(why, x); (e.gone ??= []).push(x); }
     }
     e.list = e.list.filter(x => !dead(x.copy) && !(e.gone ?? []).includes(x));
     e.planes = e.list.length;
     if (!e.planes) e.through = false;
     e.seen = engaged.has(e) ? num(e.seen) + 1 : 0;
+    if (!e.seen) e.reach = '';
     if (news.size) lines.push({ text: `${e.name}: ${[...news].map(([what, who]) => !e.wing ? what : e.real ? `${what}: ${who.join(', ')}` : `${who.length} ${what}`).join('; ')}.` });
   }
   return { lines };
@@ -263,5 +272,5 @@ export async function flakOn(e, list, { space = false, firstMark }) {
 export function detailLine(e) {
   const span = (v) => { const a = Math.min(...v), b = Math.max(...v); return a === b ? `${a}` : `${a}–${b}`; }, all = e.list.map(x => ({ base: x.actor ?? e.actor, sys: x.actor ? x.actor.system : standInSystem(e.actor, x.state) }));
   if (!all.length) return '';
-  return `Gunnery ${span(all.map(x => num(gunneryFor(x.base))))} · Safe Thrust ${span(all.map(x => safeThrust(x.sys)))} · armor ${span(all.map(x => Math.round(armorOf(x.sys) / Math.max(1, fullOf(x.sys)) * 100)))}% · ${reachOf(e.seen).name}`;
+  return `Gunnery ${span(all.map(x => num(gunneryFor(x.base))))} · Safe Thrust ${span(all.map(x => safeThrust(x.sys)))} · armor ${span(all.map(x => Math.round(armorOf(x.sys) / Math.max(1, fullOf(x.sys)) * 100)))}%${e.reach ? ` · ${e.reach}` : ''}`;
 }

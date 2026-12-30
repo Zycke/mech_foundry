@@ -13,7 +13,7 @@ globalThis.fromUuidSync = (u) => world.find(a => a.uuid === u) ?? null;
 Object.assign(game.actors, { get: (id) => world.find(a => a.id === id), filter: (f) => world.filter(f), find: (f) => world.find(f) });
 const jet = (id, armor = 120, o = {}) => { const a = new MockDocument({ id, type: 'aerospace_fighter', name: id, statuses: new Set(), prototypeToken: { disposition: 1 }, system: Object.assign(templateData('Actor', 'aerospace_fighter'), { tonnage: 30, thrust: { safe: 10, max: 15 }, structuralIntegrity: L(6), heatSinks: { count: 10, type: 'single' }, fuel: 400, fuelMax: 400,
   armor: { nose: L(armor / 4, 30), leftWing: L(armor / 4, 30), rightWing: L(armor / 4, 30), aft: L(armor / 4, 30) }, weapons: ['Nose', 'Left Wing'].map(at => ({ id: at, name: 'Laser', location: at, damage: 8, heat: 3, aeroRange: 'short' })), flight: { velocity: 3, altitude: 5 }, crew: { gunnery: 4, piloting: 5, hits: 0, actorId: '', unconscious: false }, ...o }) }); world.push(a); return a; };
-const battle = (list = [], air = {}) => { game.combat = new MockDocument({ id: 'C', documentName: 'Combat', started: true, round: 1, phaseName: 'Weapon Attack', flags: { 'mech-foundry': { air: { on: true, mode: 'quick', ...air } } }, getFlag: () => null, combatants: list.map(a => ({ actor: a, name: a.name })) }); };
+const battle = (list = [], air = {}) => { game.combat = new MockDocument({ id: 'C', documentName: 'Combat', started: true, round: 1, phaseName: 'Weapon Attack', flags: { 'mech-foundry': { air: { on: true, mode: 'quick', retreat: 'never', ...air } } }, getFlag: () => null, combatants: list.map(a => ({ actor: a, name: a.name })) }); };
 const armor = (a) => Object.values(a.system.armor).reduce((t, x) => t + x.value, 0), si = (a) => a.system.structuralIntegrity.value, wing = (id) => game.combat.flags['mech-foundry'].air.wings[id], entry = (id) => Q.quickEntries().find(e => e.id === id);
 const HIT = 12, MISS = 2;
 
@@ -70,6 +70,28 @@ console.log('Fire from the ground, fuel, and home');
   eq([v1.system.fuel, v3.system.fuel, wing(id).home, /heading home: Viper Squadron/.test(messages.at(-1).content)], [390, 0, true, true], 'each burns its own fuel; they go home with the first that runs dry');
   eq([Q.grounded(v1), Q.grounded(v2), Q.grounded(v3)], ['', 'destroyed', 'no fuel'], 'to be repaired and refueled like any other');
   ok(!!fuelStores(v1), '');
+}
+
+console.log('Losing heart');
+{
+  const six = [1, 2, 3, 4, 5, 6].map(i => jet(`Heron ${i}`)), flock = new MockDocument({ id: 'fl', type: 'company', name: 'Herons', system: { locations: [], mtoe: [{ id: 'h', name: 'Heron Squadron', type: 'aerospace', units: six.map(a => ({ actorId: a.id })) }] } }); world.push(flock);
+  battle([], { retreat: undefined }); const h = await Q.addCompanyWing(flock, 'h'), b = await Q.addWing(foe, { count: 6, side: -1, name: 'Bandits' });
+  const all = () => Q.quickEntries(), stay = () => Q.stayNumber(entry(h), all());
+  eq(stay(), null, 'whole, it stays');
+  six[0].system.structuralIntegrity.value = 0; eq(stay(), null, 'one of six gone too');
+  six[1].system.structuralIntegrity.value = 0; eq(stay(), 6, 'a third gone: 6+ to stay');
+  six[2].system.structuralIntegrity.value = 0; eq(stay(), 9, 'half, against twice its number: 3 and 5 and 1');
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${b}.count`]: 2 }); eq(stay(), 8, 'and not against fewer'); for (const a of six) a.system.crew.gunnery = 2; eq(stay(), 6, 'veterans hold on longer'); for (const a of six) a.system.crew.gunnery = 4;
+  wing(h).tested = 3; eq(stay(), null, 'it rolls once for the same losses');
+  wing(h).tested = 0; const e = all(); dice.length = 0; dice.push(2); const told = await Q.morale(e);
+  const me = e.find(x => x.id === h); eq([told, me.planes, me.gone.length], [['Heron Squadron withdraws, 3 of 6 gone (2, 8+ to stay).'], 0, 3], 'failing, all that is left of it leaves');
+  { const pair = [['a', 1, 2], ['b', -1, 1]].map(([id, side, planes]) => ({ id, name: id, side, wing: true, count: 6, planes, tested: 0, list: Array.from({ length: planes }, () => ({ actor: foe })) })); dice.push(2); eq([await Q.morale(pair), pair[0].planes], [['b withdraws, 5 of 6 gone (2, 12+ to stay).'], 2], 'the worst hit first: then the other has won and stays'); }
+  // Through a whole round: those who withdraw are neither lost nor marked.
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${b}.count`]: 1 }); for (const x of [h, b]) await Q.setJob(entry(x), 'intercept');
+  const R = globalThis.Roll; globalThis.Roll = class { async evaluate() { this.total = 2; this.dice = []; return this; } };
+  const r = await Q.resolveQuick(); globalThis.Roll = R;
+  eq([wing(h).lost, wing(h).away.length, six.map(a => a.system.structuralIntegrity.value), /Heron Squadron withdraws/.test(r.notes.join())], [3, 3, [0, 0, 0, 6, 6, 6], true], 'they come home as they are');
+  eq(Q.retreatOf(), 'morale', 'unless the GM says otherwise');
 }
 
 console.log('To the end');
