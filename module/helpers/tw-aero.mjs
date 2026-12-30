@@ -70,9 +70,12 @@ export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1)
  */
 export const fuelTank = (sys) => Math.max(num(sys?.fuelMax), num(sys?.fuel));
 export const tracksFuel = (sys) => fuelTank(sys) > 0;
+const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
+/** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */
+export const fuelType = (sys) => combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
 export function fuelFor(sys, thrust) {
   const safe = Math.min(num(thrust), safeThrust(sys)), over = Math.max(0, num(thrust) - safe);
-  return /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '') ? Math.floor(safe / 2) + over : safe + 2 * over;
+  return combustion(sys) ? Math.floor(safe / 2) + over : safe + 2 * over;
 }
 /** What a round of the quick battle burns: a turn at Safe Thrust. */
 export const roundFuel = (sys) => Math.max(1, fuelFor(sys, safeThrust(sys)));

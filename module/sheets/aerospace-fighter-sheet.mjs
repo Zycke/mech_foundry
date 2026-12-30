@@ -4,6 +4,7 @@ import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AE
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
 import { setAeroTurn, burnFuel, fuelTank, tracksFuel } from "../helpers/tw-aero.mjs";
+import { refuelUnit } from "../helpers/refuel.mjs";
 import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
 
@@ -169,7 +170,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       await setAeroTurn(this.actor, { thrust, burned: fuel?.burned ?? 0 });
       if (fuel) await this.actor.update(fuel.update);
     });
-    html.on('click', '.refuel', (ev) => { ev.preventDefault(); this.actor.update({ 'system.fuel': fuelTank(this.actor.system) }); });
+    html.on('click', '.refuel', (ev) => { ev.preventDefault(); refuelUnit(this.actor); });
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
     html.on('click', '.resolve-heat', (ev) => {
       ev.preventDefault();

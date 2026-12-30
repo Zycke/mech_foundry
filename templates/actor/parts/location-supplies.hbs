@@ -1,4 +1,4 @@
-{{!-- Supplies stored at a location: edited here, read by the company sheet. Context: s (supplyContext), editable, canTransfer. --}}
+{{!-- Supplies stored at a location: edited here, read by the company sheet. Context: s (supplyContext), editable, canTransfer, thirsty (fighters here that could be refueled). --}}
 <div class="mf-location">
   <div class="cargo-readout {{#if s.over}}over{{/if}}">
     {{#if capacityField}}
@@ -7,13 +7,14 @@
     <span>Used: <strong>{{s.used}}</strong> t</span>
     <span>Free: <strong>{{s.free}}</strong> t</span>
     {{#if canTransfer}}<button type="button" class="open-transfer" data-kind="supplies"><i class="fas fa-right-left"></i> Transfer</button>{{/if}}
+    {{#if thirsty}}<button type="button" class="refuel-here" title="Fill the tanks of the fighters based here: 80 points a ton of ship fuel, 160 a ton of ground fuel for combustion engines"><i class="fas fa-gas-pump"></i> Refuel {{thirsty}} fighter{{#if (ne thirsty 1)}}s{{/if}}</button>{{/if}}
   </div>
 
   <h4 class="category-title">Ship Supplies <small>tons</small></h4>
   <div class="supply-grid">
     {{#each s.ship}}
     <div class="supply-cell"><label>{{label}}</label>
-      <input type="number" min="0" class="supply-amount" data-group="ship" data-key="{{key}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /></div>
+      <input type="number" min="0" step="any" class="supply-amount" data-group="ship" data-key="{{key}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /></div>
     {{/each}}
   </div>
   <div class="ammo-block">
@@ -35,7 +36,7 @@
     <div class="supply-grid">
       {{#each fields}}
       <div class="supply-cell"><label>{{label}}</label>
-        <input type="number" min="0" class="supply-amount" data-group="ground" data-key="{{key}}" value="{{value}}" aria-label="{{../label}}: {{label}}" {{#unless ../../editable}}disabled{{/unless}} /></div>
+        <input type="number" min="0" step="any" class="supply-amount" data-group="ground" data-key="{{key}}" value="{{value}}" aria-label="{{../label}}: {{label}}" {{#unless ../../editable}}disabled{{/unless}} /></div>
       {{/each}}
     </div>
   </div>

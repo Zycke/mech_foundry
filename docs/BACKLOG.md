@@ -350,8 +350,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Fuel, and ground fire at squadrons** (0.10.75, `helpers/tw-aero.mjs`, `helpers/tw-wings.mjs`, `tests/air-fuel.test.mjs`):
       thrust burns fuel on the air map (MegaMek's rates), a round of the quick battle a turn at Safe Thrust; an empty tank
       coasts, or goes home. A squadron on an attack run has a token to fire at, with Destroy Checks when the phase ends
-      (core rulebook pp. 173-175). Not in: fuel tank critical hits (reported only), underwing tanks, refueling from the
-      company's stores, +1 on a squadron's attack for each flak unit firing at it.
+      (core rulebook pp. 173-175). Not in: underwing tanks, +1 on a squadron's attack for each flak unit firing at it.
+- [x] **Refueling from the company's stores, fuel tank criticals** (0.10.76, `helpers/refuel.mjs`, `shared-writes.mjs`): a
+      fighter fills up where its unit is based, 80 points a ton of ship fuel (160 of ground fuel for a combustion
+      engine), one by one or everyone at a location. A critical on the tank explodes on 10+.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

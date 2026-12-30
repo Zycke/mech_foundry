@@ -1121,7 +1121,7 @@ function applyAeroCrit(system, crits, conditions, crew, crewEvents) {
     case 'Life Support': crits.lifeSupport = true; break;
     case 'Control': break; // forces a Control Roll (queued after the attack)
     case 'Crew': crewEvents.push(CREW_DAMAGE.pilotHit); break; // hit ladder + consciousness after the loop
-    default: break; // Weapon / Heat Sink / Fuel / Bomb / Thruster / Door / Cargo / Docking Collar / K-F Boom — reported only
+    default: break; // Fuel: rolled for in resolveAeroAttack. Weapon / Heat Sink / Bomb / Thruster / Door / Cargo / Docking Collar / K-F Boom — reported only
   }
 }
 
@@ -1190,7 +1190,18 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
     // Threshold or SI-penetration critical on the indicated system.
     if ((threshold > 0 && done > threshold) || siHit) {
       applyAeroCrit(system, crits, conditions, crew, crewEvents);
-      critResults.push({ facingLabel: AERO_FACING_LABEL[facing] || facing, system });
+      const crit = { facingLabel: AERO_FACING_LABEL[facing] || facing, system };
+      // A fuel tank goes up on a 10+ (MegaMek applyAeroCritical).
+      if (system === 'Fuel') {
+        crit.system = 'Fuel tank';
+        if (!destroyed) {
+          const roll = await new Roll("2d6").evaluate();
+          rolls.push(roll);
+          crit.note = roll.total >= 10 ? `rolled ${roll.total}: the fuel explodes` : `rolled ${roll.total}: it holds, 10+ would have set it off`;
+          if (roll.total >= 10) { si.value = 0; destroyed = true; }
+        }
+      }
+      critResults.push(crit);
     }
   }
 

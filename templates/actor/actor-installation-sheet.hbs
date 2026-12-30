@@ -15,7 +15,7 @@
 
   <section class="sheet-body">
     <div class="tab" data-tab="logistics">
-      {{> "systems/mech-foundry/templates/actor/parts/location-supplies.hbs" s=location.supplies canTransfer=location.canTransfer editable=editable capacityField=true capacityValue=system.cargoCapacity capacityHint="no limit"}}
+      {{> "systems/mech-foundry/templates/actor/parts/location-supplies.hbs" s=location.supplies canTransfer=location.canTransfer thirsty=location.thirsty editable=editable capacityField=true capacityValue=system.cargoCapacity capacityHint="no limit"}}
     </div>
     <div class="tab" data-tab="personnel">
       {{> "systems/mech-foundry/templates/actor/parts/location-personnel.hbs" l=location editable=editable}}

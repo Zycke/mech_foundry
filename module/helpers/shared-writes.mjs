@@ -10,7 +10,8 @@
  * Each operation re-checks that the requesting user owns the actors involved.
  */
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
-import { companyLocations, transferPlan } from "./locations.mjs";
+import { companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
+import { fuelTank } from "./tw-aero.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
 const VALID_MS = 8000;
@@ -31,7 +32,7 @@ export function inTurn(key, fn) {
 /** All shared operations on this client take turns under one key. */
 const SHARED = {};
 
-const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer };
+const OPS = { cbills: applyCBills, ledgerDelete: applyLedgerDelete, transfer: applyTransfer, refuel: applyRefuel };
 for (const [op, apply] of Object.entries(OPS)) {
   registerRelayHandler(op, (payload, userId) => inTurn(SHARED, () => {
     if (!(now() <= payload?.expires)) throw new Error("The request expired");
@@ -72,6 +73,11 @@ export function deleteLedgerEntry(company, id) {
  */
 export function transfer(company, from, to, what) {
   return perform('transfer', { uuid: company.uuid, from: from.uuid, to: to.uuid, what });
+}
+
+/** Fill fighters' tanks from the stores of a location, one after the other as far as its fuel goes. */
+export function refuel(location, actors) {
+  return perform('refuel', { uuid: location.uuid, units: actors.map(a => a.uuid) });
 }
 
 /** Run `fn` after the edits this client still has under way on any of the actors. */
@@ -128,6 +134,39 @@ async function applyTransfer({ uuid, from, to, what }, user) {
           <div><strong>${name(source)}</strong> → <strong>${name(dest)}</strong></div>
           ${moved.map(m => `<div>${esc(m)}</div>`).join('')}
         </div>
+      </div>`
+  });
+}
+
+async function applyRefuel({ uuid, units }, user) {
+  const store = await ownedActor(uuid, user), actors = [];
+  for (const u of [...new Set(Array.isArray(units) ? units : [])]) actors.push(await ownedActor(u, user));
+  if (!isLocation(store) || !actors.length || actors.some(a => !fuelStores(a).places.includes(store))) throw new Error("They can only take fuel where they are based.");
+  const lines = await afterEdits([store, ...actors], async () => {
+    const held = { ship: 0, ground: 0 }, spent = new Set(), out = [], writes = [];
+    for (const k of Object.keys(held)) held[k] = Math.max(0, Number(store.system.cargoSupplies?.[k]?.fuel) || 0);
+    for (const a of actors) {
+      const { points, kind, perTon } = fuelNeed(a), got = Math.min(points, Math.floor(held[kind] * perTon + 1e-6));
+      if (!points) continue;
+      if (!got) { out.push(`${a.name}: no ${kind} fuel left`); continue; }
+      const tons = Math.min(held[kind], fuelTons(got, perTon)), fuel = (Number(a.system.fuel) || 0) + got;
+      held[kind] = Math.round((held[kind] - tons) * 100) / 100;
+      spent.add(kind);
+      writes.push({ a, data: { 'system.fuel': fuel, 'system.fuelMax': fuelTank(a.system) } });
+      out.push(`${a.name}: ${got} points (${tons} t)${got < points ? `, ${points - got} short of full` : ''}`);
+    }
+    if (!writes.length) throw new Error(out.length ? `${store.name} has no fuel for them.` : "Their tanks are full.");
+    // One request, so no fuel is lost or made; the unit of an unlinked token is written by itself.
+    await Actor.updateDocuments([{ _id: store.id, ...Object.fromEntries([...spent].map(k => [`system.cargoSupplies.${k}.fuel`, held[k]])) }, ...writes.filter(w => !w.a.isToken).map(w => ({ _id: w.a.id, ...w.data }))]);
+    for (const w of writes) if (w.a.isToken) await w.a.update(w.data);
+    return [...out, `Left: ${[...spent].map(k => `${held[k]} t of ${k} fuel`).join(', ')}`];
+  });
+  const esc = foundry.utils.escapeHTML;
+  await ChatMessage.create({
+    speaker: ChatMessage.getSpeaker({ actor: store }),
+    content: `<div class="mech-foundry chat-card">
+        <h3>Refueling at ${esc(store.name)}</h3>
+        <div class="roll-details">${lines.map(l => `<div>${esc(l)}</div>`).join('')}</div>
       </div>`
   });
 }

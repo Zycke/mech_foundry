@@ -52,6 +52,14 @@ console.log('Fuel for thrust');
   f.system.fuel = 300; await F.aeroManeuver(f, { accel: 1, velocity: 6, thrust: 1 }); eq([f.system.fuel, f.system.fuelMax], [299, 300], 'one from an older import gets its tank');
 }
 
+console.log('A hit on the tank');
+{
+  clear('Weapon Attack');
+  const hit = async (roll) => { const f = fighter('Stuka', 1, { flight: { velocity: 4, altitude: 5, inAtmosphere: false }, armor: { nose: L(60), leftWing: { ...L(60), threshold: 6 }, rightWing: { ...L(60), threshold: 6 }, aft: L(60) } }); dice.push(4, roll); const r = await T.resolveDamageAgainst(f, 'rear', [8], []); eq(dice.length, 0, '  every die used'); return [f.system.structuralIntegrity.value, r.destroyed, r.critResults[0].system, r.critResults[0].note]; };
+  eq(await hit(9), [10, false, 'Fuel tank', 'rolled 9: it holds, 10+ would have set it off'], 'it holds on a 9');
+  eq(await hit(10), [0, true, 'Fuel tank', 'rolled 10: the fuel explodes'], 'on a 10 the fighter is gone');
+}
+
 console.log('Fuel in the quick battle');
 {
   clear('Weapon Attack');

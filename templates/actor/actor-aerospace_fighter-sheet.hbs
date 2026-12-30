@@ -88,7 +88,7 @@
             <label class="mf-stat"><span class="k">Altitude</span><input type="number" min="0" name="system.flight.altitude" value="{{flight.altitude}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Thrust Spent</span><input type="number" min="0" {{#if aeroTurn.inCombat}}class="flight-thrust"{{else}}name="system.flight.thrustSpent"{{/if}} title="Thrust spent this turn (attack modifiers, heat, Control Rolls); the Maneuver dialog sets it" value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="Points left: thrust burns 1 a point, 2 above Safe Thrust. With an empty tank it can't spend any. 0 and a tank of 0: not tracked"><span class="k">Fuel</span><input type="number" min="0" name="system.fuel" value="{{flight.fuel}}" {{#unless editable}}disabled{{/unless}} /></label>
-            <label class="mf-stat" title="A full tank"><span class="k">Tank{{#if flight.low}}{{#if editable}} <a class="refuel" title="Fill the tank" aria-label="Fill the tank"><i class="fas fa-gas-pump"></i></a>{{/if}}{{/if}}</span><input type="number" min="0" name="system.fuelMax" value="{{flight.fuelMax}}" {{#unless editable}}disabled{{/unless}} /></label>
+            <label class="mf-stat" title="A full tank"><span class="k">Tank{{#if flight.low}}{{#if editable}} <a class="refuel" title="Refuel, from the stores where it is based" aria-label="Refuel"><i class="fas fa-gas-pump"></i></a>{{/if}}{{/if}}</span><input type="number" min="0" name="system.fuelMax" value="{{flight.fuelMax}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="Bombs under the wings (10 damage each): at most 1 for every 5 tons. Every 5 cost a point of Safe Thrust"><span class="k">Bombs</span><input type="number" min="0" name="system.bombs" value="{{system.bombs}}" {{#unless editable}}disabled{{/unless}} /></label>
           </div>
           <div class="flags">
@@ -167,7 +167,7 @@
     {{#if location}}
     {{!-- ===================== CARGO AND PEOPLE (small craft) ===================== --}}
     <div class="tab" data-tab="logistics">
-      {{> "systems/mech-foundry/templates/actor/parts/location-supplies.hbs" s=location.supplies canTransfer=location.canTransfer editable=editable capacityField=true capacityValue=system.cargoCapacity capacityHint="0"}}
+      {{> "systems/mech-foundry/templates/actor/parts/location-supplies.hbs" s=location.supplies canTransfer=location.canTransfer thirsty=location.thirsty editable=editable capacityField=true capacityValue=system.cargoCapacity capacityHint="0"}}
     </div>
     <div class="tab" data-tab="personnel">
       {{> "systems/mech-foundry/templates/actor/parts/location-personnel.hbs" l=location editable=editable}}
