@@ -29,6 +29,8 @@ Priority things to test in a real v14 world:
 - [ ] **Next Turn** by a player on the last combatant starts the next phase (GM online).
 - [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
+- [ ] **Terrain Painter**: the brush at the bottom of the scene controls opens the hexes and the window; painting,
+      Shift to erase, Alt to copy, Ctrl+Z; other sections close it; players see none of it but fires, smoke, rubble.
 - [ ] **Terrain regions**: the "Mech Foundry Terrain" region behaviour appears in a Region's
       behaviours, saves its type / level / depth, colours and names the region; the fire dialog
       reads woods / smoke / water from it (`documentTypes.RegionBehavior` in system.json).
@@ -229,6 +231,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       setting), a move the ground stops is charged only that far, units with jump jets are asked
       whether they jumped, hull down is an action (`helpers/tw-hulldown.mjs`), weapons start fires
       on purpose or by a miss (`helpers/tw-fire.mjs`).
+      0.10.43: the **Terrain Painter** (`apps/terrain-painter.mjs`, `helpers/tw-hexpaint.mjs`): a GM section in the
+      scene controls that lays 30 m hexes over the map and paints ground, elevation, structure and condition onto
+      them, saved as ordinary terrain regions. Checked in Chromium with real PIXI, not in Foundry itself: that the
+      section opens without a canvas layer of its own, and the region outlines, need a live look. Possible later:
+      a minefield brush.
       Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
       fires burning out or being put out, terrain wearing down (woods, snow and ice melting), geysers, industrial
       zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed

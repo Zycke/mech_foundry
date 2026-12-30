@@ -2896,6 +2896,7 @@ export async function areaAttack() {
     const created = await canvas.scene.createEmbeddedDocuments("Region", [{
       name: `Blast (${r.damage})`,
       color: "#f2a53a",
+      visibility: CONST.REGION_VISIBILITY?.ALWAYS ?? 2, // v14 regions start hidden
       flags: { 'mech-foundry': { blast: true } },
       shapes: [{ type: "circle", x: cx, y: cy, radius: radiusPx, hole: false }]
     }]);

@@ -672,6 +672,8 @@ async function styleRegion(behavior) {
   if (!region || !t) return;
   const labels = Object.values(TERRAIN_TYPES).map(x => x.label);
   const upd = { color: t.color };
+  // A painted building that came down shows on the map for everyone.
+  if (behavior.system.terrain === "rubble" && region.flags?.["mech-foundry"]?.paint?.layer === "structure") upd.visibility = CONST.REGION_VISIBILITY?.ALWAYS ?? 2;
   if (DEFAULT_NAME.test(String(region.name ?? "").trim()) || labels.includes(region.name)) upd.name = t.label;
   await region.update(upd);
 }

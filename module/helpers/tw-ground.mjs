@@ -93,7 +93,7 @@ const PATCHES = new Set(['magma', 'brokenIce', 'fire', 'lightSmoke']);
 
 async function createPatch(scene, { x, y, terrain, round = null }) {
   const made = await scene.createEmbeddedDocuments("Region", [{
-    name: TERRAIN_TYPES[terrain].label, color: TERRAIN_TYPES[terrain].color, flags: { 'mech-foundry': { patch: terrain, round } },
+    name: TERRAIN_TYPES[terrain].label, color: TERRAIN_TYPES[terrain].color, visibility: CONST.REGION_VISIBILITY?.ALWAYS ?? 2, flags: { 'mech-foundry': { patch: terrain, round } },
     shapes: [{ type: "circle", x: Math.round(x), y: Math.round(y), radius: Math.round(sceneHexPixels(scene) / 2), hole: false }],
     behaviors: [{ type: TERRAIN_BEHAVIOR, name: TERRAIN_TYPES[terrain].label, system: { terrain } }]
   }]);

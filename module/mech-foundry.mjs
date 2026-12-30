@@ -59,6 +59,7 @@ import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./help
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
 import { redrawAllFacing, registerFacingDisplay, registerFacingKeys } from "./helpers/tw-facing-ui.mjs";
 import { registerTerrainBehavior, registerTerrainDisplay } from "./helpers/tw-terrain.mjs";
+import { registerTerrainPainter } from "./apps/terrain-painter.mjs";
 import { registerMinefieldBehavior, registerMinefieldDisplay } from "./helpers/tw-mines.mjs";
 import { rollPendingPSR } from "./helpers/tw-falls.mjs";
 import { resolveAeroHeat, rollPendingControl } from "./helpers/tw-aero-flight.mjs";
@@ -596,6 +597,7 @@ registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();
 registerMinefieldDisplay();
+registerTerrainPainter();
 // Token status icons mirror unit conditions (prone, shut down, PSR pending…).
 registerUnitStatuses();
 // Roll PSR / Apply / Undo buttons on combat chat cards.
