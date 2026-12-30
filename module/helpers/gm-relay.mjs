@@ -38,9 +38,9 @@ const UPDATE_WHITELIST = {
     'system.conditions', 'flags.mech-foundry.psr', 'flags.mech-foundry.breached', 'flags.mech-foundry.phaseDamage', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   ground_vehicle: ['system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
     ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  aerospace_fighter: ['system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  aerospace_fighter: ['system.flight.altitude', 'system.bombs', 'flags.mech-foundry.air', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  small_craft: ['system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  small_craft: ['system.flight.altitude', 'system.bombs', 'flags.mech-foundry.air', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
@@ -308,7 +308,7 @@ async function handleUpdate(payload) {
 }
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
-const CARD_FIELDS = new Set(['armor', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+const CARD_FIELDS = new Set(['armor', 'bombs', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
   'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**

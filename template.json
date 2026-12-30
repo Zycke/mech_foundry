@@ -674,6 +674,7 @@
       },
       "engineType": "",
       "engineRating": 0,
+      "bombs": 0,
       "heatSinks": {
         "count": 0,
         "type": "single"
@@ -767,6 +768,7 @@
       },
       "engineType": "",
       "engineRating": 0,
+      "bombs": 0,
       "heatSinks": {
         "count": 0,
         "type": "single"

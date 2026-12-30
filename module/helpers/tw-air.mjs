@@ -20,7 +20,7 @@
  * it has flown), trail: [[q, r] …], run (it attacks the ground this turn), entered }.
  * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode, space }.
  */
-import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, isAero } from "./tw-aero.mjs";
+import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, isAero, safeThrust } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -105,7 +105,7 @@ export const FACES = new Set(['immelmann', 'splitS']);
  * right: what a turn would cost now, or null }, error, warn: [text], preset (for aeroManeuver) }.
  */
 export function flightPlan(actor, state, plan = {}, { space = false, field = [{ q: 0, r: 0 }] } = {}) {
-  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = num(sys.thrust?.safe), max = Math.max(num(sys.thrust?.max), Math.ceil(safe * 1.5));
+  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), max = Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
   let thrust = Math.abs(velocity - v0) + Math.max(0, altitude - a0) * 2 + (plan.evade ? 2 : 0), vEnd = velocity, aEnd = altitude, error = '';
   let hexes = velocity, at = { q: num(state.q), r: num(state.r), head: turned(state.head, 0) };
@@ -204,7 +204,7 @@ export function offNose(actor, target) {
 /** The lowest number any of its weapons needs for a shot, or null when none bears or reaches. */
 export function bestNumber(actor, target, shot, { thrust = null, gunnery, weapons, ready = () => true }) {
   if (!shot || shot.why) return null;
-  const shared = aeroAttackMods(actor, target).filter(m => thrust === null || m.key !== 'aeroThrust').reduce((t, m) => t + m.value, 0) + (thrust !== null && thrust > num(actor.system.thrust?.safe) ? 2 : 0) + num(aeroAngleMod(target, shot.side)?.value);
+  const shared = aeroAttackMods(actor, target).filter(m => thrust === null || m.key !== 'aeroThrust').reduce((t, m) => t + m.value, 0) + (thrust !== null && thrust > safeThrust(actor.system) ? 2 : 0) + num(aeroAngleMod(target, shot.side)?.value);
   let best = null;
   for (const w of weapons) {
     const rb = aeroRangeBracket(shot.range, w);
@@ -231,8 +231,12 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
     ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': Math.max(1, Math.ceil(num(sys.thrust?.safe) / 2)) }),
     ...(num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });
+  await settle(actor);
 }
 
+
+/** Its token goes where its flight takes it on the battle map (tw-air-runs.mjs). */
+const settle = (actor) => import("./tw-air-runs.mjs").then(m => m.settleToken(actor)).catch(e => console.warn('mech-foundry | could not place the fighter on the battle map', e));
 
 /** It hits the ground: the fighter is lost. */
 export async function airCrash(actor, why = '') {
@@ -254,6 +258,7 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
   await aeroManeuver(actor, f.preset);
   if (run && f.over) await writeDoc(actor, { 'flags.mech-foundry.aeroTurn': { ...(actor.flags['mech-foundry'].aeroTurn ?? {}), airToGround: true, key } });
   if (!space && altitudeOf(actor) <= 0) await airCrash(actor);
+  await settle(actor);
   return f;
 }
 
@@ -272,6 +277,7 @@ export async function flyRandom(actor) {
   const field = fieldHexes();
   await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...at, done: key, trail, run: false, over: trail.some(([q, r]) => inField({ q, r }, field)) } });
   await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls, content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane"></i> ${foundry.utils.escapeHTML?.(actor.name) ?? actor.name} is out of control and tumbles ${trail.length - 1} hexes (${rolls.map(r => r.total).join(', ')}).</div>` });
+  await settle(actor);
   return at;
 }
 
@@ -282,6 +288,7 @@ export async function airEndPhase(combat) {
   for (const { actor, state, lost } of airUnits(combat)) {
     if (!state || lost) continue;
     const v = num(actor.system.flight?.velocity);
-    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}) });
+    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}) });
+    if (state.over) await settle(actor);
   }
 }

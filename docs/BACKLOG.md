@@ -345,7 +345,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       a window of their own, by velocity, thrust, altitude and special maneuvers; dogfights are fired from there. In space
       too. Not in: fuel, the high-altitude map, re-entry, stalls ending other than by a Control Roll. Needs a live look.
 - [ ] Ramming damage (to-hit table supplied, damage not).
-- [ ] Strafing every hex along a flight path (one target per shot today).
+- [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
+      fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
+      + 2 hexes an altitude). Not in: dive bombing, bombs other than high explosive, dropping troops from fighters.
 - [ ] Shutdown drift in space; failed vertical
       landing crashes.
 - [ ] Capital missiles; large craft (DropShips / WarShips: arc heat, bays); conventional

@@ -6901,3 +6901,6 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-unit .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mf-air-unit small { font-weight: 400; color: #b9cac8; white-space: nowrap; }
 .mf-air-gm { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.tw-run-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.tw-run-list li { padding: 3px 0; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
+.tw-run-list strong { float: right; }

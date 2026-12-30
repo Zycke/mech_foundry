@@ -57,6 +57,9 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them. */
+export const safeThrust = (sys) => Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5));
+
 /** This turn's aerospace state: { evading, airToGround, thrust }. */
 export function aeroTurnState(actor) {
   const rec = actor?.flags?.['mech-foundry']?.aeroTurn;
@@ -111,7 +114,7 @@ export function aeroAttackMods(attacker, targetActor) {
     const sensors = num(crits.sensors);
     add('aeroSensors', sensors >= 3 ? 'Sensors destroyed' : 'Sensor damage', sensors >= 3 ? 5 : sensors, sensors >= 3 ? '' : '+1 per box');
     const t = aeroTurnState(attacker);
-    if (t.thrust > num(sys.thrust?.safe) && num(sys.thrust?.safe) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
+    if (t.thrust > safeThrust(sys) && num(sys.thrust?.safe) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
     if (sys.conditions?.outOfControl) add('aeroOOC', 'Attacker out of control', 2);
     if (num(sys.flight?.altitude) === 1 && isAero(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
   }

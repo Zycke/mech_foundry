@@ -88,6 +88,7 @@
             <label class="mf-stat"><span class="k">Altitude</span><input type="number" min="0" name="system.flight.altitude" value="{{flight.altitude}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Thrust Spent</span><input type="number" min="0" {{#if aeroTurn.inCombat}}class="flight-thrust"{{else}}name="system.flight.thrustSpent"{{/if}} title="Thrust spent this turn (attack modifiers, heat, Control Rolls); the Maneuver dialog sets it" value="{{flight.thrustSpent}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat"><span class="k">Fuel</span><input type="number" min="0" name="system.fuel" value="{{flight.fuel}}" {{#unless editable}}disabled{{/unless}} /></label>
+            <label class="mf-stat" title="Bombs under the wings (10 damage each): at most 1 for every 5 tons. Every 5 cost a point of Safe Thrust"><span class="k">Bombs</span><input type="number" min="0" name="system.bombs" value="{{system.bombs}}" {{#unless editable}}disabled{{/unless}} /></label>
           </div>
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked conditions.shutdown}} {{#unless editable}}disabled{{/unless}}> Shutdown</label>

@@ -57,16 +57,22 @@
     {{#if plan.error}}<p class="warn bad">{{plan.error}}</p>{{/if}}
     {{#each plan.warn}}<p class="warn">{{this}}</p>{{/each}}
     {{#if plan.seen.length}}<h5>From there</h5><div>{{#each plan.seen}}<div class="line"><span>{{text}}</span><b class="{{cls}}">{{number}}</b></div>{{/each}}</div>{{/if}}
+    {{#if plan.over}}<label class="chk" title="Everyone sees it coming: enemy fighters get −3 against it this turn"><input type="checkbox" data-air="run" {{checked plan.run}}> Attack the ground this turn</label>{{/if}}
     <button type="button" class="go" data-action="fly" {{#if plan.stop}}disabled{{/if}}><i class="fas fa-plane"></i> Fly this path</button>
     {{/if}}
 
     {{#if fire}}
+    {{#if fire.run}}<h5>Attack run</h5>
+    <div class="row">{{#each fire.run.kinds}}<button type="button" data-action="run" data-type="{{type}}" {{#if why}}disabled{{/if}} title="{{#if why}}{{why}}{{else}}{{tip}}{{/if}}">{{label}}</button>{{/each}}</div>
+    {{#if fire.run.bombs}}<div class="step"><span>Bombs to drop</span><button type="button" data-action="bombs" data-by="-1">−</button><b>{{fire.run.drop}}</b><button type="button" data-action="bombs" data-by="1">+</button><em>of {{fire.run.bombs}}</em></div>{{/if}}
+    {{#if fire.run.wait}}<p class="warn">{{fire.run.wait}}</p>{{/if}}{{/if}}
     <h5>Targets</h5>
     <div>{{#each fire.targets}}<button type="button" class="aim {{#if on}}on{{/if}}" data-action="aim" data-uuid="{{uuid}}" {{#if why}}title="{{why}}"{{/if}}><span>{{name}}<small>{{text}}</small></span><b>{{number}}</b></button>{{else}}<p class="hint">No enemy fighter on the air map.</p>{{/each}}</div>
     {{#if fire.mods}}<div>{{#each fire.mods}}<div class="line"><span>{{label}}</span><b class="{{cls}}">{{value}}</b></div>{{/each}}</div>{{/if}}
     {{#if fire.weapons}}<h5>Weapons</h5><div class="mf-air-weapons">{{#each fire.weapons}}<label class="{{#if off}}off{{/if}}" title="{{title}}"><input type="checkbox" data-air="weapon" data-id="{{id}}" {{checked on}} {{#if off}}disabled{{/if}}><span>{{name}}</span><em>{{heat}}</em><b class="{{#if off}}bad{{/if}}">{{number}}</b></label>{{/each}}</div>
     <div class="line"><span>Heat {{fire.heat}}</span><b class="{{fire.heatCls}}">{{fire.after}}</b></div>{{/if}}
     <button type="button" class="go" data-action="fire" {{#unless fire.ready}}disabled{{/unless}}><i class="fas fa-crosshairs"></i> Fire…</button>
+    {{#if fire.holding}}<button type="button" class="thin" data-action="hold" title="Attack runs needn't wait for it">Hold fire</button>{{/if}}
     {{/if}}
 
     {{#if quiet}}<p class="hint">{{quiet}}</p>{{/if}}

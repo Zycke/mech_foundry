@@ -14,7 +14,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, isAero } from "./tw-aero.mjs";
+import { aeroTurnState, isAero, safeThrust } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -46,7 +46,7 @@ export function controlRollMods(actor) {
     add('Atmospheric operations', 2);
     if (isAero(actor)) add('Fighter / small craft in atmosphere', -1);
   }
-  const safe = num(sys.thrust?.safe);
+  const safe = safeThrust(sys);
   const thrust = aeroTurnState(actor).thrust;
   if (safe > 0 && thrust > safe) add('Above Safe Thrust', 1);
   if (safe > 0 && thrust > 2 * safe) add('Above 2× Safe Thrust', thrust - 2 * safe);
@@ -362,7 +362,7 @@ export async function aeroManeuver(actor, preset = null) {
   if (!isAero(actor)) return null;
   const sys = actor.system;
   const vel = num(sys.flight?.velocity);
-  const safe = num(sys.thrust?.safe), max = Math.ceil(safe * 1.5);
+  const safe = safeThrust(sys), max = Math.ceil(safe * 1.5);
   let r = preset;
   if (!r) {
     const opts = Object.entries(SPECIAL_MANEUVERS).map(([k, m]) => `<option value="${k}">${m.label} (${m.minVel ? `vel ${m.minVel}+, ` : ''}control ${m.control >= 0 ? '+' : ''}${m.control})</option>`).join('');

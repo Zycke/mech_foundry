@@ -11,9 +11,11 @@ import {
   hexAtPoint, launch, setAirTarget, stepsTo, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
 import { phaseBlock } from "../helpers/tw-phase-lock.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
+import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -32,7 +34,7 @@ async function inPhase(actor, phase) {
   return !!await foundry.applications.api.DialogV2.confirm({ window: { title: 'Out of phase' }, content: `<p>${esc(why)}</p><p>Do it anyway?</p>`, rejectClose: false });
 }
 
-const fresh = (actor) => ({ velocity: num(actor.system.flight?.velocity), altitude: altitudeOf(actor), moves: [], maneuver: '', face: null, evade: false });
+const fresh = (actor) => ({ velocity: num(actor.system.flight?.velocity), altitude: altitudeOf(actor), moves: [], maneuver: '', face: null, evade: false, run: null });
 
 export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   static #instance = null;
@@ -62,13 +64,16 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       fly: function () { return this.#fly(); },
       tumble: function () { return this.#tumble(); },
       aim: function (_e, el) { this.#aim(this.#find(el.dataset.uuid)?.actor); },
-      fire: function () { return this.#fire(); }
+      fire: function () { return this.#fire(); },
+      run: function (_e, el) { return this.#run(el.dataset.type); },
+      bombs: function (_e, el) { this.#drop = Math.max(1, Math.min(MOST_BOMBS, num(this.actor?.system.bombs), this.#drop + num(el.dataset.by))); this.render(); },
+      hold: async function () { await holdFire(this.actor); this.render(); }
     }
   };
   /** @override */
   static PARTS = { body: { template: "systems/mech-foundry/templates/apps/air-map.hbs", scrollable: [".mf-air-side"] } };
 
-  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null;
+  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = 1;
 
   /* ---- Who ---- */
 
@@ -101,7 +106,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   async #fly() {
     const a = this.actor;
     if (!a || !await inPhase(a, 'Movement')) return;
-    if (await flyPlan(a, this.plan(a), this.#opts())) this.#next(a);
+    const p = this.plan(a);
+    if (await flyPlan(a, p, { ...this.#opts(), run: p.run ?? !p.evade })) this.#next(a);
   }
   async #tumble() { const a = this.actor; if (a && await inPhase(a, 'Movement')) { await flyRandom(a); this.#next(a); } }
   /** On to the user's next fighter that hasn't flown. */
@@ -120,6 +126,15 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!a || !airTarget(a) || !await inPhase(a, 'Weapon Attack')) return;
     await fireWeapons(a, this.#fireContext(a).weapons.filter(w => w.on).map(w => w.id));
     this.#chosen.delete(a.uuid);
+    this.render();
+  }
+
+  async #run(type) {
+    const a = this.actor;
+    if (!a || !await inPhase(a, 'Weapon Attack')) return;
+    await attackRun(a, type, { ids: this.#chosen.has(a.uuid) ? [...this.#chosen.get(a.uuid)] : null, bombs: this.#drop });
+    this.#chosen.delete(a.uuid);
+    this.#drop = 1;
     this.render();
   }
 
@@ -180,7 +195,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const v = p.velocity - v0, up = p.altitude - a0, cost = f.next.turn;
     return {
       ...f, flight: f, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
-      canTurn: cost !== null, turnText: cost ? `Turn −${cost}` : 'Turn', turnTip: cost === null ? 'not here' : cost ? `${cost} thrust` : 'free', canSlip: f.next.slip, any: p.moves.length > 0, evade: p.evade, seen,
+      canTurn: cost !== null, turnText: cost ? `Turn −${cost}` : 'Turn', turnTip: cost === null ? 'not here' : cost ? `${cost} thrust` : 'free', canSlip: f.next.slip, any: p.moves.length > 0, evade: p.evade, seen, run: p.run ?? !p.evade,
       green: pc(Math.min(f.thrust, f.safe)), amber: pc(Math.max(0, Math.min(f.thrust, f.max) - f.safe)), safeAt: pc(f.safe), stop: !!f.error || f.left > 0,
       maneuvers: MANEUVERS.map(k => ({ key: k, label: SPECIAL_MANEUVERS[k].label, selected: k === p.maneuver, disabled: p.velocity < SPECIAL_MANEUVERS[k].minVel || (opts.space && !['halfRoll', 'barrelRoll'].includes(k)) })),
       maneuverTip: p.maneuver ? SPECIAL_MANEUVERS[p.maneuver].effect : 'Special maneuvers come first and need a Control Roll',
@@ -194,8 +209,12 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       const s = airShot(actor, u.actor), n = bestNumber(actor, u.actor, s, { gunnery: gunnery + heat, weapons, ready });
       return { uuid: u.actor.uuid, name: u.name, on: u.actor === aim, why: s.why, text: s.why ? 'no shot' : `${s.range} hexes, ${SIDE_TEXT[s.side]}`, number: n === null ? '—' : `${Math.max(2, n)}+` };
     });
-    const block = aeroFireBlock(actor);
-    if (!aim) return { targets, weapons: null, mods: block ? [{ label: block, value: '', cls: '' }] : null };
+    const block = aeroFireBlock(actor), state = airState(actor), left = state?.over ? dogfightsLeft(actor).map(u => u.name) : [], bombs = num(actor.system.bombs);
+    const run = state?.over ? {
+      kinds: [['strafe', 'Strafe', 'Lasers at everyone in five hexes in a row: pick where on the battle map'], ['strike', 'Strike', 'Any weapons at one unit; it comes down an altitude'], ['bomb', 'Bomb', '10 damage a bomb to everyone in a hex']].map(([type, label, tip]) => ({ type, label, tip, why: runBlock(actor, type) || (!state.run && !game.user.isGM ? 'It didn\'t say it would attack the ground when it flew' : '') })),
+      bombs, drop: Math.min(this.#drop, bombs), wait: left.length ? `Dogfights first: ${left.join(', ')} can still fire at it.` : ''
+    } : null, holding = targets.some(t => t.number !== '—') && !Object.keys(firedThisTurn(actor)).length && state?.held !== currentTurnKey();
+    if (!aim) return { run, holding, targets, weapons: null, mods: block ? [{ label: block, value: '', cls: '' }] : null };
     const shot = airShot(actor, aim), hit = weaponToHitPreview(actor), angle = aeroAngleMod(aim, shot.side), cls = (v) => v > 0 ? 'bad' : v < 0 ? 'good' : '';
     if (!this.#chosen.has(actor.uuid)) this.#chosen.set(actor.uuid, new Set(weapons.filter(w => ready(w) && hit[w.id] && !hit[w.id].oor).map(w => w.id)));
     const chosen = this.#chosen.get(actor.uuid), rows = weapons.map(w => {
@@ -205,7 +224,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const adding = weapons.filter(w => rows.find(r => r.id === w.id)?.on).reduce((t, w) => t + num(w.heat), 0), sys = actor.system, sinks = num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1), now = num(sys.heat?.value);
     const spent = Object.values(firedThisTurn(actor)).reduce((t, h) => t + num(h), 0), after = Math.max(0, now + spent + adding - sinks);
     const mods = [{ label: 'Gunnery', value: gunnery, cls: '' }, { label: `Range: ${shot.range} hexes`, value: aeroRangeBracket(shot.range, { aeroRange: 'extreme' }).mod }, ...(angle ? [angle] : []), ...aeroAttackMods(actor, aim), ...(heat ? [{ label: 'Heat', value: heat }] : [])];
-    return { targets, weapons: rows, ready: rows.some(r => r.on), heat: `${now} + ${spent + adding} − ${sinks} sinks`, after, heatCls: after >= 14 ? 'bad' : '',
+    return { run, holding, targets, weapons: rows, ready: rows.some(r => r.on), heat: `${now} + ${spent + adding} − ${sinks} sinks`, after, heatCls: after >= 14 ? 'bad' : '',
       mods: shot.why ? [{ label: shot.why, value: '', cls: 'bad' }] : mods.map(m => ({ label: m.label, value: m.label === 'Gunnery' ? m.value : signed(m.value), cls: m.cls ?? cls(m.value) })) };
   }
 
@@ -313,7 +332,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (air === 'space') return this.#battle({ space: el.checked });
     if (air === 'weapon') { const c = this.#chosen.get(a.uuid); c?.[el.checked ? 'add' : 'delete'](id); return this.render(); }
     this.#change(p => {
-      if (air === 'evade') p.evade = el.checked;
+      if (air === 'evade') { p.evade = el.checked; if (p.evade) p.run = false; }
+      if (air === 'run') { p.run = el.checked; if (p.run) p.evade = false; }
       if (air === 'maneuver') { p.maneuver = el.value; p.moves = []; p.face = null; }
       if (air === 'face') { p.face = Number(el.value); p.moves = []; }
     });

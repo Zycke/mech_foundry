@@ -11,7 +11,7 @@
  * stay put, follow tokens and give way to the sidebar and the players' list.
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
-import { aeroTurnState } from "../helpers/tw-aero.mjs";
+import { aeroTurnState, safeThrust } from "../helpers/tw-aero.mjs";
 import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
@@ -49,7 +49,7 @@ const placeOf = (p) => { const t = String(p ?? '').trim(); return t.length <= 3 
 /** The movement gauge: MP spent against Walking and Running MP (aerospace units: thrust, safe and maximum). Null for units without. */
 export function moveGauge(actor) {
   if (['aerospace_fighter', 'small_craft'].includes(actor?.type)) {
-    const safe = num(actor.system?.thrust?.safe), max = Math.ceil(safe * 1.5), spent = num(aeroTurnState(actor).thrust), most = Math.max(safe, max), full = Math.max(most, spent, 1);
+    const safe = safeThrust(actor.system), max = Math.ceil(safe * 1.5), spent = num(aeroTurnState(actor).thrust), most = Math.max(safe, max), full = Math.max(most, spent, 1);
     return {
       title: `Thrust · velocity ${num(actor.system?.flight?.velocity)}`, mp: spent, max: most, unit: '', over: spent > most, mode: '',
       green: pct(Math.min(spent, safe), full), amberAt: pct(safe, full), amber: pct(Math.max(0, Math.min(spent, most) - safe), full), jump: '0%', red: pct(Math.max(0, spent - most), full), redAt: pct(most, full),
