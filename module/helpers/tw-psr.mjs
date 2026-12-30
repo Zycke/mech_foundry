@@ -178,7 +178,9 @@ export function damagePSRUpdate(actor, after, newCrits, damage, extra = []) {
 /** Merge new reasons into a unit's pending PSR list. */
 export function queuePSR(actor, reasons, plus20 = false) {
   const pend = pendingPSR(actor) || { reasons: [], plus20: false };
-  return { reasons: [...pend.reasons, ...reasons], plus20: !!(pend.plus20 || plus20) };
+  // One that adds up (`amount`) takes the place of the same one so far.
+  const kept = pend.reasons.filter(r => !reasons.some(n => n.amount && n.key === r.key && n.when === (r.when ?? '')));
+  return { reasons: [...kept, ...reasons], plus20: !!(pend.plus20 || plus20) };
 }
 
 /** Stand-up attempts this turn. */

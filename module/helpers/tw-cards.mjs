@@ -162,7 +162,11 @@ export function unitAlerts(frags, unitName) {
       seen.add(key);
       out.push(a);
     }
-    for (const r of f?.psrReasons || []) (f.controlRoll ? control : psr).add(r);
+    for (const r of f?.psrReasons || []) {
+      // Damage in an atmosphere adds up to one roll: the last says it all.
+      if (/^Damaged in atmosphere/.test(r)) for (const old of control) if (/^Damaged in atmosphere/.test(old)) control.delete(old);
+      (f.controlRoll ? control : psr).add(r);
+    }
   }
   out.push(...armorAlerts(frags));
   if (psr.size) out.push(alert('PSR', `${unitName}: ${psrPurpose()} (${[...psr].join(', ')})`, true));

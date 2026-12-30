@@ -61,6 +61,19 @@ console.log('A hit on the tank');
   eq(await hit(10), [0, true, 'Fuel tank', 'rolled 10: the fuel explodes'], 'on a 10 the fighter is gone');
 }
 
+console.log('Damage in an atmosphere');
+{
+  clear('Weapon Attack');
+  const f = fighter('Stuka', 1), P = await import('../module/helpers/tw-psr.mjs'), hit = async (n) => { dice.push(3); return T.resolveDamageAgainst(f, 'front', [n], []); };
+  const due = () => (P.pendingPSR(f)?.reasons ?? []).map(r => [r.label, r.mod]);
+  await hit(8); await hit(8); const last = await hit(8);
+  eq(due(), [['Damaged in atmosphere (24)', 1]], 'three hits in a phase: one Control Roll, for all of it');
+  const C = await import('../module/helpers/tw-cards.mjs');
+  eq(C.unitAlerts([{ controlRoll: true, psrReasons: ['Damaged in atmosphere (8)'] }, last], 'Stuka').filter(a => a.tag === 'CONTROL').map(a => /\((.*)\)$/.exec(a.text)[1]), ['Damaged in atmosphere (24)'], 'and the card says it once');
+  game.combat.phaseName = 'Physical Attack'; await hit(5);
+  eq(due(), [['Damaged in atmosphere (24)', 1], ['Damaged in atmosphere (5)', 0]], 'the next phase is another roll');
+}
+
 console.log('Fuel in the quick battle');
 {
   clear('Weapon Attack');

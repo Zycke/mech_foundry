@@ -41,7 +41,7 @@ import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from 
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
-import { damagePSRUpdate, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
+import { damagePSRUpdate, pendingPSR, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
   airToGroundMods, isAero, isAirToGround
@@ -1206,14 +1206,18 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   }
 
   // Control Rolls (TW p. 93): an Avionics or Control critical, and any damage
-  // taken in an atmosphere (+1 per 20 points of this attack's damage).
+  // taken in an atmosphere (+1 per 20 points).
   const controlReasons = [];
   for (const c of critResults) {
     if (c.system === 'Avionics') controlReasons.push({ key: 'avionics', label: 'Avionics critical', mod: 0 });
     if (c.system === 'Control') controlReasons.push({ key: 'control', label: 'Control critical', mod: 0 });
   }
   const dealt = groupSizes.reduce((a, b) => a + b, 0);
-  if (target.system.flight?.inAtmosphere && dealt > 0) controlReasons.push({ key: 'atmoDamage', label: `Damaged in atmosphere (${dealt})`, mod: Math.floor(dealt / 20) });
+  if (target.system.flight?.inAtmosphere && dealt > 0) {
+    // One roll for all the damage of the phase, not one for each hit (MegaMek): what is still to be rolled for adds up.
+    const when = globalThis.game?.combat?.started ? `${currentTurnKey()}:${game.combat.phaseName}` : '', due = pendingPSR(target)?.reasons.find(r => r.key === 'atmoDamage' && (r.when ?? '') === when), amount = num(due?.amount) + dealt;
+    controlReasons.push({ key: 'atmoDamage', label: `Damaged in atmosphere (${amount})`, mod: Math.floor(amount / 20), amount, when });
+  }
 
   // Crew hits: advance the hit ladder; a sheet-only pilot rolls consciousness,
   // and an unconscious pilot's craft goes out of control.
