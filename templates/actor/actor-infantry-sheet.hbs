@@ -94,11 +94,37 @@
 
     <div class="mf-panel">
       <h4>Attack {{#if editable}}{{#unless attached}}<button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button>{{/unless}}{{/if}}</h4>
-      <div class="penalty-line">▸ Damage at {{platoon.value}} troopers (all hitting): {{platoon.damage}} — the Cluster Hits Table decides how many hit; 2-point groups against units, all at once against infantry{{#if (eq system.weaponType "mg")}}; +1D6 against conventional infantry{{/if}}.</div>
+      <div class="penalty-line">▸ Damage at {{platoon.value}} troopers (all hitting): {{platoon.damage}} — the Cluster Hits Table decides how many hit; 2-point groups against units, all at once against infantry{{#if platoon.burst}}; +1D6 against conventional infantry{{/if}}.</div>
+      {{#each platoon.notes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
       <table class="wt ci-range">
         <thead><tr><th>Range</th>{{#each platoon.ranges}}<th>{{d}}</th>{{/each}}</tr></thead>
         <tbody><tr><td>To-hit</td>{{#each platoon.ranges}}<td>{{text}}</td>{{/each}}</tr></tbody>
       </table>
+    </div>
+
+    <div class="mf-panel">
+      <h4>Weapons &amp; Armor <span class="hint">leave the primary weapon empty to use the generic {{platoon.genericLabel}} tables</span></h4>
+      <div class="mf-stats wide">
+        <label class="mf-stat x2"><span class="k">Primary weapon</span><input type="text" name="system.arms.primary" value="{{system.arms.primary}}" list="mf-inf-weapons-{{actor.id}}" placeholder="generic {{platoon.genericLabel}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat x2"><span class="k">Secondary weapon</span><input type="text" name="system.arms.secondary" value="{{system.arms.secondary}}" list="mf-inf-weapons-{{actor.id}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat"><span class="k" title="Secondary weapons in each squad: with two or more, their range counts">Per squad</span><input type="number" min="0" name="system.arms.perSquad" value="{{system.arms.perSquad}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat"><span class="k">Squad size</span><input type="number" min="1" name="system.arms.squadSize" value="{{system.arms.squadSize}}" {{#unless editable}}disabled{{/unless}} /></label>
+        {{#if platoon.unlisted}}
+        <label class="mf-stat"><span class="k" title="This weapon isn't in the list: enter its figures">Damage / trooper</span><input type="number" min="0" step="0.01" name="system.arms.damage" value="{{system.arms.damage}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat"><span class="k">Base range</span><input type="number" min="0" max="7" name="system.arms.range" value="{{system.arms.range}}" {{#unless editable}}disabled{{/unless}} /></label>
+        {{/if}}
+        <label class="mf-stat x2"><span class="k">Armor kit</span><input type="text" class="kit-name" name="system.kit.name" value="{{system.kit.name}}" list="mf-inf-kits-{{actor.id}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat"><span class="k" title="Damage to the platoon is divided by this, rounded up">Damage divisor</span><input type="number" min="0.5" step="0.5" name="system.kit.divisor" value="{{system.kit.divisor}}" {{#unless editable}}disabled{{/unless}} /></label>
+      </div>
+      <div class="flags"><label class="chk" title="No anti-'Mech attacks (its MP cost is already in the MP above)"><input type="checkbox" name="system.kit.encumbering" {{checked system.kit.encumbering}} {{#unless editable}}disabled{{/unless}}> Encumbering armor</label></div>
+      <datalist id="mf-inf-weapons-{{actor.id}}">{{#each weaponNames}}<option value="{{this}}"></option>{{/each}}</datalist>
+      <datalist id="mf-inf-kits-{{actor.id}}">{{#each kitNames}}<option value="{{this}}"></option>{{/each}}</datalist>
+    </div>
+
+    <div class="mf-panel">
+      <h4>Field Guns {{#if editable}}{{#if weapons.length}}<button type="button" class="fire-weapons" title="Fire the field guns"><i class="fas fa-crosshairs"></i> Fire…</button> {{/if}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+      {{#if weapons.length}}<div class="penalty-line">▸ Crewed: {{platoon.guns}} of {{weapons.length}}. They can't fire in a turn the platoon moved or used its own weapons.</div>{{/if}}
+      {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="field"}}
     </div>
 
     <div class="mf-panel">

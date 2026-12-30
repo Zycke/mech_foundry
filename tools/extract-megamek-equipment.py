@@ -192,7 +192,8 @@ for cls, d in classes.items():
 # ---- Ammo ----
 asrc = open(os.path.join(ROOT, 'equipment', 'AmmoType.java'), encoding='utf-8').read()
 ammo = []
-for m in re.finditer(r'private static AmmoType (create\w+)\(\)\s*\{(.*?)\n    \}', asrc, re.S):
+# Up to the next method: some closing braces are indented differently, which ran two bins into one.
+for m in re.finditer(r'private static AmmoType (create\w+)\(\)\s*\{(.*?)(?=\n\s*(?:private|public|protected|static)\s|\Z)', asrc, re.S):
     b = m.group(2)
     nm = re.search(r'ammo\.name\s*=\s*"([^"]+)"', b)
     if not nm:

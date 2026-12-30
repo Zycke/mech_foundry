@@ -1,7 +1,7 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN } from "../helpers/atow-conversion.mjs";
 import { fireWeapons, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import {
+import { armorKit, armorKitNames, crewedGuns, infantryWeapon, infantryWeaponNames, platoonProfile,
   CI_WEAPONS, MECHANIZED_TYPES, PLATOON_TYPES, attachedCarrier, attachment, ciDamage, ciRangeBracket, genericPlatoon, liveTroopers
 } from "../helpers/tw-infantry.mjs";
 import { antiMechCapability, swarmDamageBlock } from "../helpers/tw-antimech.mjs";
@@ -30,26 +30,35 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
   static PARTS = MechFoundryUnitSheet.unitParts('infantry');
 
   /** @override */
+  static NEW_WEAPON = { name: '', location: 'Field gun', crew: 2, damage: 0, clusterSize: 0, rangeMin: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: '', ammo: 0 };
+
+  /** @override */
   static CREW = { path: 'crew', title: 'Link Platoon Leader' };
 
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     const sys = this.actor.system;
-    const type = sys.weaponType || 'rifleBallistic';
+    const own = platoonProfile(sys), generic = sys.weaponType || 'rifleBallistic', type = own ?? generic;
     const t = sys.troopers || {};
     const value = Math.max(0, Number(t.value) || 0), max = Math.max(0, Number(t.max) || 0);
     context.platoon = {
       value, max, pct: max > 0 ? Math.round((value / max) * 100) : 0, damaged: value < max,
       mechanized: sys.platoonType === 'mechanized', wound: Number(t.wound) || 0,
       damage: ciDamage(type, liveTroopers(this.actor)),
-      ranges: Array.from({ length: 10 }, (_, d) => { const r = ciRangeBracket(type, d); return { d, text: r.inRange ? `${r.mod >= 0 ? '+' : ''}${r.mod}` : '—' }; }),
+      burst: own ? own.burst : generic === 'mg', genericLabel: CI_WEAPONS[generic], unlisted: !!own && !infantryWeapon(sys.arms.primary),
+      guns: crewedGuns(this.actor).size,
+      notes: own ? [`${own.name}: ${Math.round(own.per * 1000) / 1000} damage per trooper`, own.nonPen && "Can't penetrate armor: no damage except to conventional infantry", own.flame && 'Flame-based: can heat a target up instead of damaging it'].filter(Boolean)
+        : generic === 'flamer' ? ['Flame-based: can heat a target up instead of damaging it'] : [],
+      ranges: Array.from({ length: own ? Math.max(4, own.rows.length) : 10 }, (_, d) => { const r = ciRangeBracket(type, d); return { d, text: r.inRange ? `${r.mod >= 0 ? '+' : ''}${r.mod}` : '—' }; }),
       generic: genericPlatoon(sys)
     };
     context.techBases = opts({ is: 'Inner Sphere', clan: 'Clan' }, sys.techBase || 'is');
     context.platoonTypes = opts(PLATOON_TYPES, sys.platoonType || 'foot');
     context.mechanizedTypes = opts(MECHANIZED_TYPES, sys.mechanizedType || 'tracked');
-    context.weaponTypes = opts(CI_WEAPONS, type);
+    context.weaponTypes = opts(CI_WEAPONS, generic);
+    context.weaponNames = infantryWeaponNames();
+    context.kitNames = armorKitNames();
     context.attackToHit = weaponToHitPreview(this.actor).platoon || null;
     context.zeroMP = !Number(sys.movement?.ground) && !Number(sys.movement?.jump);
 
@@ -83,6 +92,13 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
     if (!this.isEditable) return;
     html.on('click', '.platoon-attack', (ev) => { ev.preventDefault(); fireWeapons(this.actor, ['platoon']); });
     html.on('click', '.generic-platoon', this._onGenericPlatoon.bind(this));
+    // A kit from the list brings its divisor.
+    html.on('change', '.kit-name', (ev) => {
+      const kit = armorKit(ev.currentTarget.value);
+      if (!kit) return;
+      ev.stopPropagation();
+      this.actor.update({ 'system.kit': { name: kit.name, divisor: kit.divisor, encumbering: kit.encumbering } });
+    });
   }
 
   /** Fill troopers and MP from the Generic Conventional Infantry Units Table. */

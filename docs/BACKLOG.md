@@ -283,25 +283,29 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fighters; VSTOL gating for VIFF / vertical landings.
 
 **Other units & setup**
-- [ ] Conventional infantry details: heat-effect weapons (infernos) and flamer heat, heavy-burst /
-      point-blank / anti-aircraft / non-penetrating platoon features (TechManual), field guns,
-      burst-fire against infantry in buildings, mechanized platoon movement types and prohibited
-      terrain, battle armor vibro-claw melee against infantry, custom (non-generic) platoons.
+- [~] Conventional infantry details. Done (0.10.40): platoons with their own primary / secondary
+      weapons and armor kits (`data/infantry-weapons.mjs`; checked against MegaMek on 1,938 library
+      platoons), heavy-burst, point-blank, encumbering, non-penetrating and flame-based weapons, field
+      guns, terrain by how a mechanized platoon rides, vibro-claw attacks. Not modelled: dermal armor
+      and other implants, disposable weapons, specializations, space suits and sneak suits,
+      beast mounts, anti-aircraft fire at airborne aerospace units, area-effect field artillery,
+      field gun firing arcs, burst-fire's own absorption row against infantry in buildings.
 - [ ] Infantry carriers: cargo bays, mounting / dismounting, the Infantry Destroyed if Carrying
       Unit Destroyed Table, Cargo / Infantry Hit crits, damage from the carrier's movement.
 - [ ] Mechanized battle armor details: MP / timing limits on mounting (all MP spent, not the
       carrier's last MP), riders not counting for initiative or stacking, weapons spanning several
-      locations, ammo dumping, trailers / Large Support Vehicles (two units), moving rider tokens
-      with the carrier, carrier destroyed in prohibited terrain.
+      locations, ammo dumping, trailers / Large Support Vehicles (two units). (Rider tokens move with the
+      carrier, and riders are lost with one destroyed in terrain they can't survive: 0.10.40,
+      `helpers/tw-carry.mjs`.)
 - [ ] Anti-'Mech details: four-legged 'Mech swarm location column, IndustrialMech −1 (use Other),
       aimed shots on immobile targets, arms mounting physical weapons (the Pull off… dialog
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
-      effects, moving the swarmer's token with the 'Mech, TAG + anti-'Mech in one turn.
-- [ ] Battle armor: bomb racks, pop-up mines, Narc, squad support weapons, inferno
-      self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL movement rules,
-      jettisoning launchers as an action.
-- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, field guns and custom infantry
-      weapons, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
+      effects, TAG + anti-'Mech in one turn.
+- [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Open: micro bomb racks, mine dispensers,
+      tasers, tube artillery, inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
+      movement rules, Narc and tasers held to one target a turn.
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure, re-importing over an existing actor, a compendium of common designs.
 - [ ] Damage log / struck-location highlight on the unit sheets.
 - [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,

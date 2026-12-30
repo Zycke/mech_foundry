@@ -30,7 +30,7 @@ const ANTI_MECH_FLAGS = ['flags.mech-foundry.legAttacked', 'flags.mech-foundry.s
 /** Fields a relayed `update` may write, per actor type. */
 // Weapon effects written onto the target: Narc pods, TAG, flamer heat, its AMS firing.
 const WEAPON_EFFECT_FLAGS = ['flags.mech-foundry.narc', 'flags.mech-foundry.tagged', 'flags.mech-foundry.externalHeat',
-  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned'];
+  'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned', 'flags.mech-foundry.dismounted'];
 
 const UPDATE_WHITELIST = {
   mech: ['system.armor', 'system.structure', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
@@ -42,7 +42,7 @@ const UPDATE_WHITELIST = {
   small_craft: ['system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
-  battle_armor: ['system.troopers', 'system.attached', 'system.weapons', ...WEAPON_EFFECT_FLAGS],
+  battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
   infantry: ['system.troopers', 'system.attached', ...WEAPON_EFFECT_FLAGS],
   character: ['system.unconscious'],
   npc: ['system.unconscious']

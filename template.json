@@ -1041,7 +1041,20 @@
       "era": "",
       "cost": 0,
       "bv": 0,
-      "weapons": []
+      "weapons": [],
+      "arms": {
+        "primary": "",
+        "secondary": "",
+        "perSquad": 0,
+        "squadSize": 7,
+        "damage": 0,
+        "range": 0
+      },
+      "kit": {
+        "name": "",
+        "divisor": 1,
+        "encumbering": false
+      }
     },
     "installation": {
       "biography": "",

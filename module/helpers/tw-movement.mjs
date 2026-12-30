@@ -16,7 +16,7 @@
 import { armorAt } from "./tw-armor.mjs";
 import { phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
-import { concealmentMods, isInfantry, ridersOf } from "./tw-infantry.mjs";
+import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
@@ -108,7 +108,7 @@ function walkMP(actor) {
   if (actor?.type === 'ground_vehicle') return vehicleEffectiveCruise(actor);
   if (actor?.type === 'mech') return mechEffectiveMP(actor).walk;
   if (isProto(actor)) return protoEffectiveMP(actor).walk;
-  if (isInfantry(actor)) return num(mv.ground);
+  if (isInfantry(actor)) return infantryMP(actor).ground;
   return num(mv.walk);
 }
 

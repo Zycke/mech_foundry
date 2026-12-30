@@ -19,6 +19,7 @@ import { isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
+import { attachedCarrier, attachment, infantryMP } from "./tw-infantry.mjs";
 import { isProto, protoEffectiveMP } from "./tw-proto.mjs";
 import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation, waterPSR } from "./tw-terrain.mjs";
 
@@ -34,7 +35,6 @@ export const PHASED_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighte
  * (jumping uses Jumping MP), otherwise the most it can move on the ground.
  */
 export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
-  const mv = actor?.system?.movement || {};
   let walk = 0, run = 0, jump = 0, walkLabel = 'Walking', runLabel = 'Running';
   if (actor?.type === 'mech') {
     const e = mechEffectiveMP(actor);
@@ -50,8 +50,9 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
   } else if (isProto(actor)) {
     ({ walk, run, jump } = protoEffectiveMP(actor));
   } else if (actor?.type === 'infantry' || actor?.type === 'battle_armor') {
-    walk = run = Math.max(num(mv.ground), num(mv.vtol), num(mv.umu));
-    jump = num(mv.jump);
+    const e = infantryMP(actor);
+    walk = run = Math.max(e.ground, e.vtol, e.umu);
+    jump = e.jump;
     walkLabel = runLabel = 'Ground';
   } else return null;
   if (mode === 'jumped') return { walk, run, jump, limit: jump, limitLabel: 'Jumping' };
@@ -92,6 +93,8 @@ export function moveBlockReason(doc, user = game.user) {
   const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
   const stuck = actor?.flags?.['mech-foundry']?.stuck?.why;
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
+  if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
+  if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
   if (!phase || phase === 'Movement' || mayMoveOutOfPhase(actor)) return null;
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
 }

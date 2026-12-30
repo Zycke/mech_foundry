@@ -80,8 +80,8 @@
             <input type="number" min="0" class="turn-move-field" data-field="hexes" value="{{turnMove.hexes}}" {{#unless editable}}disabled{{/unless}} /><span class="k" title="30 m per hex; token moves add up in metres">hexes · {{turnMove.meters}} m</span>{{#if turnMove.mpNote}}<span class="k mf-mp-note" title="MP spent this turn: hexes, facing changes and terrain from the map">{{turnMove.mpNote}}</span>{{/if}}
           </div>
           {{/if}}
-          {{#if equipment.bodyMissiles}}{{#unless equipment.missilesJettisoned}}<div class="penalty-line">▸ Body-mounted missile launchers: no jumping or anti-'Mech attacks until jettisoned (Details tab)</div>{{/unless}}{{/if}}
-          {{#if editable}}{{#unless attached}}<div class="mf-actions"><button type="button" class="mount-carrier" {{#if mountBlock}}disabled title="{{mountBlock}}"{{else}}title="Ride the targeted friendly 'Mech or vehicle in the same hex (Omni, or any with magnetic clamps)"{{/if}}><i class="fas fa-person-walking-luggage"></i> Mount…</button></div>{{/unless}}{{/if}}
+          {{#each mpNotes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
+          {{#if editable}}{{#unless attached}}<div class="mf-actions">{{#if canJettison}}<button type="button" class="jettison" title="Drop the detachable weapon packs and body-mounted launchers"><i class="fas fa-arrow-down"></i> Jettison</button> {{/if}}<button type="button" class="mount-carrier" {{#if mountBlock}}disabled title="{{mountBlock}}"{{else}}title="Ride the targeted friendly 'Mech or vehicle in the same hex (Omni, or any with magnetic clamps)"{{/if}}><i class="fas fa-person-walking-luggage"></i> Mount…</button></div>{{/unless}}{{/if}}
         </div>
 
         <div class="mf-panel">
@@ -118,7 +118,7 @@
     {{!-- ===================== COMBAT ===================== --}}
     <div class="tab" data-tab="combat">
       <div class="mf-panel">
-        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> {{#unless attached}}<button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button> {{/unless}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
+        <h4>Weapons {{#if editable}}<button type="button" class="fire-weapons" title="Fire several weapons together (one declaration, one card)"><i class="fas fa-crosshairs"></i> Fire…</button> {{#unless attached}}<button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button> {{#if hasVibro}}<button type="button" class="vibro-attack" {{#if vibroBlock}}disabled title="{{vibroBlock}}"{{else}}title="Physical Attack Phase: vibro-claws against the targeted infantry in the same hex"{{/if}}><i class="fas fa-hand-fist"></i> Vibro-claws</button> {{/if}}{{/unless}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
         {{> "systems/mech-foundry/templates/actor/parts/weapon-markers.hbs" m=weaponMarkers editable=editable}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="ba"}}
         {{> "systems/mech-foundry/templates/actor/parts/weapon-animations.hbs" weapons=weapons anim=animStatus editable=editable}}

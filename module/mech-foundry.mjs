@@ -54,6 +54,7 @@ import { SocketHandler } from "./helpers/socket-handler.mjs";
 import { initGMRelay } from "./helpers/gm-relay.mjs";
 import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
+import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
 import { redrawAllFacing, registerFacingDisplay, registerFacingKeys } from "./helpers/tw-facing-ui.mjs";
@@ -571,6 +572,7 @@ function _registerSystemSettings() {
 
 // Total Warfare: per-turn hexes moved, from token moves during combat.
 registerMovementTracking();
+registerCarriedTokens();
 registerPhaseEnforcement(); // after movement tracking: reads its measured distance
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
