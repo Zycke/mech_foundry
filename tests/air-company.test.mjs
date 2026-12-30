@@ -75,7 +75,7 @@ console.log('Fire from the ground, fuel, and home');
 console.log('Losing heart');
 {
   const six = [1, 2, 3, 4, 5, 6].map(i => jet(`Heron ${i}`)), flock = new MockDocument({ id: 'fl', type: 'company', name: 'Herons', system: { locations: [], mtoe: [{ id: 'h', name: 'Heron Squadron', type: 'aerospace', units: six.map(a => ({ actorId: a.id })) }] } }); world.push(flock);
-  battle([], { retreat: undefined }); const h = await Q.addCompanyWing(flock, 'h'), b = await Q.addWing(foe, { count: 6, side: -1, name: 'Bandits' });
+  battle([], { retreat: 'auto' }); const h = await Q.addCompanyWing(flock, 'h'), b = await Q.addWing(foe, { count: 6, side: -1, name: 'Bandits' });
   const all = () => Q.quickEntries(), stay = () => Q.stayNumber(entry(h), all());
   eq(stay(), null, 'whole, it stays');
   six[0].system.structuralIntegrity.value = 0; eq(stay(), null, 'one of six gone too');
@@ -91,7 +91,23 @@ console.log('Losing heart');
   const R = globalThis.Roll; globalThis.Roll = class { async evaluate() { this.total = 2; this.dice = []; return this; } };
   const r = await Q.resolveQuick(); globalThis.Roll = R;
   eq([wing(h).lost, wing(h).away.length, six.map(a => a.system.structuralIntegrity.value), /Heron Squadron: withdrawing/.test(r.notes.join())], [3, 3, [0, 0, 0, 6, 6, 6], true], 'they come home as they are');
-  eq(Q.retreatOf(), 'morale', 'unless the GM says otherwise');
+  eq([Q.retreatOf(), Q.retreatOf({ flags: {} })], ['auto', 'ask'], 'only when the GM leaves it to the dice');
+}
+
+console.log('The GM decides');
+{
+  const six = [1, 2, 3, 4, 5, 6].map(i => jet(`Ibis ${i}`)), flock = new MockDocument({ id: 'ib', type: 'company', name: 'Ibises', system: { locations: [], mtoe: [{ id: 'h', name: 'Ibis Squadron', type: 'aerospace', units: six.map(a => ({ actorId: a.id })) }] } }); world.push(flock);
+  battle([], { retreat: 'ask' }); const h = await Q.addCompanyWing(flock, 'h'), b = await Q.addWing(foe, { count: 6, side: -1, name: 'Bandits' });
+  for (const a of six.slice(0, 3)) a.system.structuralIntegrity.value = 0;
+  const R = globalThis.Roll, low = () => { globalThis.Roll = class { async evaluate() { this.total = 2; this.dice = []; return this; } }; };
+  low(); const r = await Q.resolveQuick({ rounds: 30 }); globalThis.Roll = R;
+  eq([entry(h).planes, r.rounds, /Ibis Squadron: should withdraw/.test(r.notes.join()), /The fight stops here/.test(r.notes.join())], [3, 1, true, true], 'a failed roll is advice; a fight to the end stops for it');
+  eq(entry(h).advice, '3 of 6 gone (rolled 2, 9+ to stay)', 'and the board keeps it');
+  low(); await Q.resolveQuick(); globalThis.Roll = R; eq([entry(h).planes, entry(h).advice], [3, ''], 'told to fight on, it does: it asks again after new losses');
+  six[3].system.structuralIntegrity.value = 3; six[3].system.crits.engine = 2;
+  eq(await Q.withdraw(entry(h), { only: true }), 1, 'the crippled sent home'); eq([entry(h).list.map(x => x.name), wing(h).away], [['Ibis 5', 'Ibis 6'], ['Ibis 4']], 'the others stay');
+  game.user.isGM = false; eq(await Q.withdraw(entry(h)), null, 'not by a player'); game.user.isGM = true;
+  await Q.withdraw(entry(h)); eq([entry(h).planes, wing(h).lost, wing(h).away.length, six[4].system.structuralIntegrity.value], [0, 3, 3, 6], 'and then all of it'); ok(!!wing(b), '');
 }
 
 console.log('To the end');

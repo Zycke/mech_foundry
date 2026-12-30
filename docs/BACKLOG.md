@@ -362,7 +362,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,
       crashes, heat and ammunition. Sides meet at long range and close by the Safe Thrust of both each round; who gets the
       better angle is a roll (house rules). Crippled squadron fighters break off. In both kinds squadrons roll to stay
-      after losses (0.10.82, `morale` in `helpers/tw-air-quick.mjs`, house rule; the GM can have them fight to the last). Not in: a squadron's strike on a ground unit weapon by weapon (it uses
+      after losses (0.10.82, `morale` in `helpers/tw-air-quick.mjs`, house rule): advice for the GM, who decides, or left
+      to the dice (0.10.84). Not in: a squadron's strike on a ground unit weapon by weapon (it uses
       its damage groupings), bombs carried by squadrons, evading.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a

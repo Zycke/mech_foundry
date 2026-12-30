@@ -12,8 +12,8 @@ import {
   hexAtPoint, launch, setAirTarget, stepsTo, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike } from "../helpers/tw-air-quick.mjs";
-import { detailLine } from "../helpers/tw-air-detail.mjs";
+import { JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
+import { cripples, detailLine } from "../helpers/tw-air-detail.mjs";
 import { membersOf, placeWing, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
@@ -76,6 +76,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       resolve: async function () { await this.#settle(1); },
       finish: async function () { await this.#settle(30); },
       wing: function () { return this.#addWing(); },
+      withdraw: async function (_e, el) { const e = quickEntries().find(x => x.id === el.dataset.id); if (e) await withdraw(e, { only: el.dataset.only === '1' }); this.render(); },
       detail: function (_e, el) { return this.#battle({ detail: el.dataset.detail === '1' }); },
       sheet: function (_e, el) { return globalThis.fromUuidSync?.(el.dataset.uuid)?.sheet?.render(true); },
       unwing: async function (_e, el) { if (!game.user.isGM) return; await removeWings(game.combat, [el.dataset.id]); await game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
@@ -243,7 +244,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const wingData = air.wings ?? {}, rows = (foe) => entries.filter(e => (e.side < 0) === foe).map(e => {
       const own = e.wing ? gm : e.actor.isOwner, aims = jobTargets(e, entries), through = e.through && e.planes > 0, there = e.planes > 0 && !e.home;
       return {
-        id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: air.detail && e.list.length ? detailLine(e) : e.list.length ? cardLines(e.list) : cardLine(e.card), lineTip: air.detail ? 'Fought with the weapons, armor and structure of its sheet. They open at long range and close by the Safe Thrust of both each round' : 'Skill: what it needs to hit, before the target\'s Thrust. Damage × groupings and range. A Destroy Check comes at that much damage; its number drops by 1 for each it survives', away: e.away ? `${e.away} broke off` : '', members: e.wing && e.real && (gm || membersOf(wingData[e.id]).some(a => a.isOwner)) ? membersOf(wingData[e.id]).map(a => this.#member(a, e)) : null, own: own && there, gm, through,
+        id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: air.detail && e.list.length ? detailLine(e) : e.list.length ? cardLines(e.list) : cardLine(e.card), lineTip: air.detail ? 'Fought with the weapons, armor and structure of its sheet. They open at long range and close by the Safe Thrust of both each round' : 'Skill: what it needs to hit, before the target\'s Thrust. Damage × groupings and range. A Destroy Check comes at that much damage; its number drops by 1 for each it survives', away: e.away ? `${e.away} broke off` : '', members: e.wing && e.real && (gm || membersOf(wingData[e.id]).some(a => a.isOwner)) ? membersOf(wingData[e.id]).map(a => this.#member(a, e)) : null, own: own && there, advice: there && own ? e.advice === 'crippled' ? 'It is crippled' : e.advice ? `Should withdraw: ${e.advice}` : '' : '', withdraw: there && own, lame: there && own && e.wing && cripples(e).length < e.planes ? cripples(e).length : 0, gm, through,
         jobText: !e.planes ? e.away ? 'out of the battle' : 'shot down' : e.home ? 'out of fuel, gone home' : JOBS[e.job], jobs: Object.entries(JOBS).map(([value, label]) => ({ value, label, selected: value === e.job })),
         targets: ['intercept', 'escort'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
@@ -251,7 +252,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       };
     });
     return {
-      on: true, quick: true, gm, detail: !!air.detail, retreat: [['morale', 'Squadrons retreat after losses'], ...(air.detail ? [['crippled', 'Only crippled fighters leave']] : []), ['never', 'Fight to the last']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) || (value === 'never' && !air.detail && retreatOf(combat) === 'crippled') })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
+      on: true, quick: true, gm, detail: !!air.detail, retreat: [['ask', 'Retreat: the GM decides'], ['auto', 'Retreat: by the dice'], ['never', 'Nobody retreats']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
       roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner && !wingWith(combat, u.actor) }))
     };
   }

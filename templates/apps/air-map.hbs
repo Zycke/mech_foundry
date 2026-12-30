@@ -22,6 +22,8 @@
         {{else}}<div class="job">{{jobText}}</div>{{/if}}
         {{#if ways}}<div class="row"><select data-quick="way" data-id="{{id}}" aria-label="Heading over the battle map">{{#each ways}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
         {{#if runs}}<div class="row">{{#each runs}}<button type="button" data-action="go" data-type="{{type}}" data-id="{{../id}}" {{#if why}}disabled title="{{why}}"{{/if}}>{{label}}</button>{{/each}}</div>{{/if}}
+        {{#if advice}}<p class="advice"><i class="fas fa-flag"></i> {{advice}}</p>{{/if}}
+        {{#if withdraw}}<div class="row leave"><button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="withdraw" data-id="{{id}}" title="Out of the battle and home, as it is">Withdraw</button>{{#if lame}}<button type="button" class="thin" data-action="withdraw" data-only="1" data-id="{{id}}" title="Half the structure, heavy engine or fire control damage, a quarter of the armor, or no gun left">Send {{lame}} crippled home</button>{{/if}}</div>{{/if}}
         {{#if strikes}}<div class="row"><button type="button" data-action="strike" data-id="{{id}}" title="Target a unit on the battle map first (T)">Strike the targeted unit</button></div>{{/if}}
       </div>
       {{else}}<p class="hint">Nobody.</p>{{/each}}
@@ -33,7 +35,7 @@
     <p class="hint">Give everyone a job. Escorts fire first, then interceptors; attack runs that get through go on to the battle map, where ground units can fire at them.</p>
     {{#if gm}}
     <div class="row"><span class="mf-air-k">Damage</span><div class="mf-air-mode"><button type="button" class="{{#unless detail}}on{{/unless}}" data-action="detail" data-detail="0" title="A few rolls a fighter: damage groupings and Destroy Checks">Simple</button><button type="button" class="{{#if detail}}on{{/if}}" data-action="detail" data-detail="1" title="Every weapon fired, every hit on armor, structure and systems, with Control Rolls and heat. They open at long range; faster fighters are close in sooner">Detailed</button></div></div>
-    <div class="row"><select data-quick="retreat" aria-label="When fighters leave" title="After new losses a squadron that is down by a quarter or more rolls 2D6 to stay: 3, +1 for every tenth of it gone, better with better pilots. In detailed battles crippled fighters leave too">{{#each retreat}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
+    <div class="row"><select data-quick="retreat" aria-label="When fighters leave" title="After new losses a squadron that is down by a quarter or more rolls 2D6 to stay: 3, +1 for every tenth of it gone, better with better pilots. The GM decides: a failure is only advice, and a fight to the end stops for it. By the dice: it leaves, and so do crippled fighters">{{#each retreat}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
     <button type="button" class="go" data-action="resolve"><i class="fas fa-dice"></i> {{#if fought}}Fight another round{{else}}Fight this round{{/if}}</button>
     <div class="row"><button type="button" class="thin" data-action="finish" title="Round after round until one side is out of the air: for battles nobody is playing">Fight to the end</button><button type="button" class="thin" data-action="wing"><i class="fas fa-plus"></i> Squadron</button></div>
     {{/if}}

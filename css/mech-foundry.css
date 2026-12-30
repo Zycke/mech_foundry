@@ -6936,3 +6936,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-side .mf-air-k { align-self: center; color: #b9cac8; }
 .mf-air-side .row > .mf-air-mode { flex: 1; }
 .mf-air-side .row > .mf-air-mode button { flex: 1; }
+.mf-air-entry .advice { margin: 0; color: #ffcf87; font-weight: 700; }
+.mf-air-entry .leave { justify-content: flex-start; }
+.mf-air-entry .leave button { flex: 0 1 auto; }
+.mf-air-entry .leave .hot { border-color: #ffa62b; background: #ffa62b; color: #1d1405; }

@@ -14,9 +14,8 @@
  * - Whoever has an enemy on the tail fires back with what points aft.
  * - Weapons are fired by damage for their heat, up to 4 heat over what the sinks take.
  * - It climbs back to altitude 5 (3 on an attack run) when it can, 1 altitude for 2 points of Safe Thrust.
- * - Fighters of a squadron break off when crippled (structure or heavy system damage, or a quarter of
- *   the armor left), unless the GM has them stay; one flying on its own only when a
- *   battle is fought to the end. Squadrons that lose heart: tw-air-quick.mjs morale.
+ * - Who is crippled (structure or heavy system damage, a quarter of the armor left) breaks off when the GM leaves that to
+ *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
@@ -151,13 +150,13 @@ async function shoot(target, attackers, mod, what, { lines, checked, firstMark, 
 
 const CRITS = { engine: 'engine', fcs: 'fire control', sensors: 'sensors', avionics: 'avionics', landingGear: 'landing gear', lifeSupport: 'life support' };
 const damaged = (from, to) => Object.entries(CRITS).filter(([k]) => num(to.crits?.[k]) > num(from.crits?.[k])).map(([, v]) => v);
-/** Why a fighter would leave: its pilot is out, or it is crippled. '' when it stays. */
-export function leaves(c) {
-  const s = c.system;
-  if (pilotUnconscious(c)) return 'drifts off, pilot unconscious';
-  const crippled = num(s.structuralIntegrity.value) * 2 <= num(s.structuralIntegrity.max) || num(s.crits?.engine) >= 2 || num(s.crits?.fcs) >= 2 || armorOf(s) * 4 <= fullOf(s) || !s.weapons.some(w => !aft(w) && punch(w) > 0 && !w.destroyed && !(String(w.ammoType ?? '').trim() && num(w.ammo) <= 0));
-  return crippled ? 'breaks off' : '';
+/** Is a fighter with this sheet fit only to go home: half its structure, heavy engine or fire control damage, a quarter of its armor (`less`: damage still to come off) or no gun left? */
+export function crippled(sys, less = 0) {
+  return num(sys.structuralIntegrity?.value) * 2 <= num(sys.structuralIntegrity?.max) || num(sys.crits?.engine) >= 2 || num(sys.crits?.fcs) >= 2 || (armorOf(sys) - less) * 4 <= fullOf(sys)
+    || !(sys.weapons ?? []).some(w => !aft(w) && punch(w) > 0 && !w.destroyed && !(String(w.ammoType ?? '').trim() && num(w.ammo) <= 0));
 }
+/** The crippled fighters of an entry, as its sheets or these rounds have them. */
+export const cripples = (e) => e.list.filter(x => x.copy ? crippled(x.copy.system) : x.actor ? crippled(x.actor.system, num(x.took)) : !!x.state && crippled(standInSystem(e.actor, x.state)));
 
 /** Get every fighter of these entries ready: a copy to fight with. */
 export function prepare(entries, { space = false } = {}) {
@@ -182,7 +181,7 @@ export async function control(x) {
  * `through`, `seen` (rounds they have been at it), `left` (names that broke off), and the copies. `single`: a round of an encounter,
  * whose Heat and End Phases see to the heat and control of fighters that fly on their own.
  */
-export async function fightDetailed(entries, { space = false, single = false, breakOff = true } = {}) {
+export async function fightDetailed(entries, { space = false, single = false, breakOff = false } = {}) {
   const { fightRound, firstMark } = await import("./tw-air-quick.mjs"), engaged = new Set();
   endRecording(); // (what happens to the copies isn't to be undone; what is written later is)
   prepare(entries, { space });
@@ -210,7 +209,7 @@ export async function fightDetailed(entries, { space = false, single = false, br
         await regainControl(c, { quiet: true });
       }
       for (const k of damaged(x.start, c.system)) add(`${k} hit`, x);
-      const why = (e.wing || !single) && engaged.has(e) && (breakOff || pilotUnconscious(c)) ? leaves(c) : '';
+      const why = !(e.wing || !single) || !engaged.has(e) ? '' : pilotUnconscious(c) ? 'drifts off, pilot unconscious' : breakOff && crippled(c.system) ? 'breaks off' : '';
       if (why) { add(why, x); (e.gone ??= []).push(x); }
     }
     e.list = e.list.filter(x => !dead(x.copy) && !(e.gone ?? []).includes(x));

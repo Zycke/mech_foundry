@@ -18,8 +18,9 @@
  *
  * With the combat flag `air.detail` the shots are fired weapon by weapon instead: tw-air-detail.mjs.
  *
- * Squadrons don't fight to the last (`morale`; combat flag `air.retreat`: 'morale', 'crippled': only crippled fighters leave, in
- * detailed rounds, or 'never'): one that lost fighters, a quarter of them or more by now, rolls 2D6 to stay.
+ * Squadrons don't fight to the last: one that lost fighters, a quarter of them or more by now, rolls 2D6 to stay (`morale`).
+ * By the combat flag `air.retreat` a failure is advice for the GM, who decides ('ask', the default), or it leaves
+ * ('auto', crippled fighters too), or nobody rolls ('never').
  *
  * The numbers (`airCard`) are worked out from the sheet as the book's own cards seem to be:
  * Skill = Gunnery + 2; damage = what its forward weapons do on average, as far as its heat sinks go, in
@@ -34,14 +35,14 @@
  * job, target, head, fuel (rounds left, null: not counted), home, through, struck, token;
  * members: [uuid], worns: { actor id: Destroy Checks survived }, spents: { actor id: armor lost in
  * quick rounds }, or, of those made of numbers, wear: [checks survived, for each one left];
- * away: those that broke off ([actor id], or how many), seen: rounds it has been at it, reach: how near they got, tested: the losses it last rolled morale for, states: how each one left is, for
+ * away: those that broke off ([actor id], or how many), seen: rounds it has been at it, reach: how near they got, tested: the losses it last rolled morale for, advice: why it wants to leave, states: how each one left is, for
  * detailed rounds } }, a fighter's job in its own
  * flag `air` { job, target, worn, spent }.
  */
 import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
-import { fightDetailed, harm, packState, standInSystem, writeBack } from "./tw-air-detail.mjs";
+import { cripples, fightDetailed, harm, packState, standInSystem, writeBack } from "./tw-air-detail.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { pilotUnconscious } from "./tw-movement.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
@@ -107,12 +108,12 @@ export function quickEntries(combat = game.combat) {
   const one = (actor, name, worn, spent, state = null) => ({ actor, name, state, card: airCard(actor, { spent }), worn: num(worn), spent: num(spent), took: 0 });
   const out = airUnits(combat).filter(u => u.state).map(u => {
     const list = u.lost ? [] : [one(u.actor, u.name, u.state.worn, u.state.spent)];
-    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', away: 0, seen: num(u.state.seen), reach: u.state.reach ?? '', wing: false, through: !!u.state.over };
+    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', away: 0, seen: num(u.state.seen), reach: u.state.reach ?? '', advice: u.state.advice ?? '', wing: false, through: !!u.state.over };
   });
   for (const [id, w] of Object.entries(wings(combat))) {
     const actor = w && w.uuid && actorOf(w.uuid);
     if (!actor || !isAero(actor)) continue;
-    const same = { id, name: w.name, side: num(w.side), actor, home: !!w.home, struck: !!w.struck, head: wingHead(w), job: JOBS[w.job] ? w.job : 'intercept', target: w.target ?? '', away: Array.isArray(w.away) ? w.away.length : num(w.away), seen: num(w.seen), reach: w.reach ?? '', tested: num(w.tested), wing: true, through: !!w.through };
+    const same = { id, name: w.name, side: num(w.side), actor, home: !!w.home, struck: !!w.struck, head: wingHead(w), job: JOBS[w.job] ? w.job : 'intercept', target: w.target ?? '', away: Array.isArray(w.away) ? w.away.length : num(w.away), seen: num(w.seen), reach: w.reach ?? '', tested: num(w.tested), advice: w.advice ?? '', wing: true, through: !!w.through };
     if (w.members) {
       const list = membersOf(w).filter(a => !unitDestroyed(a) && !w.away?.includes(a.id)).map(a => one(a, a.name, w.worns?.[a.id], w.spents?.[a.id], w.states?.[a.id]));
       out.push({ ...same, card: list[0]?.card ?? airCard(actor), planes: list.length, count: w.members.length, list, real: true, fuel: leastFuel(list) });
@@ -212,7 +213,7 @@ export function wingRecord(e, prior) {
   const by = (f) => Object.fromEntries(e.list.map(x => [x.actor.id, f(x)])), away = [...(Array.isArray(prior.away) ? prior.away : []), ...(e.gone ?? []).map(x => x.actor?.id)];
   const left = e.real ? away.length : num(prior.away) + (e.gone?.length ?? 0);
   return {
-    ...prior, lost: e.count - e.planes - left, away: e.real ? away : left, seen: num(e.seen), reach: e.reach ?? '', tested: num(e.tested),
+    ...prior, lost: e.count - e.planes - left, away: e.real ? away : left, seen: num(e.seen), reach: e.reach ?? '', tested: num(e.tested), advice: e.planes ? e.advice ?? '' : '',
     ...(e.real ? { worns: { ...(prior.worns ?? {}), ...by(x => x.worn) }, spents: { ...(prior.spents ?? {}), ...by(spentBy) }, states: { ...(prior.states ?? {}), ...by(x => packState(x, e.actor)) } }
       : { wear: e.list.map(x => x.worn), states: e.list.map(x => packState(x, e.actor)) })
   };
@@ -279,8 +280,8 @@ export async function fightRound(entries, { rolls = null, shoot = null } = {}) {
   return { lines };
 }
 
-/** When squadrons leave: 'morale', 'crippled' or 'never'. */
-export const retreatOf = (combat = game.combat) => { const r = combat?.flags?.['mech-foundry']?.air?.retreat; return ['crippled', 'never'].includes(r) ? r : 'morale'; };
+/** Who decides about a retreat: 'ask' (the GM), 'auto' (the dice) or 'never' (nobody retreats). */
+export const retreatOf = (combat = game.combat) => { const r = combat?.flags?.['mech-foundry']?.air?.retreat; return ['auto', 'never'].includes(r) ? r : 'ask'; };
 /**
  * What a squadron needs on 2D6 to stay after new losses, or null while it needn't roll (house rule): 3, 1 more for every tenth of it that is
  * gone (shot down or broken off), by its Gunnery (4: no change), and 1 more or less when the other side has twice as many fighters, or half.
@@ -290,20 +291,47 @@ export function stayNumber(e, entries) {
   if (!e.wing || !e.planes || lost <= num(e.tested) || lost * 4 < e.count) return null;
   return 3 + Math.round(lost / e.count * 10) + Math.round(sum(e.list.map(x => num(gunneryFor(x.actor ?? e.actor)) - 4)) / e.list.length) + (foe >= own * 2 ? 1 : own >= foe * 2 ? -1 : 0);
 }
-/** After a round: the squadrons that have had enough leave. Changes the entries; returns what to tell. */
-export async function morale(entries, rolls = null) {
+/**
+ * After a round: the squadrons that have had enough leave, or with `ask` say so (`advice`), for the GM to decide. Changes the entries;
+ * returns what to tell.
+ */
+export async function morale(entries, rolls = null, { ask = false } = {}) {
   const told = [], share = (e) => (e.count - e.planes) / Math.max(1, e.count), due = entries.map(e => [e, stayNumber(e, entries)]).filter(([, tn]) => tn !== null);
   // The worst hit first; nobody runs from an empty sky.
   for (const [e, tn] of due.sort(([a], [b]) => share(b) - share(a))) {
-    if (!entries.some(x => foes(e, x) && x.planes)) continue;
+    if (!entries.some(x => foes(e, x) && x.planes && !x.advice)) continue;
     const total = await d6s(2, rolls), lost = e.count - e.planes;
     e.tested = lost;
     if (total >= tn) continue;
-    told.push(`${e.name}: withdrawing with ${lost} of ${e.count} gone (rolled ${total}, ${tn}+ to stay).`);
+    const why = `${lost} of ${e.count} gone (rolled ${total}, ${tn}+ to stay)`;
+    if (ask) { e.advice = why; told.push(`${e.name}: should withdraw, ${why}. The GM decides.`); continue; }
+    told.push(`${e.name}: withdrawing with ${why}.`);
     (e.gone ??= []).push(...e.list);
     Object.assign(e, { list: [], planes: 0, through: false });
   }
   return told;
+}
+
+/** Take a squadron out of the battle, or only its crippled fighters (GM); a fighter on its own also by its owner. They come home as they are. */
+export async function withdraw(entry, { only = false } = {}) {
+  const combat = game.combat, e = quickEntries(combat).find(x => x.id === entry?.id);
+  if (!e?.planes || (e.wing ? !game.user.isGM : !e.actor.isOwner)) return null;
+  const going = only ? cripples(e) : [...e.list];
+  if (!going.length) return null;
+  if (!e.wing) {
+    await writeDoc(e.actor, { 'flags.mech-foundry.air': { ...airState(e.actor), combat: '', over: false, run: false, advice: '' } });
+  } else {
+    // Fire from the ground at it still counts.
+    e.gone = going;
+    e.list = e.list.filter(x => !going.includes(x));
+    e.planes = e.list.length;
+    if (!e.planes) await removeWings(combat, [e.id]);
+    const w = wings(combat)[e.id];
+    await combat.update({ [`flags.mech-foundry.air.wings.${e.id}`]: { ...wingRecord(e, w), advice: only ? w.advice ?? '' : '', ...(e.planes ? {} : { through: false }) } });
+  }
+  const esc = (t) => foundry.utils.escapeHTML?.(t) ?? t, who = only && e.wing ? `${going.length} crippled fighter${going.length === 1 ? '' : 's'} of ${e.name}` : e.name;
+  await ChatMessage.create({ content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane-departure"></i> ${esc(who)}: withdrawn from the air battle.</div>` });
+  return going.length;
 }
 
 /** A line of what happened, in words. */
@@ -320,13 +348,27 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   let n = 0, quiet = 0;
   if (sides().includes(false) && !up().some(e => e.job === 'support')) { ui.notifications.info('There is nobody left to fight in the air.'); return null; }
   const present = () => entries.filter(e => !e.home);
-  while (n < rounds && (n === 0 || (sides()[0] && sides()[1])) && quiet < 3) {
-    const r = detail ? await fightDetailed(up(), { space: airBattle(combat).space, single: rounds === 1, breakOff: retreatOf(combat) !== 'never' }) : await fightRound(up(), { rolls: rounds === 1 ? rolls : null });
+  const policy = retreatOf(combat);
+  let paused = false;
+  for (const e of entries) e.advice = '';
+  while (n < rounds && !paused && (n === 0 || (sides()[0] && sides()[1])) && quiet < 3) {
+    const lame = new Set(entries.flatMap(e => cripples(e)));
+    const r = detail ? await fightDetailed(up(), { space: airBattle(combat).space, single: rounds === 1, breakOff: policy === 'auto' }) : await fightRound(up(), { rolls: rounds === 1 ? rolls : null });
     n++;
     quiet = r.lines.length ? 0 : quiet + 1;
     if (rounds > 1 && r.lines.length) notes.push(`Round ${n}`);
     notes.push(...r.lines.map(tell));
-    if (retreatOf(combat) === 'morale') notes.push(...await morale(present(), rounds === 1 ? rolls : null));
+    if (policy !== 'never') notes.push(...await morale(present(), rounds === 1 ? rolls : null, { ask: policy === 'ask' }));
+    if (policy === 'ask') {
+      for (const e of up()) {
+        const now = cripples(e).filter(x => !lame.has(x));
+        if (!now.length) continue;
+        notes.push(`Crippled: ${e.real ? now.map(x => x.name).join(', ') : `${now.length} of ${e.name}`}.`);
+        if (!e.wing) e.advice = 'crippled';
+      }
+      // Fighting on is for the GM to say.
+      paused = rounds > 1 && entries.some(e => e.advice);
+    }
     // (one round at a time, the End Phase sees to the fuel)
     if (rounds > 1) for (const e of up()) { e.flew = num(e.flew) + 1; if (e.fuel !== null && --e.fuel <= 0) { e.home = true; notes.push(`${e.name} is out of fuel and goes home.`); } }
   }
@@ -336,6 +378,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   if (rounds > 1) notes.push(`After ${n} round${n === 1 ? '' : 's'}: ${left(false)} friendly and ${left(true)} hostile fighters still in the fight.`);
   const hit = entries.filter(e => e.real).flatMap(e => [...e.list, ...(e.gone ?? [])]).map(x => x.copy ? harm(x) : x.took > 0 ? `${x.name} (${x.took})` : '').filter(Boolean);
   if (hit.length) notes.push(`Damaged: ${hit.join(', ')}.`);
+  if (paused) notes.push('The fight stops here for the GM to decide who withdraws.');
   if (rounds > 1) for (const e of entries) e.through = false; // (nobody waits on the battle map for that)
   const through = up().filter(e => e.through);
   if (through.length) notes.push(`Through to the battle map: ${through.map(e => e.name).join(', ')}.`);
@@ -349,7 +392,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
       continue;
     }
     const s = airState(e.actor), was = before.get(e)[0], sys = was?.copy?.system ?? e.actor.system, run = e.through && e.planes > 0;
-    const data = { 'flags.mech-foundry.air': { ...s, ...(e.planes ? { worn: was.worn, spent: spentBy(was) } : {}), seen: num(e.seen), reach: e.reach ?? '', over: run, run, done: key ?? '', line: null, ...(e.home || e.gone?.length ? { combat: '' } : {}) }, ...(was ? burned(e.actor, e) : {}) };
+    const data = { 'flags.mech-foundry.air': { ...s, ...(e.planes ? { worn: was.worn, spent: spentBy(was) } : {}), seen: num(e.seen), reach: e.reach ?? '', advice: e.advice ?? '', over: run, run, done: key ?? '', line: null, ...(e.home || e.gone?.length ? { combat: '' } : {}) }, ...(was ? burned(e.actor, e) : {}) };
     if (run && !(num(sys.flight?.altitude) >= 1 && num(sys.flight?.altitude) <= 3)) data['system.flight.altitude'] = 3;
     if (was?.copy) await writeBack(was, { alone: true, single: rounds === 1 }, data);
     else await markFighter(e.actor, was ? { down: !e.planes, took: was.took } : {}, data);
@@ -358,7 +401,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   const { settleToken } = await import("./tw-air-runs.mjs");
   for (const e of entries) if (!e.wing) await settleToken(e.actor);
   for (const e of entries) if (e.wing && e.through && !e.home && e.planes) await placeWing(combat, e.id);
-  await postCard(entries.find(e => !e.wing)?.actor ?? entries[0].actor, 'Air Battle', { who: rounds > 1 ? 'Fought to the end' : detail ? 'Weapon by weapon' : 'Quick', results: [], notes, icon: 'fa-jet-fighter' }, rolls);
+  await postCard(entries.find(e => !e.wing)?.actor ?? entries[0].actor, 'Air Battle', { who: rounds > 1 ? paused ? `Fought for ${n} round${n === 1 ? '' : 's'}` : 'Fought to the end' : detail ? 'Weapon by weapon' : 'Quick', results: [], notes, icon: 'fa-jet-fighter' }, rolls);
   return { entries, notes, gone, rounds: n };
 }
 
