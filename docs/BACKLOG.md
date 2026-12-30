@@ -389,7 +389,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       the MTOE as KIA until a button moves them to the memorial, with their job, one at a time, a unit's or all; whoever takes
       their place raises the troopers of a platoon or squad again (in battle armor, in a suit without armor left). Technicians
       hurt in a mishap can't work until they are well. When a battle ends its casualties are told in the chat. Decided: a
-      vehicle's crew is dead, as in the book, unless the setting "Vehicle Crews May Survive" is on.
+      vehicle's crew that goes down is looked for like infantry, a 7+ to live, unless "Vehicle Crews May Survive" is off (0.10.91;
+      the book has it for infantry, battle armor and teams only).
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).

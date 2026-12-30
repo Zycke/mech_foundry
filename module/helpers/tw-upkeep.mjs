@@ -309,8 +309,8 @@ function backUp(a, n) {
   let k = n;
   return { 'system.troopers': baTroopers(a).map(t => ({ damage: !t.alive && k-- > 0 ? t.capacity - 1 : t.damage })) };
 }
-/** Whether a vehicle's crew may turn out to be wounded rather than dead: a house rule, as the book has it for infantry, battle armor and teams only. */
-const crewsSurvive = () => { try { return !!game.settings.get("mech-foundry", "vehicleCrewsSurvive"); } catch { return false; } };
+/** Whether a vehicle's crew may turn out to be wounded rather than dead (the setting is on at first; the book has it for infantry, battle armor and teams only). */
+export const crewsSurvive = () => { try { return !!game.settings.get("mech-foundry", "vehicleCrewsSurvive"); } catch { return false; } };
 /** Those a platoon or squad lost: { lost, wounded, dead, open (not looked for yet) }, or null for other units. */
 export function casualties(actor) {
   if (!['infantry', 'battle_armor'].includes(actor?.type) && !(actor?.type === 'ground_vehicle' && actor.system.conditions?.crewKilled && crewsSurvive())) return null;

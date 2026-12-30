@@ -158,17 +158,17 @@ export function fallenJob(box, actor = null) {
 export const memorialEntry = ({ name, job = '', unit = '', vehicle = '' }) => ({ id: foundry.utils.randomID(), name: name || 'Unknown', job, unit, vehicle, date: new Date().toISOString(), note: '' });
 const fallen = (p, box) => { const actor = p.vehicleId ? game.actors.get(p.vehicleId) : null; return memorialEntry({ name: p.name, job: fallenJob(box, actor), unit: box.callsign || box.name, vehicle: actor?.name }); };
 
-/** A company's killed who are still on the MTOE: [{ id, name, boxId, unit, job }]. A character killed in a unit nobody else crews has the id `sheet:<actor id>`. */
+/** A company's killed who are still on the MTOE: [{ id, name, boxId, unit, job, open }]. `open`: a vehicle's crew nobody has looked for yet, who may still be alive. A character killed in a unit nobody else crews has the id `sheet:<actor id>`. */
 export function awaitingMemorial(company) {
   return (company.system.mtoe || []).flatMap(box => {
     const crewed = new Set((box.personnel || []).map(p => p.vehicleId).filter(Boolean)), about = (p) => ({ ...p, boxId: box.id, unit: box.callsign || box.name });
-    return [...(box.personnel || []).filter(p => p.status === 'KIA').map(p => about({ id: p.id, name: p.name, job: fallenJob(box, game.actors.get(p.vehicleId)) })),
+    return [...(box.personnel || []).filter(p => p.status === 'KIA').map(p => about({ id: p.id, name: p.name, job: fallenJob(box, game.actors.get(p.vehicleId)), open: !!casualties(game.actors.get(p.vehicleId))?.open && game.actors.get(p.vehicleId).type === 'ground_vehicle' })),
       ...(blockType(box).paired ? box.units || [] : []).filter(u => !crewed.has(u.actorId)).map(u => game.actors.get(u.actorId)).filter(a => { const c = crewState(a); return c?.linked && c.status === 'KIA'; }).map(a => about({ id: `sheet:${a.id}`, name: crewState(a).name, job: fallenJob(box, a), actor: a }))];
   });
 }
-/** Move the killed from the MTOE to the memorial: those listed, or all. What they crewed is free for another. Returns how many. */
+/** Move the killed from the MTOE to the memorial: those listed, or all whose fate is known. What they crewed is free for another. Returns how many. */
 export async function toMemorial(company, ids = null) {
-  const list = awaitingMemorial(company).filter(p => !ids || ids.includes(p.id)), sheets = list.filter(p => p.actor);
+  const list = awaitingMemorial(company).filter(p => ids ? ids.includes(p.id) : !p.open), sheets = list.filter(p => p.actor);
   if (!list.length) return 0;
   await updateRoster(company, (roster) => {
     for (const box of roster.boxes) dischargePeople(roster, box, list.map(p => p.id));
@@ -255,7 +255,10 @@ export function registerRosterSync() {
     const sys = changes?.system ?? {};
     if (!CREW_PATH[actor.type] || !(CREW_PATH[actor.type] in sys || (actor.type === 'ground_vehicle' && 'conditions' in sys))) return;
     const gm = game.users.activeGM;
-    if (gm ? gm.id === game.user.id : userId === game.user.id) followSheet(actor);
+    if (!(gm ? gm.id === game.user.id : userId === game.user.id)) return;
+    followSheet(actor);
+    // A vehicle with a crew again: what became of the last one is no longer theirs.
+    if (sys.conditions?.crewKilled === false && actor.flags?.['mech-foundry']?.workshop?.lost?.dead) actor.update({ 'flags.mech-foundry.workshop.lost': { dead: 0 } });
   });
 }
 

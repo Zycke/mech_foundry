@@ -588,7 +588,7 @@ function _registerSystemSettings() {
     scope: "world",
     config: true,
     type: Boolean,
-    default: false
+    default: true
   });
   game.settings.register("mech-foundry", "autoDisplace", {
     name: "MECHFOUNDRY.SettingAutoDisplace",

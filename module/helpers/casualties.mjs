@@ -10,7 +10,7 @@ import { liveTroopers } from "./tw-infantry.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { membersOf } from "./tw-wings.mjs";
 import { isLocation } from "./locations.mjs";
-import { wrecked } from "./tw-upkeep.mjs";
+import { crewsSurvive, wrecked } from "./tw-upkeep.mjs";
 
 const num = (v) => Number(v) || 0, some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const TROOPS = ['infantry', 'battle_armor'], PEOPLE = ['character', 'npc'];
@@ -54,7 +54,7 @@ export function casualtiesOf(combat) {
     } else {
       if (now.lost && !was.lost) group.units.push(actor.name);
       const crew = crewState(actor);
-      if (crew && now.crew === 'KIA' && was.crew !== 'KIA') group.people.push({ name: crew.name || (actor.type === 'ground_vehicle' ? 'The crew' : 'The pilot'), job: fallenJob(box, actor), unit: actor.name, status: 'KIA', kia: true });
+      if (crew && now.crew === 'KIA' && was.crew !== 'KIA') group.people.push({ name: crew.name || (actor.type === 'ground_vehicle' ? 'The crew' : 'The pilot'), job: fallenJob(box, actor), unit: actor.name, ...(own && actor.type === 'ground_vehicle' && crewsSurvive() ? { status: 'Down', open: true } : { status: 'KIA' }), kia: true });
       else if (crew && now.crew === 'Wounded' && (was.crew === 'Healthy' || now.hits > was.hits) && (own || side > 0)) group.people.push({ name: crew.name || (actor.type === 'ground_vehicle' ? 'The crew' : 'The pilot'), job: fallenJob(box, actor), unit: actor.name, status: 'Wounded', note: now.hits > was.hits ? some(now.hits - was.hits, 'hit') : '' });
       const down = TROOPS.includes(actor.type) ? Math.min(was.up, num(actor.type === 'infantry' ? actor.system.troopers?.max : actor.system.squadSize) || was.up) - now.up : 0;
       if (down > 0 && Number.isFinite(down)) group.troops.push(`${actor.name}: ${some(down, 'trooper')} down${now.up ? `, ${now.up} left` : ', none left'}`);
@@ -68,7 +68,7 @@ export function casualtiesOf(combat) {
 /** Tell the casualties of a battle that is over. */
 export async function tellCasualties(combat) {
   if (!game.users?.activeGM?.isSelf || !((Number(combat?.round) || 0) >= 1)) return null;
-  const sides = casualtiesOf(combat), search = sides.some(s => s.own && s.troops.length);
+  const sides = casualtiesOf(combat), search = sides.some(s => s.own && (s.troops.length || s.people.some(p => p.open)));
   const content = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/casualties.hbs", { sides, none: !sides.some(s => !s.none), search, rounds: some(num(combat.round), 'round') });
   await ChatMessage.create({ speaker: { alias: 'After the battle' }, content });
   return sides;

@@ -366,7 +366,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       };
     });
     const people = (box.personnel || []).map(p => ({
-      id: p.id, name: p.name || 'Unnamed', status: p.status || 'Healthy', kia: p.status === 'KIA', character: !!crewState(game.actors.get(p.vehicleId))?.linked, vehicle: (def.paired && vehicles.find(v => v.actorId === p.vehicleId)) || null
+      id: p.id, name: p.name || 'Unnamed', status: p.status || 'Healthy', kia: p.status === 'KIA', open: p.status === 'KIA' && !!awaitingMemorial(this.actor).find(x => x.id === p.id)?.open, character: !!crewState(game.actors.get(p.vehicleId))?.linked, vehicle: (def.paired && vehicles.find(v => v.actorId === p.vehicleId)) || null
     }));
     // The people with what they crew, then the vehicles nobody crews.
     const crewed = new Set(people.map(p => p.vehicle?.actorId));
@@ -1071,9 +1071,10 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
   /** Move the killed to the memorial: one (`data-person-id`), a unit's (`data-box-id`), or all. */
   async _onToMemorial(event) {
     event.preventDefault();
-    const { personId, boxId } = event.currentTarget.dataset, ids = personId ? [personId] : boxId ? awaitingMemorial(this.actor).filter(p => p.boxId === boxId).map(p => p.id) : null;
+    const { personId, boxId } = event.currentTarget.dataset, ids = personId ? [personId] : boxId ? awaitingMemorial(this.actor).filter(p => p.boxId === boxId && !p.open).map(p => p.id) : null, open = personId ? 0 : awaitingMemorial(this.actor).filter(p => p.open && (!boxId || p.boxId === boxId)).length;
     const n = await toMemorial(this.actor, ids);
     if (n) ui.notifications.info(n === 1 ? 'Moved to the memorial.' : `${n} people moved to the memorial.`);
+    if (open) ui.notifications.warn(`${open === 1 ? 'A vehicle crew member' : `${open} vehicle crew members`} may still be alive: look for the wounded on the Medical tab of their base's workshop first, or move them one at a time.`);
   }
 
   async _onMemorialNote(event) {

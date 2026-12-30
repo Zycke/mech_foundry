@@ -70,7 +70,7 @@
         <td>{{#if ../d.gmEdit}}<input type="text" class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="name" value="{{this.person.name}}" aria-label="Name" {{#if this.person.character}}disabled title="The character linked on the unit's own sheet"{{/if}} />{{else}}{{this.person.name}}{{/if}}</td>
         <td>{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="status" aria-label="Medical condition of {{this.person.name}}">
               {{#each ../medicalConditions}}<option value="{{this}}" {{#if (eq this ../person.status)}}selected{{/if}}>{{this}}</option>{{/each}}</select>
-            {{else}}<span class="med-status med-{{this.person.status}}">{{this.person.status}}</span>{{/if}}</td>
+            {{else}}<span class="med-status med-{{this.person.status}}" {{#if this.person.open}}title="May still be alive: look for the wounded on the Medical tab of the base's workshop"{{/if}}>{{this.person.status}}{{#if this.person.open}}?{{/if}}</span>{{/if}}</td>
         {{else if this.pilot}}<td title="The character linked on its sheet">{{this.pilot.name}}</td><td><span class="med-status med-{{this.pilot.status}}">{{this.pilot.status}}</span></td>
         {{else}}<td class="mt-none">No crew</td><td></td>{{/if}}
         {{#if ../d.paired}}

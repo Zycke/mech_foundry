@@ -141,7 +141,15 @@ console.log('Hurt technicians, memorial, casualties');
 
   // Vehicle crews: dead by the book, looked for by the house rule.
   const t = add('Tank2', 'ground_vehicle', { tonnage: 40 }); t.system.conditions.crewKilled = true; const get = game.settings.get;
-  game.settings.get = (_s, k) => k !== 'vehicleCrewsSurvive'; eq(U.casualties(t), null, 'a vehicle\'s crew is dead'); game.settings.get = get; eq(U.casualties(t).open, 1, 'unless the house rule is on');
+  game.settings.get = (_s, k) => k !== 'vehicleCrewsSurvive'; eq(U.casualties(t), null, 'a vehicle\'s crew is dead'); game.settings.get = get; eq(U.casualties(t).open, 1, 'unless the setting is on');
+  // On the MTOE they may still be alive: not buried with the others, and the next crew has the same chance.
+  const hooks = []; Hooks.on = (n, f) => { if (n === 'updateActor') hooks.push(f); }; R.registerRosterSync(); const up = t.update.bind(t); t.update = async (d) => { await up(d); const c = {}; for (const [k, v] of Object.entries(d)) foundry.utils.setProperty(c, k, v); for (const f of hooks) f(t, c, {}, 'gm'); return t; };
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
+  co.system.mtoe.push({ id: 'v', type: 'vehicle', name: 'Armor', locationId: 'Depot', units: [{ actorId: 'Tank2' }], personnel: [{ id: 'd1', name: 'Ada Kirov', status: 'KIA', hits: 6, vehicleId: 'Tank2' }] }); co.system.personnel.vehicleCrew = 2; const graves = () => co.system.memorial.length, start = graves(), who = () => co.system.mtoe.at(-1).personnel[0];
+  eq([R.awaitingMemorial(co).find(p => p.id === 'd1').open, await R.toMemorial(co), graves() - start], [true, 0, 0], 'a crew nobody looked for is not buried with all the others');
+  roll(9); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle(); eq([t.system.conditions.crewKilled, who().status], [false, 'Wounded'], 'a 7+: only wounded, on the MTOE too');
+  await t.update({ 'system.conditions.crewKilled': true }); await settle(); roll(4); await S.upkeep(base, { do: 'search', units: [t.uuid] }); await settle(); eq([who().status, U.casualties(t).open, await R.toMemorial(co)], ['KIA', 0, 1], 'less: dead, and now to the memorial');
+  await R.updateRoster(co, (r) => { R.addPeople(r, r.boxes.at(-1), 1); }); await settle(); await t.update({ 'system.conditions.crewKilled': true }); await settle(); eq(U.casualties(t).open, 1, 'and the next crew can be looked for as well'); co.system.mtoe.pop();
 
   const { unitDamageStatus } = await import('../module/helpers/cargo.mjs'), empty = mech('Empty'); empty.system.pilot.hits = 6; empty.system.derived = { armorTotal: L(10), structureTotal: L(10) }; eq(unitDamageStatus(empty), 'Undamaged', 'a \'Mech whose pilot died isn\'t destroyed'); empty.system.structure.ct.value = 0; eq(unitDamageStatus(empty), 'Destroyed', 'one without a center torso is');
   game.users.activeGM.isSelf = true;
