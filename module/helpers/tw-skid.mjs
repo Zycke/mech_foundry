@@ -6,16 +6,16 @@
  * situation arises (a running 'Mech / flanking vehicle turning on pavement, or a
  * flanking hover / VTOL / WiGE turning), with the hexes moved so far and the
  * direction of travel taken from the turn's movement record. A failure moves the
- * token hex by hex until something stops it (MegaMek processSkid): the edge of
+ * token 30 m at a time until something along the way stops it (MegaMek processSkid): the edge of
  * the map, higher ground, a drop, water, a building, terrain it can't enter or
  * another unit, which it may strike as if charging.
  */
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { autoAttackMods, lastHeading, movedThisTurn, pilotUnconscious, setMovement, vehicleDrivingMods } from "./tw-movement.mjs";
-import { ANYWHERE, carryOut, compass, displaceOn, displacement, displacementCards, flies, mapOf, onMap, stepPoint, unitsAt } from "./tw-displace.mjs";
+import { ANYWHERE, carryOut, compass, displaceOn, displacement, displacementCards, flies, groundAlong, mapOf, onMap, restIn, stepPoint, unitsBetween } from "./tw-displace.mjs";
 import { attackSide, HEXSIDE, tokenFacing } from "./tw-facing.mjs";
-import { hexAt, hexCost, motiveOf, tokenCenter, unitBase, unitElevation, unitHeight } from "./tw-terrain.mjs";
+import { hexAt, hexCost, motiveOf, stretchHexes, tokenCenter, unitBase, unitElevation, unitHeight } from "./tw-terrain.mjs";
 import { chargeDamage } from "./tw-physical.mjs";
 import { collapseBuilding, currentCF, damageBuilding } from "./tw-buildings.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -82,7 +82,8 @@ async function askHexes(actor, title, hint) {
 }
 
 /**
- * Slide a unit up to `hexes` along a bearing, resolving what it runs into.
+ * Slide a unit up to `hexes` (of 30 m) along a bearing, resolving what it runs
+ * into anywhere along the way. It comes to rest against what it can't get past.
  * Terrain MP shortens the slide as it does a move. Returns
  * { hexes (entered), notes, frags, fall, crash, after (cards to post) }.
  */
@@ -94,81 +95,97 @@ async function slide(actor, { doc, map }, heading, hexes, { moved, rolls }) {
   const say = (t) => out.notes.push(t);
   const strike = async (side, damage) => { if (damage > 0) out.frags.push(await resolveDamageAgainst(actor, side, fiveGroups(damage), rolls, actor.name, { noIntercept: true, kind: 'fall' })); };
   const sideOf = (p) => attackSide(actor, tokenFacing(doc), at, p);
-  const moves = [];
+  const moves = [], met = new Set([doc]);
   const enter = (p, h) => { at = p; hex = h; out.hexes++; };
+  // Up against something: as far as the token's own edge allows.
+  const upTo = (p) => {
+    const d = Math.hypot(p.x - at.x, p.y - at.y) - num(doc.width || 1) * num(map.scene?.grid?.size) / 2;
+    if (d > 0) at = stepPoint(at, heading, d / map.px, map.px);
+  };
+  const wet = (h) => h.water && h.depth > 0 && !h.ice && !['hover', 'wige'].includes(motive);
+  const most = actor.type === 'mech' ? 2 : 1, level = (h) => unitBase(actor, h, elev);
+  /** What stops it at this point of the ground, coming from `prev`. */
+  const obstacle = (h, prev) => {
+    if (air) {
+      const top = h.level + (h.buildingRec ? h.buildingHeight : h.woods ? 2 : 0), altitude = prev.level + elev;
+      return h.level >= altitude || ((h.buildingRec || h.woods) && top >= altitude) || (h.woods && motive === 'wige') ? 'crash' : '';
+    }
+    if (h.buildingRec && h.buildingRec.behavior !== prev.buildingRec?.behavior) return 'building';
+    if (level(h) > level(prev)) return 'higher';
+    if (level(prev) - level(h) > most) return 'drop';
+    if (hexCost(motive, h).prohibited) return 'ban';
+    return wet(h) ? 'water' : '';
+  };
 
   while (left > 0) {
     const next = stepPoint(at, heading, 1, map.px);
     if (!onMap(next, map.scene)) { say('Stops at the edge of the map.'); break; }
-    const h = hexAt(next, map.regions);
-    const base = unitBase(actor, hex, elev), nextBase = unitBase(actor, h, elev);
-    left -= 1 + (air ? 0 : hexCost(motive, h).mp);
+    const ground = groundAlong(at, next, map), end = ground.at(-1).hex;
+    left -= 1 + (air ? 0 : hexCost(motive, end).mp);
+    const i = ground.findIndex((g, k) => obstacle(g.hex, k ? ground[k - 1].hex : hex));
+    const g = ground[i], clear = i > 0 ? ground[i - 1].p : at, before = i > 0 ? ground[i - 1].hex : hex, what = g ? obstacle(g.hex, before) : '';
+    const reach = g ? Math.hypot(g.p.x - at.x, g.p.y - at.y) : Infinity;
 
-    // In the air: whatever stands as high as it flies brings it down.
-    if (air) {
-      const top = h.level + (h.buildingRec ? h.buildingHeight : h.woods ? 2 : 0), altitude = hex.level + elev;
-      if (h.level >= altitude || ((h.buildingRec || h.woods) && top >= altitude) || (h.woods && motive === 'wige')) {
-        say(`Runs into ${h.buildingRec ? 'a building' : h.woods ? 'the trees' : 'higher ground'} and crashes.`);
-        out.crash = { hexes: moved + out.hexes + 1, side: sideOf(next) };
-        break;
-      }
-    } else if (nextBase > base && !h.buildingRec) {
+    // Units met before that: struck as by a charge.
+    const inWay = unitsBetween(at, next, map, [...met]).filter(o => {
+      const h = hexAt(tokenCenter(o.doc), map.regions), b = unitBase(o.doc.actor, h, unitElevation(o.doc.actor, o.doc)), mine = level(h);
+      return o.ahead < reach && b <= mine + unitHeight(actor) && b + unitHeight(o.doc.actor) >= mine;
+    }).map(o => o.doc);
+    for (const d of inWay) met.add(d);
+    const hit = await runInto(actor, inWay, { from: at, moved, rolls, out });
+    if (hit && !unitDestroyed(hit.actor)) {
+      const d = displacement(hit.actor, hit, heading, map, { offsets: ANYWHERE, leaving: [doc] });
+      if (d.moves) {
+        say(`${hit.name || hit.actor.name} is knocked one hex ${compass(heading)}; ${actor.name} stops in its place.`);
+        enter({ ...tokenCenter(hit) }, hexAt(tokenCenter(hit), map.regions));
+        moves.push(...d.moves);
+      } else { say(`${hit.name || hit.actor.name} has nowhere to go (${d.why}): both stop there.`); upTo(tokenCenter(hit)); }
+      break;
+    }
+
+    if (!what) { enter(next, end); continue; }
+    if (what === 'crash') {
+      say(`Runs into ${g.hex.buildingRec ? 'a building' : g.hex.woods ? 'the trees' : 'higher ground'} and crashes.`);
+      out.crash = { hexes: moved + out.hexes + 1, side: sideOf(g.p) };
+      upTo(clear);
+    } else if (what === 'higher') {
       const damage = Math.ceil(tons / 20);
       say(`Runs into higher ground and stops: ${damage} damage.`);
-      await strike(sideOf(next), damage);
-      break;
-    }
-
-    // Units in the way: struck as by a charge.
-    const inWay = unitsAt(next, map, [doc]).filter(d => {
-      const b = unitBase(d.actor, h, unitElevation(d.actor, d));
-      return b <= nextBase + unitHeight(actor) && b + unitHeight(d.actor) >= nextBase;
-    });
-    const hit = await runInto(actor, inWay, { from: at, moved, rolls, out });
-    if (hit) {
-      const d = displacement(hit.actor, hit, heading, map, { offsets: ANYWHERE, leaving: [doc] });
-      if (d.moves && !unitDestroyed(hit.actor)) {
-        say(`${hit.name || hit.actor.name} is knocked one hex ${compass(heading)}; ${actor.name} stops in its place.`);
-        enter({ ...tokenCenter(hit) }, h);
-        moves.push(...d.moves);
-      } else if (unitDestroyed(hit.actor)) { enter(next, h); continue; }
-      break;
-    }
-
-    if (h.buildingRec && !air && h.buildingRec.behavior !== hex.buildingRec?.behavior) {
+      await strike(sideOf(g.p), damage);
+      upTo(clear);
+    } else if (what === 'building') {
       // Into a wall: charge damage to the building, a tenth of its CF back.
-      const rec = h.buildingRec, cf = currentCF(rec), dealt = Math.ceil(tons / 10 * moved);
-      await strike(sideOf(next), Math.ceil(cf / 10));
-      const b = await damageBuilding(rec, dealt);
+      const rec = g.hex.buildingRec, cf = currentCF(rec);
+      await strike(sideOf(g.p), Math.ceil(cf / 10));
+      const b = await damageBuilding(rec, Math.ceil(tons / 10 * moved));
       say(`Crashes into ${rec.region?.name || 'a building'}: ${Math.ceil(cf / 10)} damage, the building takes ${b.dealt} (CF ${b.before} → ${b.after}).`);
       if (b.collapsed) out.collapse = { uuid: rec.behavior?.uuid, cfBefore: b.before };
-      enter(next, h);
-      break;
-    }
-
-    const drop = base - nextBase;
-    if (!air && drop > (actor.type === 'mech' ? 2 : 1)) {
-      enter(next, h);
+      const r = restIn(ground, i, x => x.hex.buildingRec?.behavior === rec.behavior);
+      enter(r.p, r.hex);
+    } else if (what === 'drop') {
+      const drop = level(before) - level(g.hex), side = sideOf(g.p), r = restIn(ground, i, x => level(before) - level(x.hex) > most);
+      enter(r.p, r.hex);
       say(`Goes over the edge: a fall of ${drop} levels.`);
       if (actor.type === 'mech') out.fall = await resolveFall(actor, { levels: drop, rolls });
-      else await strike(sideOf(stepPoint(at, heading, 1, map.px)), Math.ceil(tons / 10) * (drop + 1));
-      break;
-    }
-    enter(next, h);
-    if (air) continue;
-    const ban = hexCost(motive, h).prohibited, sinks = h.water && h.depth > 0 && !h.ice && !['hover', 'wige'].includes(motive);
-    if (ban) {
-      const damage = Math.ceil(tons / 5);
+      else await strike(side, Math.ceil(tons / 10) * (drop + 1));
+    } else if (what === 'ban') {
+      const ban = hexCost(motive, g.hex).prohibited, damage = Math.ceil(tons / 5), r = restIn(ground, i, x => !!hexCost(motive, x.hex).prohibited);
+      enter(r.p, r.hex);
       say(`Ends in terrain it can't enter (${ban}): ${damage} damage${actor.type === 'ground_vehicle' ? ' and it is immobilized' : ''}.`);
       await strike('front', damage);
       if (actor.type === 'ground_vehicle') await writeDoc(actor, { 'system.conditions': { ...(unitNow(actor).system.conditions || {}), immobile: true } });
-      if (sinks && actor.type === 'ground_vehicle') say('It is in water: by the rules a vehicle that skids into water is destroyed.');
-      break;
+      if (wet(g.hex) && actor.type === 'ground_vehicle') say('It is in water: by the rules a vehicle that skids into water is destroyed.');
+    } else {
+      const r = restIn(ground, i, x => wet(x.hex));
+      enter(r.p, r.hex);
+      say(`The water (depth ${g.hex.depth}) ends the skid.`);
     }
-    if (sinks) { say(`The water (depth ${h.depth}) ends the skid.`); break; }
+    break;
   }
 
-  if (out.hexes) moves.unshift({ actor, doc, from: start, to: at, drop: 0, hex: null });
+  // Half a hex or more counts as one.
+  out.hexes = stretchHexes(Math.hypot(at.x - start.x, at.y - start.y), map.px);
+  if (at !== start) moves.unshift({ actor, doc, from: start, to: at, drop: 0, hex: null });
   if (moves.length) {
     const after = await carryOut(moves, { notes: out.notes, rolls });
     out.after = after;

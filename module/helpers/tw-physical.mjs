@@ -35,6 +35,7 @@ import {
 } from "./tw-combat.mjs";
 import { bearing, physicalArcCheck } from "./tw-facing.mjs";
 import { tsmActive } from "./tw-gear.mjs";
+import { formatMeters, GROUND_HEX_M, measureMeters } from "./tw-scale.mjs";
 import { skillHint, skillMod } from "./tw-skills.mjs";
 import { mapAttackTerrain, tokenCenter, unitElevation, unitHeight } from "./tw-terrain.mjs";
 import { beginBuildingTarget, beginShield, chooseBuildingTarget, collapseBuilding, endBuildingTarget, endShield, postOccupantCard } from "./tw-buildings.mjs";
@@ -337,7 +338,8 @@ export async function physicalAttack(actor) {
     target = b;
   }
   const targetActor = target?.actor || null;
-  const dist = attackerToken && target ? measureHexes(attackerToken, target) : null;
+  const dist = attackerToken && target ? measureHexes(attackerToken, target) : null, far = reachBlock(actor, target);
+  const metres = dist != null ? measureMeters([attackerToken.center, target.center])?.meters : null;
   const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
   // The map's terrain regions: level difference, target terrain, water cover.
   const map = attackerToken?.center && target?.center && !target.building ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center,
@@ -370,7 +372,7 @@ export async function physicalAttack(actor) {
 
   const content = `
     <div class="tw-attack-dialog">
-      <p class="tw-atk-target">${target ? `Target: <strong>${esc(target.name)}</strong>${dist != null ? ` · ${dist} hex${dist === 1 ? '' : 'es'}` : ''}` : 'No target selected.'}</p>
+      <p class="tw-atk-target">${target ? `Target: <strong>${esc(target.name)}</strong>${dist != null ? ` · ${dist} hex${dist === 1 ? '' : 'es'}${metres ? ` (${formatMeters(metres)})` : ''}` : ''}` : 'No target selected.'}</p>
       ${armorLine(targetActor) ? `<p class="tw-fire-armor"><i class="fa-solid fa-shield-halved"></i> ${esc(armorLine(targetActor))}</p>` : ''}
       ${target?.building ? `<p class="tw-fire-map"><i class="fa-solid fa-building"></i> ${esc(target.name)}: ${esc(target.building.cls)} building, CF ${target.building.cf} — adjacent: automatic hit (punch, kick, club or physical weapon)</p>` : ''}
       ${map ? `<p class="tw-fire-map"><i class="fa-solid fa-mountain"></i> From the map: ${esc(levelText(levelDiff))} · target in ${esc(map.summary.find(x => x.startsWith('target in'))?.slice(10) ?? 'clear')}</p>` : ''}
@@ -379,6 +381,7 @@ export async function physicalAttack(actor) {
       ${isMech ? `
       <div class="form-group tw-phys-weapon"><label>Physical weapon <span class="tw-hint">one not in the critical slots</span></label><select name="weaponKey">${wpnOpts}</select></div>
       <div class="form-group tw-phys-weapon"><label>Weapon arm</label><select name="arm"><option value="ra">Right arm</option><option value="la">Left arm</option></select></div>` : ''}
+      ${far && game.user.isGM ? `<div class="form-group"><label>Ignore reach <span class="tw-hint">GM: allow it from this far away (noted on the card)</span></label><input type="checkbox" name="ignoreReach" /></div>` : ''}
       <p class="tw-phys-preview" aria-live="polite"></p>
       ${blocked.length ? `<details class="tw-phys-blocked"><summary>${blocked.length} attack${blocked.length === 1 ? '' : 's'} not possible now</summary><ul>${blocked.map(c => `<li><b>${esc(c.label)}</b>: ${esc(c.why)}</li>`).join('')}</ul></details>` : ''}
       <div class="form-group"><label>Piloting rating <span class="tw-hint">${esc(skillHint(actor, 'piloting'))}</span></label><input type="number" name="piloting" value="${pilotingFor(actor)}" /></div>
@@ -415,7 +418,8 @@ export async function physicalAttack(actor) {
       direction: f.direction.value,
       levelDiff,
       arcCtx,
-      ignoreArc: !!f.ignoreArc?.checked
+      ignoreArc: !!f.ignoreArc?.checked,
+      ignoreReach: !!f.ignoreReach?.checked
     };
   };
   const wire = (root) => {
@@ -447,10 +451,22 @@ export async function physicalAttack(actor) {
   return resolvePhysicalAttack(actor, target, r);
 }
 
+/**
+ * Why the target is out of reach, or null: a physical attack reaches the next
+ * hex, 30 m from centre to centre on a gridless map.
+ */
+export function reachBlock(actor, target) {
+  if (!target || target.building) return null;
+  const { token } = actorToken(actor), hexes = token?.center && target.center ? measureHexes(token, target) : null;
+  if (hexes === null || hexes <= 1) return null;
+  const d = measureMeters([token.center, target.center]);
+  return `${target.name || 'The target'} is ${d?.meters ? formatMeters(d.meters) : `${hexes} hexes`} away: physical attacks reach ${GROUND_HEX_M} m.`;
+}
+
 /** "Needs 6+ · 12 damage", or why the attack can't be made (HTML). */
 export function physicalPreview(actor, target, r) {
   const targetActor = target?.actor || null, esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
-  const why = target?.building ? '' : physicalBlock(actor, r.type, { arm: r.arm, weaponKey: r.weaponKey, target: targetActor, levelDiff: r.levelDiff });
+  const why = target?.building ? '' : (r.ignoreReach ? null : reachBlock(actor, target)) ?? physicalBlock(actor, r.type, { arm: r.arm, weaponKey: r.weaponKey, target: targetActor, levelDiff: r.levelDiff });
   if (why) return `<b class="no">${esc(why)}</b>`;
   const { mods, act } = physicalMods(actor, targetActor, r), tn = sum(mods);
   const arc = r.arcCtx && actor.type === 'mech' ? physicalArcCheck({ type: r.type, arm: r.arm, forward: !!PHYSICAL_WEAPONS[r.weaponKey]?.forward, ...r.arcCtx }) : null;
@@ -467,7 +483,7 @@ async function physicalDisplacement(actor, target, type, hit, rolls) {
   const mover = actorToken(actor).token?.document, doc = target?.document, targetActor = target?.actor;
   if (!displaceOn() || !mover?.uuid || !doc?.uuid || !targetActor || mover.parent !== doc.parent) return null;
   const map = mapOf(doc), from = tokenCenter(mover), at = tokenCenter(doc), away = bearing(from, at), name = target.name || targetActor.name;
-  const follow = () => { const e = canEnter(actor, mover, from, at, map); return { actor, doc: mover, from, to: { ...at }, drop: e.drop, hex: e.hex }; };
+  const follow = () => { const e = canEnter(actor, mover, from, at, map, { landing: type === 'dfa' }); return { actor, doc: mover, from, ...e, to: { ...e.to } }; };
   const said = (moves, text) => `${text} ${compass(bearing(moves[0].from, moves[0].to))}`;
   if (type === 'push' || (type === 'charge' && hit)) {
     const d = displacement(targetActor, doc, away, map, { leaving: [mover] });
@@ -503,6 +519,9 @@ export async function resolvePhysicalAttack(actor, target, r) {
     ? `${PHYSICAL_TYPES[type]?.label ?? type} against a building isn't supported — punch, kick, club or use a physical weapon.`
     : physicalBlock(actor, type, { arm, weaponKey, target: targetActor, levelDiff });
   if (block) { ui.notifications.warn(block); return null; }
+  // Out of reach: only the GM can let it stand.
+  const far = reachBlock(actor, target), reachWaived = !!far && !!r.ignoreReach && game.user.isGM;
+  if (far && !reachWaived) { ui.notifications.warn(far); return null; }
 
   const spec = PHYSICAL_TYPES[type];
   const pw = type === 'weapon' ? PHYSICAL_WEAPONS[weaponKey] : null;
@@ -645,6 +664,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
   const shielded = await endShield();
   const hitBuilding = target?.building ? await endBuildingTarget(rolls) : null;
   if (target?.building) shownNotes.unshift(`${target.name}: automatic hit (adjacent building)`);
+  if (reachWaived) shownNotes.push(`${far} The GM allowed it.`);
   if (arc && !arc.ok) shownNotes.push(`Made outside its ${arc.label} (${arc.why}) — allowed by the player / GM.`);
   const card = volleyCard({
     alerts: [shielded?.alert, hitBuilding?.alert].filter(Boolean),

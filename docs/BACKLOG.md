@@ -206,7 +206,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       facing costs for aerospace (thrust, via the Maneuver helper today).
 - [x] Token displacement (0.10.37, `tw-displace.mjs`): pushes, charges, death from above, skids and sideslips move the
       tokens (world setting "Move Displaced Units"), with map edge, height, prohibited terrain, water, falls, buildings, domino
-      effects and accidental charges; Undo puts them back. Not modelled: the Piloting roll to step out of a domino effect, units that
+      effects and accidental charges; Undo puts them back. The ground is checked every metre of the way, and physical attacks
+      reach 30 m (the GM can waive it) (0.10.38). Not modelled: the Piloting roll to step out of a domino effect, units that
       haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
       checklist, End Phase round summary; facing changes count against MP. Open: movement order

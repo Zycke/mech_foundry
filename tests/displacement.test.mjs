@@ -187,6 +187,65 @@ console.log('Terrain');
   eq([at(f), psr(f.actor)], [[10, 8], ['pushed', 'water']], 'into water: a second roll');
 }
 
+console.log('Narrow terrain on the way (no hexes)');
+{
+  const push = async (setup, type = 'mech', sys = {}) => {
+    clear(); combat(); setup();
+    const a = place(mech({}, 'A'), 10, 10), b = place(type === 'mech' ? mech(sys, 'B') : tank(type, sys, 'B'), 10, 9);
+    dice.push(12, 1, 7, 7, 7, 12);
+    const r = await attack(a.actor, b, type === 'mech' ? 'push' : 'charge', { levelDiff: 0 });
+    return { a, b, r };
+  };
+  // Strips 3 m wide, 15 m behind the target: the spot 30 m back is clear ground.
+  const strip = (system) => () => region(0, 8.45, 20, 8.55, system);
+  let t = await push(strip({ terrain: 'clear', level: 3 }));
+  ok(at(t.b)[1] === 9 && t.r.notes.some(x => /ground 3 levels higher/.test(x)), 'a thin ridge stops a push');
+  t = await push(strip({ terrain: 'clear', level: -2 }));
+  eq([at(t.b), t.b.actor.system.conditions.prone], [[10, 8.5], true], 'a ditch catches the target, which falls in');
+  t = await push(strip({ terrain: 'water', depth: 1 }));
+  eq([at(t.b), psr(t.b.actor)], [[10, 8], ['pushed', 'water']], 'through a stream: it ends up on the far bank, but rolls for the water');
+  clear(); combat();
+  region(0, 8.45, 20, 8.55, { terrain: 'building', buildingClass: 'light', height: 2, cf: 15 });
+  const map = D.mapOf(place(mech(), 1, 1).document), bt = place(mech(), 10, 9);
+  eq(D.canEnter(bt.actor, bt.document, bt.center, { x: 3000, y: 2400 }, map).walls.map(w => w.entering), [true, false], 'a thin building: in through one wall and out through the other');
+
+  clear();
+  region(12.4, 0, 12.5, 60, { terrain: 'clear', level: 2 });
+  const s = place(tank('tracked', {}, 'Rhino'), 10, 20);
+  dice.push(2, 7, 2);
+  let r = await skid.skidCheck(s.actor, { hexes: 8, heading: 90 });
+  ok(at(s)[0] > 12.3 && at(s)[0] < 12.4 && r.notes.some(x => /higher ground/.test(x)), 'a skid stops at a thin wall between two steps', JSON.stringify(at(s)));
+
+  clear();
+  const e = place(tank('tracked', {}, 'Rhino'), 10, 20), v = place(mech({}, 'Victim'), 11.5, 20.3);
+  dice.push(2, 12, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7);
+  r = await skid.skidCheck(e.actor, { hexes: 8, heading: 90 });
+  eq([at(e), at(v)], [[11.5, 20.3], [12.5, 20.3]], 'and a unit between two steps is struck');
+
+  // Any angle, and a neighbour closer than a hex behind the target.
+  clear();
+  const p = place(mech(), 10, 10), q = place(mech({}, 'Q'), 10.6, 10.8), near = place(mech({}, 'Near'), 10.9, 11.2);
+  dice.push(12);
+  await attack(p.actor, q, 'push');
+  eq([at(q), at(p), at(near)], [[11.2, 11.6], [10.6, 10.8], [11.8, 12.4]], "30 m along the very line it was struck; the 'Mech behind it is moved clear");
+}
+
+console.log('Reach');
+{
+  clear(); combat();
+  const a = place(mech(), 10, 10), b = place(mech({}, 'Far'), 10, 7);
+  eq([phys.reachBlock(a.actor, b), phys.reachBlock(a.actor, place(mech(), 10.7, 10.7))], ['Far is 90 m away: physical attacks reach 30 m.', null], '30 m from centre to centre, at any angle');
+  const gm = game.user;
+  game.user = { id: 'p', isGM: false };
+  eq([await attack(a.actor, b, 'punchL', { ignoreReach: true }), warnings.at(-1)], [null, 'Far is 90 m away: physical attacks reach 30 m.'], 'a player is refused');
+  game.user = gm;
+  eq(await attack(a.actor, b, 'punchL'), null, 'so is the GM');
+  dice.push(12, 3);
+  const r = await attack(a.actor, b, 'punchL', { ignoreReach: true });
+  ok(r?.hit, 'who can let it stand');
+  ok(/90 m away/.test(phys.physicalPreview(a.actor, b, { type: 'punchL', piloting: 5, auto: [], terrain: {}, other: 0 })), 'the window says it before the roll');
+}
+
 console.log('Charges and deaths from above');
 {
   clear(); combat();
@@ -256,7 +315,7 @@ console.log('Skids');
   const b = place(tank('wheeled', {}, 'Truck'), 10, 20);
   dice.push(2, 7, 2); // the check, the bump, motive damage
   r = await skid.skidCheck(b.actor, { hexes: 8, heading: 90 });
-  eq([at(b), b.actor.system.armor.front.value + b.actor.system.armor.right.value + b.actor.system.armor.left.value], [[11, 20], 117], 'higher ground stops it: 50 t / 20 = 3 damage');
+  eq([at(b), b.actor.system.armor.front.value + b.actor.system.armor.right.value + b.actor.system.armor.left.value], [[11.95, 20], 117], 'higher ground stops it, right in front of it: 50 t / 20 = 3 damage');
 
   clear();
   const c = place(tank('tracked', {}, 'Rhino'), 10, 20), d = place(mech({}, 'Victim'), 12, 20);
@@ -302,7 +361,7 @@ console.log('Sideslips');
   const v = place(tank('vtol', { elevation: 2 }, 'Warrior'), 10, 20);
   dice.push(2, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7);
   const s = await skid.sideslipCheck(v.actor, { hexes: 4, heading: 0 });
-  eq([at(v), s.crash], [[10, 19], { hexes: 6, side: 'front' }], 'a VTOL slipping into the treetops crashes');
+  eq([at(v), s.crash], [[10, 18.52], { hexes: 6, side: 'front' }], 'a VTOL slipping into the treetops crashes');
   ok(messages.length >= 2 && !!v.actor.flags['mech-foundry'].crashed, 'on a card of its own');
 }
 

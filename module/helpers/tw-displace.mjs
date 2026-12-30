@@ -3,7 +3,8 @@
  * or sideslipping (Total Warfare; MegaMek Compute.isValidDisplacement and
  * doEntityDisplacement).
  *
- * One hex is 30 m on the scene. A unit can't be displaced off the map, up more
+ * One hex is 30 m on the scene, at any angle; the ground is looked at all along the
+ * way, so a narrow ditch or wall counts too. A unit can't be displaced off the map, up more
  * levels than it could climb in one hex, or into terrain it can't enter (a
  * tracked or wheeled vehicle can end up in water). A 'Mech in the way of another
  * is displaced in turn (domino effect); other units can share the hex. Displaced
@@ -54,26 +55,73 @@ export function mapOf(doc) {
   return { scene, regions: terrainRegions(scene), px: sceneHexPixels(scene) };
 }
 
-/** Other units' tokens standing within half a hex of a point. */
-export function unitsAt(p, { scene, px }, except = []) {
-  return [...(scene?.tokens ?? [])].filter(d => d?.actor && !except.includes(d) && !except.some(x => x.id && x.id === d.id)
-    && !unitDestroyed(d.actor) && Math.hypot(tokenCenter(d).x - p.x, tokenCenter(d).y - p.y) < px / 2 - 1e-6);
+/** Metres between the points at which the ground is looked at. */
+const SAMPLE_M = 1;
+
+/** The ground along a line, not counting its start: [{ p, hex }], the last one at `to`. */
+export function groundAlong(from, to, map) {
+  const d = Math.hypot(to.x - from.x, to.y - from.y), n = Math.max(1, Math.ceil(d / (map.px * SAMPLE_M / 30)));
+  return Array.from({ length: n }, (_, i) => {
+    const f = (i + 1) / n, p = i + 1 === n ? { ...to } : { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f };
+    return { p, hex: hexAt(p, map.regions) };
+  });
+}
+
+/** Where a unit comes to rest in a stretch of ground that stops it: halfway across a narrow one, else the end of its way. */
+export function restIn(ground, i, within) {
+  let j = i;
+  while (j + 1 < ground.length && within(ground[j + 1])) j++;
+  return j === ground.length - 1 ? ground[j] : ground[Math.floor((i + j) / 2)];
+}
+
+/**
+ * Other units in the way between two points: those within half a hex (15 m) of
+ * the line, ahead of the start; nearest first, with `ahead`, their distance along it.
+ */
+export function unitsBetween(from, to, { scene, px }, except = []) {
+  const len = Math.hypot(to.x - from.x, to.y - from.y) || 1, u = { x: (to.x - from.x) / len, y: (to.y - from.y) / len };
+  return [...(scene?.tokens ?? [])].filter(d => d?.actor && !except.some(x => x === d || (x.id && x.id === d.id)) && !unitDestroyed(d.actor)).map(doc => {
+    const c = tokenCenter(doc), ahead = (c.x - from.x) * u.x + (c.y - from.y) * u.y, t = Math.min(len, Math.max(0, ahead));
+    return { doc, ahead, off: Math.hypot(c.x - from.x - u.x * t, c.y - from.y - u.y * t) };
+  }).filter(o => o.ahead >= px / 4 && o.off < px / 2 - 1e-6).sort((x, y) => x.ahead - y.ahead);
 }
 
 /**
  * Can this unit be displaced from one point to another?
- * { ok, why, drop (levels down), hex }.
+ * { ok, why, to (where it ends: short of `to` when it drops into something on the
+ * way), drop (levels down there), hex, water (depth it goes through), walls (of buildings) }.
+ * @param {boolean} opts.landing  it comes from above: only the ground at `to` matters
  */
-export function canEnter(actor, doc, from, to, map) {
-  if (!onMap(to, map.scene)) return { ok: false, why: 'the edge of the map', drop: 0, hex: null };
-  if (!map.regions.length) return { ok: true, why: '', drop: 0, hex: null };
-  const elev = unitElevation(actor, doc), a = hexAt(from, map.regions), b = hexAt(to, map.regions);
-  const drop = unitBase(actor, a, elev) - unitBase(actor, b, elev);
-  if (flies(actor) && elev > 0) return b.level > a.level + elev ? { ok: false, why: 'higher ground', drop: 0, hex: b } : { ok: true, why: '', drop: 0, hex: b };
-  if (-drop > (isMech(actor) ? 2 : 1)) return { ok: false, why: `ground ${-drop} levels higher`, drop, hex: b };
-  const motive = motiveOf(actor), sinks = ['tracked', 'wheeled'].includes(motive) && b.water && b.depth > 0 && !b.ice;
-  const ban = sinks ? '' : hexCost(motive, b).prohibited;
-  return ban ? { ok: false, why: ban, drop, hex: b } : { ok: true, why: '', drop, hex: b };
+export function canEnter(actor, doc, from, to, map, { landing = false } = {}) {
+  const no = (why, hex = null) => ({ ok: false, why, to, drop: 0, hex, water: 0, walls: [] });
+  const out = { ok: true, why: '', to, drop: 0, hex: null, water: 0, walls: [] };
+  if (!onMap(to, map.scene)) return no('the edge of the map');
+  if (!map.regions.length) return out;
+  const elev = unitElevation(actor, doc), start = hexAt(from, map.regions), motive = motiveOf(actor);
+  const ground = landing ? groundAlong(from, to, map).slice(-1) : groundAlong(from, to, map);
+  if (flies(actor) && elev > 0) {
+    const high = ground.find(g => g.hex.level > start.level + elev);
+    return high ? no('higher ground', high.hex) : { ...out, hex: ground.at(-1).hex };
+  }
+  const base = unitBase(actor, start, elev), dropAt = (g) => base - unitBase(actor, g.hex, elev);
+  const wet = (hex) => hex.water && hex.depth > 0 && !hex.ice, heavy = ['tracked', 'wheeled'].includes(motive), sinks = (g) => heavy && wet(g.hex);
+  const usual = hexCost(motive, start).prohibited; // what it is in already doesn't hold it there
+  let rec = start.buildingRec;
+  for (const [i, g] of ground.entries()) {
+    const drop = dropAt(g);
+    if (-drop > (isMech(actor) ? 2 : 1)) return no(`ground ${-drop} levels higher`, g.hex);
+    const ban = sinks(g) ? '' : hexCost(motive, g.hex).prohibited;
+    if (ban && ban !== usual) return no(ban, g.hex);
+    if (g.hex.buildingRec?.behavior !== rec?.behavior) {
+      const b = g.hex.buildingRec ?? rec;
+      out.walls.push({ uuid: b.behavior?.uuid ?? '', name: b.region?.name ?? 'building', entering: !!g.hex.buildingRec, distance: 1 });
+      rec = g.hex.buildingRec;
+    }
+    if (isMech(actor) && wet(g.hex)) out.water = Math.max(out.water, g.hex.depth);
+    const stop = drop > 1 ? restIn(ground, i, x => dropAt(x) > 1) : sinks(g) ? restIn(ground, i, sinks) : null;
+    if (stop) return { ...out, to: stop.p, drop: dropAt(stop), hex: stop.hex };
+  }
+  return { ...out, drop: dropAt(ground.at(-1)), hex: ground.at(-1).hex };
 }
 
 /**
@@ -81,15 +129,17 @@ export function canEnter(actor, doc, from, to, map) {
  * and then those of 'Mechs pushed on by it, or { why } when it can't move.
  * @param {number[]} offsets  bearings to try around the given one, best first
  */
-export function displacement(actor, doc, deg, map, { from = tokenCenter(doc), offsets = [0], leaving = [], domino = false } = {}) {
+export function displacement(actor, doc, deg, map, { from = tokenCenter(doc), offsets = [0], leaving = [], domino = false, hexes = 1 } = {}) {
   let why = '';
   for (const off of offsets) {
-    const to = stepPoint(from, deg + off, 1, map.px), at = canEnter(actor, doc, from, to, map);
+    const at = canEnter(actor, doc, from, stepPoint(from, deg + off, hexes, map.px), map);
     if (!at.ok) { why ||= at.why; continue; }
-    const blocker = isMech(actor) ? unitsAt(to, map, [doc, ...leaving]).find(d => isMech(d.actor)) : null;
-    const on = blocker ? displacement(blocker.actor, blocker, deg + off, map, { leaving: [doc, ...leaving], domino: true }) : null;
+    const way = Math.hypot(at.to.x - from.x, at.to.y - from.y);
+    const block = isMech(actor) ? unitsBetween(from, at.to, map, [doc, ...leaving]).find(o => isMech(o.doc.actor)) : null, blocker = block?.doc;
+    // Pushed on until it stands a hex past where this one ends up.
+    const on = blocker ? displacement(blocker.actor, blocker, deg + off, map, { leaving: [doc, ...leaving], domino: true, hexes: Math.max(1, (way + map.px - block.ahead) / map.px) }) : null;
     if (on && !on.moves) { why ||= `${blocker.actor.name}, who can't move on (${on.why})`; continue; }
-    return { moves: [{ actor, doc, from, to, drop: at.drop, hex: at.hex, domino }, ...(on?.moves ?? [])] };
+    return { moves: [{ actor, doc, from, ...at, domino }, ...(on?.moves ?? [])] };
   }
   return { moves: null, why };
 }
@@ -107,11 +157,11 @@ export function preferredDisplacement(actor, doc, deg, map) {
  * Move the units of a displacement and settle what the new place does to them.
  * Adds to `notes`; returns { falls: [{ actor, fall }], walls: [{ actor, walls, backward }], fell: Set of actor uuids }.
  */
-export async function carryOut(moves, { notes = [], rolls = [], scene = null } = {}) {
+export async function carryOut(moves, { notes = [], rolls = [] } = {}) {
   const out = { falls: [], walls: [], fell: new Set() };
   // From the far end, so no two units stand on the same spot meanwhile.
   for (const m of [...moves].reverse()) {
-    const { actor, doc, from, to, drop, hex } = m, half = tokenCenter(doc, { x: 0, y: 0 });
+    const { actor, doc, from, to, drop = 0, hex = null, water = 0, walls = [] } = m, half = tokenCenter(doc, { x: 0, y: 0 });
     const moved = await writeToken(doc, { x: Math.round(to.x - half.x), y: Math.round(to.y - half.y) });
     if (!moved) { notes.push(`${actor.name}'s token could not be moved (no GM online?): move it one hex ${compass(bearing(from, to))}`); }
     if (m.domino) notes.push(`${actor.name} is in the way and displaced too (domino effect)`);
@@ -124,15 +174,13 @@ export async function carryOut(moves, { notes = [], rolls = [], scene = null } =
       continue;
     }
     const reasons = m.domino && isMech(actor) ? [{ key: 'domino', label: 'Displaced (domino effect)', mod: 0 }] : [];
+    if (water && !airborne) reasons.push(waterPSR(water, 'Displaced into'));
     if (hex?.water && hex.depth > 0 && !hex.ice && !airborne) {
-      if (isMech(actor)) reasons.push(waterPSR(hex.depth, 'Displaced into'));
-      else if (['tracked', 'wheeled'].includes(motiveOf(actor))) notes.push(`${actor.name} ends up in water: a ${motiveOf(actor)} vehicle is destroyed there`);
+      if (['tracked', 'wheeled'].includes(motiveOf(actor))) notes.push(`${actor.name} ends up in water: a ${motiveOf(actor)} vehicle is destroyed there`);
     }
     if (reasons.length && !actor.system?.conditions?.prone) await writeDoc(actor, { 'flags.mech-foundry.psr': queuePSR(actor, reasons) });
-    if (hex?.buildingRec && !airborne && ['mech', 'ground_vehicle'].includes(actor.type)) {
-      const was = hexAt(from, terrainRegions(scene ?? doc.parent)).buildingRec;
-      if (was?.behavior !== hex.buildingRec.behavior) out.walls.push({ actor, walls: [{ uuid: hex.buildingRec.behavior?.uuid ?? '', name: hex.buildingRec.region?.name ?? 'building', entering: true, distance: 1 }],
-        backward: Math.abs(((relativeAngle(from, tokenFacing(doc), to) + 180) % 360) - 180) > 120 });
+    if (walls.length && !airborne && ['mech', 'ground_vehicle'].includes(actor.type)) {
+      out.walls.push({ actor, walls, backward: Math.abs(((relativeAngle(from, tokenFacing(doc), to) + 180) % 360) - 180) > 120 });
     }
   }
   return out;
