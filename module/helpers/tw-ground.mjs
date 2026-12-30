@@ -206,7 +206,10 @@ export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.pa
   for (const h of list) {
     if (unitDestroyed(actor)) break;
     const hex = hexAt(h.p, terrainRegions(scene));
-    if (h.type === 'psr') {
+    if (h.type === 'mine') {
+      const { enterField } = await import("./tw-mines.mjs");
+      await enterField(actor, scene, h.uuid, h.p, out);
+    } else if (h.type === 'psr') {
       const res = await check(h.label, [...drivingRoll(actor, hex), ...(num(h.mod) ? [{ label: h.label, value: h.mod }] : [])], rolls, outOf(actor));
       results.push(res);
       if (res.success) continue;
@@ -259,6 +262,14 @@ export async function arrival(doc, { slid = false, landing = false } = {}) {
   if (!GROUND_UNITS.has(actor?.type) || (flies(actor) && elev > 0)) return null;
   const p = tokenCenter(doc), hex = hexAt(p, terrainRegions(doc.parent));
   if (elev < 1 || hex.bridge) await resolveHazards(actor, doc, groundHazards(motiveOf(actor), hex, { landing }).map(h => ({ ...h, p, slid })));
+  if (elev < 1) {
+    const { mineRegions, minesHere } = await import("./tw-mines.mjs");
+    if (mineRegions(doc.parent).length) {
+      beginRecording();
+      const out = { rolls: [], notes: [], frags: [] };
+      if (await minesHere(actor, doc, out)) await postCard(actor, 'Minefield', { results: [], notes: out.notes, frags: out.frags, icon: 'fa-land-mine-on' }, out.rolls);
+    }
+  }
   return checkFloor(doc);
 }
 

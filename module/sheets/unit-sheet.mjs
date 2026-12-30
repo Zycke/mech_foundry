@@ -12,6 +12,9 @@ import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear
 import { engageBoost } from "../helpers/tw-boost.mjs";
 import { sideslipCheck, skidCheck, vehicleCrash } from "../helpers/tw-skid.mjs";
 import { setFire } from "../helpers/tw-fire.mjs";
+import { fireArtillery } from "../helpers/tw-artillery.mjs";
+import { clearMines, laysMines, layMines } from "../helpers/tw-mines.mjs";
+import { isArtillery } from "../helpers/tw-weapons.mjs";
 import { hullDownBlock, toggleHullDown } from "../helpers/tw-hulldown.mjs";
 import {
   antiMechAttack, attachedSummary, dismountCarrier, dropProneShakeOff, jumpShakeOff, mountCarrier, releaseSwarm, removeSwarmers,
@@ -89,6 +92,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     context.isGM = game.user.isGM;
+    context.hasArtillery = (this.actor.system.weapons ?? []).some(isArtillery);
+    context.laysMines = laysMines(this.actor);
     context.hullDownBlock = ['mech', 'ground_vehicle'].includes(this.actor.type) ? hullDownBlock(this.actor) : null;
     context.weightClasses = WEIGHT_CLASSES;
     context.armorInfo = this._armorInfo();
@@ -269,6 +274,9 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('change', '.aero-evading', (ev) => setAeroTurn(this.actor, { evading: ev.currentTarget.checked }));
     html.on('click', '.physical-attack', (ev) => { ev.preventDefault(); physicalAttack(this.actor); });
     html.on('click', '.fire-weapons', async (ev) => { ev.preventDefault(); await this.#writes; fireWeapons(this.actor); });
+    html.on('click', '.fire-artillery', async (ev) => { ev.preventDefault(); await this.#writes; fireArtillery(this.actor); });
+    html.on('click', '.lay-mines', async (ev) => { ev.preventDefault(); await this.#writes; layMines(this.actor); });
+    html.on('click', '.clear-mines', (ev) => { ev.preventDefault(); clearMines(this.actor); });
     html.on('click', '.set-fire', async (ev) => { ev.preventDefault(); await this.#writes; setFire(this.actor); });
     html.on('click', '.hull-down', (ev) => { ev.preventDefault(); toggleHullDown(this.actor); });
     html.on('click', '.skid-check', (ev) => { ev.preventDefault(); skidCheck(this.actor); });

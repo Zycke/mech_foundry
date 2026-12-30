@@ -43,7 +43,8 @@ import {
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
 import { fireTN, strayFire, tryIgnite } from "./tw-fire.mjs";
-import { munitionKeys,
+import { firesIndirectly, indirectShot, isMortar, markSpotting, spottersFor } from "./tw-indirect.mjs";
+import { isArtillery, isArtilleryCannon, isDispenser, munitionKeys, munitionShots,
   EXTERNAL_HEAT_CAP, MUNITIONS, ammoField, ammoPools, amsUsedThisTurn, apCritMod, clusterRollTotal, externalHeat, fireModes, flamerHeat, guidanceLost, guidanceMods,
   hasAnyAmmo, isMissileAttack, jams, lbxSize, modeToHit, munitionOf, munitionToHit, narcPods, readyAMS, shotsFor, shotsLeft, taggedThisTurn,
   canAim, inertAmmo, plasmaEffect, targetingMods, toHitByRange, tracksHeat, weaponAtRange, weaponKind
@@ -1779,6 +1780,7 @@ export function weaponBlock(actor, weapon) {
     if (weapon?.ap && apFiredThisTurn(actor, firedThisTurn(actor))) return `${actor.name} has already made its anti-personnel attack this turn.`;
   }
   const kind = weaponKind(weapon);
+  if (isDispenser(weapon)) return `${wName}: use Lay mines…`;
   if (kind === 'ams') return `${wName} fires automatically at incoming missile attacks.`;
   if (weapon.jammed) return `${wName} is jammed${kind === 'rotary' ? ' — use Unjam on the Combat tab instead of attacking' : ' for the rest of the battle'}.`;
   if (weapon.oneShot && weapon.spent) return `${wName} is a one-shot weapon and has been fired.`;
@@ -1819,7 +1821,7 @@ export function unitWeapons(actor) {
 
 /** Does firing this weapon spend ammunition? (Battle armor: missile launchers only.) */
 export function weaponTracksAmmo(actor, weapon) {
-  if (isBattleArmor(actor)) return baWeaponKind(weapon) === 'missile' && usesAmmo(weapon);
+  if (isBattleArmor(actor)) return (baWeaponKind(weapon) === 'missile' || isDispenser(weapon) || isArtillery(weapon)) && usesAmmo(weapon);
   return usesAmmo(weapon);
 }
 
@@ -1873,6 +1875,9 @@ export function attackMode(actor, targetActor) {
   if (isAirToGround(actor, targetActor)) return 'a2g';
   return 'ground';
 }
+
+/** The attacker's view for fire that goes over whatever is in the way. */
+const lobbed = (map) => map ? { ...map, attackerCover: false, line: { ...map.line, heightBlocked: false, woodsBlocked: false } } : map;
 
 /** Range bracket for a shot by attack mode (air-to-ground attacks have no range modifier). */
 /**
@@ -2062,7 +2067,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     if (why) { ui.notifications.warn(why); return; }
   }
   if (actor.system?.conditions?.shutdown) { ui.notifications.warn(`${actor.name} is shut down and can't fire.`); return; }
-  const ready = all.filter(w => !weaponBlock(actor, w) && (!at?.ground || fireTN(w) !== null || munitionKeys(w).includes('inferno')));
+  const ready = all.filter(w => !weaponBlock(actor, w) && (!at?.ground || (at.ground.mines ? num(munitionShots(w, 'thunder')) > 0 : fireTN(w) !== null || munitionKeys(w).includes('inferno'))) && !isArtillery(w) && !isDispenser(w));
   if (!ready.length) { ui.notifications.warn(`${actor.name} has no weapons able to ${at?.ground ? 'start a fire' : 'fire'}.`); return; }
 
   const gunnery = gunneryFor(actor);
@@ -2128,14 +2133,25 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, other: 0,
     terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
       : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
+  // Indirect fire (tw-indirect.mjs): offered whenever a weapon can, and picked when nothing else reaches.
+  const lobs = mode === 'ground' && attackerToken?.center && target?.center && !building ? ready.filter(firesIndirectly) : [];
+  const spotters = lobs.length ? spottersFor(attackerToken, target) : [];
+  const blind = lobs.some(w => isMortar(w) || w.guidance === 'narc' || munitionKeys(w).includes('semiguided'));
+  const blocked = !!map && (map.line.heightBlocked || map.line.woodsBlocked);
+  const spotter0 = !blocked ? '' : spotters[0]?.id ?? (blind ? 'none' : '');
+  const terrainOf = (r) => terrainMods({ ...r.terrain, secondary: 'none' }).reduce((t, m) => t + m.value, 0);
+  const indirect = (w, fmode, id, terrain) => !id || !firesIndirectly(w) ? null
+    : indirectShot(w, munitionOf(w, fmode), targetActor, { spotter: spotters.find(s => s.id === id) ?? null, map, terrain, narcECM: !!ew?.narcECM });
+  /** What firing directly or indirectly adds to a weapon's number; NaN when it can't be done that way. */
+  const lobMod = (w, fmode, id, terrain) => { const s = indirect(w, fmode, id, terrain); return s ? (s.why ? NaN : s.mods.reduce((t, m) => t + m.value, 0)) : isMortar(w) ? 3 : 0; };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
     if (arc && !arc.ok) return `Out of arc: ${arc.why}`;
-    const t = terrainRowBlock(map, actor, w);
+    const t = terrainRowBlock(spotter0 && firesIndirectly(w) ? lobbed(map) : map, actor, w);
     return t ? `Can't fire: ${t}` : '';
   };
-  const tnCell = (p) => p.oor ? 'OOR' : building?.autoHit ? 'auto <span class="tw-hint">hits</span>' : `${p.tn}+ <span class="tw-hint">${p.chance}%</span>`;
+  const tnCell = (p) => Number.isNaN(p.tn) ? '— <span class="tw-hint">no spotter</span>' : p.oor ? 'OOR' : building?.autoHit ? 'auto <span class="tw-hint">hits</span>' : `${p.tn}+ <span class="tw-hint">${p.chance}%</span>`;
   // Aimed shots: with a targeting computer, or at an immobile target ('Mechs and vehicles on the ground).
   const immobile = !!targetActor && isImmobile(targetActor), computer = unitGear(actor).tc.working;
   const canAimAt = mode === 'ground' && ['mech', 'ground_vehicle'].includes(targetActor?.type) && (computer || immobile);
@@ -2144,11 +2160,14 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     ? Object.entries(MECH_LOC_LABEL).filter(([k]) => (k !== 'head' || immobile) && !locationGone(targetActor, k))
     : ['front', 'left', 'right', 'rear', ...(targetActor.system.hasTurret ? ['turret'] : [])].filter(k => k !== hidden).map(k => [k, VEHICLE_FACING_LABEL[k]]);
   const tcMods = (w, fmode, aim) => targetingMods(w, fmode, { computer, aim, immobile }).reduce((t, m) => t + m.value, 0);
+  // Fired at the ground to lay mines: only the rounds that do.
+  const modesOf = (w) => target?.ground?.mines ? [{ value: 'thunder', label: `Thunder (${shotsLeft(w, 'thunder')})` }] : fireModes(w, targetActor);
   const weaponRows = ready.map((w, i) => {
-    const p = previewTN({ ...v0, other: tcMods(w, fireModes(w, targetActor)[0]?.value ?? '', '') }, rows[i]);
+    const fmode0 = modesOf(w)[0]?.value ?? '';
+    const p = previewTN({ ...v0, other: tcMods(w, fmode0, '') + lobMod(w, fmode0, spotter0, map ? terrainMods(map).reduce((t, m) => t + m.value, 0) : 0) }, rows[i]);
     const r = rows[i];
     const ranges = mode === 'aero' ? `${r.capital ? 'capital, ' : ''}to ${r.maxB}` : `${r.min ? `Min ${r.min} · ` : ''}${r.s}/${r.m}/${r.l}${r.e ? `/${r.e}` : ''}`;
-    const modes = fireModes(w, targetActor);
+    const modes = modesOf(w);
     const modeCell = modes.length ? `<select name="m_${w.id}">${modes.map(m => `<option value="${m.value}">${esc(m.label)}</option>`).join('')}</select>` : '';
     const special = Object.entries(MUNITIONS).filter(([, m]) => m.applies(w) && w[m.field] !== undefined && String(w[m.field]).trim() !== '').map(([, m]) => ` + ${num(w[m.field])} ${m.short}`).join('');
     const ammoText = usesAmmo(w) ? ` · ${num(w.ammo)} rds${w.clusterAmmo !== undefined && w.clusterAmmo !== '' ? ` + ${num(w.clusterAmmo)} cluster` : ''}${special}` : '';
@@ -2191,6 +2210,10 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
           ? '<option value="front">Yes (+1; infantry have no arcs)</option>'
           : '<option value="front">Yes, front arc (+1)</option><option value="side">Yes, side/rear arc (+2)</option>'}</select></div>
       </fieldset>`}
+      ${lobs.length ? `<fieldset class="tw-terrain tw-indirect"><legend>Indirect fire</legend>
+        <div class="form-group"><label>Spotter <span class="tw-hint">${blocked ? 'the target is out of sight; ' : ''}for ${esc(lobs.map(w => w.name).join(', '))}. +1, and the spotter pays +1 on its own attacks this turn</span></label><select name="spotter"><option value="">None — fire directly</option>${spotters.map(s => `<option value="${esc(s.id)}"${s.id === spotter0 ? ' selected' : ''}>${esc(s.name)}${s.mods.length ? ` (${esc(s.mods.map(m => `${m.label.toLowerCase()} +${m.value}`).join(', '))})` : ''}</option>`).join('')}${blind ? `<option value="none"${spotter0 === 'none' ? ' selected' : ''}>No spotter (TAG, Narc or mortar)</option>` : ''}</select></div>
+        ${blocked && !spotters.length ? '<p class="tw-hint">No friendly unit on the map can see the target.</p>' : ''}
+      </fieldset>` : ''}
       ${ewFields ? `<fieldset class="tw-terrain tw-ew"><legend>Electronics</legend>${ewFields}</fieldset>` : ''}
       <div class="form-group"><label>Other modifier <span class="tw-hint">+ makes the roll harder, − easier</span></label><input type="number" name="other" value="0" /></div>
       <div class="form-group"><label>Attack Direction</label><select name="direction">${dirOpts}</select></div>
@@ -2219,6 +2242,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     aim: f.partialCover?.checked && ['ll', 'rl'].includes(f.aim?.value) ? '' : f.aim?.value ?? '',
     ids: ready.filter(w => f[`w_${w.id}`]?.checked).map(w => w.id),
     building: building ? { autoHit: !!building.autoHit, name: building.name } : null,
+    spotter: f.spotter?.value ?? '',
     missIntoBuilding,
     ew: {
       c3Range: f.c3Range && String(f.c3Range.value).trim() !== '' ? Math.max(0, num(f.c3Range.value)) : null, c3Name: f.c3Name?.value ?? '',
@@ -2240,7 +2264,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       rows.forEach((row, i) => {
         const cell = form.querySelector(`.tw-fw-tn[data-wid="${row.id}"]`);
         if (!cell) return;
-        const p = previewTN({ ...v, other: v.other + modeToHit(ready[i], r.modes[row.id]) + munitionMods(ready[i], r.modes[row.id], r, targetActor).reduce((t, m) => t + m.value, 0) + tcMods(ready[i], r.modes[row.id], r.aim) }, row);
+        const p = previewTN({ ...v, other: v.other + modeToHit(ready[i], r.modes[row.id]) + munitionMods(ready[i], r.modes[row.id], r, targetActor).reduce((t, m) => t + m.value, 0) + tcMods(ready[i], r.modes[row.id], r.aim) + lobMod(ready[i], r.modes[row.id], r.spotter, terrainOf(r)) }, row);
         cell.innerHTML = tnCell(p);
       });
       const heat = ready.filter(w => r.ids.includes(w.id)).reduce((t, w) => t + num(w.heat) * shotsFor(w, r.modes[w.id]), 0);
@@ -2286,20 +2310,28 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     for (const id of ids) {
       const weapon = all.find(w => w.id === id);
       if (!weapon || weaponBlock(actor, weapon)) continue;
-      const fmode = result.modes?.[id] ?? fireModes(weapon, targetActor)[0]?.value ?? '';
+      const fmode = result.modes?.[id] ?? modesOf(weapon)[0]?.value ?? '';
+      const lob = indirect(weapon, fmode, result.spotter, terrainOf(result));
+      if (lob?.why) { ui.notifications.warn(`${weapon.name || 'Weapon'} holds its fire: ${lob.why}.`); continue; }
       const now = unitWeapons(actor).find(w => w.id === id) ?? weapon; // its ammunition may have changed since the dialog opened
       if (weaponTracksAmmo(actor, now) && !shotsLeft(now, fmode)) { ui.notifications.warn(`${weapon.name || 'Weapon'} has none of that ammunition left.`); continue; }
       let shot;
-      try { shot = await resolveWeaponShot(actor, weapon, target, result, rolls); }
+      const spotter = lob ? spotters.find(s => s.id === result.spotter && s.name === lob.by) ?? null : null;
+      try { shot = await resolveWeaponShot(actor, weapon, target, { ...result, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
       catch (e) {
         // The other weapons' results (and their Undo) still get their card.
         console.error(`mech-foundry | Resolving ${weapon.name} failed`, e);
         ui.notifications.error(`${weapon.name || 'Weapon'} couldn't be resolved: ${e.message}`);
         continue;
       }
+      if (spotter) {
+        await markSpotting(spotter.actor);
+        (shot.notes ??= []).push(`Fired indirectly: ${spotter.name} spots (+1 on its own attacks for the rest of the turn).`);
+      } else if (lob) (shot.notes ??= []).push(`Fired indirectly${lob.by === 'nobody' ? ' without a spotter' : `, guided by ${lob.by === 'TAG' ? 'TAG' : lob.by}`}.`);
       const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
+      const seen = lob ? lobbed(map) : map;
       if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
-      else if (terrainRowBlock(map, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(map, actor, weapon)} — allowed by the firing player / GM.`);
+      else if (terrainRowBlock(seen, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(seen, actor, weapon)} — allowed by the firing player / GM.`);
       shots.push(shot);
       fired.push({ weapon, shot });
     }
@@ -2336,6 +2368,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     content: await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card),
     rolls
   });
+  if (fired.some(f => isArtilleryCannon(f.weapon))) await (await import("./tw-artillery.mjs")).settleBlasts();
   if (hitBuilding?.occupants) await postOccupantCard(building.name, hitBuilding.occupants);
   const collapse = shielded?.collapse ?? hitBuilding?.collapse;
   if (collapse) await collapseBuilding(collapse.uuid, { cfBefore: collapse.cfBefore });
@@ -2387,11 +2420,14 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     { label: 'Cluster ammunition', value: modeToHit(weapon, fmode) },
     ...munitionMods(weapon, fmode, result, targetActor),
     ...targetingMods(weapon, fmode, { computer, aim, immobile }),
+    ...(result.lob?.mods ?? (isMortar(weapon) && mode === 'ground' ? [{ label: 'Mortar fired directly', value: 3 }] : [])),
     ...(mode === 'ground' ? rangeDependentMods(weapon, targetActor, result.range) : [])
   ].filter(m => m.value !== 0 || m.label === rangeLabel);
   const mods = [...baseMods, ...ownMods].filter(m => m.value !== 0 || m.key === 'gunnery');
   const baseTN = baseMods.reduce((t, x) => t + x.value, 0);
   const tn = mods.reduce((t, x) => t + x.value, 0);
+  // Shells that come down on the target meet the cover its spotter sees, not what stands in front of the launcher.
+  if (result.lob) result = { ...result, terrain: { ...result.terrain, partialCover: !!result.spotterMap?.partialCover } };
 
   const roll = await new Roll("2d6").evaluate();
   rolls.push(roll);
@@ -2454,7 +2490,12 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
   const platoonTarget = targetActor?.type === 'infantry', plasma = plasmaEffect(weapon);
   const clear = platoonTarget && mode !== 'aero' && (result.terrain?.targetWoods ?? 'none') === 'none' && !result.terrain?.partialCover && result.terrain?.inOpen !== false;
   // Fired at the ground: does it burn (tw-fire.mjs)?
-  if (hit && target?.ground) {
+  if (munition === 'thunder' && target?.ground?.mines && rb.inRange) {
+    const { thunder } = await import("./tw-mines.mjs");
+    const line = await thunder(target, clusterSize * (baAttacker ? liveTroopers(actor) : 1), { hit, margin }, rolls);
+    if (hit) hitResult = { special: 'mines', hasTarget: false, targetName, applied: true, groups: [], note: line };
+    else notes.push(line);
+  } else if (hit && target?.ground) {
     hitResult = { special: 'fire', hasTarget: false, targetName, applied: true, groups: [], note: await tryIgnite(target.ground.scene, target.ground.p, weapon, munition, rolls) };
   // Narc / TAG: no damage — a pod attaches, or the target is designated this turn.
   } else if (hit && (kind === 'narc' || kind === 'tag') && targetActor) {
@@ -2550,8 +2591,10 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     const noun = autoShots ? 'shots' : pellets ? 'pellets' : 'missiles';
     if (size > 0 && (autoShots || pellets || clusterSize > 0)) {
       // Cluster-roll modifiers: Artemis / Narc guidance, then the target's AMS.
-      const cMods = guidanceMods(weapon, targetActor, result.ew, munition);
-      const lost = guidanceLost(weapon, targetActor, result.ew, munition);
+      // Artemis needs to see the target: no bonus for indirect fire.
+      const blindArtemis = !!result.lob && /^artemis/.test(weapon.guidance || '') && !munition;
+      const cMods = blindArtemis ? [] : guidanceMods(weapon, targetActor, result.ew, munition);
+      const lost = blindArtemis ? 'Artemis gives no bonus to indirect fire.' : guidanceLost(weapon, targetActor, result.ew, munition);
       if (lost) notes.push(lost);
       let ams = null;
       if (isMissileAttack(weapon) && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
@@ -2582,6 +2625,11 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     if (plasma && tracksHeat(targetActor) && !frag.groups?.some(g => g.covered)) notes.push((await plasmaHeat(targetActor, result, plasma, rolls, notes)).note);
   }
 
+  // An artillery cannon's shell goes off where it lands: on the target's hex, or half its margin of failure away.
+  if (rb.inRange && !jammed && isArtilleryCannon(weapon) && mode === 'ground' && target?.center) {
+    const { cannonShell } = await import("./tw-artillery.mjs");
+    hitResult = await cannonShell(actor, weapon, target, { hit, margin }, rolls, notes);
+  }
   // A miss from next to a unit inside a building hits the building (TW p. 171).
   // (A Streak without a lock never fired.)
   if (!hit && rb.inRange && !jammed && !weapon.streak && result.missIntoBuilding && perHit > 0 && activeShield()) {
@@ -2645,7 +2693,7 @@ async function plasmaHeat(targetActor, result, plasma, rolls, notes) {
  * 1 damage per 3 missiles to battle armor, a location of a ProtoMech per 3 missiles, 3 troopers per missile, 2 damage per
  * missile to a building.
  */
-async function infernoHit(actor, weapon, target, result, rolls, notes) {
+export async function infernoHit(actor, weapon, target, result, rolls, notes) {
   const targetActor = unitNow(target?.actor) || null;
   const targetName = target?.name || '';
   const troopers = isBattleArmor(actor) ? firingTroopers(actor, weapon) : 1;
@@ -2653,7 +2701,7 @@ async function infernoHit(actor, weapon, target, result, rolls, notes) {
   if (troopers > 1) notes.push(`${troopers} troopers × ${num(weapon.clusterSize) || 1} = ${size} missiles.`);
   const cMods = [];
   let ams = null;
-  if ((ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
+  if (!result.mines && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
   let missiles = size;
   const cRolls = [];
   if (!result.building?.autoHit && targetActor?.type !== 'infantry') {

@@ -252,8 +252,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       sides for ECM / C3 come from token disposition (a secret token counts as hostile).
 - [x] Special munitions: Inferno SRM, semi-guided LRM, precision and armor-piercing AC, each
       with its own count on the weapon (tw-weapons.mjs MUNITIONS).
-- [ ] More munitions: swarm LRMs (with the other swarm rules), thunder LRMs (with minefield
-      regions), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
+- [ ] More munitions: swarm LRMs (with the other swarm rules), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
       separate munitions.
 - [ ] Removing Narc pods by physical action / when the location is destroyed; iNarc pod types
       (ECM, haywire, nemesis, homing).
@@ -262,7 +261,16 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
       extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech
       C3, probes spotting hidden units, network size limits (reported, not enforced), boosted C3.
-- [ ] Indirect fire / artillery / spotting.
+- [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
+      Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
+      time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
+      active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry and by artillery.
+      Readings to confirm: an artillery cannon fired at a unit uses that unit's to-hit modifiers; the splash of a
+      homing round falls on the hex it was aimed at. Not modelled: smoke, cluster, flechette, inferno-IV,
+      illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
+      flak, off-board and counter-battery fire, AMS against homing rounds, minesweepers, probes finding mines,
+      EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
+      (the kind is picked when firing), mixed fields weakening each other.
 - [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
 - [ ] Ammo bins in crit slots vs. the weapon's pooled ammo count (bin size from Shots/Ton).
 
@@ -306,8 +314,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
 - [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
-      weapon packs and jettisoning, pop-up mines, vibro-claws. Open: micro bomb racks, mine dispensers,
-      tasers, tube artillery, inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Open: micro bomb racks,
+      tasers, tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
 - [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure, re-importing over an existing actor, a compendium of common designs.

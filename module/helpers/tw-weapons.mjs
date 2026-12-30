@@ -113,8 +113,19 @@ export const MUNITIONS = {
   inferno: { field: 'infernoAmmo', label: 'Inferno', short: 'Inf', applies: (w) => guidable(w) && isSRM(String(w?.name ?? '')) },
   semiguided: { field: 'sgAmmo', label: 'Semi-guided', short: 'SG', applies: (w) => guidable(w) && isLRM(String(w?.name ?? '')) },
   precision: { field: 'precisionAmmo', label: 'Precision', short: 'Prec', applies: isStandardAC },
-  ap: { field: 'apAmmo', label: 'Armor-piercing', short: 'AP', applies: isStandardAC }
+  ap: { field: 'apAmmo', label: 'Armor-piercing', short: 'AP', applies: isStandardAC },
+  // Laid on a hex (tw-mines.mjs), and artillery rounds (tw-artillery.mjs): never offered against a unit.
+  thunder: { field: 'thunderAmmo', label: 'Thunder', short: 'Thun', ground: true, applies: (w) => guidable(w) && isLRM(String(w?.name ?? '')) },
+  homing: { field: 'homingAmmo', label: 'Homing', short: 'Hom', ground: true, applies: (w) => isArtillery(w) && /arrow|long tom|sniper/i.test(w.name) },
+  fascam: { field: 'fascamAmmo', label: 'FASCAM (mines)', short: 'Mine', ground: true, applies: (w) => isArtillery(w) && !/cruise|tube/i.test(w.name) }
 };
+
+/** An artillery piece that fires missions at a hex (not an artillery cannon). */
+export const isArtillery = (w) => !w?.ap && /\b(arrow\s*iv|long\s*tom|sniper|thumper|cruise\s*missile|tube\s*artillery)\b/i.test(String(w?.name ?? '')) && !/rifle/i.test(w.name) && !isArtilleryCannon(w);
+/** An artillery cannon: fired like any other gun, with a blast where the shell lands. */
+export const isArtilleryCannon = (w) => /\b(long\s*tom|sniper|thumper)\b.*cannon/i.test(String(w?.name ?? ''));
+/** Mine dispensers lay mines where the unit stands. */
+export const isDispenser = (w) => /mine\s*dispenser/i.test(String(w?.name ?? ''));
 
 /** Munitions this weapon can fire: [key]. */
 export function munitionKeys(w) {
@@ -137,7 +148,7 @@ export function munitionOf(w, mode) {
  * standard rounds (while they last) first, then each munition.
  */
 function munitionModes(w) {
-  const special = munitionKeys(w).filter(k => num(munitionShots(w, k)) > 0)
+  const special = munitionKeys(w).filter(k => !MUNITIONS[k].ground && num(munitionShots(w, k)) > 0)
     .map(k => ({ value: k, label: `${MUNITIONS[k].label}${k === 'ap' ? ' (+1)' : ''} (${munitionShots(w, k)})` }));
   if (!special.length) return [];
   return num(w?.ammo) > 0 ? [{ value: 'std', label: `Standard (${num(w.ammo)})` }, ...special] : special;

@@ -6060,11 +6060,11 @@
 .mech-foundry.battle-armor-sheet .ba-trooper.dead .ba-tn { color: var(--mf-danger); text-decoration: line-through; }
 .mech-foundry.mech-sheet .mf-panel > h4 .platoon-attack { margin-left: auto; }
 .mech-foundry.mech-sheet .mf-panel > h4 .platoon-attack,
-.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire { padding: 2px 9px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.68rem; cursor: pointer; width: auto; }
+.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire, .mech-foundry.mech-sheet .mf-panel > h4 .fire-artillery, .mech-foundry.mech-sheet .mf-panel > h4 .lay-mines, .mech-foundry.mech-sheet .mf-panel > h4 .clear-mines { padding: 2px 9px; background: var(--mf-bg); color: var(--mf-amber-2); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 0.68rem; cursor: pointer; width: auto; }
 .mech-foundry.mech-sheet .mf-panel > h4 .platoon-attack:hover,
-.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack:hover, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack:hover, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire:hover { border-color: var(--mf-amber); }
+.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack:hover, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack:hover, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire:hover, .mech-foundry.mech-sheet .mf-panel > h4 .fire-artillery:hover, .mech-foundry.mech-sheet .mf-panel > h4 .lay-mines:hover, .mech-foundry.mech-sheet .mf-panel > h4 .clear-mines:hover { border-color: var(--mf-amber); }
 .mech-foundry.infantry-sheet .ci-range td, .mech-foundry.infantry-sheet .ci-range th { text-align: center; font-family: var(--mf-font-mono); font-size: 0.74rem; }
-.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire:disabled { opacity: 0.45; cursor: not-allowed; }
+.mech-foundry.mech-sheet .mf-panel > h4 .anti-mech-attack:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .vibro-attack:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .set-fire:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .fire-artillery:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .lay-mines:disabled, .mech-foundry.mech-sheet .mf-panel > h4 .clear-mines:disabled { opacity: 0.45; cursor: not-allowed; }
 .mech-foundry.mech-sheet .mf-infantry-on { border-color: #6b5417; }
 .mech-foundry .mf-actions { flex-wrap: wrap; }
 
@@ -6610,3 +6610,5 @@
 .mech-foundry.naval-ship-sheet .ship-armor-head select { width: auto; height: 24px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; }
 /* Weapon and armor kit names need the room of two boxes. */
 .mech-foundry .mf-stats .mf-stat.x2 { grid-column: span 2; flex-grow: 2; }
+/* A long option must not push a fieldset out of its window. */
+.tw-attack-dialog fieldset, .tw-attack-dialog .form-group select { min-width: 0; }

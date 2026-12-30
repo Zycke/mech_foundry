@@ -77,7 +77,7 @@ export async function strayFire(target, weapon, munition, rolls) {
 }
 
 /** A stand-in "token" for a patch of ground (the fire dialog uses its name and centre). */
-export const groundTarget = (scene, p, name) => ({ name, actor: null, center: p, document: { elevation: 0, rotation: 0, parent: scene }, ground: { scene, p } });
+export const groundTarget = (scene, p, name, more = {}) => ({ name, actor: null, center: p, document: { elevation: 0, rotation: 0, parent: scene }, ground: { scene, p, ...more } });
 
 /** Pick a hex on the map to set alight, then fire at it. */
 export async function setFire(actor) {

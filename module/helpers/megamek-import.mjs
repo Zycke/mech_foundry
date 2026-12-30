@@ -99,6 +99,9 @@ export function findAmmoLabel(label, opts = {}) {
 export function ammoMunition(name) {
   const n = String(name ?? '');
   if (/inferno/i.test(n)) return 'inferno';
+  if (/thunder(?!bolt)/i.test(n)) return 'thunder';
+  if (/homing|copperhead/i.test(n)) return 'homing';
+  if (/fascam/i.test(n)) return 'fascam';
   if (/semi-?guided/i.test(n)) return 'semiguided';
   if (/precision/i.test(n)) return 'precision';
   if (/armou?r-?piercing|\bAP\b(?!DS)/i.test(n)) return 'ap';
@@ -275,7 +278,8 @@ const titleCase = (s) => s.replace(/\b\w/g, c => c.toUpperCase());
 
 /** Classify one crit slot name: { type, name, weapon?, ammo? }. */
 function classifyMechSlot(raw, clan) {
-  const c = cleanEquipmentName(raw);
+  // "ISThumper#1": one weapon spread over several locations.
+  const spread = String(raw).match(/#(\d+)\s*$/)?.[1], c = { ...cleanEquipmentName(String(raw).replace(/#\d+\s*$/, '')), ...(spread ? { spread } : {}) };
   const n = c.name.toLowerCase();
   if (!n || n === '-empty-' || n === 'empty') return { ...c, type: 'empty', name: '' };
   if (ACTUATORS.has(n)) return { ...c, type: 'actuator', name: titleCase(c.name) };
@@ -370,7 +374,7 @@ export function parseMtf(text) {
 
   // Critical slots → our slot model; weapons are built from runs of their slots
   // (which also tells rear-mounted weapons apart).
-  const critSlots = {}, weapons = [], catalogOf = new Map(), bins = [];
+  const critSlots = {}, weapons = [], catalogOf = new Map(), bins = [], spreads = new Map();
   let sinks = 0;
   for (const loc of ['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl']) {
     const lines = [...(blocks[loc] || [])];
@@ -383,12 +387,14 @@ export function parseMtf(text) {
       const c = classifyMechSlot(raw, clan);
       const slot = { name: c.name, type: c.type, hit: false };
       if (c.type === 'weapon') {
-        const key = `${c.weapon.name}|${c.rear}`;
-        if (!run || run.key !== key || run.count >= slotsOf(c.weapon)) {
+        const key = c.spread ? `#${c.spread}` : `${c.weapon.name}|${c.rear}`;
+        if (c.spread && spreads.has(key)) run = spreads.get(key);
+        else if (!run || run.key !== key || run.count >= slotsOf(c.weapon)) {
           const entry = weaponEntry(c.weapon, `${LOC_CODE[loc]}${c.rear ? ' (R)' : ''}`);
           weapons.push(entry);
           catalogOf.set(entry.id, c.weapon);
           run = { key, count: 0, id: entry.id };
+          if (c.spread) spreads.set(key, run);
         }
         run.count++;
         slot.weaponId = run.id;
@@ -447,6 +453,12 @@ export function parseMtf(text) {
   // Cross-check against the file's weapon list.
   const listed = weaponList.filter(l => l.includes(',')).length;
   if (listed && listed !== weapons.length) warnings.push(`The file lists ${listed} weapons; ${weapons.length} were found in the critical slots.`);
+  // Vehicular mine dispensers: a slot each, two loads.
+  for (const [loc, slots] of Object.entries(critSlots)) for (const sl of slots) if (sl.type === 'equipment' && /mine\s*dispenser/i.test(sl.name)) {
+    const d = mineDispenser(loc.toUpperCase());
+    weapons.push(d);
+    Object.assign(sl, { type: 'weapon', name: d.name, weaponId: d.id });
+  }
   const equipNames = Object.values(critSlots).flat().filter(s => s.type === 'equipment' && !/artemis/i.test(s.name)).map(s => s.name);
   const known = gearFromNames(equipNames).used; // MASC, TSM, ECM, probes, C3: read from the slots (tw-gear.mjs)
   const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n)); // physical weapons: tw-melee.mjs
@@ -491,12 +503,19 @@ export function readBlk(text) {
 export const first = (b, k) => b[k]?.[0] ?? '';
 
 /** Load a location's equipment lines into weapons / ammo bins. */
+/** A mine dispenser with its two loads (laid from the sheet's Lay mines…). */
+const mineDispenser = (location) => ({ id: rid(), name: 'Mine Dispenser', location, heat: 0, damage: 0, clusterSize: 0, rangeMin: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: 'Mines', ammo: 2, shotsPerTon: 0 });
+
 function loadEquipment(lines, location, { clan }, weapons, catalogOf, bins, other) {
   const inOrder = [];
   for (const raw of lines || []) {
     const c = cleanEquipmentName(raw.split(':')[0]);
     const fcs = artemisKind(c.name);
     if (fcs) { inOrder.push(fcs); continue; }
+    if (/minedispenser|mine dispenser/i.test(c.name)) {
+      weapons.push(mineDispenser(c.turret && location !== 'Turret' ? 'Turret' : location));
+      continue;
+    }
     if (/ammo|pods/i.test(c.name)) {
       const a = findAmmo(c.name, { clan });
       if (a) bins.push({ raw, ammo: a });
@@ -649,7 +668,10 @@ function parseBattleArmor(b, warnings) {
   const troopers = num(first(b, 'Trooper Count')) || (clan ? 5 : 4);
   const motion = first(b, 'motion_type').toLowerCase();
   const jumpish = num(first(b, 'jumpingMP'));
-  const lines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || [])];
+  // What each trooper carries: the same for everyone, or a piece only some have (then one fires it).
+  const each = Array.from({ length: troopers }, (_, i) => b[`Trooper ${i + 1} Equipment`] || []), dispenser = /mine\s*dispenser/i;
+  const own = (each[0] ?? []).filter(l => !dispenser.test(l) && each.every(t => t.includes(l))), some = [...new Set(each.flat().filter(l => !dispenser.test(l) && !each.every(t => t.includes(l))))];
+  const lines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || []), ...own, ...some.map(l => /ammo/i.test(l) ? l : `${l}:SSWM`)];
   const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' };
   const equipment = { stealth: BA_ARMOR[num(first(b, 'armor_type'))] || 'none', mimetic: num(first(b, 'armor_type')) === 36, camo: false,
     fireResistant: num(first(b, 'armor_type')) === 35, magneticClamps: false, bodyMissiles: false, missilesJettisoned: false };
@@ -668,6 +690,7 @@ function parseBattleArmor(b, warnings) {
       continue;
     }
     if (/magnetic\s*clamp/i.test(name)) { equipment.magneticClamps = true; continue; }
+    if (/mine\s*dispenser/i.test(name)) continue; // counted below
     if (/camo/i.test(name)) { equipment.camo = true; continue; }
     if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|Detachable\s*Weapon\s*Pack|BA Advanced|jump\s*jet|mechanical jump|partial wing|vtol|umu/i.test(name)) continue;
     if (/ammo/i.test(name)) { bins.push({ raw, name }); continue; }
@@ -695,6 +718,9 @@ function parseBattleArmor(b, warnings) {
     w.ammo += num((bin.raw.match(/Shots(\d+)/i) || [])[1]) || a.shots || 0;
     w.ammoType = ammoLabel(a);
   }
+  // Mine dispensers: two loads each, whoever carries them.
+  const mines = [...(b['Point Equipment'] || []), ...(b['Squad Equipment'] || []), ...each.flat()].filter(l => dispenser.test(l));
+  if (mines.length) weapons.push({ ...mineDispenser(mines.some(l => /:(LA|RA)\b/i.test(l)) ? 'arm' : 'body'), ammo: 2 * mines.length });
   if (other.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(other)].join(', ')}.`);
   if (equipment.bodyMissiles) warnings.push('Inner Sphere body-mounted missile launchers: marked as not yet jettisoned (no jumping or anti-\'Mech attacks until they are).');
   return {

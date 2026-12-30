@@ -59,6 +59,7 @@ import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./help
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
 import { redrawAllFacing, registerFacingDisplay, registerFacingKeys } from "./helpers/tw-facing-ui.mjs";
 import { registerTerrainBehavior, registerTerrainDisplay } from "./helpers/tw-terrain.mjs";
+import { registerMinefieldBehavior, registerMinefieldDisplay } from "./helpers/tw-mines.mjs";
 import { rollPendingPSR } from "./helpers/tw-falls.mjs";
 import { resolveAeroHeat, rollPendingControl } from "./helpers/tw-aero-flight.mjs";
 import { resolveMechHeat } from "./helpers/tw-combat.mjs";
@@ -144,6 +145,7 @@ Hooks.once('init', function() {
   CONFIG.Combatant.documentClass = MechFoundryCombatant;
   // Map terrain: the "Mech Foundry Terrain" Scene Region behaviour.
   registerTerrainBehavior();
+  registerMinefieldBehavior();
 
   // Token bar attributes for combat units: the derived Total Armor / Total
   // Structure pools (bars) plus heat as a trackable single value. These appear
@@ -593,6 +595,7 @@ registerPhaseEnforcement(); // after movement tracking: reads its measured dista
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();
+registerMinefieldDisplay();
 // Token status icons mirror unit conditions (prone, shut down, PSR pending…).
 registerUnitStatuses();
 // Roll PSR / Apply / Undo buttons on combat chat cards.

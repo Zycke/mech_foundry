@@ -574,6 +574,16 @@
 
   "TYPES.RegionBehavior.mech-foundry.terrain": "Mech Foundry Terrain",
   "TYPES.HINTS.RegionBehavior.mech-foundry.terrain": "Mark the region as Total Warfare terrain (woods, water, rough, buildings, smoke …) with its ground level. Attacks read woods, smoke, water and cover from it.",
+  "TYPES.RegionBehavior.mech-foundry.minefield": "Mech Foundry Minefield",
+  "TYPES.HINTS.RegionBehavior.mech-foundry.minefield": "Mark the region as mined. Players don't see it until it goes off; units crossing it roll for every hex.",
+  "MFMINES": {
+    "FIELDS": {
+      "kind": { "label": "Mines", "hint": "Conventional and inferno mines go off under units on the ground, active ones under units jumping over them, vibrabombs under heavy 'Mechs nearby." },
+      "density": { "label": "Density", "hint": "5 to 30: the damage of an explosion, and the denser the easier it goes off (9+ on 2D6, 8+ from 15, 7+ from 25). Explosions thin it out." },
+      "setting": { "label": "Vibrabomb setting (tons)", "hint": "Vibrabombs only: goes off under a 'Mech of this tonnage or more, and a hex further away for every 10 tons above it." },
+      "revealed": { "label": "Revealed", "hint": "Shown to the players (set when it goes off)." }
+    }
+  },
   "MFTERRAIN": {
     "FIELDS": {
       "terrain": { "label": "Terrain", "hint": "What covers this area. Regions can overlap: woods on a hill, rapids or ice on water, fire in woods. A bridge covers whatever lies below it." },
