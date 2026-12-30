@@ -10,11 +10,16 @@
  * - A weapon or piece of equipment knocked out can be repaired on a 10+ (Diagnosis), else it has to be replaced. Failed by a
  *   little, some jobs leave a fault. Nobody of the same or less experience can try a failed repair again.
  *
+ * - Rushed work takes half, a quarter or an eighth of the time at 1, 2 or 3 grades less; its rolls come when the unit's next battle begins.
+ *   Overtime: 4 hours more a day, at +3. A ship is repaired by its own crew.
+ *
  * House numbers, where the book leaves it to the record sheet: tons of parts of what weighs nothing of its own (`TONS`), the
  * technology of an item by its name (`techOf`), one structure for all of a vehicle.
  *
  * On the unit: flag `workshop` { quality, diag: [[key, 'repair' | 'replace']], tried: [[key, { rank, cycle, how }]], sought: [[key, cycle]],
- * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank }.
+ * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead },
+ * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
+ * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid] }.
  */
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
@@ -22,6 +27,7 @@ import { departmentType } from "./locations.mjs";
 import { veterancy } from "./mtoe.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { restoreWeapon, weaponDown } from "./tw-repair.mjs";
+import { baTroopers } from "./tw-infantry.mjs";
 
 const num = (v) => Number(v) || 0;
 const clone = (v) => foundry.utils.deepClone(v);
@@ -31,16 +37,20 @@ const hundredth = (v) => Math.max(0.01, Math.ceil(v * 100 - 1e-6) / 100);
 
 /** Technical Teams by experience: their number, and minutes to load a ton of ammunition. */
 export const RANKS = [{ label: 'Green', tn: 8, rearm: 15 }, { label: 'Regular', tn: 6, rearm: 10 }, { label: 'Veteran', tn: 5, rearm: 8 }, { label: 'Elite', tn: 3, rearm: 6 }];
-export const CYCLE = 480;
+export const CYCLE = 480, OVERTIME = 240;
 const TEAM = 7, SHORT = [0, 1, 1, 2, 2, 3, 4];
 export const PLACES = [{ key: 'field', label: 'Improvised, in the field', mod: 2 }, { key: 'workshop', label: 'Field workshop', mod: 1 }, { key: 'basic', label: 'Transport bay or basic facility', mod: 0 }, { key: 'maintenance', label: 'Maintenance facility', mod: -2 }, { key: 'factory', label: 'Factory', mod: -4 }];
+/** Where a ship is repaired; in a yard it takes half the time. */
+export const YARDS = [{ key: 'space', label: 'In space', mod: 0 }, { key: 'ground', label: 'On a planet (DropShips)', mod: -1 }, { key: 'yard', label: 'Yard, unpressurized', mod: -3, half: true }, { key: 'dock', label: 'Yard, pressurized', mod: -5, half: true }];
 export const QUALITY = [{ key: 'A', label: 'A Salvage', mod: 3 }, { key: 'B', label: 'B Poor', mod: 2 }, { key: 'C', label: 'C Fair', mod: 1 }, { key: 'D', label: 'D Average', mod: 0 }, { key: 'E', label: 'E Good', mod: -1 }, { key: 'F', label: 'F Excellent', mod: -2 }];
 export const AVAILABILITY = [['A', -4], ['B', -3], ['C', -2], ['D', -1], ['E', 0], ['F', 2], ['X', 5]].map(([key, mod]) => ({ key, mod }));
 const TECH = { A: -4, B: -2, C: 0, D: 1, E: 2, F: 3 };
-export const STORES = { mech: 'sparePartsMech', protomech: 'sparePartsMech', ground_vehicle: 'sparePartsVehicle', aerospace_fighter: 'sparePartsAero', small_craft: 'sparePartsAero' };
+export const STORES = { mech: 'sparePartsMech', protomech: 'sparePartsMech', ground_vehicle: 'sparePartsVehicle', aerospace_fighter: 'sparePartsAero', small_craft: 'sparePartsAero', battle_armor: 'sparePartsBA', naval_ship: 'spareParts' };
+/** The spare parts in store for a type of unit: { path, tons }. */
+export const partsFor = (location, type) => { const g = type === 'naval_ship' ? 'ship' : 'ground'; return { path: `system.cargoSupplies.${g}.${STORES[type]}`, tons: Math.max(0, num(location?.system?.cargoSupplies?.[g]?.[STORES[type]])) }; };
 export const REPAIRABLE = new Set(Object.keys(STORES));
 
-const way = (mod, min, partial = 0, effect = '', kind = '') => ({ mod, min, partial, effect, kind });
+export const way = (mod, min, partial = 0, effect = '', kind = '') => ({ mod, min, partial, effect, kind });
 const LOST = { arm: 0.1, leg: 0.1, torso: 0.15, head: 0.05 };
 /** Tons of parts for what has no weight on a record sheet. */
 const TONS = { system: 0.5, small: 0.1, sink: 1 };
@@ -77,13 +87,14 @@ export function beyond(actor) {
   const s = actor.system;
   if (actor.type === 'mech') return num(s.structure?.ct?.max) > 0 && num(s.structure.ct.value) <= 0 ? 'its center torso is gone' : '';
   if (actor.type === 'protomech') return num(s.structure?.torso?.max) > 0 && num(s.structure.torso.value) <= 0 ? 'its torso is gone' : '';
+  if (actor.type === 'battle_armor') return '';
   if (actor.type === 'ground_vehicle') return num(s.structure?.max) > 0 && num(s.structure.value) <= 0 ? 'its structure is gone' : '';
   return num(s.structuralIntegrity?.max) > 0 && num(s.structuralIntegrity.value) <= 0 ? 'its Structural Integrity is gone' : '';
 }
 
 const internal = (lost, max) => { const f = lost / max; return f <= 0.25 ? way(-1, 90, 1, 'loses 1 point for good') : f <= 0.5 ? way(0, 135, 1, 'loses 2 points for good') : f <= 0.75 ? way(1, 180, 2, 'loses 3 points for good') : way(2, 270, 2, 'loses 4 points for good'); };
 const forGood = (w) => num(/(\d+) point/.exec(w.effect)?.[1]);
-const equip = (hits) => hits <= 1 ? way(-3, 100) : hits === 2 ? way(-2, 150) : hits === 3 ? way(0, 200) : way(2, 250);
+export const equip = (hits) => hits <= 1 ? way(-3, 100) : hits === 2 ? way(-2, 150) : hits === 3 ? way(0, 200) : way(2, 250);
 
 /**
  * The jobs a unit needs: [{ key, name, ways: { repair, replace } (each { mod, min (for one), partial, effect, kind }), count (rolls: one for each hit or
@@ -93,19 +104,24 @@ const equip = (hits) => hits <= 1 ? way(-3, 100) : hits === 2 ? way(-2, 150) : h
 export function jobsOf(actor) {
   if (!REPAIRABLE.has(actor?.type) || beyond(actor)) return [];
   const s = actor.system, out = [], clan = /clan/i.test(s.techBase ?? ''), tons = num(s.tonnage);
+  if (actor.type === 'battle_armor') {
+    for (const t of baTroopers(actor)) if (t.alive && t.damage) out.push({ key: `suit:${t.n}`, name: `Armor, suit ${t.n}`, ways: { replace: way(-2, 5) }, count: 1, units: t.damage, armor: true, tech: clan ? 'F' : 'E', tons: hundredth(t.damage * 0.05), fix: (d) => { d.troopers = baTroopers({ ...actor, system: d }).map((x) => ({ damage: x.n === t.n ? 0 : x.damage })); } });
+    return out;
+  }
   const add = (key, name, ways, fix, o = {}) => out.push({ key, name, ways, fix, count: 1, units: 1, tech: techOf(name, clan), tons: TONS.system, ...o });
   // Armor: replaced, a roll for each location.
-  const all = Object.values(s.armor ?? {}).reduce((t, a) => t + num(a?.max), 0), weight = all ? num(armorTons(actor.type, s)) || all / 16 : 0, names = actor.type === 'mech' ? MECH_ARMOR : actor.type === 'protomech' ? PROTO : actor.type === 'ground_vehicle' ? {} : AERO;
+  const all = Object.values(s.armor ?? {}).reduce((t, a) => t + num(a?.max), 0), weight = all ? num(armorTons(actor.type, s)) || all / 16 : 0, names = actor.type === 'mech' ? MECH_ARMOR : actor.type === 'protomech' ? PROTO : ['ground_vehicle', 'naval_ship'].includes(actor.type) ? {} : AERO;
   const gone = (loc) => actor.type === 'mech' && num(s.structure?.[loc.replace('Rear', '')]?.max) > 0 && num(s.structure[loc.replace('Rear', '')].value) <= 0;
   for (const [loc, a] of Object.entries(s.armor ?? {})) {
     const lost = num(a?.max) - num(a?.value);
     if (lost <= 0 && !a?.half) continue;
-    add(`armor:${loc}`, `Armor, ${names[loc] ?? words(loc)}`, { replace: way(-2, actor.type === 'ground_vehicle' ? 3 : 5) }, (d) => { d.armor[loc].value = num(d.armor[loc].max); if (d.armor[loc].half) d.armor[loc].half = false; },
+    add(`armor:${loc}`, `Armor, ${names[loc] ?? words(loc)}`, { replace: way(-2, actor.type === 'ground_vehicle' ? 3 : actor.type !== 'naval_ship' ? 5 : /dropship/.test(s.shipType) ? 15 : 120) }, (d) => { d.armor[loc].value = num(d.armor[loc].max); if (d.armor[loc].half) d.armor[loc].half = false; },
       { units: Math.max(1, lost), tons: hundredth(weight / all * Math.max(1, lost)), armor: true, tech: techOf(s.armorType, clan, 'D'), after: gone(loc) ? `loc:${loc.replace('Rear', '')}` : '' });
   }
   if (actor.type === 'mech') mechJobs(actor, add, { clan, tons });
   else if (actor.type === 'protomech') protoJobs(actor, add, { tons });
   else if (actor.type === 'ground_vehicle') vehicleJobs(actor, add);
+  else if (actor.type === 'naval_ship') shipJobs(actor, add, { tons, clan });
   else aeroJobs(actor, add, { tons, clan });
   // Weapons without slots of their own.
   const slotted = new Set(Object.values(s.critSlots ?? {}).flat().filter(x => x?.weaponId).map(x => x.weaponId)), aero = 'structuralIntegrity' in s;
@@ -113,12 +129,12 @@ export function jobsOf(actor) {
     if (!weaponDown(w) || slotted.has(w.id)) return;
     const back = (d) => restoreWeapon(d.weapons.find(x => x.id === w.id));
     if (!w.destroyed && !w.acHit) add(`jam:${w.id}`, `${w.name}: clear it`, { repair: way(0, 0) }, back, { auto: true });
-    else add(`w:${w.id}`, `${w.name}${w.location ? `, ${w.location}` : ''}`, { repair: aero ? way(-1, 180, 1, '+1 to hit with it', 'weapon') : actor.type === 'protomech' ? way(0, 200) : equip(1), replace: way(0, 120) }, back, { diagnose: true, weaponId: w.id, tons: weaponTons(w.name, clan) || 1 });
+    else add(`w:${w.id}`, `${w.name}${w.location ? `, ${w.location}` : ''}`, { repair: aero ? way(-1, 180, 1, '+1 to hit with it', 'weapon') : actor.type === 'protomech' ? way(0, 200) : equip(1), replace: actor.type === 'naval_ship' ? way(-2, 1800, 1, '+1 to hit with it', 'weapon') : way(0, 120) }, back, { diagnose: true, weaponId: w.id, tons: weaponTons(w.name, clan) || 1 });
   });
   const slotsHit = Object.values(s.critSlots ?? {}).flat().some(x => x?.hit && x.type === 'equipment');
   if (!slotsHit) for (const [k, v] of Object.entries(s.gear?.destroyed ?? {})) if (v) add(`gear:${k}`, `Equipment: ${words(k)}`, { repair: aero ? way(-1, 180) : equip(1), replace: way(0, 120) }, (d) => { d.gear.destroyed[k] = false; }, { diagnose: true, tons: 1, tech: techOf('targeting', clan) });
   // A repair that wasn't quite right: better technicians can put it right, or it is replaced.
-  for (const f of actor.flags?.['mech-foundry']?.workshop?.faults ?? []) if (f.ways && !out.some(j => j.key === f.key)) add(`fault:${f.key}`, `${f.label}: put the faulty repair right`, f.ways, () => {}, { tech: f.tech ?? 'C', tons: f.tons ?? TONS.system, fault: f.rank, weaponId: f.weaponId });
+  for (const f of actor.flags?.['mech-foundry']?.workshop?.faults ?? []) if (f.ways && !out.some(j => j.key === f.key)) add(`fault:${f.key}`, `${f.label}: put the faulty repair right`, f.ways, (d) => { if (f.sinks) d.heatSinks.count = num(d.heatSinks.count) + f.sinks; }, { tech: f.tech ?? 'C', tons: f.tons ?? TONS.system, fault: f.rank, weaponId: f.weaponId });
   return out;
 }
 
@@ -135,6 +151,17 @@ function aeroJobs(actor, add, { tons, clan }) {
   hit('engine', 'Engine', way(1, 300, 2, 'Safe Thrust 1 lower'), way(-1, 360, 1, '1 heat more a turn'));
   hit('landingGear', 'Landing gear', way(3, 120, 3, '+2 on Control Rolls to land'), way(0, 120));
   hit('lifeSupport', 'Life support', way(1, 120), way(-1, 180));
+}
+
+/** Large craft keep armor, Structural Integrity, drive and weapons on their sheets. */
+function shipJobs(actor, add, { tons, clan }) {
+  const s = actor.system, si = s.structuralIntegrity ?? {}, kf = s.kfDrive ?? {}, lost = Math.max(0, num(si.max) - num(si.value)), mend = Math.min(lost, Math.floor(num(si.max) / 4)), D = techOf('', clan, 'D');
+  // Five points of Structural Integrity at a time.
+  const five = (d) => { d.structuralIntegrity.value = Math.min(num(si.max), num(d.structuralIntegrity.value) + 5); }, each = hundredth(tons * 0.05 / Math.max(1, num(si.max)));
+  if (lost - mend) add('si:new', `Structural Integrity, ${lost - mend} to replace`, { replace: way(2, 14 * CYCLE) }, five, { count: Math.ceil((lost - mend) / 5), tons: each * 5, tech: D });
+  if (mend) add('si', `Structural Integrity, ${mend} to repair`, { repair: way(1, 600) }, five, { count: Math.ceil(mend / 5), tech: D });
+  const drive = num(kf.max) - num(kf.value);
+  if (drive > 0) add('kf', 'K-F drive', { repair: way(5, 10 * CYCLE), replace: way(2, 60 * CYCLE) }, (d) => { d.kfDrive.value = Math.min(num(kf.max), num(d.kfDrive.value) + 1); }, { count: drive, tech: techOf('XL', clan), tons: 10 });
 }
 
 function vehicleJobs(actor, add) {
@@ -242,18 +269,27 @@ function mechJobs(actor, add, { clan, tons }) {
 
 /* ---------------- Who does it ---------------- */
 
-/** What a place remembers: { cycle, used: Map(team → minutes), place, rank }. */
+/** What a place remembers (see the top). */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { cycle: num(f.cycle) || 1, used: new Map(f.used ?? []), place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { cycle: num(f.cycle) || 1, used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
+/** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
+const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
+/** A ship's crew as the team that repairs the ship itself, with the experience of its engineers. */
+export function crewTeam(ship) {
+  const { used, rank, overtime } = placeState(ship), eng = (ship.system.departments ?? []).filter(d => departmentType(d.type).key === 'engineering');
+  return { id: 'crew', name: 'The ship\'s crew', rank: eng.length ? Math.max(...eng.map(d => veterancy(d.xp).index)) : rank, size: 7, short: 0, ...clock('crew', used, overtime) };
+}
+/** Who can work on a unit at a location. */
+export const teamsFor = (location, actor) => actor && actor === location ? [crewTeam(location)] : teamsAt(location);
 /**
  * The Technical Teams at a location: 7 Bay Techs each, with the experience of their Bay Maintenance department, or for those in none
- * (an installation's) `rank`. What is left over makes one below strength. [{ id, name, rank, size, short (modifier), left (minutes today) }]
+ * (an installation's) `rank`. What is left over makes one below strength. [{ id, name, rank, size, short (modifier), left (minutes today), overtime, late }]
  */
 export function teamsAt(location) {
-  const { used, rank } = placeState(location), sys = location?.system ?? {}, out = [];
-  const crews = (id, name, n, r) => { for (let i = 0; i * TEAM < n; i++) { const size = Math.min(TEAM, n - i * TEAM), key = `${id}-${i + 1}`; out.push({ id: key, name: `${name} ${i + 1}`, rank: r, size, short: SHORT[TEAM - size], left: CYCLE - num(used.get(key)) }); } };
+  const { used, rank, overtime } = placeState(location), sys = location?.system ?? {}, out = [];
+  const crews = (id, name, n, r) => { for (let i = 0; i * TEAM < n; i++) { const size = Math.min(TEAM, n - i * TEAM), key = `${id}-${i + 1}`; out.push({ id: key, name: `${name} ${i + 1}`, rank: r, size, short: SHORT[TEAM - size], ...clock(key, used, overtime) }); } };
   const depts = (sys.departments ?? []).filter(d => departmentType(d.type).primary === 'bayTechs');
   depts.forEach((d, i) => crews(d.id || `d${i}`, 'Tech team', Math.trunc(num(d.assignedPrimary)), veterancy(d.xp).index));
   const free = Math.trunc(num(sys.personnel?.bayTechs)) - depts.reduce((t, d) => t + num(d.assignedPrimary), 0);
@@ -266,26 +302,34 @@ export function teamsAt(location) {
 /** What a unit's record in the workshop holds. */
 export function recordOf(actor) {
   const f = actor.flags?.['mech-foundry']?.workshop ?? {};
-  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), faults: clone(f.faults ?? []) };
+  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), rushed: [...(f.rushed ?? [])], pending: clone(f.pending ?? []), kept: Number.isInteger(f.kept) ? f.kept : null, lost: { wounded: num(f.lost?.wounded), dead: num(f.lost?.dead) }, faults: clone(f.faults ?? []) };
 }
-const storeRecord = (r) => ({ quality: r.quality, diag: [...r.diag], tried: [...r.tried], sought: [...r.sought], faults: r.faults });
+export const storeRecord = (r) => ({ rushed: r.rushed, pending: r.pending, kept: r.kept, lost: r.lost, quality: r.quality, diag: [...r.diag], tried: [...r.tried], sought: [...r.sought], faults: r.faults });
 /** A job as it stands now: damaged further, it is another one. */
 const stamp = (job) => `${job.key}#${job.count}x${job.units}`;
 
-/** The modifiers of a job: [{ label, value }]; their sum is what 2D6 have to reach. `team` { rank, short }, `o` { place, quality, extra, other, clan }. */
+/** The modifiers of the circumstances: `team` { short, late }, `o` { place or yard, clan, extra, other }. */
+export function siteMods(team, o = {}) {
+  const p = PLACES.find(x => x.key === o.place), y = YARDS.find(x => x.key === o.yard);
+  return [{ label: (y ?? p)?.label ?? '', value: num((y ?? p)?.mod) }, { label: 'Team below strength', value: num(team.short) }, { label: 'Clan technology', value: o.clan ? 2 : 0 }, { label: 'Overtime', value: team.late ? 3 : 0 }, { label: 'Extra time', value: -num(o.extra) }, { label: 'Other', value: num(o.other) }].filter(m => m.value);
+}
+/** The modifiers of a job: [{ label, value }]; their sum is what 2D6 have to reach. `team` { rank, short, late }, `o` { place, yard, quality, extra (0-3), rush (0-3), other, clan, rushed: [keys] }. */
 export function jobMods(job, how, team, o = {}) {
-  const w = job.ways[how], rank = RANKS[team.rank], q = QUALITY.find(x => x.key === o.quality), p = PLACES.find(x => x.key === o.place);
-  return [{ key: 'skill', label: `${rank.label} team`, value: rank.tn }, { label: how === 'replace' ? 'Replacing it' : 'Repairing it', value: w.mod }, { label: `Technology ${job.tech}`, value: TECH[job.tech] }, { label: `Quality ${o.quality}`, value: num(q?.mod) }, { label: p?.label ?? '', value: num(p?.mod) },
-    { label: 'Team below strength', value: num(team.short) }, { label: 'Clan technology', value: o.clan ? 2 : 0 }, { label: 'Extra time', value: -num(o.extra) }, { label: 'Salvaged part', value: o.salvaged ? 1 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m.value || m.key === 'skill');
+  const w = job.ways[how], rank = RANKS[Math.max(0, team.rank - num(o.rush))], q = QUALITY.find(x => x.key === o.quality);
+  return [{ key: 'skill', label: `${RANKS[team.rank].label} team${o.rush ? `, rushed (as ${rank.label})` : ''}`, value: rank.tn }, { label: how === 'replace' ? 'Replacing it' : 'Repairing it', value: w.mod }, { label: `Technology ${job.tech}`, value: TECH[job.tech] }, { label: `Quality ${o.quality}`, value: num(q?.mod) },
+    ...siteMods(team, o.rush ? { ...o, extra: 0 } : o), { label: 'Rushed before', value: o.rushed?.includes(job.key) ? 1 : 0 }, { label: 'Salvaged part', value: o.salvaged ? 1 : 0 }].filter(m => m.value || m.key === 'skill');
 }
 export const jobNumber = (job, how, team, o) => jobMods(job, how, team, o).reduce((t, m) => t + m.value, 0);
-export const jobMinutes = (job, how, extra = 0) => job.ways[how].min * job.units * job.count * (1 + num(extra));
+/** How long it takes: `o` { extra, rush, yard }. */
+export const timeOf = (min, o = {}) => Math.ceil(min * (YARDS.find(y => y.key === o.yard)?.half ? 0.5 : 1) * (o.rush ? 1 / 2 ** o.rush : 1 + num(o.extra)));
+export const jobMinutes = (job, how, o = {}) => job.count * timeOf(job.ways[how].min * job.units, o);
 export const hours = (min) => min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 /** Why this can't be tried now, or ''. */
 export function jobBlock(job, how, team, record, cycle, jobs = []) {
   if (!job.ways[how]) return how === 'repair' ? 'It can only be replaced.' : 'It can only be repaired.';
   if (how === 'repair' && record.diag.get(job.key) === 'replace') return 'Beyond repair: it has to be replaced.';
   if (how === 'repair' && Number.isInteger(job.fault) && job.fault >= team.rank) return job.fault < 3 ? `It takes better technicians than the ${RANKS[job.fault].label} ones who did it.` : 'An Elite team did it: only a new one will be right.';
+  if (record.pending.some(p => p.key === job.key)) return 'Rushed: its roll is still to come.';
   if (job.after && jobs.some(j => j.key === job.after)) return 'The location has to be replaced first.';
   const t = record.tried.get(stamp(job));
   if (t && t.how === how && t.rank >= team.rank && (how === 'repair' || t.cycle === cycle)) return how === 'repair' ? `${RANKS[t.rank].label} technicians have failed at it: ${t.rank < 3 ? 'only better ones can try, or replace it' : 'it has to be replaced'}.` : 'Failed today: try again tomorrow, or with better technicians.';
@@ -304,11 +348,13 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
   for (const { key, how, from = 'stock', avail = 'D' } of list) {
     const jobs = jobsOf(view), job = jobs.find(j => j.key === key);
     if (!job) continue;
+    if (o.rush && team.rank < 1) { notes.push('Green technicians can\'t rush.'); break; }
+    if (o.rush && team.rank < o.rush) { notes.push(`${RANKS[team.rank].label} technicians can't rush that much.`); break; }
     const why = jobBlock(job, how, team, record, cycle, jobs);
     if (why) { notes.push(`${job.name}: ${why}`); continue; }
     if (left <= 0) { notes.push('No time left today for the rest.'); break; }
-    const w = job.ways[how], time = (n) => { const t = w.min * job.units * n * (1 + num(o.extra)); minutes += t; left -= t; };
-    if (job.auto) { job.fix(system, {}); done++; time(1); notes.push(`${job.name}: done.`); continue; }
+    const w = job.ways[how], time = () => { const t = timeOf(w.min * job.units, job.auto ? { yard: o.yard } : o); minutes += t; left -= t; };
+    if (job.auto) { job.fix(system, {}); done++; time(); notes.push(`${job.name}: done.`); continue; }
     if (job.diagnose && how === 'repair' && !record.diag.has(key)) {
       const r = await d2(), good = r.total >= 10;
       record.diag.set(key, good ? 'repair' : 'replace');
@@ -325,12 +371,22 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
       salvaged = r.total < tn;
       if (salvaged) notes.push(`${job.name}: only a salvaged part (Campaign Operations p. 215 for what may be wrong with it).`);
     }
-    const mods = jobMods(job, how, team, { ...o, salvaged }), tn = mods.reduce((t, m) => t + m.value, 0);
+    const mods = jobMods(job, how, team, { ...o, salvaged, rushed: record.rushed }), tn = mods.reduce((t, m) => t + m.value, 0);
     let good = 0;
     for (let i = 0; i < job.count; i++) {
       if (how === 'replace' && from === 'stock' && Math.round((held - parts) * 100) < Math.round(job.tons * 100)) { notes.push(`${job.name}: ${job.tons} t of spare parts needed, ${Math.round((held - parts) * 100) / 100} t in store.`); break; }
+      if (o.rush) {
+        // The roll comes when it is first used: until then it seems to work.
+        const was = clone(system);
+        job.fix(system, {});
+        record.pending.push({ key, name: job.name, mods, tn, undo: differences(was, system), partial: w.partial, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', ways: job.ways, tech: job.tech, tons: job.tons, rank: team.rank });
+        if (!record.rushed.includes(key)) record.rushed.push(key);
+        if (how === 'replace' && from === 'stock') parts += job.tons;
+        time(); good++;
+        continue;
+      }
       const r = await d2(), ok = r.total >= tn && !(num(o.extra) && r.total === 2), faulty = !ok && w.partial && tn - r.total <= w.partial;
-      time(1);
+      time();
       results.push({ label: `${job.name}${job.count > 1 ? ` (${i + 1} of ${job.count})` : ''}`, mods, tn, total: r.total, dice: r.dice, success: ok || !!faulty });
       // The part is used up when it is in, when it was armor, and when an Elite team spoils it.
       if (how === 'replace' && from === 'stock' && (ok || faulty || job.armor || team.rank === 3)) parts += job.tons;
@@ -343,14 +399,52 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
       if (faulty) { record.faults.push({ key: of, ways: job.ways, tech: job.tech, tons: job.tons, label: was?.label ?? job.name, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', rank: team.rank }); notes.push(`${job.name}: not quite right, ${w.effect}.`); }
     }
     if (good) done++;
+    if (o.rush && good) notes.push(`${job.name}: rushed, ${mods.reduce((t, m) => t + m.value, 0)}+ to be rolled when its next battle begins.`);
+    else if (good) record.rushed = record.rushed.filter(k => k !== key);
     if (good === job.count) { record.diag.delete(key); record.sought.delete(key); for (const k of [...record.tried.keys()]) if (k.startsWith(`${key}#`)) record.tried.delete(k); }
   }
   const dried = system.dried ?? [], data = { 'flags.mech-foundry.workshop': storeRecord(record) };
   if (done) {
-    for (const k of ['armor', 'structure', 'structuralIntegrity', 'crits', 'conditions', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'shields', 'gear', 'wingHits', 'pilotDamage']) if (system[k] !== undefined && JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
+    for (const k of ['armor', 'structure', 'structuralIntegrity', 'crits', 'conditions', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'shields', 'gear', 'wingHits', 'pilotDamage', 'troopers', 'kfDrive']) if (system[k] !== undefined && JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
     if (dried.length) data['flags.mech-foundry.breached'] = (actor.flags?.['mech-foundry']?.breached ?? []).filter(l => !dried.includes(l));
   }
   return { data, minutes, parts: Math.round(parts * 100) / 100, results, notes, done };
+}
+
+/* ---------------- Rushed work ---------------- */
+
+/** Where two states of a unit's data differ: [{ path, was }]; weapons are found by their id. */
+function differences(a, b, path = [], out = []) {
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    if (Array.isArray(a) && Array.isArray(b)) a.forEach((x, i) => { const j = x?.id ? b.findIndex(y => y?.id === x.id) : i; if (j >= 0) differences(x, b[j], [...path, x?.id ? `#${x.id}` : i], out); });
+    else for (const k of Object.keys(a)) if (k in b) differences(a[k], b[k], [...path, k], out);
+  } else if (a !== b) out.push({ path, was: a });
+  return out;
+}
+function putBack(system, list) {
+  for (const { path, was } of list) {
+    let at = system;
+    for (const k of path.slice(0, -1)) at = typeof k === 'string' && k[0] === '#' ? at?.find?.(x => x.id === k.slice(1)) : at?.[k];
+    if (at) at[path.at(-1)] = was;
+  }
+}
+/** The rolls of rushed work, as the unit goes into battle: { data, results, notes }, or null when there are none. What fails is broken again. */
+export async function rushedRolls(actor, rolls = []) {
+  const record = recordOf(actor), system = clone(actor.system), results = [], notes = [];
+  if (!record.pending.length) return null;
+  for (const p of record.pending) {
+    const r = await new Roll("2d6").evaluate();
+    rolls.push(r);
+    const ok = r.total >= p.tn, faulty = !ok && p.partial && p.tn - r.total <= p.partial;
+    results.push({ label: p.name, mods: p.mods, tn: p.tn, total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok || !!faulty });
+    if (ok) continue;
+    if (faulty) { record.faults.push({ key: p.key, label: p.name, effect: p.effect, kind: p.kind, weaponId: p.weaponId, rank: p.rank, ways: p.ways, tech: p.tech, tons: p.tons }); notes.push(`${p.name}: not quite right, ${p.effect}.`); }
+    else { putBack(system, p.undo); notes.push(`${p.name}: the rushed work gives out.`); }
+  }
+  record.pending = [];
+  const data = { 'flags.mech-foundry.workshop': storeRecord(record) };
+  for (const k of Object.keys(system)) if (JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
+  return { data, results, notes };
 }
 
 /* ---------------- Faults ---------------- */

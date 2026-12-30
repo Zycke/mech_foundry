@@ -373,9 +373,16 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       teams with 8 hours a day, Repair and Replacement Checks from the Master Repair Table, Diagnosis, Availability Checks,
       extra time, faulty repairs, spare parts from the stores; re-arming takes their time. Decided: the skill numbers of the
       table (8, 6, 5, 3), not of the examples (7, 6, 5); parts without a weight have a house one; a vehicle has one structure.
-- [ ] More of Campaign Operations: weekly Maintenance Checks and quality changing by them, salvage, rush jobs, several teams on
-      a job, overtime, jury-rigging, fabrication, buying parts, medical teams, battle armor and large craft, and automating the
-      faults that are only noted (heat, Safe Thrust, half a bin).
+- [x] **Maintenance, salvage, medical care, rushed work, overtime, battle armor and ships** (0.10.87, `helpers/tw-upkeep.mjs`,
+      four tabs in the workshop, `tests/upkeep.test.mjs`): Maintenance Checks every week in the field or four in garrison, which
+      change the quality that repairs count; wrecks stripped into the spare parts, ammunition and fuel of the stores; medical
+      teams, 25 patients a day, and 15 days to heal without them; looking for the wounded of platoons, squads and crews;
+      rushed work rolled as the next battle begins. Decided: salvaged parts become plain tons of spare parts, so their own
+      quality isn't kept; linked characters heal by A Time of War; damage to a large craft's systems falls on its armor, as its
+      sheet has no record of them.
+- [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
+      morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
+      bin, weapons that fail on a 9+).
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
