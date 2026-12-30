@@ -167,6 +167,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 
 ### 7a. Open rules questions (answers pending — the user is looking them up)
 
+- [?] **Which edition?** The system follows Total Warfare. The new BattleTech core rulebook (3152 era) differs: punches and
+      kicks −1 (here 0 / −2), a hip hit costs 1 Walking MP (here it halves it), flamers do heat and damage at once, Ultra
+      autocannons don't jam, no skidding, ammunition explosions are capped, ordinary artillery to-hit +4 at any distance.
+      MegaMek keeps both (`common/rules/core` and `totalwarfare`), a good guide for a world setting. What was added in
+      0.10.55–0.10.60 follows the core rulebook where it has a rule.
+
 - [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
       failure does not; a prone 'Mech can't kick, club, swing a physical weapon or push.
