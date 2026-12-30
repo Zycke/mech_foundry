@@ -118,4 +118,45 @@ console.log('What can be done instead');
   const s = unit(); s.flags = { 'mech-foundry': { mayMove: { key: s && mv.moveRecord(s).key } } };
   eq(await go(token(s), [off(90)]), true, 'a pushed unit is moved whichever way it was pushed');
 }
+
+console.log('Backing up, prone, standing up');
+{
+  const hill = (terrain, y0, y1, sys) => ({ name: terrain, polygonTree: { testPoint: p => p.y >= y0 && p.y <= y1 }, behaviors: [{ type: 'mech-foundry.terrain', uuid: `R.${terrain}`, system: { terrain, ...sys } }] });
+  canvas.scene.regions = [hill('clear', 400, 4000, { level: 1 }), hill('water', -4000, -400, { depth: 1 }), hill('rough', 100, 390, {})];
+  for (const on of [false, true]) {
+    if (on) combat(); else game.combat = null;
+    answer = 'stay';
+    const w = on ? 'in combat' : 'out of combat', t = (rot, type) => token(unit(type), rot);
+    eq([await go(t(0), [off(180, 900)]), await go(t(180), [off(180, 900)]), await go(t(0), [off(180, 300)])], [false, true, true], `up a hill forward, not backward; backward on the level is fine (${w})`);
+    eq([await go(t(180), [off(0, 900)]), await go(t(180, 'ground_vehicle'), [off(0, 900)]), await go(t(0), [off(0, 900)])], [false, true, true], `nor backward into water, which a wading 'Mech goes down into (${w})`);
+  }
+  combat();
+  const j = unit(); j.flags = {}; await mv.setMovement(j, { mode: 'jumped' });
+  eq(await go(token(j), [off(180, 900)]), true, 'a jump may');
+  canvas.scene.regions = [];
+
+  game.combat = null; asked.length = 0; answer = 'place';
+  const down = token(unit('mech', { walk: 5, jump: 5 }, { conditions: { prone: true } }));
+  await go(down, [off(0)]);
+  eq([asked, at(down)], [[['stay', 'place']], at(off(0))], 'a prone one goes nowhere by itself; the GM may place it');
+  combat(); asked.length = 0; answer = 'stay';
+  await go(down, [off(90)]);
+  eq(asked, [['stay', 'place']], 'nor can it jump');
+
+  const turn = async (doc, rotation) => { const o = {}, c = { rotation }; for (const f of hooks.preUpdateToken) f(doc, c, o, 'gm'); Object.assign(doc._source, c); Object.assign(doc, c); for (const f of hooks.updateToken) f(doc, c, o, 'gm'); await drain(); };
+  const u = unit(), tu = token(u), turns = () => mv.movedThisTurn(u).turns;
+  await turn(tu, 60);
+  eq(turns(), 1, 'a turn costs 1 MP');
+  u.system.conditions = { prone: true };
+  const was = globalThis.Roll;
+  globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { this.total = 12; this.dice = [{ results: [{ result: 6 }, { result: 6 }] }]; this.terms = []; return this; } };
+  await (await import('../module/helpers/tw-falls.mjs')).standUp(u);
+  globalThis.Roll = was;
+  eq(u.system.conditions.prone, false, 'it stands up');
+  await turn(tu, 120); await turn(tu, 180);
+  eq([turns(), tu.rotation], [1, 180], 'having just stood up it turns for free');
+  await go(tu, [off(180, 300)]);
+  await turn(tu, 240);
+  eq(turns(), 2, 'until it has moved on');
+}
 done('heading');

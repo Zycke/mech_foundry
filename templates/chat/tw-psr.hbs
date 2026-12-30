@@ -13,7 +13,7 @@
   {{> "systems/mech-foundry/templates/chat/parts/tw-alerts.hbs" a=alerts}}
   {{#each notes}}<div class="tw-v-note">▸ {{this}}</div>{{/each}}
   {{#if stays}}<div class="tw-v-note">▸ Stays standing.</div>{{/if}}
-  {{#if stood}}<div class="tw-v-note">▸ Back on its feet.</div>{{/if}}
+  {{#if stood}}<div class="tw-v-note">▸ Back on its feet. It can turn to any facing for free before it moves on.</div>{{/if}}
   {{#if woke}}<div class="tw-v-note">▸ Regains consciousness.</div>{{/if}}
   {{#each units}}{{> "systems/mech-foundry/templates/chat/parts/tw-locs.hbs" rows=this.rows name=this.name}}{{/each}}
 

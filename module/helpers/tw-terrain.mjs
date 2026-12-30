@@ -22,6 +22,7 @@
  *   enters or stands in it is in tw-ground.mjs.
  */
 
+import { backwardLegs } from "./tw-facing.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -569,11 +570,12 @@ export function waterPSR(depth, verb = "Entered") {
  *   `landing`, worked out for every move in case it is declared a jump later);
  * - `hazards`: what the ground does to it, in order and with the Piloting Skill Rolls
  *   ('psr') in their place, for tw-ground.mjs: { type, p, … };
- * - `road`: the whole move was on pavement (vehicles gain 1 MP for a turn of that).
+ * - `road`: the whole move was on pavement (vehicles gain 1 MP for a turn of that);
+ * - `backedLevels`: given the unit's `facing`, it changed levels while backing up.
  * Jumping and flying units pay no terrain costs.
  */
-export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null, mines = null } = {}) {
-  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [], hazards: [], road: false,
+export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M, mode = "", priorMeters = 0, open = null, mines = null, facing = null } = {}) {
+  const out = { hexes: 0, mp: 0, parts: {}, levels: 0, prohibited: [], psr: [], landing: [], notes: [], walls: [], hazards: [], road: false, backedLevels: false,
     open: { parts: { ...(open?.parts ?? {}) }, psr: [...(open?.psr ?? [])] } };
   if ((!regions.length && !mines) || !(pxPerHex > 0) || !points?.length) return out;
   const motive = motiveOf(actor);
@@ -639,6 +641,9 @@ export function pathTerrain(actor, points, { regions = terrainRegions(), pxPerHe
       out.open.parts[label] = mp;
     }
     ban(c.prohibited);
+    // Backing up: a 'Mech wading in goes down a level for each of depth.
+    if (facing != null && !NAVAL.has(motive) && unitBase(actor, hex) !== unitBase(actor, prev)
+      && backwardLegs(facing, [pointAlong(points, Math.max(0, Math.min(L, k * pxPerHex - before) - 5)), at])) out.backedLevels = true;
     const delta = Math.abs(hex.level - prev.level);
     if (delta && !NAVAL.has(motive)) {
       const per = mech || motive === "proto" ? 1 : 2, max = mech ? 2 : 1;

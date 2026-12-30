@@ -432,6 +432,8 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   const t = regions.length || fields.length ? pathTerrain(actor, points, { regions, mode: rec.modeSet ? rec.mode : '', priorMeters: rec.meters,
     mines: fields.length ? (pts, o) => minesAlong(actor, fields, pts, o) : null, open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
+  const stood = actor.flags?.['mech-foundry']?.justStood;
+  if (!meters && stood?.key === key && num(stood.meters) === rec.meters) turns = 0; // just stood up: any facing it likes
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
   const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
     openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [], turned: rec.turned };
