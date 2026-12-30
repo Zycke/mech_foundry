@@ -142,6 +142,13 @@ export class MechFoundryItem extends Item {
     await this.update({ 'system.armorDamage': Math.max(0, this.armorDamageLevels - levels) });
   }
 
+  /** Spoil this armor for good: every BAR it can be repaired to drops by this much. */
+  async spoilArmor(amount = 1) {
+    if (this.type !== 'armor' || !amount) return;
+    const max = this.getMaxBAR();
+    await this.update(Object.fromEntries(Object.keys(max).map(k => [`system.bar.${k}`, Math.max(0, (Number(max[k]) || 0) - amount)])));
+  }
+
   /**
    * Check if this armor covers a specific location
    * @param {string} location The location to check (head, torso, leftArm, rightArm, leftLeg, rightLeg)

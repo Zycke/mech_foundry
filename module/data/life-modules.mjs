@@ -16,6 +16,8 @@
  * template.json lifeModule schema.
  */
 
+import { SKILL_FIELDS } from './skill-fields.mjs';
+
 const IMG = 'icons/sundries/scrolls/scroll-writing-tan.webp';
 
 /* Compact builders for the transcribed Stage 1 / Stage 2 modules. */
@@ -140,6 +142,9 @@ const vsub = (key, name, match, s = {}) => ({
 /** A flexible pool constrained to Skills the character gained from Stage-3
  * Fields of the given type(s) ('military' | 'intelligence' | 'civilian'). */
 const fieldPool = (amount, count, fieldTypes, note) => ({ amount, count, targets: 'skills', fromFields: true, fieldTypes, note });
+/** A merchant's pool: any `count` Skills of these Fields, held or not. */
+const tradePool = (amount, count, fields) => flex(amount, count, 'skills', `+${amount} XP to any ${count === 5 ? 'five' : 'six'} Skills of the ${fields.slice(0, -1).join(', ')} or ${fields.at(-1)} Fields`,
+  [...new Set(fields.flatMap(f => SKILL_FIELDS[f].skills))]);
 const real = (name, xpCost, s = {}) => ({
   name, img: IMG, type: 'lifeModule',
   system: {
@@ -150,7 +155,7 @@ const real = (name, xpCost, s = {}) => ({
     variantAuto: !!s.variantAuto,
     repeatEffect: s.repeatEffect || { attributes: {}, skills: [], traits: [] },
     restrictedToAffiliations: s.restricted || [],
-    variantLabel: s.variantLabel || '', variants: s.variants || [],
+    variantLabel: s.variantLabel || '', variantRequired: !!s.variantRequired, variants: s.variants || [],
     prerequisites: {
       attributes: s.reqAttrs || {}, skills: s.reqSkills || {}, traits: s.reqTraits || {},
       affiliationCategories: s.reqCategories || [], forbidCategories: s.forbidCategories || [],
@@ -682,7 +687,7 @@ export const LIFE_MODULE_SEED = [
         skills: [sk('Protocol', 15, 'Nearest state'), sk('Protocol', 15, 'ComStar'), sk('Technician', 10, 'Any')] }),
       saff('word-of-blake', 'Word of Blake', {
         attrs: { wil: 50, cha: -50 }, traits: [tr('Compulsion/Paranoid', -50), tr('Connections', 75), tr('Enemy/ComStar', -100), tr('Equipped', 30)],
-        skills: [sk('Interest', 15, 'Writings of Jerome Blake'), sk('Interest', 15, 'Writings of the Master'), sk('Negotiation', 10), sk('Protocol', 5, 'Nearest state'), sk('Technician', 10, 'Any')] })
+        skills: [sk('Interest', 15, 'Writings of Jerome Blake'), sk('Interest', 15, 'Writings of the Master'), sk('Negotiation', 10), sk('Protocol', 5, 'Nearest state'), added(sk('Protocol', 10, 'Word of Blake')), sk('Technician', 10, 'Any')] })
     ],
     notes: 'Module cost is 50 XP PLUS the cost of a second "birth" affiliation (selecting ComStar/Word of Blake does not reduce the birth affiliation\'s XP costs). May not possess the Extra Income or Property Traits.',
     desc: '<p>Origins in the quasi-religious order of ComStar or the fanatical Word of Blake. Requires a separate "birth" affiliation.</p>'
@@ -981,8 +986,16 @@ export const LIFE_MODULE_SEED = [
         traits: [tr('Vehicle', 120)],
         skills: field(80, ['Climbing', ['Gunnery', 'Battlesuit'], 'Melee Weapons', ['Piloting', 'Battlesuit'], 'Sensor Operations', 'Small Arms', ['Tactics', 'Infantry']]),
         flex: [lump(150)],
-        notes: '1,600 XP total. Requires Elemental Phenotype. Ghost Bear / Hell\'s Horses Elementals may instead take Advanced Training (see ATOW p.78).'
+        notes: '1,600 XP total. Requires Elemental Phenotype.'
       }),
+      added(vr('elemental-advanced', 'Elemental (Advanced Training)', 890, {
+        fields: ['Clan Elemental'],
+        attrs: { cha: -30, edg: -30 }, traits: [tr('Equipped', 50), tr('Vehicle', 185)],
+        skills: [sk('Gunnery', 15, 'Battlesuit'), sk('Piloting', 10, 'Battlesuit'), sk('Swimming', 10), sk('Tactics', 10, 'Infantry'),
+          ...field(80, ['Climbing', ['Gunnery', 'Battlesuit'], 'Melee Weapons', ['Piloting', 'Battlesuit'], 'Sensor Operations', 'Small Arms', ['Tactics', 'Infantry']])],
+        flex: [lump(50)],
+        notes: '1,600 XP total. Ghost Bear and Hell\'s Horses only. Requires Elemental Phenotype, BOD 6+, DEX 4+, RFL 4+, WIL 4+.'
+      })),
       vr('mechwarrior', 'MechWarrior', 890, {
         fields: ['Clan MechWarrior'],
         traits: [tr('Custom Vehicle', 200), tr('Vehicle', 70)],
@@ -999,7 +1012,16 @@ export const LIFE_MODULE_SEED = [
           ...field(50, [['Gunnery', 'ProtoMech'], ['Navigation', 'Ground'], ['Piloting', 'ProtoMech'], 'Sensor Operations', ['Tactics', 'Land']])],
         flex: [lump(190)],
         notes: '1,500 XP total (ProtoMech and Advanced ProtoMech Warriors cost 100 XP less than other branches). May not have Combat Paralysis, Glass Jaw, Lost Limb, Poor Hearing or Poor Vision. Requires Implant/EI Neural Implant.'
-      })
+      }),
+      added(vr('protomech-advanced', 'ProtoMech (Advanced Training)', 790, {
+        fields: ['Clan ProtoMech'],
+        traits: [tr('Compulsion/Chemical Addiction', -100), tr('Implant/EI Neural Implant', 200),
+          tr('Reputation', -100), tr('Toughness', 125), tr('Vehicle', 125)],
+        skills: [sk('Navigation', 30, 'Ground'), sk('Tactics', 30, 'Infantry'), sk('Tactics', 30, 'Land'),
+          ...field(75, [['Gunnery', 'ProtoMech'], ['Navigation', 'Ground'], ['Piloting', 'ProtoMech'], 'Sensor Operations', ['Tactics', 'Land']])],
+        flex: [lump(15)],
+        notes: '1,500 XP total. Blood Spirit only. May not have Combat Paralysis, Glass Jaw, Lost Limb, Poor Hearing or Poor Vision. Requires Implant/EI Neural Implant.'
+      }))
     ],
     notes: 'Clan trueborn warrior training — 1,600 XP total (1,500 for ProtoMech / Advanced ProtoMech). Choose a branch of service below. Requires the Phenotype and Trueborn Traits. Clan Steel Viper characters reduce final age by 1 year.',
     desc: '<p>The intense trueborn Clan warrior regimen, begun on leaving the crèche.</p>'
@@ -1292,9 +1314,9 @@ export const LIFE_MODULE_SEED = [
         traits: [tr('Slow Learner', -50), tr('Tech Empathy', 50)],
         skills: [sk('Administration', 45), sk('Computers', 30), sk('Disguise', 35), sk('Driving', 35, 'Any'), sk('Forgery', 45), sk('Interrogation', 35), sk('Investigation', 40),
           sk('Martial Arts', 25), sk('MedTech', 35, 'Any'), sk('Protocol', 60, 'Affiliation'), sk('Security Systems', 50, 'Any'), sk('Swimming', 50), sk('Tracking', 65, 'Any')],
-        // The partner's XP is worked out from the module's cost (to be checked against the book).
+        // As printed (p. 86), which makes this sub-module worth 50 XP more than the others.
         flex: [paired(flex(50, 1, 'traits', 'choose one pair: Implant/Prosthetic (+Lost Limb) or Attractive (+Dark Secret)', ['Implant/Prosthetic', 'Attractive']),
-          { 'Implant/Prosthetic': ['Lost Limb', -100], Attractive: ['Dark Secret', -100] })]
+          { 'Implant/Prosthetic': ['Lost Limb', -50], Attractive: ['Dark Secret', -50] })]
       }),
       vsub('rasalhague', 'Free Rasalhague', { affiliationKeys: ['rasalhague'] }, {
         attrs: { wil: 50 }, traits: [tr('Alternate ID', 35), tr('Compulsion/Rasalhague Pride', -75), tr('Equipped', 35), tr('Impatient', -25)],
@@ -1394,7 +1416,36 @@ export const LIFE_MODULE_SEED = [
     skills: [sk('Acting', 20), sk('Appraisal', 20), sk('Computers', 15), sk('Interest', 35, 'Any'), sk('Language', 20, 'Affiliation'),
       sk('Language', 25, 'Any'), sk('Negotiation', 20), sk('Perception', 30), sk('Protocol', 35, 'Any'), sk('Protocol', 15, 'Any'), sk('Zero-G Operations', 10)],
     flex: [lump(200)],
-    notes: 'The trader type (Free Trader / Merchant Master / Deep Periphery Trader / Diamond Shark) is a player choice rather than affiliation-driven, so its sub-module XP is not yet auto-applied — the base module is complete.',
+    variantLabel: 'Trader Type', variantRequired: true,
+    variants: [
+      added(vr('free-trader', 'Free Trader', 0, {
+        attrs: { wil: 50 }, traits: [tr('Connections', 50), tr('Extra Income', 50), tr('Gregarious', 25)],
+        skills: [sk('Administration', 25), sk('Appraisal', 15), sk('Leadership', 15), sk('Martial Arts', 15), sk('Melee Weapons', 15), sk('Small Arms', 20)],
+        flex: [tradePool(20, 5, ['Merchant', 'Merchant Marine'])]
+      })),
+      added(vr('merchant-master', 'Merchant Master', 0, {
+        traits: [tr('Connections', 50), tr('Enemy', -125), tr('Extra Income', 50), tr('Reputation', 75)],
+        skills: [sk('Administration', 15), sk('Career', 20, 'Merchant'), sk('Communications', 10, 'Conventional EM'), sk('Interest', 10, 'Antiques'),
+          sk('Interest', 25, 'Any'), sk('Language', 25, 'Any'), sk('Negotiation', 15)],
+        flex: [tradePool(35, 6, ['Manager', 'Merchant', 'Merchant Marine'])]
+      })),
+      added(vr('deep-periphery-trader', 'Deep Periphery Trader', 0, {
+        attrs: { bod: -50, wil: 75 },
+        traits: [tr('Connections', 20), tr('Enemy', -100), tr('Exceptional Attribute/EDG', 75), tr('G-Tolerance', 75)],
+        skills: [sk('Administration', 20), sk('Language', 25, 'Any'), sk('Leadership', 20), sk('Martial Arts', 25), sk('Melee Weapons', 30), sk('Small Arms', 25), sk('Zero-G Operations', 15)],
+        flex: [tradePool(25, 5, ['Merchant', 'Merchant Marine'])]
+      })),
+      added(vr('warrior-merchant', 'Diamond Shark Warrior-Merchant', 0, {
+        attrs: { wil: 75, cha: 25 },
+        traits: [tr('Enemy', -150), tr('G-Tolerance', 50), tr('Reputation', -35), tr('Wealth', 25)],
+        skills: [sk('Administration', 25), sk('Career', 20, 'Merchant'), sk('Communications', 25, 'Conventional EM'), sk('Computers', 25), sk('Interest', 25, 'Any'),
+          sk('Language', 25, 'Any'), sk('Navigation', 15, 'Any'), sk('Negotiation', 20)],
+        flex: [{ ...tradePool(35, 6, ['Manager', 'Merchant', 'Merchant Marine']), fromFields: true, fieldTypes: ['military'],
+          note: '+35 XP to any six Skills of the Manager, Merchant or Merchant Marine Fields, or to any six of your Warrior Field Skills' }],
+        notes: 'Clan Diamond Shark only, warrior or merchant caste, without the TDS Trait.'
+      }))
+    ],
+    notes: 'Choose the kind of trader below.',
     desc: '<p>The trader\'s life of near-constant JumpShip travel — free traders to Diamond Shark warrior-merchants.</p>'
   }),
 
@@ -1595,6 +1646,9 @@ const PENALTY_CORRECTIONS = [
   { name: 'Organized Crime', stage: 4, choice: 'Compulsion/Loyalty to Crime Boss', from: 85, to: -85 }
 ];
 
+/** Paired Traits that earlier versions seeded with the wrong XP. */
+const PAIR_CORRECTIONS = [{ name: 'Covert Operations', sub: 'marik', from: { 'Implant/Prosthetic': ['Lost Limb', -100], Attractive: ['Dark Secret', -100] } }];
+
 /** The same data, whatever order its keys are in? */
 const canon = (v) => JSON.stringify(v, (_k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
 const same = (a, b) => canon(a) === canon(b);
@@ -1604,7 +1658,11 @@ const before = (list) => (list || []).filter(e => !e.added).map(({ pairs: _p, li
 const current = (stored, shipped) => !same(stored, shipped) && same(stored, before(shipped)) ? structuredClone(shipped) : stored;
 
 /** Notes shipped with a mistake: { name: [wrong, right] }. */
-const NOTE_CORRECTIONS = { 'Minor Periphery State': ['High School or Military School', 'Preparatory School or Military School'] };
+const NOTE_CORRECTIONS = {
+  'Minor Periphery State': ['High School or Military School', 'Preparatory School or Military School'],
+  Merchant: ['The trader type (Free Trader / Merchant Master / Deep Periphery Trader / Diamond Shark) is a player choice rather than affiliation-driven, so its sub-module XP is not yet auto-applied — the base module is complete.',
+    'Choose the kind of trader below.']
+};
 
 /**
  * The update that corrects a seeded module still carrying a wrong or older
@@ -1617,17 +1675,32 @@ export function lifeModuleCorrection(name, system) {
   const seed = seedEntry(name, system?.stage)?.system;
   if (!seed) return null;
   const fixes = PENALTY_CORRECTIONS.filter(c => c.name === name && c.stage === Number(system?.stage));
-  const pools = (list, shipped, sub) => current((list || []).map(p => {
+  const pools = (list, shipped, sub) => current((list || []).map((p, i) => {
+    if (p.pairs && shipped?.[i]?.pairs && PAIR_CORRECTIONS.some(f => f.name === name && f.sub === sub && same(f.from, p.pairs))) return { ...p, pairs: structuredClone(shipped[i].pairs) };
     const fix = fixes.find(f => f.sub === sub && p.amount === f.from && p.choices?.includes(f.choice));
     return fix ? { ...p, amount: fix.to } : p;
   }), shipped || []);
-  const bundles = (list, shipped) => (list || []).map(b => ({ ...b, flexibleXP: pools(b.flexibleXP, shipped?.find(x => x.key === b.key)?.flexibleXP, b.key) }));
+  const bundles = (list, shipped = []) => {
+    const out = (list || []).map(b => {
+      const own = shipped.find(x => x.key === b.key), fixed = { ...b, flexibleXP: pools(b.flexibleXP, own?.flexibleXP, b.key) };
+      if (own && b.fixedXP?.skills) fixed.fixedXP = { ...b.fixedXP, skills: current(b.fixedXP.skills, own.fixedXP.skills) };
+      return fixed;
+    });
+    // Options a later version added, unless the GM changed which ones there are.
+    const keys = (l) => l.map(b => b.key);
+    return same(keys(out), keys(shipped.filter(b => !b.added))) ? shipped.map(b => out.find(x => x.key === b.key) ?? structuredClone(b)) : out;
+  };
 
   const update = {};
   const set = (path, old, now) => { if (!same(old, now)) update[`system.${path}`] = now; };
   if (system.flexibleXP) set('flexibleXP', system.flexibleXP, pools(system.flexibleXP, seed.flexibleXP));
   if (Array.isArray(system.subAffiliations)) set('subAffiliations', system.subAffiliations, bundles(system.subAffiliations, seed.subAffiliations));
-  if (Array.isArray(system.variants)) set('variants', system.variants, bundles(system.variants, seed.variants));
+  if (Array.isArray(system.variants)) {
+    set('variants', system.variants, bundles(system.variants, seed.variants));
+    if (update['system.variants'] && !system.variants.length) set('variantLabel', system.variantLabel, seed.variantLabel);
+    // Earlier versions seeded no Stage 4 module as asking for its choice.
+    if (seed.stage === 4 && seed.variantRequired) set('variantRequired', !!system.variantRequired, true);
+  }
   if (system.fixedXP?.traits) set('fixedXP.traits', system.fixedXP.traits, current(system.fixedXP.traits, seed.fixedXP.traits));
   const note = NOTE_CORRECTIONS[name];
   if (note && system.notes?.includes(note[0]) && !system.notes.includes(note[1])) update['system.notes'] = system.notes.replace(note[0], note[1]);

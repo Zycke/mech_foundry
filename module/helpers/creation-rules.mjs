@@ -5,10 +5,11 @@
  * (data/creation-rules.mjs). Pure functions over a CharacterBuilder state, whose
  * `rules` hold the entries of the affiliation(s) that apply (`rulesFor`).
  */
-import { AFFILIATION_RULES, MODULE_RULES } from "../data/creation-rules.mjs";
+import { AFFILIATION_RULES, MODULE_RULES, VARIANT_RULES } from "../data/creation-rules.mjs";
 
 const TP = 100; // XP per Trait Point
 const list = (names, word = 'or') => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`;
+const subNames = (keys) => list(keys.map(k => k.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')));
 const traitLabel = (t) => t.replace('Citizenship/', '');
 
 /** The rules of an affiliation and one of its sub-affiliations. */
@@ -39,8 +40,12 @@ export function moduleBan(state, name, stage, limitOf) {
   return '';
 }
 
-/** Why this affiliation can't take a caste or branch, or ''. */
-export function variantBan(state, key, limitOf) {
+/** Why this character can't take a caste or branch, or ''. */
+export function variantBan(state, key, limitOf, { subKeys = [], casteGroup = '' } = {}) {
+  const own = VARIANT_RULES[key];
+  if (own?.subs && !own.subs.some(k => subKeys.includes(k))) return `open only to ${subNames(own.subs)}`;
+  if (own?.castes && !own.castes.includes(casteGroup)) return `open only to the ${list(own.castes)} castes`;
+  for (const t of own?.forbidTraits ?? []) if (xpIn(state, t)) return `not open with the ${t} Trait`;
   for (const r of state.rules ?? []) for (const v of r.variants ?? []) {
     if (v.keys.includes(key) && inForce(state, v, limitOf)) return v.unlessTrait ? `not open to your Clan${unless(v)}` : 'not trained by your Clan';
   }
@@ -76,7 +81,7 @@ export function unmetModuleRules(state, name, stage, { limitOf = null, category 
   if (r.anyOf && !r.anyOf.modules.some(m => taken.includes(m)) && xpIn(state, r.anyOf.trait) < TP) out.push(`requires ${list(r.anyOf.modules)}, or ${r.anyOf.trait} at 1 TP`);
   if (r.notAfter?.includes(stage1)) out.push(`not open after ${stage1}`);
   for (const t of r.needsTrait ?? []) if (!holds(state, t, limitOf)) out.push(`requires the ${traitLabel(t)} Trait`);
-  if (r.subs && !r.subs.some(k => subKeys.includes(k))) out.push(`open only to ${list(r.subs.map(k => k.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')))}`);
+  if (r.subs && !r.subs.some(k => subKeys.includes(k))) out.push(`open only to ${subNames(r.subs)}`);
   if (phenotypeKey !== undefined && r.phenotypes && !r.phenotypes.includes(phenotypeKey)) out.push(`requires the ${r.phenotypes.join(' or ')} phenotype`);
   if (own.castes && !own.castes.includes(casteGroup)) out.push(`requires the ${list(own.castes)} caste`);
   if (own.modules && !own.modules.some(m => taken.includes(m))) out.push(`requires the ${list(own.modules)} module first`);
@@ -84,7 +89,7 @@ export function unmetModuleRules(state, name, stage, { limitOf = null, category 
 }
 
 /** What the build itself holds against its affiliation's rules: Traits, Fields, castes and branches (`variants`: { key, name }), phenotype, attributes. */
-export function affiliationBreaches(state, { limitOf = null, derived = null, phenotypeKey, variants = [], stage1 = '' } = {}) {
+export function affiliationBreaches(state, { limitOf = null, derived = null, phenotypeKey, variants = [], stage1 = '', subKeys = [], casteGroup = '' } = {}) {
   const out = [];
   for (const r of state.rules ?? []) {
     for (const t of r.traits ?? []) if (inForce(state, t, limitOf)) {
@@ -106,8 +111,12 @@ export function affiliationBreaches(state, { limitOf = null, derived = null, phe
     if (why) out.push(`the ${f.name} Field is ${why}`);
   }
   for (const { key, name } of variants) {
-    const why = variantBan(state, key, limitOf);
+    const why = variantBan(state, key, limitOf, { subKeys, casteGroup });
     if (why) out.push(`${name} is ${why}`);
+    for (const [k, min] of Object.entries(VARIANT_RULES[key]?.attributes ?? {})) {
+      const have = derived?.attributes[k]?.total ?? 0;
+      if (have < min) out.push(`${name} requires ${k.toUpperCase()} ${min} (have ${have})`);
+    }
   }
   return out;
 }

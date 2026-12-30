@@ -148,11 +148,10 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       Not covered: the ProtoMech dates and Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
       to University Skills, Think Tank's "non-combat", Organized Crime without Attribute/Trait XP for Clan characters,
       and the -100 Reputation of a Rasalhagian who joins a mercenary command.
-- [?] Needs the rulebook's pages 71-91: **Word of Blake** grants 10 XP less than it costs (p. 73); **Merchant** lacks its
-      four trader types (380 XP each, pp. 84-91); the Lost Limb / Dark Secret that comes with Covert Operations / Free
-      Worlds League is taken as -100 XP because that balances the module.
-- [x] Checked against the book's text (pp. 64-70): the Great Houses, Rasalhague, the three Periphery affiliations and the
-      Invading Clans match in full. Not checked: Homeworld Clans, Independent, ComStar / Word of Blake and Stages 1-4.
+- [x] Checked against the book's text (pp. 64-95): every affiliation, Stage 1-4 module, school and Skill Field. That
+      settled Word of Blake's missing Protocol Skill, Merchant's four trader types (p. 88), and the Lost Limb / Dark Secret
+      of Covert Operations / Free Worlds League: -50 XP as printed (p. 86), which leaves that sub-module 50 XP ahead of the
+      others. The Sibko's advanced Elemental and ProtoMech training (p. 79) is in too.
 - [?] Wizard readings (current behaviour in parentheses): a Sibko branch must match its phenotype (*no*); a phenotype's bonus Trait
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
@@ -181,7 +180,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
         spikes, PPC capacitors, bombast lasers, machine gun arrays, M-pods, Apollo saturation fire, Angel ECM against Streaks.
       - A second explosion roll for inferno ammunition when overheating; vibroblades switched off.
       - Dodging a domino effect, falling onto a 'Mech below.
-- [?] An ammo BD factor and the weapon's own (current behaviour: *replaces them*). To be decided.
+- [x] **Specialty ammo codes** (AToW p. 284): the ammo's AP and BD codes replace the weapon's, except that a burst-fire
+      weapon keeps its B; AP and BD never drop below 0.
+- [ ] Specialty ammo effects that are only shown on the card, not applied (p. 285): AP against barriers, tracer, tracker
+      and guided bonuses, and explosive rounds destroying the weapon on a Fumble. Bow and arrow ammunition isn't in, as
+      bows take no loose ammunition here.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
       failure does not; a prone 'Mech makes no physical attacks on another 'Mech.
 - [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
@@ -189,9 +192,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       back 1 BAR; 5 minutes × total BAR per patch. Tools and place modify the check with the values
       of the p. 41 table.
 - [x] **Decided:** a failed armor repair check wastes the patch.
-- [?] Check against p. 259 (read only as a summary): the
-      penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
-      House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
+- [x] Checked against p. 259: the check takes -1 per BAR still lost, a fumble lowers every BAR by 1 for good, and the time
+      counts undamaged BAR. House rules: *-3* without tools (the book asks for a penalty but gives no number), workbench
+      +1, full workshop +2; armor with no patch cost uses 10% of its price.
 - [x] **Aerospace heat-scale avoid numbers**: the same as MegaMek's (TWGameManager checkRandomAeroMovement,
       HeatResolver). The core rulebook's fighters don't track heat. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):

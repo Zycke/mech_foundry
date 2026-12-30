@@ -1,11 +1,14 @@
 /**
  * Repairing personal armor (A Time of War p. 259). Each level of damage takes a
  * patch and its own Technician/Mechanical Skill Check, and gives back 1 BAR.
+ * The check is harder by the number of levels lost at that moment. A failed
+ * check wastes the patch; a fumble also lowers the armor's BAR by 1 for good.
  * Technician is a Complex-Advanced Skill: nobody can try it untrained (p. 39).
  *
  * Tools and place change the roll, with the values of the Action Check
  * Modifiers table (p. 41) and the +1 the equipment list gives each kit. Which
- * place counts as which condition is a house rule. A failed check wastes the patch.
+ * place counts as which condition is a house rule, and so is the penalty without
+ * tools: the book asks for one but gives no number.
  */
 import { postRoll } from './dice-mechanics.mjs';
 import { changeCBills } from './shared-writes.mjs';
@@ -98,7 +101,7 @@ export async function repairArmorDialog(actor, armor) {
     classes: ['mech-foundry'],
     content: `
       <div class="tw-attack-dialog">
-        <p><strong>${esc(armor.name)}</strong> has lost ${levels} BAR. Each patch gives back 1, with a successful check; a failed check wastes the patch.</p>
+        <p><strong>${esc(armor.name)}</strong> has lost ${levels} BAR. Each patch gives back 1, with a successful check at −1 for each BAR still lost. A failed check wastes the patch; a fumble also lowers the armor's BAR by 1 for good.</p>
         <div class="form-group"><label>Patches</label><input type="number" name="patches" value="${levels}" min="1" max="${levels}" step="1"/></div>
         ${workers.length ? `
         <div class="form-group"><label>Repaired by</label><select name="worker">${workers.map((w, i) =>
@@ -122,8 +125,8 @@ export async function repairArmorDialog(actor, armor) {
       const show = () => {
         const p = read(form), tech = workers[p.worker]?.tech;
         if (tech) {
-          const mod = tech.mod + p.mod;
-          text('.mf-repair-check', `2D6 ${signed(mod)} against ${tech.tn}, needs ${Math.max(3, tech.tn - mod)}+${p.patches > 1 ? ', once per patch' : ''}`);
+          const mod = tech.mod + p.mod - levels; // the first patch; easier as patches hold
+          text('.mf-repair-check', `2D6 ${signed(mod)} against ${tech.tn}, needs ${Math.max(3, tech.tn - mod)}+${p.patches > 1 ? ' for the first patch, 1 easier for each one that holds' : ''}`);
         }
         text('.mf-repair-total', p.free ? '0 C-bills'
           : `${p.patches * price} C-bills (${p.patches} × ${price})${pays ? ` — ${actor.name} has ${Number(actor.system.cbills) || 0}` : ''}`);
@@ -150,13 +153,19 @@ export async function repairArmorDialog(actor, armor) {
   if (cost && !await changeCBills(actor, -cost, `Patches: ${armor.name}`)) return 0;
 
   const worker = plan.roll ? workers[plan.worker] : null;
-  let repaired = worker ? 0 : patches;
+  const minutes = repairMinutes(armor, patches);
+  let repaired = worker ? 0 : patches, spoiled = 0;
   if (worker) {
-    for (let i = 0; i < patches; i++) {
-      const check = await worker.actor.rollSkill(worker.tech.id, { modifier: plan.mod });
+    const lost = armor.armorDamageLevels, best = Math.max(...Object.values(armor.getMaxBAR()).map(v => Number(v) || 0));
+    // What is still to repair: a fumble on armor beaten down to nothing leaves less of it.
+    const open = () => Math.min(lost, best - spoiled) - repaired;
+    for (let i = 0; i < patches && open() > 0; i++) {
+      const check = await worker.actor.rollSkill(worker.tech.id, { modifier: plan.mod - open() });
       if (check?.success) repaired++;
+      else if (check?.specialRoll?.isFumble) spoiled++;
     }
   }
+  if (spoiled) await armor.spoilArmor(spoiled);
   if (repaired) await armor.repairArmor(repaired);
 
   const left = armor.armorDamageLevels;
@@ -166,8 +175,9 @@ export async function repairArmorDialog(actor, armor) {
       <div class="mech-foundry roll-result">
         <div class="roll-title">Repairing ${esc(armor.name)}</div>
         <div class="roll-mos ${repaired ? 'success' : 'failure'}">${repaired} of ${patches} patch${patches === 1 ? '' : 'es'} held</div>
+        ${spoiled ? `<div class="special-roll fumble">Fumbled: every BAR of the armor is ${spoiled} lower for good.</div>` : ''}
         <div>${left ? `Still ${left} BAR down.` : 'Back to full BAR.'}</div>
-        <div>Cost: ${cost} C-bills. Time: about ${timeText(repairMinutes(armor, patches))}.</div>
+        <div>Cost: ${cost} C-bills. Time: about ${timeText(minutes)}.</div>
       </div>`
   });
   return repaired;

@@ -640,6 +640,7 @@ export class CharacterBuilder {
           const { base, hint } = splitWildcard(key);
           return queueSubskill(state, { sourceKey, moduleId, name: base, xp, hint, kind });
         }
+        if (kind === 'skill' && !subskill && key.endsWith('/Affiliation')) return CharacterBuilder.addAffiliationSkillXP(state, key.slice(0, -'/Affiliation'.length), xp);
         return kind === 'skill' ? CharacterBuilder.addSkillXP(state, key, xp, subskill) : CharacterBuilder.addTraitXP(state, key, xp);
       }
       default: throw new Error(`Unknown flexible target kind: ${kind}`);
@@ -1017,7 +1018,7 @@ export class CharacterBuilder {
 
     // The written rules of the affiliation and the modules (creation-rules.mjs).
     const own = state.modules.filter(m => !m.part), stage1 = own.find(m => m.stage === 1)?.name ?? '';
-    for (const text of affiliationBreaches(state, { limitOf, derived, phenotypeKey, variants, stage1 })) breach('affiliation-rule', `${text[0].toUpperCase()}${text.slice(1)}.`);
+    for (const text of affiliationBreaches(state, { limitOf, derived, phenotypeKey, variants, stage1, subKeys, casteGroup })) breach('affiliation-rule', `${text[0].toUpperCase()}${text.slice(1)}.`);
     const told = new Set();
     for (const rec of own) {
       const sys = modules[rec.id];

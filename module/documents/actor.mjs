@@ -2119,14 +2119,17 @@ export class MechFoundryActor extends Actor {
     let bdFactorOverride = ammoData.bdFactorOverride;
     if (Array.isArray(bdFactorOverride)) bdFactorOverride = bdFactorOverride[ammoData.ammoCategory === 'ordnance' ? 1 : 0];
 
+    // The ammo's codes replace the weapon's, but a burst-fire weapon keeps its B (AToW p. 284).
+    const burst = MechFoundryActor.hasFactor(base.bdFactor, 'B') && !MechFoundryActor.hasFactor(bdFactorOverride, 'B') ? 'B' : '';
+
     if (ammoData.ammoCategory === 'ballistics') {
-      // Apply modifiers
-      base.ap += ammoData.apModifier || 0;
-      base.bd += ammoData.bdModifier || 0;
+      // Apply modifiers, to a minimum of 0
+      base.ap = Math.max(0, (Number(base.ap) || 0) + (Number(ammoData.apModifier) || 0));
+      base.bd = Math.max(0, (Number(base.bd) || 0) + (Number(ammoData.bdModifier) || 0));
 
       // Override factors if specified
       if (ammoData.apFactorOverride) base.apFactor = ammoData.apFactorOverride;
-      if (bdFactorOverride) base.bdFactor = bdFactorOverride;
+      if (bdFactorOverride) base.bdFactor = burst + bdFactorOverride;
 
       // Apply range modifier
       if (ammoData.rangeModifier && ammoData.rangeModifier !== 1.0) {
@@ -2145,7 +2148,7 @@ export class MechFoundryActor extends Actor {
       base.ap = ammoData.ap;
       base.apFactor = ammoData.damageType;
       base.bd = ammoData.bd;
-      base.bdFactor = bdFactorOverride || '';
+      base.bdFactor = burst + (bdFactorOverride || '');
       base.specialEffects = ammoData.specialEffects || [];
     }
     // Energy weapons: no stat modification, just power consumption

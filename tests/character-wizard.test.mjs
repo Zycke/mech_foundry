@@ -473,7 +473,14 @@ await test("The modules' written requirements", async () => {
   const p = await start(DAVION, davionSub, { s1: 'White Collar', s2: 'Adolescent Warfare' });
   await p.click('addStageModule', { id: idOf('Explorer') });
   await p.click('addStageModule', { id: idOf('Merchant') });
+  let picker = (await p.go('stage4')).variantPickers.find(v => v.moduleName === 'Merchant');
+  ok(!(await p.ctx()).canAdvance && picker.required && picker.variants.length === 4, 'a Merchant must choose one of four trader types');
+  ok(/Diamond Shark/.test(picker.variants.find(v => v.key === 'warrior-merchant').banned) && !picker.variants.find(v => v.key === 'merchant-master').banned, 'the Clan one is closed to a Davion');
+  const paid = 5000 - (await p.ctx()).remaining;
+  await p.click('selectVariant', { module: idOf('Merchant'), key: 'merchant-master' });
+  eq(5000 - (await p.ctx()).remaining, paid, 'the type comes with the module price');
   await p.fill();
+  ok(skill(await p.review(), 'Career/Merchant') >= 20 && skill(await p.review(), 'Interest/Antiques') === 10, 'and its Skills reach the character');
   let m = await messages(p);
   ok(m.some(x => /^Explorer: requires 150 XP in Connections/.test(x)), 'Explorer: 150 XP in Connections', m.join('|'));
   ok(m.some(x => /^White Collar: requires 3 TP in all across Wealth and Property/.test(x)), 'White Collar: 3 TP of Wealth and Property');

@@ -38,7 +38,7 @@ const CLAN = {
   traits: [{ names: ['Property', 'Extra Income'] }, { names: TITLES, unlessTrait: 'Citizenship/Trueborn' }]
 };
 /** Castes and branches only some Clans train. */
-const ELEMENTAL_ADVANCED = { keys: ['elemental-adv'] }, NAVAL = { keys: ['aerospace-naval'] }, PROTOMECH = { keys: ['protomech'] };
+const ELEMENTAL_ADVANCED = { keys: ['elemental-adv', 'elemental-advanced'] }, NAVAL = { keys: ['aerospace-naval'] }, PROTOMECH = { keys: ['protomech'] };
 
 export const AFFILIATION_RULES = {
   'Capellan Confederation (House Liao)': {
@@ -112,6 +112,13 @@ export const AFFILIATION_RULES = {
     }
   },
   'ComStar / Word of Blake': { traits: [{ names: ['Extra Income', 'Property'] }] }
+};
+
+/** Branches with limits of their own: { subs, castes, forbidTraits, attributes }. */
+export const VARIANT_RULES = {
+  'elemental-advanced': { attributes: { bod: 6, dex: 4, rfl: 4, wil: 4 } },
+  'protomech-advanced': { subs: ['blood-spirit'] },
+  'warrior-merchant': { subs: ['diamond-shark'], castes: ['warrior', 'merchant'], forbidTraits: ['TDS'] }
 };
 
 /** By "stage:name", as Farm and others exist at two stages. */
