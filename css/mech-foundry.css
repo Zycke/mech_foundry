@@ -6738,13 +6738,14 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud .foe, .mf-token-card .foe { color: #ff9a8c; }
 .mf-hud .bad, .mf-token-card .bad { color: #ff9a8c; font-weight: 600; }
 .mf-token-card .good { color: #8fe3b0; }
-.mf-hud-row { display: grid; grid-template-columns: auto 200px minmax(220px, 1fr) auto auto; height: 152px; }
-.mf-hud-row > * { padding: 7px 11px; border-right: 1px solid rgba(255, 255, 255, 0.12); min-height: 0; }
+.mf-hud-body { display: flex; flex-direction: column; }
+.mf-hud-row { display: grid; grid-template-columns: auto var(--mf-hud-gauge, 200px) minmax(150px, 1fr) auto auto; height: var(--mf-hud-high, 152px); }
+.mf-hud-row > * { padding: 7px 9px; border-right: 1px solid rgba(255, 255, 255, 0.12); min-height: 0; }
 .mf-hud-row > :last-child { border-right: none; }
 .mf-hud-doll, .mf-hud-foe { display: flex; align-items: center; gap: 6px; }
-.mf-hud-doll > .mf-doll, .mf-hud-foe > .mf-doll { width: 116px; height: 134px; }
-.mf-hud-rear { width: 74px; text-align: center; }
-.mf-hud-rear .mf-doll { height: 52px; }
+.mf-hud-doll > .mf-doll, .mf-hud-foe > .mf-doll { width: var(--mf-hud-doll, 116px); height: min(100%, calc(var(--mf-hud-doll, 116px) * 1.16)); }
+.mf-hud-rear { width: calc(var(--mf-hud-doll, 116px) * 0.62); text-align: center; }
+.mf-hud-rear .mf-doll { height: calc(var(--mf-hud-doll, 116px) * 0.44); }
 .mf-hud-rear small, .mf-hud-foe-text small { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.75; }
 .mf-hud-gauges { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
 .mf-gauge-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; }
@@ -6758,7 +6759,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-gauge-foot { position: relative; height: 13px; margin-top: 3px; font-size: 10.5px; opacity: 0.85; }
 .mf-gauge-foot span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .mf-gauge-foot .end { transform: translateX(-100%); }
-.mf-hud-weapons { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1px 14px; align-content: start; scrollbar-width: thin; }
+.mf-hud-weapons { overflow: hidden auto; display: grid; grid-auto-flow: column; gap: 1px 12px; align-content: start; scrollbar-width: thin; }
 .mf-hud-weapons label { display: grid; grid-template-columns: 20px minmax(0, 1fr) 28px 58px 28px 30px 38px; align-items: center; gap: 5px; height: 25px; padding: 0 5px; border-radius: 3px; cursor: pointer; }
 .mf-hud-weapons label:hover { background: rgba(255, 255, 255, 0.08); }
 .mf-hud-weapons label.chosen { background: rgba(255, 166, 43, 0.18); box-shadow: inset 3px 0 0 #ffa62b; }
@@ -6778,26 +6779,25 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-hud-actions button.plain { height: 22px; border-color: transparent; background: none; font-size: 11.5px; font-weight: 400; }
 .mf-hud-foe { background: rgba(70, 24, 22, 0.45); border-radius: 0 0 6px 0; min-width: 190px; }
 .mf-hud-foe.none { background: none; justify-content: center; text-align: center; opacity: 0.75; }
-.mf-hud-foe-text { display: flex; flex-direction: column; width: 124px; max-height: 100%; overflow: hidden; font-size: 12px; }
+.mf-hud-foe-text { display: flex; flex-direction: column; width: 116px; max-height: 100%; overflow: hidden; font-size: 12px; }
 .mf-hud-foe-text strong { font-size: 14px; color: #ff9a8c; overflow-wrap: anywhere; }
 .mf-hud p { margin: 0; }
 .mf-gauge-head { white-space: nowrap; }
-/* Less room: smaller dolls. */
-.mf-hud.tight .mf-hud-row { grid-template-columns: auto 156px minmax(0, 1fr) auto auto; }
-.mf-hud.tight .mf-hud-row > * { padding-inline: 8px; }
-.mf-hud.tight .mf-hud-doll > .mf-doll, .mf-hud.tight .mf-hud-foe > .mf-doll { width: 98px; }
-.mf-hud.tight .mf-hud-doll, .mf-hud.tight .mf-hud-foe { gap: 4px; }
-.mf-hud.tight .mf-hud-rear { width: 58px; }
-.mf-hud.tight .mf-hud-rear .mf-doll { height: 41px; }
-.mf-hud.tight .mf-hud-foe-text { width: 108px; }
-.mf-hud.tight .mf-hud-foe { min-width: 0; }
-.mf-hud.tight .mf-hud-weapons { grid-template-columns: 1fr; padding-inline: 4px; }
-.mf-hud.tight:not(.narrow) .mf-hud-weapons label { grid-template-columns: 18px minmax(0, 1fr) 20px 47px 24px 30px; gap: 4px; padding: 0 3px; }
-.mf-hud.tight:not(.narrow) .mf-hud-weapons .h, .mf-hud.tight:not(.narrow) .mf-gauge-head .long { display: none; } /* the heat gauge adds it up; the tooltip has it */
-.mf-hud.tight:not(.narrow) .mf-hud-weapons .n { font-size: 12.5px; letter-spacing: -0.01em; }
-.mf-hud.tight .mf-hud-actions button { padding: 0 9px; }
+.mf-hud-weapons.slim label { grid-template-columns: 18px minmax(0, 1fr) 20px 48px 25px 32px; gap: 4px; padding: 0 3px; }
+.mf-hud-weapons.slim .h { display: none; } /* the heat gauge adds it up; the tooltip has it */
+.mf-hud-weapons.slim .n { font-size: 12.5px; letter-spacing: -0.01em; }
+.mf-hud-weapons.bare label { grid-template-columns: 18px minmax(0, 1fr) 32px; }
+.mf-hud-weapons.bare :is(.p, .r, .a) { display: none; }
+.mf-hud.snug .mf-gauge-head .long, .mf-hud.snug .mf-gauge[data-kind="heat"] .end { display: none; }
+/* Its edges, to drag. */
+.mf-hud-edge { position: absolute; z-index: 1; touch-action: none; }
+.mf-hud-edge.w, .mf-hud-edge.e { top: 8px; bottom: 0; width: 9px; cursor: ew-resize; } .mf-hud-edge.w { left: -5px; } .mf-hud-edge.e { right: -5px; }
+.mf-hud-edge.n { left: 12px; right: 12px; top: -6px; height: 9px; cursor: ns-resize; }
+.mf-hud-edge.nw, .mf-hud-edge.ne { top: -7px; width: 18px; height: 18px; } .mf-hud-edge.nw { left: -7px; cursor: nwse-resize; } .mf-hud-edge.ne { right: -7px; cursor: nesw-resize; }
+.mf-hud-edge:hover { background: rgba(255, 166, 43, 0.55); border-radius: 4px; }
+.mf-hud.folded .mf-hud-edge:is(.n, .nw, .ne) { display: none; }
 /* Hardly any: the weapons get a row of their own. */
-.mf-hud.narrow .mf-hud-row { grid-template: "doll gauges foe" 138px "weapons weapons actions" 112px / auto minmax(130px, 1fr) minmax(0, auto); height: auto; }
+.mf-hud.narrow .mf-hud-row { grid-template: "doll gauges foe" 138px "weapons weapons actions" minmax(0, 1fr) / auto minmax(96px, 1fr) minmax(0, auto); }
 .mf-hud.narrow .mf-hud-doll { grid-area: doll; } .mf-hud.narrow .mf-hud-gauges { grid-area: gauges; } .mf-hud.narrow .mf-hud-foe { grid-area: foe; }
 .mf-hud.narrow .mf-hud-weapons { grid-area: weapons; border-top: 1px solid rgba(255, 255, 255, 0.12); } .mf-hud.narrow .mf-hud-actions { grid-area: actions; border-top: 1px solid rgba(255, 255, 255, 0.12); gap: 3px; }
 .mf-hud.narrow .mf-hud-actions button:not(.plain) { height: 31px; }

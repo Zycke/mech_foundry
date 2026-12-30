@@ -1,11 +1,11 @@
 {{!-- The command bar (apps/combat-hud.mjs). --}}
 <header class="mf-hud-top">
-  {{#if several}}<select data-hud="unit" aria-label="Your unit">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>{{else}}<strong>{{unit.name}}</strong>{{/if}}
+  <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
+  <select data-hud="unit" aria-label="Your unit" title="The unit in the bar: any of yours on this scene">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
   {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{#unless move.unit}}Thrust {{/unless}}{{move.mp}} / {{move.max}} {{move.unit}}</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
   <span class="mf-hud-gap"></span>
   <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="Cards over the tokens you select"><i class="fas fa-id-card"></i> Token cards</button>
-  <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
   <button type="button" data-hud="find" title="Show it on the map"><i class="fas fa-location-crosshairs"></i></button>
   <button type="button" data-hud="sheet" title="Open its sheet"><i class="fas fa-file-lines"></i></button>
   <button type="button" data-hud="fold" title="{{#if folded}}Unfold{{else}}Fold{{/if}} the bar"><i class="fas {{#if folded}}fa-chevron-up{{else}}fa-chevron-down{{/if}}"></i></button>
