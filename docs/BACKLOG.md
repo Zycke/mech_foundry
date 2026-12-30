@@ -341,11 +341,68 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Physical attacks against flying VTOLs (table not supplied).
 
 **Aerospace**
-- [ ] Aero token movement on the map (velocity, facing, straight-movement enforcement);
-      the high-altitude map; re-entry.
+- [~] **Air map** (0.10.70, `apps/air-map.mjs`, `helpers/tw-air.mjs`, `tests/air-map.test.mjs`): fighters fly on 500 m hexes in
+      a window of their own, by velocity, thrust, altitude and special maneuvers; dogfights are fired from there. In space
+      too. Not in: the high-altitude map, re-entry, stalls ending other than by a Control Roll. Needs a live look.
+- [x] **Quick air battle** (0.10.72, `helpers/tw-air-quick.mjs`, `tests/air-quick.test.mjs`): the other way to run the air map, by
+      jobs and Destroy Checks (core rulebook pp. 160-177), with whole squadrons; the GM switches between the two. The numbers
+      are worked out from the sheets, not the book's cards. Not in: choosing to turn on an escort, dropping troops.
+- [x] **Fuel, and ground fire at squadrons** (0.10.75, `helpers/tw-aero.mjs`, `helpers/tw-wings.mjs`, `tests/air-fuel.test.mjs`):
+      thrust burns fuel on the air map (MegaMek's rates), a round of the quick battle a turn at Safe Thrust; an empty tank
+      coasts, or goes home. A squadron on an attack run has a token to fire at, with Destroy Checks when the phase ends
+      (core rulebook pp. 173-175). Not in: underwing tanks, +1 on a squadron's attack for each flak unit firing at it.
+- [x] **Refueling from the company's stores, fuel tank criticals** (0.10.76, `helpers/refuel.mjs`, `shared-writes.mjs`): a
+      fighter fills up where its unit is based, 80 points a ton of ship fuel (160 of ground fuel for a combustion
+      engine), one by one or everyone at a location. A critical on the tank explodes on 10+.
+- [x] **Company units as squadrons** (0.10.78, `helpers/tw-air-quick.mjs`, `tests/air-company.test.mjs`): an MTOE unit's fighters
+      fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
+      survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
+      their company's squadron its job (GM only).
+- [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
+      damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,
+      crashes, heat and ammunition. Sides meet at long range and close by the Safe Thrust of both each round; who gets the
+      better angle is a roll (house rules). Crippled squadron fighters break off. In both kinds squadrons roll to stay
+      after losses (0.10.82, `morale` in `helpers/tw-air-quick.mjs`, house rule): advice for the GM, who decides, or left
+      to the dice (0.10.84). Not in: a squadron's strike on a ground unit weapon by weapon (it uses
+      its damage groupings), bombs carried by squadrons, evading.
+- [x] **Re-arming from the stores** (0.10.85, `helpers/tw-supplies.mjs`, `helpers/refuel.mjs`): any unit with bins, from the
+      ammunition where it is based, by shots per ton. Air battle rounds tell the fuel and ammunition each side used, and
+      mark fighters out of control, crippled or without a conscious pilot.
+- [x] **Repairs by the book** (0.10.86, `helpers/tw-workshop.mjs`, `apps/workshop.mjs`, `tests/workshop.test.mjs`): Campaign
+      Operations pp. 189-210 for 'Mechs, ProtoMechs, vehicles, fighters and small craft where they are based: Bay Techs in
+      teams with 8 hours a day, Repair and Replacement Checks from the Master Repair Table, Diagnosis, Availability Checks,
+      extra time, faulty repairs, spare parts from the stores; re-arming takes their time. Decided: the skill numbers of the
+      table (8, 6, 5, 3), not of the examples (7, 6, 5); parts without a weight have a house one; a vehicle has one structure.
+- [x] **Maintenance, salvage, medical care, rushed work, overtime, battle armor and ships** (0.10.87, `helpers/tw-upkeep.mjs`,
+      four tabs in the workshop, `tests/upkeep.test.mjs`): Maintenance Checks every week in the field or four in garrison, which
+      change the quality that repairs count; wrecks stripped into the spare parts, ammunition and fuel of the stores; medical
+      teams, 25 patients a day, and 15 days to heal without them; looking for the wounded of platoons, squads and crews;
+      rushed work rolled as the next battle begins. Decided: salvaged parts become plain tons of spare parts, so their own
+      quality isn't kept; linked characters heal by A Time of War; damage to a large craft's systems falls on its armor, as its
+      sheet has no record of them.
+- [x] **From the battle to the base** (0.10.88, `tests/campaign.test.mjs`: whole campaigns with real dice): a company's units are
+      placed as linked tokens, so that battle damage is theirs; the wounded and dead of platoons and squads are named on the MTOE;
+      one calendar for all of a company's bases; the GM recovers wrecks from the map (Salvage tab, "From the battlefield"); work
+      that would need 13 or more isn't begun. Decided: vehicle crews are searched for like infantry (the book names infantry,
+      battle armor and teams only).
+- [x] **The fallen** (0.10.89, `helpers/casualties.mjs`, `roster.mjs` toMemorial, the company's Memorial tab): the killed stay on
+      the MTOE as KIA until a button moves them to the memorial, with their job, one at a time, a unit's or all; whoever takes
+      their place raises the troopers of a platoon or squad again (in battle armor, in a suit without armor left). Technicians
+      hurt in a mishap can't work until they are well. When a battle ends its casualties are told in the chat. Decided: a
+      vehicle's crew that goes down is looked for like infantry, a 7+ to live, unless "Vehicle Crews May Survive" is off (0.10.91;
+      the book has it for infantry, battle armor and teams only).
+- [x] **Deploy** (0.10.92, `apps/deploy.mjs`, `tests/deploy.test.mjs`): a button on an MTOE unit puts it, with its sub-units, on the
+      map being viewed as linked tokens, in rows around the middle of the view, and into the encounter. A vehicle keeps one
+      named person for its crew (the book has 1 for each 15 tons); looked for after the battle they are dead, wounded (7-9) or
+      uninjured (10+), and a vehicle that was immobile only for want of a crew moves again with one.
+- [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
+      morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
+      bin, weapons that fail on a 9+).
 - [ ] Ramming damage (to-hit table supplied, damage not).
-- [ ] Strafing every hex along a flight path (one target per shot today).
-- [ ] Stalling / altitude loss in atmosphere; shutdown drift in space; failed vertical
+- [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
+      fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
+      + 2 hexes an altitude). Not in: dive bombing, bombs other than high explosive, dropping troops from fighters.
+- [ ] Shutdown drift in space; failed vertical
       landing crashes.
 - [ ] Capital missiles; large craft (DropShips / WarShips: arc heat, bays); conventional
       fighters; VSTOL gating for VIFF / vertical landings.

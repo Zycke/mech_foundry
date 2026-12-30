@@ -16,8 +16,8 @@ const STABILIZERS = ['stabFront', 'stabLeft', 'stabRight', 'stabRear', 'stabTurr
 const SYSTEM_SLOTS = ['engine', 'gyro', 'sensors', 'lifeSupport'];
 
 const down = (x) => num(x?.value) < num(x?.max) || !!x?.half; // half: a hardened armor point half gone
-const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction || w.acHit);
-const restoreWeapon = (w) => { if (w.capCharge) w.capCharge = ''; w.destroyed = false; w.jammed = false; w.malfunction = false; w.acHit = false; };
+export const weaponDown = (w) => !!(w.destroyed || w.jammed || w.malfunction || w.acHit);
+export const restoreWeapon = (w) => { if (w.capCharge) w.capCharge = ''; w.destroyed = false; w.jammed = false; w.malfunction = false; w.acHit = false; };
 const armorFull = (armor) => Object.fromEntries(Object.entries(armor ?? {}).map(([k, a]) => [k, { ...a, value: num(a?.max), ...(a?.half ? { half: false } : {}) }]));
 
 /** Heat sinks combat took off the count for a location's hit slots: one per name (a double sink fills several slots). */
@@ -49,7 +49,7 @@ export function repairOptions(actor) {
     add(Object.values(c).some(Boolean) || num(sys.wingHits) || gear, 'crits', 'Critical hits, wings and equipment');
   } else if (actor?.type === 'ground_vehicle') {
     add(down(sys.structure), 'structure', 'Internal structure');
-    add(num(c.motiveHits) || num(c.motiveHalvings) || num(c.motiveDriving) || c.motiveMinor || c.motiveModerate || c.motiveHeavy || cond.immobile, 'motive', 'Motive system (speed, driving modifier, immobile)');
+    add(num(c.motiveHits) || num(c.motiveHalvings) || num(c.motiveDriving) || c.motiveMinor || c.motiveModerate || c.motiveHeavy || (cond.immobile && !cond.immobileCrew), 'motive', 'Motive system (speed, driving modifier, immobile)');
     add(c.engineHit || num(c.sensorHits) || c.turretLocked || num(c.turretJams) || cond.turretJammed || STABILIZERS.some(k => c[k]) || gear, 'crits', 'Engine, sensors, turret, stabilizers and equipment');
     add(crew.driverHit || crew.commanderHit || crew.coPilotHit || cond.stunned || cond.crewKilled, 'crew', 'Crew (hits, stunned, killed)');
   } else {

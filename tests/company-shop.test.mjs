@@ -191,6 +191,67 @@ await check('ammunition is only removed once confirmed', [1, 0], async () => {
   return [before, c.system.cargoSupplies.groundAmmo.length];
 });
 
+console.log('Refueling');
+{
+  const R = await import('../module/helpers/refuel.mjs');
+  const jet = (id, fuel, o = {}, owner) => add(id, 'aerospace_fighter', { thrust: { safe: 5, max: 8 }, structuralIntegrity: { value: 5, max: 5 }, fuel, fuelMax: 400, ...o }, owner);
+  const carrier = add('carrier', 'naval_ship', hold(100, { ship: { fuel: 5 }, ground: { fuel: 1 } })), f1 = jet('f1', 380), f2 = jet('f2', 10), prop = jet('prop', 100, { engineType: 'ICE' }), away = jet('away', 0), nobody = jet('nobody', 5);
+  const wing = add('wing', 'company', { locations: [{ id: 'l1', actorId: 'carrier' }], mtoe: [{ id: 'm1', type: 'aerospace', locationId: 'carrier', units: [f1, f2, prop].map(a => ({ actorId: a.id })) }, { id: 'm2', type: 'aerospace', units: [{ actorId: 'away' }] }] });
+  const fuelOf = (...l) => l.map(a => a.system.fuel), left = () => [carrier.system.cargoSupplies.ship.fuel, carrier.system.cargoSupplies.ground.fuel];
+  await check('a fighter fills up where its unit is based; one based nowhere may use any of the company\'s stores', [['carrier', 1], [undefined, 1], [undefined, 0]], () => [f1, away, nobody].map(a => { const s = L.fuelStores(a); return [s.base?.id, s.places.length]; }));
+  let asked = '';
+  const answer = (store) => { DialogV2.wait = async (o) => { asked = o.content; return o.buttons[0].callback({}, { form: { elements: { from: { value: store } } } }); }; };
+  answer(carrier.uuid);
+  await check('20 points are a quarter of a ton of ship fuel', [[400], [4.75, 1]], async () => { await as(player, () => R.refuelUnit(f1)); return [fuelOf(f1), left()]; });
+  eq(/20 points to a full tank: 0.25 t of ship fuel/.test(asked) && /carrier \(5 t\)/.test(asked), true, 'the window says so first');
+  await check('a combustion engine burns ground fuel, 160 points a ton; what isn\'t enough fills what it can', [[260], [4.75, 0]], async () => { await R.refuelUnit(prop); return [fuelOf(prop), left()]; });
+  answer('');
+  await check('fuel from elsewhere leaves the stores alone', [[400], [4.75, 0]], async () => { await R.refuelUnit(prop); return [fuelOf(prop), left()]; });
+  await check('a fighter of no company is just filled', [400], async () => { asked = ''; await R.refuelUnit(nobody); return asked ? 'asked' : fuelOf(nobody); });
+  f1.system.fuel = 0; f2.system.fuel = 300;
+  await check('everyone at a place at once, as far as it goes', [2, [380, 300], [0, 0], ['f1: 380 points (4.75 t), 20 short of full', 'f2: no ship fuel left']], async () => {
+    const n = R.thirsty(carrier).length; await R.refuelHere(carrier);
+    return [n, fuelOf(f1, f2), left(), [...messages.at(-1).content.matchAll(/<div>([^<]*)<\/div>/g)].map(m => m[1]).slice(0, 2)];
+  });
+  const { refuel } = await import('../module/helpers/shared-writes.mjs');
+  carrier.system.cargoSupplies.ship.fuel = 10;
+  await check('two at once take turns with the stores', [[400, 400], [8.5, 0]], async () => { await Promise.all([refuel(carrier, [f1]), refuel(carrier, [f2])]); return [fuelOf(f1, f2), left()]; });
+  await check('refused: from a place it isn\'t at', [0, 'They can only take fuel where they are based.'], async () => { await refuel(a, [away]); return [away.system.fuel, warnings.at(-1)]; });
+  carrier.owner = 'gm'; f1.system.fuel = 0;
+  await check('refused: from a ship the player doesn\'t own', [0, 8.5], async () => { await as(player, () => refuel(carrier, [f1])); return [f1.system.fuel, left()[0]]; });
+  DialogV2.wait = async () => DialogV2.answer; delete world.wing; ok(!!wing, '');
+}
+
+console.log('Re-arming');
+{
+  const R = await import('../module/helpers/refuel.mjs'), U = await import('../module/helpers/tw-supplies.mjs'), { rearm } = await import('../module/helpers/shared-writes.mjs');
+  const gun = (id, ammoType, ammo, shotsPerTon, more = {}) => ({ id, name: ammoType, ammoType, ammo, shotsPerTon, damage: 1, ...more });
+  const armed = (id, weapons, o = {}, type = 'aerospace_fighter') => add(id, type, { structuralIntegrity: { value: 5, max: 5 }, weapons, ...o });
+  const needs = (a) => U.ammoNeeds(a).map(n => [n.name, n.have, n.full]);
+  const jet = armed('jet', [gun('l', 'LRM 20', 5, 6, { load: { ammo: 12 } }), gun('s', 'SRM 6', 15, 15, { load: { ammo: 15, infernoAmmo: 15 }, infernoAmmo: 5, clusterSize: 6 }), { id: 'e', name: 'Large Laser' }], { bombs: 1, bombLoad: 4 });
+  await check('what a unit needs: against its full load, each kind of round, and bombs', [['LRM 20', 5, 12], ['SRM 6 Inferno', 5, 15], ['Bomb', 1, 4]], () => needs(jet));
+  await check('without a remembered load, whole tons', [[['AC/10', 13, 20]], [['AC/5', 0, 20]], []], () => [[gun('a', 'AC/10', 13, 10)], [gun('a', 'AC/5', 0, 20)], [gun('a', 'AC/5', 20, 20)]].map((w, i) => needs(armed(`w${i}`, w))));
+  const names = ['IS LRM-20 Ammo', 'SRM', 'Autocannon/10', 'HE Bombs', 'SRM Inferno'].map((name, id) => ({ group: 'groundAmmo', id: `${id}`, name, tons: 1 }));
+  await check('stores are found however they are written, a family for its sizes, special rounds only as such', ['IS LRM-20 Ammo', 'SRM', 'Autocannon/10', 'SRM Inferno', null, null], () => ['LRM 20', 'SRM 6', 'AC/10', 'SRM 6 Inferno', 'LRM 20 Swarm', 'Gauss Rifle'].map(n => U.stockFor(n, names)?.name ?? null));
+  const base = add('fort', 'installation', { cargoSupplies: { ship: {}, ground: {}, shipAmmo: [], groundAmmo: [{ id: 'a', name: 'LRM-20', value: 1 }, { id: 'b', name: 'Inferno SRM 6', value: 5 }] } }), mech = armed('walker', [gun('a', 'LRM 20', 0, 6, { load: { ammo: 6 } })], {}, 'mech');
+  add('arms', 'company', { locations: [{ id: 'l', actorId: 'fort' }], mtoe: [{ id: 'm', type: 'aerospace', locationId: 'fort', units: [{ actorId: 'jet' }] }, { id: 'n', type: 'mech', locationId: 'fort', units: [{ actorId: 'walker' }] }] });
+  const store = () => base.system.cargoSupplies.groundAmmo.map(a => a.value);
+  await check('everyone at a base, a walker too, as far as the stores go', [2, [11, 0], [15], [0, 4.33], true], async () => {
+    const n = R.unarmed(base).length; await as(player, () => R.rearmHere(base));
+    return [n, [jet, mech].map(a => a.system.weapons[0].ammo), [jet.system.weapons[1].infernoAmmo], store(), /jet: LRM 20 ×6 \(1 t\), SRM 6 Inferno ×10 \(0.67 t\)/.test(messages.at(-1).content)];
+  });
+  eq(warnings.some(w => /fort has no Bomb in store/.test(w)), true, 'and what is missing is said');
+  let asked = ''; const answer = (f) => { DialogV2.wait = async (o) => { asked = o.content; return o.buttons[0].callback({}, { form: { elements: Object.fromEntries(Object.entries(f).map(([k, value]) => [k, { value }])) } }); }; };
+  base.system.cargoSupplies.groundAmmo.push({ id: 'c', name: 'Bombs', value: 2 });
+  answer({ shots_0: '1', from_0: 'free', shots_1: '9', from_1: 'fort|groundAmmo|c' });
+  await check('one unit, by choice: elsewhere, and from the stores; never more than fits or is there', [12, 3, [0, 4.33, 0]], async () => { await R.rearmUnit(jet); return [jet.system.weapons[0].ammo, jet.system.bombs, store()]; });
+  eq(/value="fort\|groundAmmo\|c" selected>Bombs, 2 t \(fort\)/.test(asked), true, 'the right entry is picked beforehand');
+  await check('refused: what it doesn\'t need', [12, true], async () => { await rearm(base, [{ uuid: jet.uuid, lines: [{ weaponId: 'l', field: 'ammo', shots: 50, group: 'groundAmmo', id: 'b' }] }]); return [jet.system.weapons[0].ammo, /nothing for them/.test(warnings.at(-1))]; });
+  base.owner = 'gm'; await check('refused: from a base the player doesn\'t own', [0, 0], async () => { await as(player, () => rearm(base, [{ uuid: mech.uuid, lines: [{ weaponId: 'a', field: 'ammo', shots: 6, group: 'groundAmmo', id: 'a' }] }])); return [mech.system.weapons[0].ammo, store()[0]]; });
+  game.combat = { started: true, combatants: [{ actor: mech }] }; await check('not in the middle of a battle', true, async () => { await R.rearmUnit(mech); return /is in a battle/.test(warnings.at(-1)); }); game.combat = null;
+  DialogV2.wait = async () => DialogV2.answer; delete world.arms;
+}
+
 console.log('Bays and what is left for cargo');
 const bayShip = (id, components = [], o = {}) => add(id, 'naval_ship', { shipType: 'dropship_spheroid', tonnage: 3500, bays: [{ id: 'b', name: 'Bay', components }], ...o });
 const addPart = (doc, type) => new ShipSheet({ document: doc })._onQuickAddComponent(ev({ bayId: 'b', type }));

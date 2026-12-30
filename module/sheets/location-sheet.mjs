@@ -5,6 +5,9 @@ import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, lackingText, personne
 import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
+import { openWorkshop } from "../apps/workshop.mjs";
+import { STORES, jobsOf } from "../helpers/tw-workshop.mjs";
+import { rearmHere, refuelHere, thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
 import { openTransfer } from "../apps/transfer.mjs";
 
 /** The partials a location sheet's template uses. */
@@ -13,11 +16,11 @@ export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'lo
 /** Supplies stored on an actor, laid out for a template. */
 export function supplyContext(actor) {
   const cs = actor.system.cargoSupplies || blankCargoSupplies();
-  const capacity = cargoCapacity(actor), used = cargoUsed(actor);
+  const capacity = cargoCapacity(actor), used = Math.round(cargoUsed(actor) * 100) / 100;
   const cells = (group, fields) => fields.map(f => ({ key: f.key, label: f.label, value: Number(cs[group]?.[f.key]) || 0 }));
   const ammo = (group) => (cs[group] || []).map(a => ({ id: a.id, name: a.name || '', usedBy: a.usedBy || '', value: Number(a.value) || 0 }));
   return {
-    capacity: capacity === Infinity ? '∞' : capacity, used, free: capacity === Infinity ? '∞' : Math.max(0, capacity - used),
+    capacity: capacity === Infinity ? '∞' : capacity, used, free: capacity === Infinity ? '∞' : Math.round(Math.max(0, capacity - used) * 100) / 100,
     full: used >= capacity, over: used > capacity,
     ship: cells('ship', SHIP_SUPPLY_FIELDS),
     ground: GROUND_SUPPLY_GROUPS.map(g => ({ label: g.label, fields: cells('ground', g.fields) })),
@@ -44,7 +47,9 @@ export const LocationSheetMixin = (Base) => class extends Base {
       units: this._unitsHere(), problem: lacking.length ? `No space for all of them: it ${lackingText(lacking)}.` : '',
       total: Object.values(here).reduce((s, n) => s + n, 0),
       companies: companiesOf(this.actor).map(c => c.name).join(', '),
-      canTransfer: this.isEditable
+      canTransfer: this.isEditable, thirsty: this.isEditable ? thirsty(this.actor).filter(a => a.isOwner).length : 0,
+      unarmed: this.isEditable ? unarmed(this.actor).filter(a => a.isOwner).length : 0,
+      damaged: this.isEditable ? unitsHere(this.actor).filter(a => a.isOwner && a.type in STORES && jobsOf(a).length).length : 0
     };
   }
 
@@ -79,7 +84,8 @@ export const LocationSheetMixin = (Base) => class extends Base {
           lines.get(key).ids.add(box.id);
         }
         for (const { ids: alike, ...row } of lines.values()) {
-          rows.push({ ...row, count: alike.size, many: alike.size > 1 });
+          const ids = [...alike], own = this.isEditable && company.isOwner, has = (list) => own && list.some(a => a.isOwner);
+          rows.push({ ...row, count: alike.size, many: alike.size > 1, boxes: ids.join(' '), arm: has(unarmed(this.actor, ids)), fuel: has(thirsty(this.actor, ids)), mend: has(unitsHere(this.actor, { boxes: ids }).filter(a => a.type in STORES && jobsOf(a).length)) });
           add(alike, depth + 1);
         }
       };
@@ -99,6 +105,10 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));
     html.on('change', '.supply-ammo-field', this._onSupplyAmmoChange.bind(this));
+    const boxes = (ev) => ev.currentTarget.dataset.boxes?.split(' ') ?? null;
+    html.on('click', '.rearm-here', (ev) => { ev.preventDefault(); rearmHere(this.actor, boxes(ev)); });
+    html.on('click', '.refuel-here', (ev) => { ev.preventDefault(); refuelHere(this.actor, boxes(ev)); });
+    html.on('click', '.repair-here', (ev) => { ev.preventDefault(); const ids = boxes(ev); openWorkshop(this.actor, ids ? unitsHere(this.actor, { boxes: ids }).find(a => a.isOwner && a.type in STORES && jobsOf(a).length) : null); });
     html.on('click', '.open-transfer', (ev) => {
       ev.preventDefault();
       openTransfer({ from: this.actor, tab: ev.currentTarget.dataset.kind });
@@ -117,7 +127,7 @@ export const LocationSheetMixin = (Base) => class extends Base {
 
   /** A typed supply amount, clamped to what fits, given the amount it replaces. */
   _capSupply(current, typed) {
-    const value = Math.max(0, parseInt(typed) || 0), max = cargoLimit(this.actor, current);
+    const value = Math.max(0, Math.round((parseFloat(typed) || 0) * 100) / 100), max = cargoLimit(this.actor, current);
     if (value > max) { ui.notifications.warn(`Cargo full — capped at ${max} t.`); return max; }
     return value;
   }

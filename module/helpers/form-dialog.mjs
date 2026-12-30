@@ -23,5 +23,12 @@ export async function askForm({ title, content, label, icon, read, wire }) {
   return answer && answer !== 'cancel' ? answer : null;
 }
 
+/** The fields of a form as it would open, for answers taken without asking. */
+export function formOf(content) {
+  const form = document.createElement('form');
+  form.innerHTML = content;
+  return form.elements;
+}
+
 /** Show the elements matching `selector` only while `on` is true. */
 export const showIf = (root, selector, on) => root.querySelectorAll(selector).forEach(el => { el.style.display = on ? '' : 'none'; });

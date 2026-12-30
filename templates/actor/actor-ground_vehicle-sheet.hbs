@@ -37,7 +37,7 @@
       {{> "systems/mech-foundry/templates/actor/parts/attached-infantry.hbs" ai=attachedInfantry kind="vehicle" editable=editable}}
       <div class="mf-grid2">
         <div class="mf-panel">
-          <h4>Armor by Facing <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
+          <h4>Armor by Facing <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="rearm-unit" title="Fill the ammunition bins, from the stores where it is based"><i class="fas fa-box-open"></i> Re-arm…</button> <button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair…</button></span>{{/if}}</h4>
           {{#each facings}}
           <div class="facingrow {{#if armor.damaged}}dmg{{/if}}">
             <span class="fl">{{label}}</span>

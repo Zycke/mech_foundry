@@ -136,6 +136,7 @@ export function fragAlerts(frag, unitName = frag?.targetName || '') {
   if (frag.destroyedByCrit || frag.destroyed || (frag.groups || []).some(g => g.destroyed === true && frag.isMech)) {
     out.push(alert('DESTROYED', frag.platoon ? `${unitName} eliminated` : `${unitName} destroyed`, true));
   }
+  if (frag.wing) out.push(alert('DAMAGE', `${unitName}: Destroy Check at the end of the phase`));
   if (frag.hasTarget && frag.applied === false) out.push(alert('APPLY', `Changes to ${unitName} couldn't be saved (no GM online) — the GM can use Apply damage.`, true));
   return out;
 }
@@ -157,11 +158,15 @@ export function unitAlerts(frags, unitName) {
   for (const f of frags) {
     for (const a of fragAlerts(f, unitName)) {
       const key = `${a.tag}|${a.text}`;
-      if (a.tag === 'DESTROYED' && seen.has(key)) continue;
+      if ((a.tag === 'DESTROYED' || f?.wing) && seen.has(key)) continue;
       seen.add(key);
       out.push(a);
     }
-    for (const r of f?.psrReasons || []) (f.controlRoll ? control : psr).add(r);
+    for (const r of f?.psrReasons || []) {
+      // Damage in an atmosphere adds up to one roll: the last says it all.
+      if (/^Damaged in atmosphere/.test(r)) for (const old of control) if (/^Damaged in atmosphere/.test(old)) control.delete(old);
+      (f.controlRoll ? control : psr).add(r);
+    }
   }
   out.push(...armorAlerts(frags));
   if (psr.size) out.push(alert('PSR', `${unitName}: ${psrPurpose()} (${[...psr].join(', ')})`, true));
@@ -175,7 +180,7 @@ export function unitAlerts(frags, unitName) {
 export function unitOutcome(frags, unitName) {
   const list = frags.filter(Boolean);
   const rows = locationRows(mergeLocChanges(list.map(f => f.locChanges)));
-  return { name: unitName, rows, alerts: unitAlerts(list, unitName), total: rows.reduce((t, r) => t + r.damage, 0) };
+  return { name: unitName, rows, alerts: unitAlerts(list, unitName), total: rows.reduce((t, r) => t + r.damage, 0) + list.reduce((t, f) => t + num(f.wing), 0) };
 }
 
 /* ------------------------------------------------------------------ */

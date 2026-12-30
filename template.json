@@ -210,6 +210,7 @@
         "fuel": 0,
         "ammo": []
       },
+      "memorial": [],
       "financialLedger": [],
       "biography": ""
     },
@@ -623,6 +624,7 @@
         "stunned": false,
         "stunFrom": 0,
         "stunnedThrough": 0,
+        "immobileCrew": false,
         "crewKilled": false,
         "hullDown": false
       },
@@ -674,10 +676,13 @@
       },
       "engineType": "",
       "engineRating": 0,
+      "bombLoad": 0,
+      "bombs": 0,
       "heatSinks": {
         "count": 0,
         "type": "single"
       },
+      "fuelMax": 0,
       "fuel": 0,
       "cost": 0,
       "bv": 0,
@@ -767,10 +772,13 @@
       },
       "engineType": "",
       "engineRating": 0,
+      "bombLoad": 0,
+      "bombs": 0,
       "heatSinks": {
         "count": 0,
         "type": "single"
       },
+      "fuelMax": 0,
       "fuel": 0,
       "cost": 0,
       "bv": 0,

@@ -3,7 +3,8 @@ import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
-import { setAeroTurn } from "../helpers/tw-aero.mjs";
+import { setAeroTurn, burnFuel, fuelTank, tracksFuel } from "../helpers/tw-aero.mjs";
+import { refuelUnit } from "../helpers/refuel.mjs";
 import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
 
@@ -89,7 +90,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       velocity: Number(sys.flight?.velocity) || 0,
       altitude: Number(sys.flight?.altitude) || 0,
       thrustSpent: context.aeroTurn.thrust, // this turn's, in combat
-      fuel: Number(sys.fuel) || 0
+      fuel: Number(sys.fuel) || 0, fuelMax: fuelTank(sys), low: tracksFuel(sys) && (Number(sys.fuel) || 0) < fuelTank(sys)
     };
 
     // Critical-hit pip trackers + flags.
@@ -164,7 +165,12 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
     if (!this.isEditable) return;
     html.on('click', '.crit-pip', this._onCritPip.bind(this));
     html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
-    html.on('change', '.flight-thrust', (ev) => setAeroTurn(this.actor, { thrust: Math.max(0, parseInt(ev.currentTarget.value) || 0) }));
+    html.on('change', '.flight-thrust', async (ev) => {
+      const thrust = Math.max(0, parseInt(ev.currentTarget.value) || 0), fuel = burnFuel(this.actor, thrust);
+      await setAeroTurn(this.actor, { thrust, burned: fuel?.burned ?? 0 });
+      if (fuel) await this.actor.update(fuel.update);
+    });
+    html.on('click', '.refuel', (ev) => { ev.preventDefault(); refuelUnit(this.actor); });
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
     html.on('click', '.resolve-heat', (ev) => {
       ev.preventDefault();

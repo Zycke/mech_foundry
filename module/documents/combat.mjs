@@ -15,6 +15,8 @@ import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
 import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
+import { airBattle, airEndPhase } from "../helpers/tw-air.mjs";
+import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
@@ -92,12 +94,13 @@ export class MechFoundryCombat extends Combat {
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); }
     await consciousnessChecks(this);
+    if (airBattle(this).on) await flakChecks(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;
     if (i >= MechFoundryCombat.TW_PHASES.length) return this.nextRound();
     // The phase starts with the first combatant (whose turn that is may depend on the phase).
-    if (lowestFirst(MechFoundryCombat.TW_PHASES[i]) !== lowestFirst(this.phaseName)) { await this.update({ 'flags.mech-foundry.phase': i }); this.setupTurns?.(); }
+    if (lowestFirst(MechFoundryCombat.TW_PHASES[i]) !== lowestFirst(this.phaseName) || (airBattle(this).on && [MechFoundryCombat.TW_PHASES[i], this.phaseName].includes('Movement'))) { await this.update({ 'flags.mech-foundry.phase': i }); this.setupTurns?.(); }
     const first = this.settings?.skipDefeated ? Math.max(0, this.turns.findIndex(c => !c.isDefeated)) : 0;
     await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
@@ -108,7 +111,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
   }
 
   /** Twisted torsos come back in line with the legs. */
@@ -192,12 +195,15 @@ export class MechFoundryCombat extends Combat {
 
   /** @override The order of turns can change with the phase (tw-phase-lock.mjs turnOrder). */
   _onUpdate(changed, options, userId) {
-    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && turnOrder() === 'low') this.setupTurns?.();
+    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && (turnOrder() === 'low' || airBattle(this).on)) this.setupTurns?.();
     super._onUpdate?.(changed, options, userId);
   }
 
   /** @override */
   _sortCombatants(a, b) {
+    // Fighters fly once everything on the ground has moved (tw-air.mjs).
+    const late = airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
+    if (late) return late;
     return lowestFirst(this.phaseName) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -this._byInitiative(a, b) : this._byInitiative(a, b);
   }
 

@@ -26,6 +26,11 @@ import { electronicWarfare, opposed } from "./tw-ecm.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
+import { formOf } from "./form-dialog.mjs";
+import { airBattle, airShot, airState, airTarget, airborne } from "./tw-air.mjs";
+import { skyShot } from "./tw-air-runs.mjs";
+import { keepLoad, roundName, shotsFlag } from "./tw-supplies.mjs";
+import { flakFrom, skyMod, wingHit, wingOf } from "./tw-wings.mjs";
 import { arrayGuns, arrayReady, behindShield, capacitor, capacitorHeat, capacitorSlot, fittedWeapon, hurtStructure, isArray, isCapacitor, isIndustrial, raisedShield, shieldState, shielded, spikesIn, structureCrit, structureKind } from "./tw-mech-gear.mjs";
 import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
@@ -37,7 +42,7 @@ import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from 
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
-import { damagePSRUpdate, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
+import { damagePSRUpdate, pendingPSR, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
   airToGroundMods, isAero, isAirToGround
@@ -652,7 +657,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     crits.motiveDriving = (crits.motiveMinor ? 1 : 0) + (crits.motiveModerate ? 2 : 0) + (crits.motiveHeavy ? 3 : 0);
     if (eff.level === 2) crits.motiveHits = num(crits.motiveHits) + 1;         // −1 Cruising MP
     if (eff.level === 3) crits.motiveHalvings = num(crits.motiveHalvings) + 1; // half Cruising MP
-    if (eff.level === 4) conditions.immobile = true;
+    if (eff.level === 4) Object.assign(conditions, { immobile: true, immobileCrew: false });
   };
 
   const icache = interceptCache(target);
@@ -759,7 +764,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     crits.motiveDriving = (crits.motiveMinor ? 1 : 0) + (crits.motiveModerate ? 2 : 0) + (crits.motiveHeavy ? 3 : 0);
     if (level === 2) crits.motiveHits = num(crits.motiveHits) + 1;
     if (level === 3) crits.motiveHalvings = num(crits.motiveHalvings) + 1;
-    if (level === 4) conditions.immobile = true;
+    if (level === 4) Object.assign(conditions, { immobile: true, immobileCrew: false });
     motives.push({ roll: '—', text: ['', 'Minor damage (+1 Driving)', 'Moderate damage (−1 Cruising MP, +2 Driving)', 'Heavy damage (½ Cruising MP, +3 Driving)', 'Immobilized'][level] });
   }
 
@@ -939,7 +944,10 @@ async function applyVehicleCrit(effect, c, rolls) {
   const { crits, conditions, crew, structure, armor, weapons, facing } = c;
   const out = { crewEvents: [] };
   const crewKilled = () => {
-    conditions.crewKilled = true; conditions.immobile = true;
+    conditions.crewKilled = true;
+    // (Only until there is a crew again, if it could move.)
+    if (!conditions.immobile) conditions.immobileCrew = true;
+    conditions.immobile = true;
     out.crewEvents.push(CREW_DAMAGE.vehicleKilled);
     out.note = ['vtol', 'wige'].includes(c.target.system.movementType) ? 'crew killed — it crashes and is destroyed' : 'crew killed — immobile, out of the fight';
     out.destroyed = true;
@@ -1018,14 +1026,14 @@ async function applyVehicleCrit(effect, c, rolls) {
     case 'Turret Locks': crits.turretLocked = true; out.note = 'turret locked in its current facing for the game'; break;
     case 'Turret Blown Off': structure.value = 0; out.destroyed = true; out.note = 'the vehicle is effectively destroyed'; break;
     case 'Engine Hit':
-      crits.engineHit = true; crits.turretLocked = true; conditions.immobile = true;
+      crits.engineHit = true; crits.turretLocked = true; Object.assign(conditions, { immobile: true, immobileCrew: false });
       out.note = 'immobile, turret locked; direct-fire energy and pulse weapons stop working';
       break;
     case 'Engine Damage': {
       // VTOL (TW p. 197): landed → can't move again. Flying → Driving roll +4 to
       // land (then immobile) or be destroyed; over terrain other than clear,
       // paved, rough or a building it is destroyed outright.
-      crits.engineHit = true; conditions.immobile = true;
+      crits.engineHit = true; Object.assign(conditions, { immobile: true, immobileCrew: false });
       if (num(c.elevation) <= 0) { out.note = 'landed: cannot move for the rest of the game'; break; }
       const tn = vehicleDriving(c.target, crew) + 4 + drivingModSum(c);
       const dr = await new Roll("2d6").evaluate();
@@ -1117,7 +1125,7 @@ function applyAeroCrit(system, crits, conditions, crew, crewEvents) {
     case 'Life Support': crits.lifeSupport = true; break;
     case 'Control': break; // forces a Control Roll (queued after the attack)
     case 'Crew': crewEvents.push(CREW_DAMAGE.pilotHit); break; // hit ladder + consciousness after the loop
-    default: break; // Weapon / Heat Sink / Fuel / Bomb / Thruster / Door / Cargo / Docking Collar / K-F Boom — reported only
+    default: break; // Fuel: rolled for in resolveAeroAttack. Weapon / Heat Sink / Bomb / Thruster / Door / Cargo / Docking Collar / K-F Boom — reported only
   }
 }
 
@@ -1186,19 +1194,34 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
     // Threshold or SI-penetration critical on the indicated system.
     if ((threshold > 0 && done > threshold) || siHit) {
       applyAeroCrit(system, crits, conditions, crew, crewEvents);
-      critResults.push({ facingLabel: AERO_FACING_LABEL[facing] || facing, system });
+      const crit = { facingLabel: AERO_FACING_LABEL[facing] || facing, system };
+      // A fuel tank goes up on a 10+ (MegaMek applyAeroCritical).
+      if (system === 'Fuel') {
+        crit.system = 'Fuel tank';
+        if (!destroyed) {
+          const roll = await new Roll("2d6").evaluate();
+          rolls.push(roll);
+          crit.note = roll.total >= 10 ? `rolled ${roll.total}: the fuel explodes` : `rolled ${roll.total}: it holds, 10+ would have set it off`;
+          if (roll.total >= 10) { si.value = 0; destroyed = true; }
+        }
+      }
+      critResults.push(crit);
     }
   }
 
   // Control Rolls (TW p. 93): an Avionics or Control critical, and any damage
-  // taken in an atmosphere (+1 per 20 points of this attack's damage).
+  // taken in an atmosphere (+1 per 20 points).
   const controlReasons = [];
   for (const c of critResults) {
     if (c.system === 'Avionics') controlReasons.push({ key: 'avionics', label: 'Avionics critical', mod: 0 });
     if (c.system === 'Control') controlReasons.push({ key: 'control', label: 'Control critical', mod: 0 });
   }
   const dealt = groupSizes.reduce((a, b) => a + b, 0);
-  if (target.system.flight?.inAtmosphere && dealt > 0) controlReasons.push({ key: 'atmoDamage', label: `Damaged in atmosphere (${dealt})`, mod: Math.floor(dealt / 20) });
+  if (target.system.flight?.inAtmosphere && dealt > 0) {
+    // One roll for all the damage of the phase, not one for each hit (MegaMek): what is still to be rolled for adds up.
+    const when = globalThis.game?.combat?.started ? `${currentTurnKey()}:${game.combat.phaseName}` : '', due = pendingPSR(target)?.reasons.find(r => r.key === 'atmoDamage' && (r.when ?? '') === when), amount = num(due?.amount) + dealt;
+    controlReasons.push({ key: 'atmoDamage', label: `Damaged in atmosphere (${amount})`, mod: Math.floor(amount / 20), amount, when });
+  }
 
   // Crew hits: advance the hit ladder; a sheet-only pilot rolls consciousness,
   // and an unconscious pilot's craft goes out of control.
@@ -1480,6 +1503,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   noShield = false, spikesOut = false, sameSpot = false, shake = null, fell = null
 } = {}) {
   targetActor = unitNow(targetActor);
+  // A squadron of the quick air battle: Destroy Checks at the end of the phase.
+  if (wingOf(targetActor)) return wingHit(targetActor, groupSizes);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
   if (!targetActor && activeBuildingTarget()) return buildingTargetHit(groupSizes);
   const tt = targetActor?.type;
@@ -1975,7 +2000,8 @@ export function proneBlock(actor, weapon, others = []) {
 }
 
 /** Why a weapon can't fire right now, or null. */
-export function weaponBlock(actor, weapon) {
+export function weaponBlock(actor, weapon) { return blockOf(actor, weapon); }
+function blockOf(actor, weapon) {
   const wName = weapon?.name || 'Weapon';
   if (actor?.system?.conditions?.shutdown) return `${actor.name} is shut down and can't fire.`;
   if (actor?.type === 'mech' && num(actor.system?.systemHits?.sensors) >= 2) return `${actor.name}'s sensors are destroyed: it can't fire weapons.`;
@@ -2133,6 +2159,18 @@ export function attackMode(actor, targetActor) {
   return 'ground';
 }
 
+/** Do these weapons, with those fired already, point both ahead and to the rear? */
+function mixesRear(picked, fired = []) {
+  const rear = [...picked, ...fired].filter(Boolean).map(w => /\((r|rear)\)\s*$|^rear$/i.test(String(w.location ?? '').trim()));
+  return rear.includes(true) && rear.includes(false);
+}
+
+/** The terrain an attack from the air meets: only what its target stands in. */
+function fromAbove(targetActor, target) {
+  const map = mapAttackTerrain(null, targetActor, target.center, target.center, { targetElevation: unitElevation(targetActor, target.document) });
+  return map ? { ...map, lightWoods: 0, heavyWoods: 0, partialCover: false, solidCover: false, extras: [], line: { ...map.line, heightBlocked: false, woodsBlocked: false }, attackerCover: false } : null;
+}
+
 /** The attacker's view for fire that goes over whatever is in the way. */
 const lobbed = (map) => map ? { ...map, attackerCover: false, line: { ...map.line, heightBlocked: false, woodsBlocked: false } } : map;
 
@@ -2180,7 +2218,9 @@ function situationalMods(r, mode, actor, targetActor) {
   if (mode === 'a2g') {
     return [...airToGroundMods(actor, r.a2gType), ...(r.a2gType === 'bomb' ? [] : terrainMods(r.terrain || {}))];
   }
-  return [...terrainMods(r.terrain || {}), ...hullDownMods(targetActor, r.terrain || {}, r.direction), ...probeMods(r)];
+  // Fired at from the ground, a fighter shows its nose, tail or side too.
+  const angle = airborne(targetActor) ? skyMod(targetActor, r.direction) : null;
+  return [...terrainMods(r.terrain || {}), ...hullDownMods(targetActor, r.terrain || {}, r.direction), ...probeMods(r), ...(angle ? [angle] : [])];
 }
 
 /** Sum of the shared automatic modifiers the attack uses (bombing drops target movement). */
@@ -2205,30 +2245,33 @@ export function actorToken(actor) {
  * from the map's terrain regions when the scene has them (else open ground).
  */
 export function weaponToHitPreview(actor) {
-  const target = [...(game.user?.targets ?? [])][0] || null;
-  const targetActor = target?.actor || null;
+  const picked = [...(game.user?.targets ?? [])][0] || null, shot = airShot(actor, airTarget(actor) ?? picked?.actor); // (on the air map)
+  const target = shot?.to ?? picked, targetActor = target?.actor || null;
   if (!targetActor || targetActor === actor || targetBlock(actor, targetActor)) return {};
-  const { token: attackerToken, ambiguous } = actorToken(actor);
+  const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : actorToken(actor);
   if (ambiguous) return {}; // which token's range?
+  const sky = skyShot(attackerToken, target), no = shot?.why || sky?.why;
+  if (no) return Object.fromEntries(unitWeapons(actor).map(w => [w.id, { text: 'N/A', oor: true, title: no }]));
   const mode = attackMode(actor, targetActor);
   const close = closeQuarters(actor, targetActor);
-  const range = attackerToken ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  const range = shot ? shot.range : sky ? sky.range : attackerToken ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
-  const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
+  const map = mode === 'a2g' && target?.center ? fromAbove(targetActor, target) : mode === 'ground' && !sky && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
   if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   const ew = mode === 'ground' && attackerToken?.center && target?.center && !isInfantry(actor) ? electronicWarfare(attackerToken, target) : null;
   const mapMods = map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facingContext(actor, attackerToken, target, targetActor)?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
   const out = {};
-  const facing = facingContext(actor, attackerToken, target, targetActor);
+  const facing = facingContext(actor, attackerToken, sky ? { document: target.document, center: sky.at } : target, targetActor), angle = shot || sky ? skyMod(targetActor, (shot ?? sky).side) : null;
+  if (angle) v.terrain += angle.value;
   for (const w of unitWeapons(actor)) {
     const wet = mode === 'ground' ? waterShot(map, actor, w) : null, row = weaponPreviewRow(actor, wet?.weapon ?? w, targetActor, mode);
     // The ammunition the fire dialog starts with (armor-piercing rounds: +1 …).
     const mode0 = fireModes(w, targetActor)[0]?.value ?? '';
     const roundMods = [{ label: 'Cluster ammunition', value: modeToHit(w, mode0) }, ...munitionMods(w, mode0, { auto: shared, terrain: map ?? {}, ew }, targetActor), ...targetingMods(w, mode0, { computer: unitGear(actor).tc.working }), { label: 'Only its legs are under water: no cover', value: wet?.legsOnly && map.partialCover ? -1 : 0 }].filter(m => m.value);
     const p = previewTN({ ...v, other: roundMods.reduce((t, m) => t + m.value, 0) }, row);
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+    const arc = facing && !sky ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) { out[w.id] = { text: 'ARC', oor: true, title: `Out of arc vs ${target.name}: ${arc.why}` }; continue; }
     const blocked = terrainRowBlock(map, actor, w);
     if (blocked) { out[w.id] = { text: map.line.blocked ? 'LOS' : 'N/A', oor: true, title: `Can't fire at ${target.name}: ${blocked}` }; continue; }
@@ -2237,7 +2280,8 @@ export function weaponToHitPreview(actor) {
     for (const m of roundMods) parts.push(`${m.label} ${m.value > 0 ? '+' : ''}${m.value}`);
     for (const m of mapMods) parts.push(`${m.label} +${m.value}`);
     if (mode === 'a2g') parts.push('air-to-ground: pick strafe / strike / bomb in the fire dialog');
-    if (mode === 'aero') parts.push('angle of attack added in the fire dialog');
+    if (mode === 'aero' && !angle) parts.push(shot ? 'from behind' : 'angle of attack added in the fire dialog');
+    if (angle) parts.push(`${angle.label} +${angle.value}`);
     if (v.heat) parts.push(`Heat +${v.heat}`);
     parts.push(range == null ? 'range unknown (no token on the map)' : `Range ${range} (${p.bracket})`);
     out[w.id] = p.oor
@@ -2315,10 +2359,12 @@ export async function weaponAttack(actor, weapon) {
  * @param {Actor} actor
  * @param {string[]} preselect  weapon ids checked when the dialog opens
  * @param {object} [opts.target]  fire at this instead of the targeted unit (the ground: tw-fire.mjs)
+ * @param {object} [opts.run]  a fighter's attack on the ground (tw-air-runs.mjs): { type, from (where it comes from), auto (no
+ *   dialog: fire what is preselected), repeat (the same shots at the next target: no more heat or ammunition) }
  */
-export async function fireWeapons(actor, preselect = [], { target: at = null } = {}) {
+export async function fireWeapons(actor, preselect = [], { target: at = null, run = null } = {}) {
   if (!actor) return;
-  const all = unitWeapons(actor);
+  const all = unitWeapons(actor), weaponBlock = (a, w) => { const why = blockOf(a, w); return run?.repeat && why && preselect.includes(w?.id) && firedThisTurn(a)[w.id] !== undefined && !w.destroyed ? null : why; };
   if (preselect.length === 1) {
     const why = weaponBlock(actor, all.find(w => w.id === preselect[0]));
     if (why) { ui.notifications.warn(why); return; }
@@ -2329,9 +2375,15 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
 
   const gunnery = gunneryFor(actor);
   const heatMod = heatToHitMod(actor);
-  const { token: attackerToken, ambiguous } = actorToken(actor);
+  // On the air map: from there, at the fighter picked there (tw-air.mjs).
+  const picked = at ?? [...(game.user?.targets ?? [])][0] ?? null, shot = at ? null : airShot(actor, airTarget(actor) ?? picked?.actor);
+  if (shot?.why) { ui.notifications.warn(shot.why); return; }
+  const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : run?.from ? { token: run.from } : actorToken(actor);
   if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
-  let target = at ?? [...(game.user?.targets ?? [])][0] ?? null;
+  let target = shot?.to ?? picked;
+  // From the ground at a fighter overhead: firing arcs don't matter (core rulebook p. 173).
+  const sky = skyShot(attackerToken, target);
+  if (sky?.why) { ui.notifications.warn(sky.why); return; }
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
   if (!target && attackerToken) {
     const b = await chooseBuildingTarget(actor, attackerToken);
@@ -2344,7 +2396,11 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const tb = targetBlock(actor, targetActor);
   if (tb) { ui.notifications.warn(tb); return; }
   const mode = attackMode(actor, targetActor);
-  const autoDist = attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  // Squadrons fight in the quick air battle; only the ground fires at their tokens.
+  if (wingOf(actor) || (isAero(actor) && wingOf(targetActor))) { ui.notifications.warn(`${(wingOf(actor) ? actor : targetActor).name} is a squadron: its fights are settled in the air battle's window.`); return; }
+  // A fighter on the air map attacks the ground in a run.
+  if (mode === 'a2g' && !run && airState(actor) && airBattle().mode === 'fly') { ui.notifications.warn(`${actor.name} attacks the ground in a run: strafe, strike or bomb from the air map.`); return; }
+  const autoDist = run ? null : shot ? shot.range : sky ? sky.range : attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const close = closeQuarters(actor, targetActor);
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
@@ -2358,10 +2414,11 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   // Facing: the attack direction from where the attacker stands against the
   // target's facing, and whether each weapon's firing arc bears on the target.
   // (Firing at the building it stands in, a unit has no arc to worry about.)
-  const facing = building?.inside ? null : facingContext(actor, attackerToken, target, targetActor);
+  const facing = building?.inside ? null : sky ? { ...facingContext(actor, attackerToken, { ...target, name: target.name, document: target.document, center: sky.at }, targetActor), side: sky.side } : facingContext(actor, attackerToken, target, targetActor);
   // Terrain from the map's terrain regions (ground attacks): woods / smoke
   // between, what the target stands in, water cover, line of sight.
-  const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
+  const map = mode === 'ground' && !sky && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) })
+    : mode === 'a2g' && target?.center ? fromAbove(targetActor, target) : null;
   if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   if (map && building) {
     // The target is the building's nearest wall: drop what it "stands in"; say what it is.
@@ -2392,7 +2449,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const modRows = shared.map(x => `
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0,
-    terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
+    terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, facing?.side ?? 'front')?.value) : mode === 'a2g' ? [...airToGroundMods(actor, run?.type ?? 'strafe'), ...(map && run?.type !== 'bomb' ? terrainMods(map) : [])].reduce((t, m) => t + m.value, 0)
+      : sky ? num(skyMod(targetActor, sky.side)?.value)
       : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Indirect fire (tw-indirect.mjs): offered whenever a weapon can, and picked when nothing else reaches.
   const lobs = mode === 'ground' && attackerToken?.center && target?.center && !building ? ready.filter(firesIndirectly) : [];
@@ -2407,7 +2465,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const lobMod = (w, fmode, id, terrain) => { const s = indirect(w, fmode, id, terrain); return s ? (s.why ? NaN : s.mods.reduce((t, m) => t + m.value, 0)) : isMortar(w) ? 3 : 0; };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+    const arc = facing && !sky ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     if (arc && !arc.ok) return `Out of arc: ${arc.why}`;
     const t = terrainRowBlock(spotter0 && firesIndirectly(w) ? lobbed(map) : map, actor, w);
     return t ? `Can't fire: ${t}` : '';
@@ -2462,7 +2520,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       <div class="form-group"><label>Attack Direction</label><select name="direction">${dirOpts}</select></div>
       </details>
       ${mode === 'a2g' ? `<details class="tw-fold" data-fold="terrain" open><summary>Air-to-ground attack</summary>
-        <div class="form-group"><label>Attack type</label><select name="a2gType"><option value="strafe">Strafing (+4; +2 more at NOE)</option><option value="strike">Striking (+2)</option><option value="bomb">Bombing (+2, + altitude; no terrain / target movement)</option></select></div>
+        <div class="form-group"><label>Attack type</label><select name="a2gType"><option value="strafe"${run?.type === 'strafe' ? ' selected' : ''}>Strafing (+4; +2 more at NOE)</option><option value="strike"${run?.type === 'strike' ? ' selected' : ''}>Striking (+2)</option><option value="bomb">Bombing (+2, + altitude; no terrain / target movement)</option></select></div>
       </details>` : ''}
       ${mode === 'aero' ? `<details class="tw-fold" data-fold="terrain" open><summary>Aerospace</summary>
         <div class="form-group"><label>Atmospheric hexes fired through (+2 each)</label><input type="number" name="atmoHexes" value="0" min="0" /></div>
@@ -2541,7 +2599,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
     keepFolds(form);
   };
 
-  const result = await DialogV2.wait({
+  const result = run?.auto ? read(formOf(content)) : await DialogV2.wait({
     window: { title: `Fire Weapons — ${actor.name}`, icon: "fa-solid fa-crosshairs", resizable: true, minimizable: true },
     position: { width: 560 },
     content,
@@ -2562,6 +2620,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   // Lying down, it can't fire both arms.
   const props = ids.map(id => all.find(w => w.id === id)).map(w => proneBlock(actor, w, ids)).find(Boolean);
   if (props) { ui.notifications.warn(props); return; }
+  if (sky && mixesRear(ids.map(id => all.find(w => w.id === id)), all.filter(w => firedThisTurn(actor)[w.id] !== undefined))) { ui.notifications.warn(`${actor.name} can't fire both rear and other weapons at fighters in the same turn.`); return; }
   if (isProto(actor) && protoVolleyConflict(all.filter(w => ids.includes(w.id)))) {
     ui.notifications.warn(`${actor.name} can't fire its main gun and its arm weapons in the same turn.`);
     return;
@@ -2571,6 +2630,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const shots = [];
   const fired = []; // { weapon, shot } for the animations (tw-animate.mjs)
   let shielded = null, hitBuilding = null, recorded = {};
+  flakFrom(actor);
   beginUnsaved(beginRecording());
   try {
     // A target inside a building is shielded by it (ground attacks).
@@ -2587,7 +2647,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
       let shot;
       const spotter = lob ? spotters.find(s => s.id === result.spotter && s.name === lob.by) ?? null : null;
       const wet = sea(weapon), dry = wet?.hull ? { hull: true } : wet?.legsOnly ? { legsOnly: true, terrain: { ...result.terrain, partialCover: false } } : {};
-      try { shot = await resolveWeaponShot(actor, wet?.weapon ?? weapon, target, { ...result, ...dry, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
+      try { shot = await resolveWeaponShot(actor, wet?.weapon ?? weapon, target, { ...result, ...dry, repeat: !!run?.repeat, modes: { ...result.modes, [id]: fmode }, lob, spotterMap: spotter?.map ?? null }, rolls); }
       catch (e) {
         // The other weapons' results (and their Undo) still get their card.
         console.error(`mech-foundry | Resolving ${weapon.name} failed`, e);
@@ -2598,7 +2658,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
         await markSpotting(spotter.actor);
         (shot.notes ??= []).push(`Fired indirectly: ${spotter.name} spots (+1 on its own attacks for the rest of the turn).`);
       } else if (lob) (shot.notes ??= []).push(`Fired indirectly${lob.by === 'nobody' ? ' without a spotter' : `, guided by ${lob.by === 'TAG' ? 'TAG' : lob.by}`}.`);
-      const arc = facing ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
+      const arc = facing && !sky ? arcCheck({ actor, weapon, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
       const seen = lob ? lobbed(map) : map;
       if (arc && !arc.ok) (shot.notes ??= []).push(`Fired outside its ${arc.label} (${arc.why}) — allowed by the firing player / GM.`);
       else if (terrainRowBlock(seen, actor, weapon)) (shot.notes ??= []).push(`Fired although ${terrainRowBlock(seen, actor, weapon)} — allowed by the firing player / GM.`);
@@ -2615,12 +2675,12 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   }
   if (!shots.length) return;
   // Weapon-fire animations (Sequencer path per weapon, else Automated Animations by name); visual only.
-  await animateVolley(attackerToken, target, fired);
+  if (!shot) await animateVolley(attackerToken, target, fired);
   // One condensed card for the whole volley (tw-cards.mjs / tw-volley.hbs).
   const dir = dirList.find(d => d.key === result.direction)?.label;
   const tracksHeat = actor.type === 'mech' || isAero(actor);
   const card = volleyCard({
-    title: shots.length === 1 ? `${shots[0].weaponName} Attack` : 'Weapons Fire',
+    title: run ? { strafe: 'Strafing Run', strike: 'Strike' }[run.type] ?? 'Attack Run' : shots.length === 1 ? `${shots[0].weaponName} Attack` : 'Weapons Fire',
     icon: 'fa-crosshairs',
     attackerName: actor.name, targetName,
     ctxLine: [result.range != null ? `Range ${result.range}` : '', targetName ? dir : '', facing?.twist ? `twisted ${facing.twist > 0 ? 'R' : 'L'}` : '', result.heat ? `heat +${result.heat}` : ''].filter(Boolean).join(' · '),
@@ -2737,7 +2797,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   let ammoLine = null, ammoLeft = null;
   // A Streak launcher that misses never fires: no ammunition, no heat.
   let shots = weapon.streak && !hit ? 0 : shotsFor(weapon, fmode);
-  if (rb.inRange && !swarm) {
+  if (rb.inRange && !swarm && !result.repeat) {
     const upd = {};
     const weapons = foundry.utils.deepClone(actor.system.weapons || []);
     const w = weapons.find(x => x.id === weapon.id);
@@ -2745,11 +2805,14 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       // LB-X cluster rounds and special munitions come from their own counts when the sheet tracks them.
       const field = ammoField(w, fmode);
       const before = num(w[field]);
+      keepLoad(w);
       shots = Math.max(1, Math.min(shots, before));
       w[field] = Math.max(0, before - shots);
       const ammoName = munition ? `${w.ammoType || weapon.name} ${MUNITIONS[munition].label}` : field === 'clusterAmmo' ? `${w.ammoType || weapon.name} cluster` : w.ammoType;
       ammoLine = `${ammoName}: ${before} → ${w[field]} shots left${shots > 1 ? ` (${shots} fired)` : ''}`;
       ammoLeft = w[field];
+      // The air battle tells what each side used (tw-air.mjs).
+      if (isAero(actor) && currentTurnKey()) upd['flags.mech-foundry.shots'] = shotsFlag(actor, currentTurnKey(), munition ? roundName(w, munition) : roundName(w, field === 'clusterAmmo' ? 'cluster' : null), shots);
     }
     if (w && jammed) w.jammed = true;
     if (w && wrecked) w.destroyed = true;
@@ -2989,7 +3052,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   }
 
   // … and one at a unit standing in woods or fields can set them alight.
-  if (!hit && rb.inRange && !dud && !weapon.streak && mode === 'ground' && targetActor) {
+  if (!hit && rb.inRange && !dud && !weapon.streak && mode === 'ground' && targetActor && !airborne(targetActor)) {
     const line = await strayFire(target, weapon, munition, rolls);
     if (line) notes.push(line);
   }
@@ -3001,8 +3064,14 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     location: weapon.location || weapon.arc || '',
     targetName, mods, baseMods, weaponMods: ownMods, baseTN, tn, dice, rollTotal: roll.total,
     hit, automatic: autoHit && hit, margin: Math.abs(margin), outOfRange: !rb.inRange, jammed, fireMode: fmodeLabel(weapon, fmode, targetActor),
-    damage: perHit, heat: rb.inRange && !swarm ? num(weapon.heat) * shots : 0, ammoLine, ammoLeft, hitResult, notes
+    damage: perHit, heat: rb.inRange && !swarm && !result.repeat ? num(weapon.heat) * shots : 0, ammoLine, ammoLeft, hitResult, notes
   };
+}
+
+/** One fighter's shot at another from there (tw-air-detail.mjs): what resolveWeaponShot returns. */
+export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
+  const auto = [...autoAttackMods(actor, null, target).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, target)];
+  return resolveWeaponShot(actor, weapon, { name: target.name, actor: target }, { mode: 'aero', auto, heat: heatToHitMod(actor), range, direction: side, terrain: {}, other: 0, modes: {}, ew: {} }, rolls);
 }
 
 const TANDEM = { mod: -2, label: 'Tandem-charge' };

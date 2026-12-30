@@ -25,6 +25,7 @@ import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
 import { attachedCarrier, attachment, infantryMP } from "./tw-infantry.mjs";
 import { isProto, protoEffectiveMP } from "./tw-proto.mjs";
 import { hexAt, terrainRegions, tokenCenter, unitBase, unitElevation } from "./tw-terrain.mjs";
+import { airBattle, airState, hasFlown } from "./tw-air.mjs";
 
 const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -162,8 +163,9 @@ export function checklistRows(combat) {
       const lim = movementLimit(a, mv.mode);
       const mode = MOVE_MODES.find(m => m.key === mv.mode);
       const label = a.type === 'ground_vehicle' ? mode?.vlabel : mode?.label;
-      row.done = mv.mp > 0 || mv.modeSet;
-      row.status = row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : isAero(a) ? 'moves by velocity' : 'not moved';
+      const air = airBattle(combat).mode === 'fly' ? airState(a, combat) : null;
+      row.done = air ? hasFlown(a) : mv.mp > 0 || mv.modeSet;
+      row.status = air ? (row.done ? `flew ${Math.max(0, (air.trail?.length ?? 1) - 1)} hexes` : 'to fly on the air map') : row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : isAero(a) ? 'moves by velocity' : 'not moved';
       if (lim && mv.mp > lim.limit) row.warn = `over ${lim.limitLabel} MP ${lim.limit}`;
     } else if (phase === 'Weapon Attack') {
       const fired = Object.keys(firedThisTurn(a)).length;

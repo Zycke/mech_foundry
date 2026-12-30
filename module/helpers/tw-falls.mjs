@@ -47,7 +47,7 @@ export function fiveGroups(total) {
 }
 
 export async function postCard(actor, flavor, ctx, rolls) {
-  const card = rollCard({ title: flavor, round: roundLabel(), ...ctx }, actor?.name || '');
+  const card = rollCard({ title: flavor, round: roundLabel(), ...ctx }, ctx.who ?? (actor?.name || ''));
   const content = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-psr.hbs", card);
   await ChatMessage.create({ flags: { 'mech-foundry': withSummary(endRecording(), rollSummary(card, { ...summaryContext(), kind: 'roll', actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor, content, rolls });
 }

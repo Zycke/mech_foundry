@@ -14,11 +14,12 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, isAero } from "./tw-aero.mjs";
+import { aeroTurnState, burnFuel, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
+import { faultMods } from "./tw-workshop.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -42,11 +43,12 @@ export function controlRollMods(actor) {
   add('Pilot/crew damage', num(sys.crew?.hits));
   add('Avionics damage', num(sys.crits?.avionics));
   add('Life support damage', sys.crits?.lifeSupport ? 1 : 0);
+  add('Faulty repair', faultMods(actor, 'control')[0]?.value);
   if (sys.flight?.inAtmosphere) {
     add('Atmospheric operations', 2);
     if (isAero(actor)) add('Fighter / small craft in atmosphere', -1);
   }
-  const safe = num(sys.thrust?.safe);
+  const safe = safeThrust(sys);
   const thrust = aeroTurnState(actor).thrust;
   if (safe > 0 && thrust > safe) add('Above Safe Thrust', 1);
   if (safe > 0 && thrust > 2 * safe) add('Above 2× Safe Thrust', thrust - 2 * safe);
@@ -80,10 +82,10 @@ async function controlRoll(actor, label, extra = [], rolls = []) {
 }
 
 /** Roll every queued Control Roll; the first failure puts the unit out of control. */
-export async function rollPendingControl(actor) {
+export async function rollPendingControl(actor, { quiet = false } = {}) {
   const p = pendingPSR(actor);
   if (!p) { ui.notifications.info(`${actor.name} has no Control Roll pending.`); return null; }
-  beginRecording();
+  if (!quiet) beginRecording(); // (quiet: for a fight told as a whole, tw-air-detail.mjs)
   const rolls = [], results = [];
   let failed = false;
   for (const r of p.reasons) {
@@ -93,11 +95,25 @@ export async function rollPendingControl(actor) {
   }
   const update = { 'flags.mech-foundry.psr': psrRolled(actor) };
   if (failed) update['system.conditions'] = { ...(actor.system.conditions || {}), outOfControl: true };
-  await writeDoc(actor, update);
+  // In an atmosphere it drops 1D6 altitudes (MegaMek resolveControl): on the air map that is done here.
+  let drop = 0;
+  const flying = actor.flags?.['mech-foundry']?.air?.combat && actor.flags['mech-foundry'].air.combat === game.combat?.id && actor.system.flight?.inAtmosphere && num(actor.system.flight?.altitude) > 0;
+  if (failed && flying && !actor.system.conditions?.outOfControl) {
+    const r = await new Roll("1d6").evaluate();
+    rolls.push(r);
+    drop = r.total;
+  }
   const notes = failed
     ? [`${actor.name} goes OUT OF CONTROL: next turn it can't spend thrust voluntarily and moves randomly (Random Movement on the sheet); +2 to its attacks. A Control Roll in the End Phase brings it back.`]
     : [`${actor.name} stays in control.`];
-  await postCard(actor, 'Control Roll', { results, notes }, rolls);
+  if (drop) {
+    const low = Math.max(0, num(actor.system.flight.altitude) - drop);
+    update['system.flight.altitude'] = low;
+    notes.push(`It drops ${drop} altitude${drop === 1 ? '' : 's'}${low ? ` to ${low}` : ' and hits the ground: the fighter is lost'}.`);
+    if (!low) update['system.structuralIntegrity'] = { ...actor.system.structuralIntegrity, value: 0 };
+  }
+  await writeDoc(actor, update);
+  if (!quiet) await postCard(actor, 'Control Roll', { results, notes }, rolls);
   return { results, failed };
 }
 
@@ -110,13 +126,13 @@ export async function randomMovement(actor) {
 }
 
 /** End Phase: an out-of-control aerospace unit rolls to regain control. */
-export async function regainControl(actor) {
+export async function regainControl(actor, { quiet = false } = {}) {
   if (!isAero(actor) || !actor.system.conditions?.outOfControl) return null;
-  beginRecording();
+  if (!quiet) beginRecording();
   const rolls = [];
   const res = await controlRoll(actor, 'Regain control', [], rolls);
   if (res.success) await writeDoc(actor, { 'system.conditions': { ...(actor.system.conditions || {}), outOfControl: false } });
-  await postCard(actor, 'Control Roll', { results: [res], notes: [res.success ? `${actor.name} is back under control.` : `${actor.name} stays out of control.`] }, rolls);
+  if (!quiet) await postCard(actor, 'Control Roll', { results: [res], notes: [res.success ? `${actor.name} is back under control.` : `${actor.name} stays out of control.`] }, rolls);
   return res.success;
 }
 
@@ -165,7 +181,7 @@ const ammoCarried = (w) => ammoPools(w).filter(p => p.shots > 0).map(({ field, k
  * explosion (19+: the most damaging ammo per shot × rounds / 10 to SI, / 20
  * with CASE, minimum 1; the pilot takes 1) and pilot damage (21+).
  */
-export async function resolveAeroHeat(actor, preset = null) {
+export async function resolveAeroHeat(actor, preset = null, { quiet = false } = {}) {
   if (!isAero(actor)) return null;
   const sys = actor.system;
   const current = num(sys.heat?.value);
@@ -199,7 +215,7 @@ export async function resolveAeroHeat(actor, preset = null) {
     if (!r || r === "cancel") return null;
   }
 
-  beginRecording();
+  if (!quiet) beginRecording();
   const rolls = [];
   const newHeat = Math.max(0, current + r.weapons + r.engine + r.external + num(r.stealth) - r.sinks);
   const notes = [];
@@ -276,6 +292,7 @@ export async function resolveAeroHeat(actor, preset = null) {
     'system.weapons': weapons, 'system.crew': crew, 'flags.mech-foundry.fired': { key: currentTurnKey(), list: [] }
   });
   if (linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
+  if (quiet) return { newHeat, notes, conditions };
 
   const lines = [
     { label: 'Start of turn', value: current },
@@ -348,7 +365,7 @@ export async function aeroManeuver(actor, preset = null) {
   if (!isAero(actor)) return null;
   const sys = actor.system;
   const vel = num(sys.flight?.velocity);
-  const safe = num(sys.thrust?.safe), max = Math.ceil(safe * 1.5);
+  const safe = safeThrust(sys), max = Math.ceil(safe * 1.5);
   let r = preset;
   if (!r) {
     const opts = Object.entries(SPECIAL_MANEUVERS).map(([k, m]) => `<option value="${k}">${m.label} (${m.minVel ? `vel ${m.minVel}+, ` : ''}control ${m.control >= 0 ? '+' : ''}${m.control})</option>`).join('');
@@ -379,10 +396,10 @@ export async function aeroManeuver(actor, preset = null) {
     if (!r || r === "cancel") return null;
   }
   const m = SPECIAL_MANEUVERS[r.maneuver] || null;
-  const thrust = num(r.accel) + num(r.facings) * facingCost(vel) + (m ? m.thrust(vel) : 0);
+  const thrust = r.thrust ?? num(r.accel) + num(r.facings) * facingCost(vel) + (m ? m.thrust(vel) : 0); // (the air map has counted it)
   const notes = [`Thrust spent: ${thrust} (Safe ${safe}, Max ${max})${thrust > max ? ' — MORE THAN MAX THRUST' : ''}.`];
   if (m) {
-    if (vel < m.minVel) notes.push(`${m.label} needs velocity ${m.minVel}+ (current ${vel}).`);
+    if (vel < m.minVel && r.thrust === undefined) notes.push(`${m.label} needs velocity ${m.minVel}+ (current ${vel}).`);
     notes.push(`${m.label}: ${m.effect}`);
   }
   if (r.evading) notes.push('Evasive action: attacks against it are harder; it can\'t attack this turn.');
@@ -397,8 +414,11 @@ export async function aeroManeuver(actor, preset = null) {
   if (num(r.descended) >= 3) reasons.push({ key: 'descend', label: `Descended ${num(r.descended)} altitudes`, mod: 0 });
   if (r.ceiling) reasons.push({ key: 'ceiling', label: 'Exceeded operational ceiling', mod: 0 });
 
-  const update = { 'system.flight.velocity': num(r.velocity), 'system.flight.thrustSpent': thrust };
-  if (currentTurnKey()) update['flags.mech-foundry.aeroTurn'] = { ...aeroTurnState(actor), thrust, evading: !!r.evading, key: currentTurnKey() };
+  const fuel = burnFuel(actor, thrust);
+  if (fuel) notes.push(`Fuel: ${fuel.burned} burned, ${fuel.left} left.${fuelFor(sys, thrust) > fuel.burned ? ' — MORE THRUST THAN IT HAD FUEL FOR' : !fuel.left ? ' The tank is empty: no more thrust.' : ''}`);
+
+  const update = { 'system.flight.velocity': num(r.velocity), 'system.flight.thrustSpent': thrust, ...(fuel?.update ?? {}) };
+  if (currentTurnKey()) update['flags.mech-foundry.aeroTurn'] = { ...aeroTurnState(actor), thrust, evading: !!r.evading, burned: fuel?.burned ?? 0, key: currentTurnKey() };
   if (reasons.length) update['flags.mech-foundry.psr'] = queuePSR(actor, reasons);
   beginRecording();
   await writeDoc(actor, update);

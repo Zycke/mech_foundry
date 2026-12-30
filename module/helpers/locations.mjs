@@ -7,7 +7,8 @@
  * MTOE units and are wherever their unit is. Everyone else is in the company's
  * reserves, the numbers in the company's own `personnel`.
  */
-import { cargoTransferPlan, spaceLacking } from "./cargo.mjs";
+import { bayList, cargoTransferPlan, spaceLacking } from "./cargo.mjs";
+import { fuelTank, fuelType } from "./tw-aero.mjs";
 
 /** Actor types that can be a company location. */
 export const LOCATION_ACTOR_TYPES = { naval_ship: 'Naval Ship', installation: 'Installation', small_craft: 'Small Craft' };
@@ -117,6 +118,25 @@ export function troopsIn(company, at = () => true) {
 export function unitsAt(actor) {
   return game.actors.filter(c => c.type === 'company').flatMap(company => (company.system.mtoe || [])
     .filter(box => !boxAnchor(box) && boxBase(box) === actor.id).map(box => ({ company, box })));
+}
+
+/** What fills a fighter's tank: { points, tons (to a hundredth), kind: 'ship' | 'ground' (which supply), perTon }. */
+export function fuelNeed(actor) {
+  const { kind, perTon } = fuelType(actor.system), points = Math.max(0, fuelTank(actor.system) - (Number(actor.system.fuel) || 0));
+  return { points, tons: fuelTons(points, perTon), kind, perTon };
+}
+export const fuelTons = (points, perTon) => Math.ceil(points / perTon * 100 - 1e-6) / 100;
+
+/**
+ * Where a fighter or small craft gets its fuel: { base: the location it is at (its unit's, or
+ * the ship whose cubicle it was put in), or null; places: that one, else all of its company's }.
+ */
+export function fuelStores(actor) {
+  const companies = game.actors.filter(c => c.type === 'company' && ((c.system.mtoe || []).some(b => (b.units || []).some(u => u.actorId === actor.id)) || (c.system.locations || []).some(l => l.actorId === actor.id)));
+  const boxes = companies.flatMap(c => c.system.mtoe || []).filter(b => !boxAnchor(b) && (b.units || []).some(u => u.actorId === actor.id));
+  const berth = game.actors.filter(a => a !== actor && isLocation(a) && bayList(a).some(b => (b.components || []).some(c => c.unitId === actor.id)))[0];
+  const base = boxes.map(b => game.actors.get(boxBase(b))).find(isLocation) ?? berth ?? null;
+  return { base, places: base ? [base] : [...new Set(companies.flatMap(companyLocations))] };
 }
 
 /** { type: people } at a location: its staff, and the troops of the units based there. */

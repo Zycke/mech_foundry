@@ -9,6 +9,7 @@
  * used to either system, and turn the linked character's A Time of War injury
  * and fatigue modifiers into Total Warfare target-number modifiers.
  */
+import { faultMods } from "./tw-workshop.mjs";
 import {
   actorSkillRating, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS, BATTLESUIT_ANTIMECH_SKILLS, BATTLESUIT_GUNNERY_SKILLS,
   INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN, MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS, MECH_SKILL_BASE_TN,
@@ -106,5 +107,5 @@ export function crewConditionMods(actor) {
 
 /** A Piloting / Driving roll's opening modifiers: the rating plus the linked warrior's condition. */
 export function pilotingMods(actor) {
-  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor)];
+  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor), ...faultMods(actor, 'piloting')];
 }

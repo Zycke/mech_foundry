@@ -49,7 +49,7 @@
     </div>
     {{#each this.notes}}<div class="tw-hl-event tw-armor-note">▸ {{this}}</div>{{/each}}
     {{/each}}
-    {{#each hr.critResults}}<div class="tw-hl-event tw-crit-line">▸ Crit {{this.facingLabel}}: <strong>{{this.system}}</strong></div>{{/each}}
+    {{#each hr.critResults}}<div class="tw-hl-event tw-crit-line">▸ Crit {{this.facingLabel}}: <strong>{{this.system}}</strong>{{#if this.note}} <em>({{this.note}})</em>{{/if}}</div>{{/each}}
     {{#each hr.warriorLines}}<div class="tw-hl-event tw-crit-line">▸ {{this}}</div>{{/each}}
     {{#if hr.psrReasons.length}}<div class="tw-hl-event tw-psr-line"><i class="fas fa-plane"></i> Control Roll required: {{#each hr.psrReasons}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</div>{{/if}}
     {{#if hr.destroyed}}<div class="tw-hl-destroyed">UNIT DESTROYED</div>{{/if}}

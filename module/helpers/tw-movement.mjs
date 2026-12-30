@@ -14,6 +14,7 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
+import { faultMods } from "./tw-workshop.mjs";
 import { armorAt } from "./tw-armor.mjs";
 import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
@@ -865,6 +866,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   }
   // The linked warrior's A Time of War injury / fatigue (see tw-skills.mjs).
   for (const m of crewConditionMods(attacker)) add(m.key, m.label, m.value, m.hint);
+  // Repairs that weren't quite right (tw-workshop.mjs).
+  for (const m of [...faultMods(attacker, 'toHit'), ...(weapon ? faultMods(attacker, 'weapon', weapon) : [])]) add(m.key, m.label, m.value, m.hint);
   if (attacker?.type === 'mech' && attacker.system?.conditions?.prone) add('attackerProne', 'Attacker prone', 2, '');
   // Skidding (TW p. 63): +1 to a skidding unit's attacks, +2 to attacks against it, that turn.
   const skidded = (a) => !!currentTurnKey() && a?.flags?.['mech-foundry']?.skid?.key === currentTurnKey();

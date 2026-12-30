@@ -57,6 +57,38 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them. */
+export const safeThrust = (sys) => Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5));
+
+/** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
+export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1) / 3));
+
+/**
+ * Fuel (as MegaMek's getFuelUsed): a point for each point of thrust, two for each above
+ * Safe Thrust; an internal combustion engine burns half as much. `system.fuel` is what is left,
+ * `system.fuelMax` a full tank; a fighter with neither isn't tracked.
+ */
+export const fuelTank = (sys) => Math.max(num(sys?.fuelMax), num(sys?.fuel));
+export const tracksFuel = (sys) => fuelTank(sys) > 0;
+const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
+/** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */
+export const fuelType = (sys) => combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
+export function fuelFor(sys, thrust) {
+  const safe = Math.min(num(thrust), safeThrust(sys)), over = Math.max(0, num(thrust) - safe);
+  return combustion(sys) ? Math.floor(safe / 2) + over : safe + 2 * over;
+}
+/** What a round of the quick battle burns: a turn at Safe Thrust. */
+export const roundFuel = (sys) => Math.max(1, fuelFor(sys, safeThrust(sys)));
+/** The rounds of the quick battle there is fuel for, or null when it isn't tracked. */
+export const fuelRounds = (sys, fuel = num(sys?.fuel)) => tracksFuel(sys) ? Math.ceil(fuel / roundFuel(sys)) : null;
+/** This turn's thrust paid in fuel: { update (fields to write), burned, left }, or null. Declared again, it replaces what was paid. */
+export function burnFuel(actor, thrust) {
+  const sys = actor.system;
+  if (!tracksFuel(sys)) return null;
+  const paid = currentTurnKey() ? num(aeroTurnState(actor).burned) : 0, had = num(sys.fuel) + paid, burned = Math.min(had, fuelFor(sys, thrust));
+  return { burned, left: had - burned, update: { 'system.fuel': had - burned, ...(num(sys.fuelMax) ? {} : { 'system.fuelMax': fuelTank(sys) }) } };
+}
+
 /** This turn's aerospace state: { evading, airToGround, thrust }. */
 export function aeroTurnState(actor) {
   const rec = actor?.flags?.['mech-foundry']?.aeroTurn;
@@ -111,7 +143,7 @@ export function aeroAttackMods(attacker, targetActor) {
     const sensors = num(crits.sensors);
     add('aeroSensors', sensors >= 3 ? 'Sensors destroyed' : 'Sensor damage', sensors >= 3 ? 5 : sensors, sensors >= 3 ? '' : '+1 per box');
     const t = aeroTurnState(attacker);
-    if (t.thrust > num(sys.thrust?.safe) && num(sys.thrust?.safe) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
+    if (t.thrust > safeThrust(sys) && num(sys.thrust?.safe) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
     if (sys.conditions?.outOfControl) add('aeroOOC', 'Attacker out of control', 2);
     if (num(sys.flight?.altitude) === 1 && isAero(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
   }

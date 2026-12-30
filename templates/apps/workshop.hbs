@@ -1,0 +1,93 @@
+<div class="wk">
+  <nav class="wk-tabs">{{#each tabs}}<button type="button" data-action="tab" data-tab="{{id}}" class="{{#if on}}on{{/if}}"><i class="fas {{icon}}"></i> {{label}}{{#if n}} <b>{{n}}</b>{{/if}}</button>{{/each}}</nav>
+  <aside class="wk-units">
+    {{#if is.repair}}<h5>Units here</h5>
+    {{#each units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}{{#if lost}} lost{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">Nobody here is damaged.</p>{{/each}}{{/if}}
+    {{#if salvage}}<h5>Wrecks</h5>
+    {{#each salvage.wrecks}}<button type="button" data-action="wreck" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">None here.</p>{{/each}}
+    {{#if salvage.gm}}<button type="button" class="wk-field" data-action="recover"><i class="fas fa-truck-pickup"></i> From the battlefield…</button>{{/if}}{{/if}}
+    {{#if upkeep}}<h5>Maintenance</h5><p class="hint">Every {{upkeep.every}}. What it gets worse or better by is the unit's quality, which every repair counts too.</p>
+    <label class="chk"><input type="checkbox" data-wk="garrison" {{checked upkeep.garrison}} /> In garrison: every four weeks. Else in the field, every week</label>{{/if}}
+    {{#if medical}}<h5>Medical teams</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship, or those entered here.</p>{{/each}}
+    <label class="wk-add">Other teams here <input type="number" min="0" max="99" data-wk="medics" value="{{medical.medics}}" /></label>
+    {{#if medical.medics}}<label class="wk-add">Their experience <select data-wk="medrank">{{#each medical.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
+  </aside>
+  <section class="wk-main">
+    <div class="wk-set">
+      {{#if crews}}<label>Technicians <select data-wk="team">{{#each crews.teams}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
+      {{#if crews.other}}<label>Their experience <select data-wk="as">{{#each crews.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
+      {{#if rank}}<label title="Of those here who are in no department">Experience here <select data-wk="rank">{{#each rank}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if places}}<label>Place <select data-wk="place">{{#each places}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if yards}}<label>Place <select data-wk="yard">{{#each yards}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if paces}}<label>Time <select data-wk="pace">{{#each paces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if unit}}<label title="How well kept the unit is">Quality <select data-wk="quality">{{#each quality}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      <label title="Weather, gravity, darkness …">Other modifier <input type="number" data-wk="other" value="{{otherMod}}" /></label>
+      {{#unless medical}}<label class="chk" title="+2"><input type="checkbox" data-wk="clan" {{checked clan}} /> Inner Sphere team on Clan technology</label>{{/unless}}
+      {{#if crews.overtime}}<label class="chk" title="4 hours more today; what is begun after the first 8 is 3 harder"><input type="checkbox" data-wk="overtime" data-team="{{crews.overtime.id}}" {{checked crews.overtime.on}} /> Overtime today (+4 h, +3)</label>{{/if}}
+      {{#if salvage}}{{#each salvage.help}}<label class="chk"><input type="checkbox" data-wk="{{key}}" {{checked on}} /> {{label}}</label>{{/each}}{{/if}}
+    </div>
+    {{#if noTeams}}<p class="hint">No Bay Techs here: 7 of them make a team (Personnel, or the Bay Maintenance department of a ship). {{#if upkeep}}Units without one are checked on 10.{{else}}Until then, pick what others would be.{{/if}}</p>{{/if}}
+
+    {{#if is.repair}}{{#if unit}}
+    <h4><a data-action="sheet">{{unit.name}}</a>{{#if jobs.length}}<span><a data-action="all" data-on="1">all</a> · <a data-action="all" data-on="0">none</a></span>{{/if}}</h4>
+    {{#if unit.lost}}<p class="warn">Beyond repair: {{unit.lost}}. What still works can be salvaged.</p>{{/if}}
+    {{#if unit.busy}}<p class="warn">In a battle: repairs have to wait.</p>{{/if}}
+    {{#if unit.pending}}<p class="fault"><i class="fas fa-stopwatch"></i> {{unit.pending}} rushed: to be rolled when its next battle begins. {{#if gm}}<a data-action="rushed">Roll now</a>{{/if}}</p>{{/if}}
+    {{#each unit.faults}}<p class="fault"><i class="fas fa-triangle-exclamation"></i> Faulty. {{this}}</p>{{/each}}
+    {{#if rush}}<p class="hint">Rushed work isn't tested: its rolls come when the unit's next battle begins, and what fails is broken again.</p>{{/if}}
+    <div class="wk-jobs">
+      {{#each jobs}}
+      <div class="wk-job{{#if why}} off{{/if}}">
+        <input type="checkbox" data-wk="on" data-key="{{key}}" aria-label="{{name}}" {{checked on}} />
+        <div class="what"><b>{{name}}</b>{{#if why}}<small class="why">{{why}}</small>{{else}}{{#if note}}<small>{{note}}</small>{{/if}}{{/if}}</div>
+        <select data-wk="how" data-key="{{key}}" aria-label="Repair or replace" {{#if one}}disabled{{/if}}>{{#each ways}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        <div class="part">{{#if parts}}<select data-wk="from" data-key="{{key}}" aria-label="Where the part comes from">{{#each parts.froms}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{#if parts.avail}}<select data-wk="avail" data-key="{{key}}" aria-label="Availability" title="Availability rating of the part">{{#each parts.avail}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{value}}</option>{{/each}}</select>{{else}}<small>{{parts.tons}} t</small>{{/if}}{{else}}<small>no parts</small>{{/if}}</div>
+        <span class="time">{{time}}</span><strong title="{{tip}}">{{tn}}</strong>
+      </div>
+      {{else}}<p class="hint">{{#unless unit.lost}}Nothing to repair.{{/unless}}</p>{{/each}}
+    </div>
+    <footer>
+      <div><b>{{total.picked}}</b> picked · <span class="{{#if total.long}}warn{{/if}}">{{total.time}}{{#if total.long}}, takes {{total.long}}{{/if}}</span> · <span class="{{#if total.short}}warn{{/if}}">{{total.tons}} of {{total.held}} t spare parts</span></div>
+      {{#if gm}}<button type="button" class="thin" data-action="atOnce" title="The GM puts right what is ticked in a list: no rolls, time or parts">Repair at once</button>{{/if}}
+      <button type="button" class="go" data-action="go" {{#unless ready}}disabled{{/unless}}><i class="fas fa-screwdriver-wrench"></i> Do the work</button>
+    </footer>
+    {{else}}<p class="hint">Pick a unit.</p>{{/if}}{{/if}}
+
+    {{#if upkeep}}
+    <div class="wk-jobs">
+      {{#each upkeep.rows}}
+      <div class="wk-row keep{{#if off}} off{{/if}}"><input type="checkbox" data-off="{{uuid}}" aria-label="{{name}}" {{checked on}} {{#if off}}disabled{{/if}} />
+        <div class="what"><b>{{name}}</b><small>Quality {{quality}} · technology {{tech}}{{#if faults}}<br>{{faults}}{{/if}}</small></div>
+        <span class="{{#if late}}warn{{/if}}">{{due}}</span><span class="time">{{#if alone}}no team left{{else}}{{time}}{{/if}}</span><strong title="{{tip}}">{{tn}}</strong></div>
+      {{else}}<p class="hint">No units here that need maintenance.</p>{{/each}}
+    </div>
+    <footer><div><b>{{upkeep.n}}</b> due · {{upkeep.time}}</div><button type="button" class="go" data-action="maintain" {{#unless upkeep.ready}}disabled{{/unless}}><i class="fas fa-oil-can"></i> Do the maintenance</button></footer>
+    {{/if}}
+
+    {{#if salvage}}{{#if salvage.wreck}}
+    <h4><a data-action="wreckSheet">{{salvage.wreck.name}}</a><span>{{#if salvage.wreck.mine}}{{#if gm}}<a data-action="dropWreck">take off the list</a> · {{/if}}{{/if}}<a data-action="none" data-on="1">all</a> · <a data-action="none" data-on="0">none</a></span></h4>
+    {{#if salvage.mend}}<p class="warn">It can still be repaired{{#if salvage.wreck.mine}}, once it is in one of the company's units based here{{/if}}: taking it apart ends that.</p>{{/if}}
+    <div class="wk-jobs">
+      {{#each salvage.parts}}
+      <div class="wk-row{{#if why}} off{{/if}}"><input type="checkbox" data-off="{{key}}" aria-label="{{name}}" {{checked on}} {{#if why}}disabled{{/if}} />
+        <div class="what"><b>{{name}}</b>{{#if why}}<small class="why">{{why}}</small>{{/if}}</div><span>{{tons}} t</span><span class="time">{{time}}</span><strong title="{{tip}}">{{tn}}</strong></div>
+      {{else}}<p class="hint">Nothing in it still works.</p>{{/each}}
+    </div>
+    <footer><div><b>{{salvage.n}}</b> picked · {{salvage.time}} · up to {{salvage.tons}} t for the stores</div><button type="button" class="go" data-action="strip" {{#unless salvage.ready}}disabled{{/unless}}><i class="fas fa-recycle"></i> Take it apart</button></footer>
+    {{else}}<p class="hint">Units lost here show up by themselves. {{#if salvage.gm}}Enemy wrecks come with "From the battlefield" on the left.{{else}}The GM can add enemy wrecks.{{/if}}</p>{{/if}}{{/if}}
+
+    {{#if medical}}
+    {{#if medical.lost.length}}<h4><span>The lost</span>{{#if medical.open}}<span><a data-action="search" title="For the side that holds the field: 7+ on 2D6 each is wounded, not dead (Clan battle armor 5+)">Look for the wounded</a></span>{{/if}}</h4>{{#each medical.lost}}<p>{{this}}</p>{{/each}}{{/if}}
+    <h4><span>Patients</span></h4>
+    <div class="wk-jobs">
+      {{#each medical.rows}}
+      <div class="wk-row{{#if off}} off{{/if}}"><input type="checkbox" data-off="{{id}}" aria-label="{{name}}" {{checked on}} {{#if off}}disabled{{/if}} />
+        <div class="what"><b>{{name}}</b><small>{{of}}</small></div><span>{{hits}}</span><span class="time">{{text}}</span><strong title="{{../medical.tip}}">{{#unless off}}{{../medical.tn}}{{/unless}}</strong></div>
+      {{else}}<p class="hint">Nobody here is wounded.</p>{{/each}}
+    </div>
+    <footer><div><b>{{medical.n}}</b> to see today</div><button type="button" class="go" data-action="heal" {{#unless medical.ready}}disabled{{/unless}}><i class="fas fa-user-doctor"></i> Treat them</button></footer>
+    {{/if}}
+
+    <div class="wk-day">Day {{cycle}} <button type="button" class="thin" data-action="next" data-days="1" title="Every team has 8 hours again">Next day</button><button type="button" class="thin" data-action="next" data-days="7">A week later</button></div>
+  </section>
+</div>

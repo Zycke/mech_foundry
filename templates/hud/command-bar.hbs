@@ -27,6 +27,7 @@
   <div class="mf-hud-actions">
     <button type="button" data-hud="fire" class="fire {{#if fireWhy}}late{{/if}}" {{#if fireWhy}}title="{{fireWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-crosshairs"></i> Fire{{#if picked}} {{picked}}{{else}}…{{/if}}</button>
     {{#if physical}}<button type="button" data-hud="physical" class="{{#if hitWhy}}late{{/if}}" {{#if hitWhy}}title="{{hitWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-hand-fist"></i> Physical</button>{{/if}}
+    {{#if air}}<button type="button" data-hud="air" title="Fly it, and pick its targets"><i class="fas fa-map"></i> Air map</button>{{/if}}
     <button type="button" data-hud="all" class="plain">Pick all / none</button>
   </div>
   <div class="mf-hud-foe {{#unless foe}}none{{/unless}}">

@@ -8,10 +8,11 @@ import {
 import { matchCompanyUnit, openCamoPicker } from '../apps/camo-picker.mjs';
 import { boxActors, camoDue, paintable } from '../helpers/camo-paint.mjs';
 import { boxCamo } from '../helpers/unit-camo.mjs';
-import { MEDICAL, addPeople, crewState, crewVehicle, dischargePeople, moveVehicle, pairUp, updateRoster } from '../helpers/roster.mjs';
+import { MEDICAL, addPeople, awaitingMemorial, crewState, crewVehicle, dischargePeople, moveVehicle, pairUp, toMemorial, updateRoster } from '../helpers/roster.mjs';
 import { changeCBills, deleteLedgerEntry, inTurn } from '../helpers/shared-writes.mjs';
 import { confirmAction, confirmRemove } from '../helpers/confirm.mjs';
 import { openTransfer } from '../apps/transfer.mjs';
+import { deployUnit } from '../apps/deploy.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
 import { UNIT_STATUSES, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
@@ -23,6 +24,8 @@ const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'pr
 /** "Crew 12 / 20" of a ship, or who is aboard when it has no departments. */
 const crewText = (c) => c.required ? `${c.assigned} / ${c.required}` : `${c.aboard} aboard`;
 
+/** The jobs on the memorial that count as each type of troops. */
+const JOBS = { infantry: ['Infantry', 'Battle Armor Trooper'], mechPilots: ['MechWarrior', 'ProtoMech Pilot'], aeroPilots: ['Aerospace Pilot'], vehicleCrew: ['Vehicle Crew'] };
 const VEHICLE_STATUSES = ['Undamaged', 'Damaged', 'Destroyed'];
 const MEDICAL_STATUSES = [
   { key: 'active', label: 'Healthy' },
@@ -36,7 +39,7 @@ const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
 
 /** The character piloting a vehicle whom nobody of the company's own crews: { name, status }, or null. */
-const linkedPilot = (actorId) => { const c = crewState(game.actors.get(actorId)); return c?.linked ? { name: c.name, status: c.status } : null; };
+const linkedPilot = (actorId) => { const c = crewState(game.actors.get(actorId)); return c?.linked ? { name: c.name, status: c.status, id: `sheet:${actorId}`, kia: c.status === 'KIA' } : null; };
 
 /**
  * Company Actor Sheet.
@@ -131,6 +134,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     this._prepareAssets(context);
     this._preparePersonnel(context);
     this._prepareMedical(context);
+    this._prepareMemorial(context);
     this._prepareLocations(context);
     this._prepareLogistics(context);
     this._prepareMTOE(context);
@@ -189,6 +193,12 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     context.monthlyExpenses = context.personnel.salaries;
   }
 
+  /** The memorial: the killed who were moved there, the last first, and those still on the MTOE. */
+  _prepareMemorial(context) {
+    const when = (d) => { const t = new Date(d); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString(game.i18n.lang || 'en', { year: 'numeric', month: 'short', day: 'numeric' }); };
+    context.memorial = { rows: (this.actor.system.memorial || []).map(p => ({ ...p, when: when(p.date), served: [p.unit, p.vehicle].filter(Boolean).join(' · ') })).reverse(), waiting: awaitingMemorial(this.actor) };
+  }
+
   _prepareMedical(context) {
     const medical = this.actor.system.medical || {};
     const totals = { active: 0, wounded: 0, kia: 0 };
@@ -198,7 +208,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       // Troops have names and conditions of their own; staff are entered as numbers.
       const derived = TROOP_TYPES.includes(t), entry = medical[t.key] || {};
       const own = people.filter(p => p.troop === t.key), having = (status) => own.filter(p => (p.status || 'Healthy') === status).length;
-      const counted = { active: having('Healthy') + spare[t.key], wounded: having('Wounded'), kia: having('KIA') };
+      const counted = { active: having('Healthy') + spare[t.key], wounded: having('Wounded'), kia: having('KIA') + (this.actor.system.memorial || []).filter(p => JOBS[t.key]?.includes(p.job)).length };
       const cells = MEDICAL_STATUSES.map(s => {
         const v = derived ? counted[s.key] : Number(entry[s.key]) || 0;
         totals[s.key] += v;
@@ -357,7 +367,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       };
     });
     const people = (box.personnel || []).map(p => ({
-      id: p.id, name: p.name || 'Unnamed', status: p.status || 'Healthy', character: !!crewState(game.actors.get(p.vehicleId))?.linked, vehicle: (def.paired && vehicles.find(v => v.actorId === p.vehicleId)) || null
+      id: p.id, name: p.name || 'Unnamed', status: p.status || 'Healthy', kia: p.status === 'KIA', open: p.status === 'KIA' && !!awaitingMemorial(this.actor).find(x => x.id === p.id)?.open, character: !!crewState(game.actors.get(p.vehicleId))?.linked, vehicle: (def.paired && vehicles.find(v => v.actorId === p.vehicleId)) || null
     }));
     // The people with what they crew, then the vehicles nobody crews.
     const crewed = new Set(people.map(p => p.vehicle?.actorId));
@@ -380,7 +390,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
       parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key,
       people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
-      strength: living(box).length, killed: people.filter(p => p.status === 'KIA').length,
+      canDeploy: (game.user.isGM || !!game.user.can?.('TOKEN_CREATE')) && blockTree(all, box.id).some(b => (b.units || []).length || (b.personnel || []).length),
+      strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
       gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
       departments: def.key === 'naval' && vehicles.length === 1 ? shipCrew(game.actors.get(vehicles[0].actorId)).departments : null,
       loadout: def.loadout ? { armorType: box.loadout?.armorType || '', weapons: (box.loadout?.weapons || []).map(w => ({ ...w })) } : null,
@@ -692,6 +703,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.add-subunit', this._onAddBlock.bind(this));
     html.on('click', '.remove-mtoe-box', this._onRemoveBox.bind(this));
     html.on('click', '.duplicate-mtoe-box', this._onDuplicateBox.bind(this));
+    html.on('click', '.deploy-mtoe-box', (ev) => { ev.preventDefault(); return deployUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
     html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });
@@ -707,6 +719,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.mtoe-roll', this._onBoxRoll.bind(this));
     html.on('click', '.add-personnel', this._onAddPersonnel.bind(this));
     html.on('click', '.remove-personnel', this._onRemovePersonnel.bind(this));
+    html.on('click', '.to-memorial', this._onToMemorial.bind(this));
+    html.on('change', '.memorial-note', this._onMemorialNote.bind(this));
+    html.on('click', '.memorial-remove', this._onMemorialRemove.bind(this));
     html.on('change', '.vehicle-status', this._onVehicleStatusChange.bind(this));
     html.on('click', '.mtoe-unit-remove', this._onBoxUnitRemove.bind(this));
     // Infantry loadout
@@ -922,7 +937,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const boxId = event.currentTarget.dataset.boxId;
     const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
     if (!box || !await confirmAction("Delete Unit",
-      `Delete ${box.name || 'this unit'} with its vehicle links and XP? Its people go back to the reserves, and its sub-units move up a level.`)) return;
+      `Delete ${box.name || 'this unit'} with its vehicle links and XP? Its people go back to the reserves (the killed to the memorial), and its sub-units move up a level.`)) return;
     await updateRoster(this.actor, roster => {
       const { boxes } = roster, i = boxes.findIndex(b => b.id === boxId);
       if (i < 0) return false;
@@ -1052,8 +1067,29 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const { boxId, personId } = event.currentTarget.dataset;
     const box = (this.actor.system.mtoe || []).find(b => b.id === boxId);
     const person = box?.personnel?.find(p => p.id === personId);
-    if (!person || !await confirmRemove(`${person.name || 'this person'} from ${box.name || 'this unit'}`, person.status === 'KIA' ? 'They were killed, so they leave the company.' : 'They go back to the reserves.')) return;
+    if (!person || !await confirmRemove(`${person.name || 'this person'} from ${box.name || 'this unit'}`, 'They go back to the reserves.')) return;
     await this._updateBox(boxId, (b, roster) => dischargePeople(roster, b, [personId]));
+  }
+
+  /** Move the killed to the memorial: one (`data-person-id`), a unit's (`data-box-id`), or all. */
+  async _onToMemorial(event) {
+    event.preventDefault();
+    const { personId, boxId } = event.currentTarget.dataset, ids = personId ? [personId] : boxId ? awaitingMemorial(this.actor).filter(p => p.boxId === boxId && !p.open).map(p => p.id) : null, open = personId ? 0 : awaitingMemorial(this.actor).filter(p => p.open && (!boxId || p.boxId === boxId)).length;
+    const n = await toMemorial(this.actor, ids);
+    if (n) ui.notifications.info(n === 1 ? 'Moved to the memorial.' : `${n} people moved to the memorial.`);
+    if (open) ui.notifications.warn(`${open === 1 ? 'A vehicle crew member' : `${open} vehicle crew members`} may still be alive: look for the wounded on the Medical tab of their base's workshop first, or move them one at a time.`);
+  }
+
+  async _onMemorialNote(event) {
+    const { personId } = event.currentTarget.dataset, note = event.currentTarget.value.trim();
+    await inTurn(this.actor, () => this.actor.update({ 'system.memorial': (this.actor.system.memorial || []).map(p => p.id === personId ? { ...p, note } : p) }));
+  }
+
+  async _onMemorialRemove(event) {
+    event.preventDefault();
+    const { personId } = event.currentTarget.dataset, p = (this.actor.system.memorial || []).find(x => x.id === personId);
+    if (!p || !await confirmRemove(`${p.name} from the memorial`, 'This can\'t be undone.')) return;
+    await inTurn(this.actor, () => this.actor.update({ 'system.memorial': (this.actor.system.memorial || []).filter(x => x.id !== personId) }));
   }
 
   async _onVehicleStatusChange(event) {
