@@ -354,7 +354,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       tasers, tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
 - [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
-      structure, re-importing over an existing actor, a compendium of common designs.
+      structure. Done (0.10.59): bringing units already there up to date (pilot, crew, pictures, notes stay; damage goes),
+      and importing a whole folder of unit files into a compendium, sorted by kind. No designs are shipped: MegaMek's
+      unit files are CC BY-NC-SA.
 - [ ] Damage log / struck-location highlight on the unit sheets.
 - [x] Company (0.10.27): supplies and people are stored on each location's actor (`helpers/locations.mjs`,
       `sheets/location-sheet.mjs`) and edited there; the company sheet reads them, and keeps only the

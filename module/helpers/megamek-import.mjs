@@ -80,7 +80,7 @@ export function findAmmo(name, opts = {}) {
     if (hit) return hit;
   }
   // Munition variants named in one word ("ISArrowIVHomingAmmo") → the standard bin.
-  const base = String(name ?? '').replace(/(Homing|Cluster|Illumination|Smoke|Inferno|Swarm\w*|Thunder\w*|Fragmentation|Precision|Armou?r-?Piercing|Flechette|Tracer|Incendiary|DeadFire|Tandem\w*|Artemis\w*|Narc\w*|Semi-?guided|ADA|Laser\w*)(?=\s*Ammo)/i, '');
+  const base = String(name ?? '').replace(/(Homing|Cluster|Illumination|Flak|Caseless|Acid|Smoke|Inferno|Swarm\w*|Thunder\w*|Fragmentation|Precision|Armou?r-?Piercing|Flechette|Tracer|Incendiary|DeadFire|Tandem\w*|Artemis\w*|Narc\w*|Semi-?guided|ADA|Laser\w*)(?=\s*Ammo)/i, '');
   return base !== name ? findAmmo(base, opts) : null;
 }
 
