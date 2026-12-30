@@ -6612,3 +6612,19 @@
 .mech-foundry .mf-stats .mf-stat.x2 { grid-column: span 2; flex-grow: 2; }
 /* A long option must not push a fieldset out of its window. */
 .tw-attack-dialog fieldset, .tw-attack-dialog .form-group select { min-width: 0; }
+
+/* The Terrain Painter's window. */
+.mf-painter .mf-painter-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+.mf-painter .mf-painter-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mf-painter .mf-painter-bar button { flex: 0 1 auto; width: auto; min-width: 34px; height: 30px; padding: 0 9px; line-height: 1; }
+.mf-painter .mf-painter-bar button.active { background: #ffa62b; border-color: #ffa62b; color: #14181d; }
+.mf-painter .mf-painter-gap { margin-left: auto; font-size: 0.8rem; opacity: 0.8; }
+.mf-painter .mf-painter-layer { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 5px 8px; align-items: center; padding: 6px 8px; border: 1px solid rgba(140, 150, 160, 0.35); border-radius: 4px; }
+.mf-painter .mf-painter-layer.off > :not(.mf-painter-tick) { opacity: 0.5; }
+.mf-painter .mf-painter-tick { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.mf-painter .mf-painter-tick input { flex: none; margin: 0; }
+.mf-painter .mf-painter-swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.5); flex: none; }
+.mf-painter .mf-painter-set { grid-column: 1 / -1; display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 0.85rem; }
+.mf-painter .mf-painter-layer select, .mf-painter .mf-painter-layer input[type="number"] { width: 100%; min-width: 0; }
+.mf-painter .mf-painter-note { margin: 0; font-size: 0.8rem; opacity: 0.85; }
+.mf-painter .mf-painter-hover { margin: 0; min-height: 1.3em; font-size: 0.85rem; font-weight: 600; }

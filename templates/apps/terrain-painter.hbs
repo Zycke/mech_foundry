@@ -1,0 +1,26 @@
+<div class="mf-painter-body">
+  <div class="mf-painter-bar">
+    {{#each tools}}<button type="button" data-action="tool" data-tool="{{id}}" class="{{#if active}}active{{/if}}" title="{{title}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}"><i class="{{icon}}"></i></button>{{/each}}
+    <span class="mf-painter-gap">Brush</span>
+    {{#each sizes}}<button type="button" data-action="size" data-size="{{n}}" class="{{#if active}}active{{/if}}" title="{{title}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{n}}</button>{{/each}}
+  </div>
+  {{#each layers}}
+  <section class="mf-painter-layer{{#unless on}} off{{/unless}}">
+    <label class="mf-painter-tick" title="Only ticked layers are painted and erased"><input type="checkbox" data-layer="{{id}}" {{checked on}} /><span class="mf-painter-swatch" style="background: {{color}}"></span>{{label}}</label>
+    {{#if options}}<select data-layer="{{id}}" aria-label="{{label}}">{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
+    {{#each settings}}
+    <label class="mf-painter-set"><span>{{label}}</span>
+      {{#if choices}}<select data-layer="{{../id}}" data-field="{{field}}" data-terrain="{{type}}">{{#each choices}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      {{else}}<input type="number" data-layer="{{../id}}" data-field="{{field}}" data-terrain="{{type}}" value="{{value}}" min="{{min}}" max="{{max}}" step="1" />{{/if}}
+    </label>
+    {{/each}}
+  </section>
+  {{/each}}
+  {{#if single}}<p class="mf-painter-note">Each stroke is one building or bridge with its own CF. Start on an existing one to extend or change it.</p>{{/if}}
+  <p class="mf-painter-hover" aria-live="polite"></p>
+  <div class="mf-painter-bar">
+    <button type="button" data-action="undo" {{#unless canUndo}}disabled{{/unless}} title="Take back the last stroke (Ctrl+Z)"><i class="fas fa-rotate-left"></i> Undo</button>
+    {{#if byHand}}<button type="button" data-action="takeOver" title="Put the terrain regions drawn by hand onto the hexes"><i class="fas fa-draw-polygon"></i> Convert {{byHand}} drawn</button>{{/if}}
+    <button type="button" data-action="clearAll" {{#unless painted}}disabled{{/unless}} title="Remove everything painted on this scene"><i class="fas fa-trash"></i> Clear all</button>
+  </div>
+</div>
