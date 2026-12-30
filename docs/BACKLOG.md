@@ -400,6 +400,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       for each unit or one for a unit with all its sub-units. People, their condition, name, veterancy and loadout follow from
       either side. Infantry takes room aboard by its people, so an actor for them takes none. Decided: losses in a battle stay
       numbers until the wounded are looked for; battle armor's equipment is changed on its sheet only.
+- [x] **Veterancy on every sheet** (0.10.96, `helpers/veterans.mjs`, `tests/veterans.test.mjs`): pilots, crews and troops without a
+      character have the skills of their MTOE unit's veterancy (Green 5/6 to Elite 2/3): with a new pilot, another level, in
+      another unit, and when deployed. Numbers typed in stay. The workshop has a page each for refueling and rearming.
 - [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a

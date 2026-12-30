@@ -4,9 +4,9 @@
  */
 import { askForm } from "../helpers/form-dialog.mjs";
 import { blockTree, blockType, boxBase, living } from "../helpers/locations.mjs";
-import { veterancy } from "../helpers/mtoe.mjs";
+import { SKILLS, levelOf } from "../helpers/veterans.mjs";
 import { updateRoster } from "../helpers/roster.mjs";
-import { SKILL, actorName, coverOf, gearOf, isTroops, roomIn, troopActors, unmustered } from "../helpers/ranks.mjs";
+import { actorName, coverOf, gearOf, isTroops, roomIn, troopActors, unmustered } from "../helpers/ranks.mjs";
 import { isClanShip } from "../helpers/ship-tonnage.mjs";
 import { genericPlatoon, squadSize } from "../helpers/tw-infantry.mjs";
 
@@ -27,7 +27,7 @@ const gearText = (loadout) => { const g = gearOf(loadout); return `${[g.primary 
 
 /** The data of the actors for `people` of a unit: as many as it takes, full ones first. `like`: an actor to copy. */
 export function troopData(company, boxes, box, people, { like = null, moves = 'foot', loadout = box.loadout } = {}) {
-  const base = game.actors.get(boxBase(box)), clan = !!base && isClanShip(base.system), rank = veterancy(box.xp).index, g = gearOf(loadout), name = actorName(boxes, box);
+  const base = game.actors.get(boxBase(box)), clan = !!base && isClanShip(base.system), rank = levelOf(boxes, box), skills = { gunnery: SKILLS.gunnery[rank], antiMech: SKILLS.other[rank] }, g = gearOf(loadout), name = actorName(boxes, box);
   const system = like ? null : { techBase: clan ? 'clan' : 'is', platoonType: moves, mechanizedType: 'tracked', weaponType: g.weaponType }, kind = system && genericPlatoon({ ...system, weaponType: 'rifleBallistic' }), mp = system && genericPlatoon(system);
   const size = like ? (like.type === 'battle_armor' ? squadSize(like) : roomIn(like)) : kind.troopers, out = [], had = troopActors(box).length, all = Math.ceil(people / size);
   for (let left = people, i = 1; left > 0; left -= size, i++) {
@@ -36,7 +36,8 @@ export function troopData(company, boxes, box, people, { like = null, moves = 'f
     for (const k of ['_id', 'sort', 'flags', '_stats']) delete data[k];
     Object.assign(data.system, data.type === 'infantry' ? { troopers: { value: n, max: n, wound: 0 } } : { squadSize: n, troopers: Array.from({ length: n }, () => ({ damage: 0 })) });
     data.system.attached = { uuid: '', mode: '', key: '' };
-    data.system.crew = { name: '', gunnery: SKILL.gunnery[rank], antiMech: SKILL.antiMech[rank], actorId: '' };
+    data.system.crew = { name: '', ...skills, actorId: '' };
+    data.flags = { 'mech-foundry': { veterancy: { ...skills } } };
     out.push({ ...data, name: label, folder: company.folder?.id ?? null, ownership: foundry.utils.deepClone(company.ownership ?? {}), prototypeToken: { ...(data.prototypeToken ?? {}), name: label, actorLink: true } });
   }
   return out;

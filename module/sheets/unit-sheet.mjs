@@ -33,6 +33,8 @@ import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair
 import { keepLoad } from "../helpers/tw-supplies.mjs";
 import { rearmUnit } from "../helpers/refuel.mjs";
 import { STORES } from "../helpers/tw-workshop.mjs";
+import { unitOf } from "../helpers/ranks.mjs";
+import { veteranText } from "../helpers/veterans.mjs";
 import { openWorkshop, workshopFor } from "../apps/workshop.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -101,6 +103,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     context.isGM = game.user.isGM;
+    context.vetText = veteranText(this.actor, unitOf(this.actor)); // whose skills these are
     context.hasArtillery = (this.actor.system.weapons ?? []).some(isArtillery);
     context.laysMines = laysMines(this.actor);
     context.hexShots = hexShots(this.actor);

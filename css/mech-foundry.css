@@ -7035,9 +7035,14 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.company-sheet .mtoe-panel .muster button { flex: 0 0 auto; width: auto; }
 .mf-muster .list { max-height: 280px; overflow-y: auto; margin-top: 8px; }
 .mf-muster .form-group select { flex: 0 1 300px; min-width: 0; }
-.wk-row.fill { grid-template-columns: 20px minmax(0, 1fr) 70px; align-items: start; }
-.wk-row.fill .line { display: grid; grid-template-columns: minmax(0, 1fr) 70px 190px; gap: 8px; margin-top: 2px; }
-.wk-row.fill > a { text-align: right; font-size: 13px; }
+.wk-fill { padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.wk-fill header { display: flex; justify-content: space-between; align-items: baseline; }
+.wk-fill header a { font-size: 13px; }
+.wk-fill .line { display: grid; grid-template-columns: 20px minmax(0, 1fr) 80px 80px 60px 120px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; color: #c4cfcd; cursor: pointer; }
+.wk-fill .line input { width: 16px; height: 16px; margin: 0; }
+.wk-fill .line b { color: #ffcf87; }
+.wk-fill .line.off { opacity: 0.65; cursor: default; }
+.wk-units .stock { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
 .location-service { flex-wrap: wrap; }
 
 /* Buttons in a panel's heading: plain text on one line; together they go below the title when it gets narrow. */
@@ -7053,3 +7058,28 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.mech-sheet .facingrow.aero.head :is(.fv, .thr) { font-family: var(--mf-font-body); font-size: 0.66rem; color: var(--mf-ink-dim); white-space: nowrap; }
 .mech-foundry.mech-sheet .facingrow.aero.head .fbar { visibility: hidden; height: 1px; }
 .mech-foundry.mech-sheet .mf-stat .k { white-space: nowrap; letter-spacing: 0; }
+
+/* The platoon sheet: fields in even columns, facts as facts and not as warnings. */
+.mech-foundry.mech-sheet .info-line { margin-top: 6px; font-size: 0.74rem; line-height: 1.35; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .mf-panel > h4 .mf-h4-actions { flex-wrap: wrap; justify-content: flex-end; }
+.mech-foundry.mech-sheet .mf-panel > h4 .mf-h4-actions:has(> :nth-child(3)) { flex: 0 1 auto; }
+.mech-foundry.infantry-sheet .facingrow.inf .fl { flex: 0 0 4.4rem; }
+.mech-foundry.infantry-sheet .facingrow.inf .mx { margin: 0 4px; }
+.mech-foundry.infantry-sheet .mf-stats { margin-top: 8px; }
+.mech-foundry.infantry-sheet .inf-move { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+.mech-foundry.infantry-sheet .inf-facts { grid-template-columns: 1fr 1fr; }
+.mech-foundry.infantry-sheet .inf-arms { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 0; }
+.mech-foundry.infantry-sheet .inf-arms .a2 { grid-column: span 2; }
+.mech-foundry.infantry-sheet .inf-arms .a4 { grid-column: span 4; }
+.mech-foundry.infantry-sheet .inf-notes { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 8px; }
+.mech-foundry.infantry-sheet .mf-stat { min-width: 0; }
+.mech-foundry.infantry-sheet .mf-stat .k { overflow: hidden; text-overflow: ellipsis; }
+.mech-foundry.infantry-sheet .mf-stat input[type="text"] { font-family: var(--mf-font-body); }
+.mech-foundry.infantry-sheet .mf-stat .v small { color: var(--mf-ink-dim); font-size: 0.72rem; }
+.mech-foundry.infantry-sheet .chk-stat input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--mf-amber); }
+.mech-foundry.infantry-sheet .mf-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mech-foundry.infantry-sheet table.wt.ci-range { table-layout: fixed; }
+.mech-foundry.infantry-sheet table.wt.ci-range :is(th, td) { text-align: center; font-family: var(--mf-font-mono); font-size: 0.76rem; }
+.mech-foundry.infantry-sheet table.wt.ci-range :is(th, td):first-child { width: 7rem; text-align: left; font-family: var(--mf-font-body); color: var(--mf-ink-dim); }
+.mech-foundry.infantry-sheet .editor-container { min-height: 70px; }
+.mech-foundry.infantry-sheet .generic-platoon { width: 100%; height: auto; min-height: 26px; line-height: 1.3; white-space: normal; text-transform: none; letter-spacing: 0; font-family: var(--mf-font-body); font-size: 0.76rem; }

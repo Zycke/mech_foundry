@@ -9,6 +9,7 @@ import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { wrecked } from "../helpers/tw-upkeep.mjs";
 import { unitDamageStatus } from "../helpers/cargo.mjs";
 import { unmustered } from "../helpers/ranks.mjs";
+import { applyVeterancy, levelOf, skillText } from "../helpers/veterans.mjs";
 import { lacking, mayMuster, musterUnit } from "./muster.mjs";
 
 const num = (v) => Number(v) || 0, PER_ROW = 6;
@@ -29,7 +30,7 @@ export function deployable(company, boxId, scene) {
       const crew = crewState(actor), alone = def.paired && !crew?.linked && !(box.personnel || []).some(p => p.vehicleId === actor.id && p.status !== 'KIA');
       const lost = TROOPS.includes(actor.type) ? unitDestroyed(actor) : !PLACES.includes(actor.type) && wrecked(actor), there = here.has(actor.id), aside = PLACES.includes(actor.type) && box.id !== boxId;
       const note = there ? 'On this map already' : lost ? 'Destroyed' : crew?.status === 'KIA' ? 'Its crew is dead' : alone ? 'No crew' : unitDamageStatus(actor) === 'Damaged' ? 'Damaged' : '';
-      rows.push({ actor, unit, note, there, pick: !there && !lost && !alone && crew?.status !== 'KIA' && !aside });
+      rows.push({ actor, box, unit, skills: skillText(actor, levelOf(all, box)), note, there, pick: !there && !lost && !alone && crew?.status !== 'KIA' && !aside });
     }
   }
   return { rows, empty };
@@ -79,13 +80,15 @@ export async function deployUnit(company, boxId) {
   const pick = await askForm({
     title: `Deploy: ${name}`, label: 'Deploy', icon: 'fa-solid fa-location-dot',
     content: `<div class="mf-recover mf-deploy"><p>To ${esc(scene.name)}, around the middle of your view. Their tokens are the units themselves: what happens to them there is on their sheets.</p>
-      ${rows.map((r, i) => `<label class="row"><input type="checkbox" name="u_${i}" ${r.pick && mine(r.actor) ? 'checked' : ''} ${r.there || !mine(r.actor) ? 'disabled' : ''} /><span><b>${esc(r.actor.name)}</b><small>${esc(r.unit)}</small></span><span>${esc(mine(r.actor) ? r.note : 'Not yours')}</span></label>`).join('')}
+      ${rows.map((r, i) => `<label class="row"><input type="checkbox" name="u_${i}" ${r.pick && mine(r.actor) ? 'checked' : ''} ${r.there || !mine(r.actor) ? 'disabled' : ''} /><span><b>${esc(r.actor.name)}</b><small>${esc([r.unit, r.skills].filter(Boolean).join(' · '))}</small></span><span>${esc(mine(r.actor) ? r.note : 'Not yours')}</span></label>`).join('')}
       ${hint}
       <div class="form-group"><label>Side</label><select name="side">${[[1, 'Friendly'], [0, 'Neutral'], [-1, 'Enemy']].map(([v, l]) => `<option value="${v}" ${v === (enemy ? -1 : 1) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${may ? `<div class="form-group"><label>Add them to the encounter${combat ? '' : ' (a new one)'}</label><input type="checkbox" name="fight" checked /></div>` : '<p class="hint">There is no encounter to add them to: the GM starts one.</p>'}</div>`,
     read: (f) => ({ list: rows.filter((_r, i) => f[`u_${i}`].checked), side: num(f.side.value), fight: !!f.fight?.checked })
   });
   if (!pick?.list.length) return null;
+  // Pilots and crews without a character fight as well as their unit.
+  for (const r of pick.list) await applyVeterancy(company.system.mtoe, r.box, [r.actor]);
   return placeTokens(scene, pick.list, { side: pick.side, fight: pick.fight });
 }
 

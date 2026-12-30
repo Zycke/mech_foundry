@@ -10,15 +10,15 @@ import { postCard } from "../helpers/tw-falls.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
-const num = (v) => Number(v) || 0;
-const TABS = [['repair', 'Repairs', 'fa-screwdriver-wrench'], ['supply', 'Fuel & ammo', 'fa-gas-pump'], ['upkeep', 'Maintenance', 'fa-oil-can'], ['salvage', 'Salvage', 'fa-recycle'], ['medical', 'Medical', 'fa-user-doctor']];
+const num = (v) => Number(v) || 0, cents = (v) => Math.round(v * 100) / 100;
+const TABS = [['repair', 'Repairs', 'fa-screwdriver-wrench'], ['refuel', 'Refuel', 'fa-gas-pump'], ['rearm', 'Rearm', 'fa-box-open'], ['upkeep', 'Maintenance', 'fa-oil-can'], ['salvage', 'Salvage', 'fa-recycle'], ['medical', 'Medical', 'fa-user-doctor']];
 const tipOf = (mods) => mods.map(m => m.key === 'skill' ? `${m.label} ${m.value}` : `${m.label} ${sign(m.value)}`).join(', '), sumOf = (mods) => Math.max(2, mods.reduce((t, m) => t + m.value, 0));
 const sign = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v)}`;
 
 /** The location a unit would be repaired at by its user, or null (none, or not theirs). */
 export const workshopFor = (actor) => fuelStores(actor).places.find(p => p.isOwner) ?? null;
 
-/** Open the workshop of a ship or installation at one of its pages, with one of its units picked; on "Fuel & ammo" with `only` these ticked. */
+/** Open the workshop of a ship or installation at one of its pages, with one of its units picked; on Refuel and Rearm with `only` these ticked. */
 export function openWorkshop(location, actor = null, tab = 'repair', only = null) {
   const app = WorkshopApplication.open.get(location.id) ?? new WorkshopApplication({ location });
   if (actor) app.pick(actor);
@@ -86,18 +86,20 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
   async close(options) { WorkshopApplication.open.delete(this.#location.id); return super.close(options); }
 
   show(tab) { if (tab !== this.#tab && TABS.some(t => t[0] === tab)) { this.#tab = tab; this.#off.clear(); } }
-  /** On "Fuel & ammo", tick only these units. */
-  only(actors) { this.#off = new Set(this.#wants().filter(w => !actors.includes(w.a)).map(w => w.id)); }
-  /** What the units here could take aboard: [{ id, a, what: 'fuel' | 'ammo', … }]. */
-  #wants() {
-    const loc = this.#location, stock = ammoStock(loc), mine = (l) => l.filter(a => a.isOwner);
-    return [...mine(thirsty(loc)).map(a => ({ id: `fuel|${a.id}`, a, what: 'fuel', need: fuelNeed(a) })), ...mine(unarmed(loc)).map(a => ({ id: `ammo|${a.id}`, a, what: 'ammo', plan: rearmPlan(loc, a, stock) }))];
-  }
+  /** On Refuel and Rearm, tick only these units. */
+  only(actors) { this.#off = new Set([...this.#thirsty().filter(f => !actors.includes(f.a)).map(f => f.id), ...this.#empty().filter(u => !actors.includes(u.a)).flatMap(u => u.needs.map(n => n.id))]); }
+  /** The fighters here who could take fuel: [{ id, a, points, tons, kind }]. */
+  #thirsty() { return thirsty(this.#location).filter(a => a.isOwner).map(a => ({ id: `fuel|${a.id}`, a, ...fuelNeed(a) })); }
+  /** The units here with room in their bins: [{ a, needs: rearmPlan, each with an id }]. */
+  #empty() { const stock = ammoStock(this.#location); return unarmed(this.#location).filter(a => a.isOwner).map(a => ({ a, needs: rearmPlan(this.#location, a, stock).map(n => ({ ...n, id: `${a.id}|${n.key}` })) })); }
+  /** Fill up what is ticked. */
   async #supply() {
     if (this.#busy) return;
-    const list = this.#wants().filter(w => !this.#off.has(w.id)), fuel = list.filter(w => w.what === 'fuel').map(w => w.a), ammo = list.filter(w => w.plan?.lines.length).map(w => ({ uuid: w.a.uuid, lines: w.plan.lines }));
     this.#busy = true;
-    try { if (fuel.length) await refuel(this.#location, fuel); if (ammo.length) await rearm(this.#location, ammo); } finally { this.#busy = false; this.#off.clear(); this.render(); }
+    try {
+      if (this.#tab === 'refuel') { const list = this.#thirsty().filter(f => !this.#off.has(f.id)).map(f => f.a); if (list.length) await refuel(this.#location, list); }
+      else { const list = this.#empty().map(u => ({ uuid: u.a.uuid, lines: u.needs.filter(n => n.line && !this.#off.has(n.id)).map(n => n.line) })).filter(u => u.lines.length); if (list.length) await rearm(this.#location, list); }
+    } finally { this.#busy = false; this.render(); }
   }
   /** Everyone at the place whom this user may work on; a ship itself too. */
   #here() { return [...(this.#location.type === 'naval_ship' ? [this.#location] : []), ...unitsHere(this.#location, { all: true })].filter(a => a.isOwner); }
@@ -141,16 +143,16 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
     const u = tab === 'repair' ? this.#unit : null, teams = this.#teams(u), team = this.#crew(u), own = !!u && u === loc;
     const pickOf = (list, on) => list.map(([value, label]) => ({ value, label, selected: value === on }));
     return {
-      tab, tabs: TABS.map(([id, label, icon]) => ({ id, label, icon, on: id === tab, n: id === 'repair' ? units.filter(x => x.jobs.length).length : id === 'supply' ? new Set(this.#wants().map(w => w.a)).size : id === 'upkeep' ? this.#keepers().filter(x => x.due <= 0).length : id === 'salvage' ? this.#wrecks().length : patientsAt(loc, this.#here()).length + this.#here().filter(a => casualties(a)?.open).length })),
+      tab, tabs: TABS.map(([id, label, icon]) => ({ id, label, icon, on: id === tab, n: id === 'repair' ? units.filter(x => x.jobs.length).length : id === 'refuel' ? this.#thirsty().length : id === 'rearm' ? this.#empty().length : id === 'upkeep' ? this.#keepers().filter(x => x.due <= 0).length : id === 'salvage' ? this.#wrecks().length : patientsAt(loc, this.#here()).length + this.#here().filter(a => casualties(a)?.open).length })),
       is: Object.fromEntries(TABS.map(([id]) => [id, id === tab])), gm, cycle: state.cycle,
-      crews: ['medical', 'upkeep', 'supply'].includes(tab) ? null : {
+      crews: ['medical', 'upkeep', 'refuel', 'rearm'].includes(tab) ? null : {
         teams: [...teams.map(t => ({ id: t.id, name: `${t.name}: ${RANKS[t.rank].label}${t.size < 7 ? `, ${t.size} of 7` : ''}, ${t.left > 0 ? `${hours(t.left)} left${t.late ? ' (overtime)' : ''}` : 'done for today'}`, selected: t.id === team.id })), { id: 'other', name: 'Other technicians', selected: !team.id }], other: !team.id, ranks: RANKS.map((r, i) => ({ value: i, label: `${r.label} (${r.tn}+)`, selected: i === this.#rank })),
         overtime: team.id ? { id: team.id, on: team.overtime } : null
       },
-      rank: !['medical', 'supply'].includes(tab) && (teams.some(t => t.id.startsWith('free')) || (own && !(loc.system.departments ?? []).length)) ? pickOf(RANKS.map((r, i) => [i, r.label]), state.rank) : null, noTeams: tab !== 'medical' && !teams.length,
-      places: own || tab === 'supply' ? null : pickOf(PLACES.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'})`]), state.place), yards: own ? pickOf(YARDS.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'}${p.half ? ', half the time' : ''})`]), state.yard) : null,
+      rank: !['medical', 'refuel', 'rearm'].includes(tab) && (teams.some(t => t.id.startsWith('free')) || (own && !(loc.system.departments ?? []).length)) ? pickOf(RANKS.map((r, i) => [i, r.label]), state.rank) : null, noTeams: tab !== 'medical' && !teams.length,
+      places: own || ['refuel', 'rearm'].includes(tab) ? null : pickOf(PLACES.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'})`]), state.place), yards: own ? pickOf(YARDS.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'}${p.half ? ', half the time' : ''})`]), state.yard) : null,
       otherMod: this.#set.other, clan: this.#options(tab === 'salvage' ? this.#wreck : u).clan,
-      ...(tab === 'repair' ? this.#repairContext(units, u, team, state) : tab === 'supply' ? { supply: this.#supplyContext() } : tab === 'upkeep' ? { upkeep: this.#upkeepContext(state) } : tab === 'salvage' ? { salvage: this.#salvageContext(state) } : { medical: this.#medicalContext(state) })
+      ...(tab === 'repair' ? this.#repairContext(units, u, team, state) : tab === 'refuel' ? { supply: this.#refuelContext() } : tab === 'rearm' ? { supply: this.#rearmContext() } : tab === 'upkeep' ? { upkeep: this.#upkeepContext(state) } : tab === 'salvage' ? { salvage: this.#salvageContext(state) } : { medical: this.#medicalContext(state) })
     };
   }
 
@@ -178,20 +180,36 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
     };
   }
 
-  #supplyContext() {
-    const loc = this.#location, held = { ship: num(loc.system.cargoSupplies?.ship?.fuel), ground: num(loc.system.cargoSupplies?.ground?.fuel) }, round = (v) => Math.round(v * 100) / 100, team = [...this.#teams(null)].sort((a, b) => (b.left > 0) - (a.left > 0) || b.rank - a.rank)[0];
-    let fuel = 0, ammo = 0, n = 0, can = 0;
-    const rows = this.#wants().map(w => {
-      const on = !this.#off.has(w.id), base = { id: w.id, actor: w.a.id, what: w.what, name: w.a.name, on };
-      if (w.what === 'fuel') {
-        const { points, tons, kind } = w.need;
-        if (on) { n++; fuel += tons; if (held[kind] > 0) can++; }
-        return { ...base, icon: 'fa-gas-pump', lines: [{ text: `${points} points of ${kind} fuel`, tons: `${tons} t`, held: held[kind] > 0 ? `${round(held[kind])} t in store` : 'none in store', none: !(held[kind] > 0) }] };
-      }
-      if (on) { n++; ammo += w.plan.needs.reduce((t, x) => t + (x.held ? x.tons ?? 0 : 0), 0); if (w.plan.lines.length) can++; }
-      return { ...base, icon: 'fa-box-open', lines: w.plan.needs.map(x => ({ text: `${x.name} ×${x.shots}`, tons: x.tons === null ? '' : `${x.tons} t`, held: x.tons === null ? 'shots a ton not on its sheet: choose' : x.held ? `${round(x.held)} t in store` : 'none in store', none: !x.held })) };
+  #refuelContext() {
+    const loc = this.#location, held = { ship: num(loc.system.cargoSupplies?.ship?.fuel), ground: num(loc.system.cargoSupplies?.ground?.fuel) }, picked = { ship: 0, ground: 0 };
+    const list = this.#thirsty(), rows = list.map(f => {
+      const on = !this.#off.has(f.id);
+      if (on) picked[f.kind] += f.tons;
+      return { actor: f.a.id, name: f.a.name, what: 'fuel', lines: [{ id: f.id, on, off: held[f.kind] <= 0, name: `${f.kind === 'ship' ? 'Ship' : 'Ground'} fuel`, have: `${num(f.a.system.fuel)} of ${num(f.a.system.fuel) + f.points}`, need: `${f.points} points`, tons: `${f.tons} t`, held: held[f.kind] > 0 ? `${cents(held[f.kind])} t in store` : 'none in store' }] };
     });
-    return { rows, n, fuel: round(fuel), ammo: round(ammo), team: team ? `${team.name} (${RANKS[team.rank].label}, ${RANKS[team.rank].rearm} min a ton)` : '', ready: can > 0 && !this.#busy };
+    const kinds = [['ship', 'Ship fuel'], ['ground', 'Ground fuel']], short = kinds.filter(([k]) => picked[k] > held[k] + 1e-6 && held[k] > 0);
+    return {
+      fuel: true, rows, empty: 'Every tank here is full.', stores: kinds.map(([k, label]) => ({ label, tons: cents(held[k]) })), note: '80 points a ton of ship fuel, 160 of ground fuel, which combustion engines burn.',
+      n: list.filter(f => !this.#off.has(f.id) && held[f.kind] > 0).length, tons: cents(Math.min(picked.ship, held.ship) + Math.min(picked.ground, held.ground)), what: 'of fuel', short: short.length ? 'not enough for all: the first in the list go first' : '', button: 'Refuel them', ready: list.some(f => !this.#off.has(f.id) && held[f.kind] > 0) && !this.#busy
+    };
+  }
+
+  #rearmContext() {
+    const units = this.#empty(), picked = new Map(), team = [...this.#teams(null)].sort((a, b) => (b.left > 0) - (a.left > 0) || b.rank - a.rank)[0], stock = ammoStock(this.#location).filter(a => a.tons > 0);
+    let n = 0, tons = 0;
+    const rows = units.map(u => ({
+      actor: u.a.id, name: u.a.name, what: 'ammo',
+      lines: u.needs.map(x => {
+        const on = !!x.line && !this.#off.has(x.id);
+        if (on) { n++; tons += x.tons; const k = picked.get(x.stock) ?? { held: x.held, tons: 0 }; k.tons += x.tons; picked.set(x.stock, k); }
+        return { id: x.id, on, off: !x.line, name: x.name, have: `${x.have} of ${x.full}`, need: `${x.shots} shot${x.shots === 1 ? '' : 's'}`, tons: x.tons === null ? '' : `${x.tons} t`, held: x.tons === null ? 'shots a ton not on its sheet' : x.held > 0 ? `${cents(x.held)} t in store` : 'none in store' };
+      })
+    }));
+    const short = [...picked.values()].some(k => k.tons > k.held + 1e-6);
+    return {
+      rows, empty: 'Every ammunition bin here is full.', stores: stock.map(a => ({ label: a.name, tons: cents(a.tons) })), note: team ? `${team.name} (${RANKS[team.rank].label}) does it, at ${RANKS[team.rank].rearm} minutes a ton.` : 'It takes no technician\'s time: there are none here.',
+      n, tons: cents(tons), what: 'of ammunition', short: short ? 'not enough of a kind for all: the first in the list go first' : '', button: 'Rearm them', ready: n > 0 && !this.#busy
+    };
   }
 
   #upkeepContext(state) {

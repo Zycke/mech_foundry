@@ -94,13 +94,10 @@ export async function rearmUnit(actor) {
   return lines;
 }
 
-/** What a unit's bins need from the stores of a location: { lines (as rearm takes them), needs: [{ name, shots, tons, held (tons in store, null: none) }] }. */
+/** What a unit's bins need from the stores of a location: [{ name, weapon, have, full, shots, tons (null: shots a ton not known), held (tons in store), stock (where: 'group|id'), line (as rearm takes it, or null) }]. */
 export function rearmPlan(location, actor, stock = ammoStock(location)) {
-  const out = { uuid: actor.uuid, lines: [], needs: [] };
-  for (const n of ammoNeeds(actor)) {
+  return ammoNeeds(actor).map(n => {
     const s = n.perTon ? stockFor(n.name, stock) : null;
-    out.needs.push({ name: n.name, shots: n.missing, tons: n.perTon ? ammoTons(n.missing, n.perTon) : null, held: s && s.tons > 0 ? s.tons : null });
-    if (s) out.lines.push({ weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id });
-  }
-  return out;
+    return { name: n.name, weapon: n.weapon, have: n.have, full: n.full, shots: n.missing, tons: n.perTon ? ammoTons(n.missing, n.perTon) : null, held: Math.max(0, s?.tons ?? 0), stock: s ? `${s.group}|${s.id}` : '', line: s && s.tons > 0 ? { weaponId: n.weaponId, field: n.field, shots: n.missing, group: s.group, id: s.id } : null, key: `${n.weaponId ?? 'bombs'}|${n.field}` };
+  });
 }

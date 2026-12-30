@@ -11,6 +11,7 @@ import { boxAnchor, blockType, companyLocations, departmentType, living, STAFF_T
 import { inTurn } from "./shared-writes.mjs";
 import { casualties } from "./tw-upkeep.mjs";
 import { coverOf, syncRanks } from "./ranks.mjs";
+import { syncVeterans } from "./veterans.mjs";
 import { randomName } from "../data/names.mjs";
 
 export const MEDICAL = ['Healthy', 'Wounded', 'KIA'];
@@ -208,6 +209,7 @@ export function updateRoster(company, mutator, { ranks = true } = {}) {
     await company.update(data);
     await writeCrews(before, boxes);
     if (ranks) await syncRanks(before, boxes);
+    await syncVeterans(before, boxes);
     return true;
   });
 }

@@ -110,7 +110,7 @@
       </div>
 
       <div class="mf-panel">
-        <h4>Crew</h4>
+        <h4>Crew{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
         <div class="pilot">
           <div class="pic">{{#if crewLinked}}<img src="{{crewLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
           <div class="info">

@@ -46,21 +46,21 @@
 
     <div class="mf-grid2">
       <div class="mf-panel">
-        <h4>Platoon <span class="hint">each point of damage removes a trooper{{#if platoon.mechanized}} (mechanized: two points){{/if}}</span></h4>
-        <div class="facingrow {{#if platoon.damaged}}dmg{{/if}}">
+        <h4>Platoon</h4>
+        <div class="facingrow inf {{#if platoon.damaged}}dmg{{/if}}" title="Each point of damage removes a trooper{{#if platoon.mechanized}} (mechanized: two points){{/if}}">
           <span class="fl">Troopers</span>
-          <span class="fv"><input type="number" min="0" name="system.troopers.value" value="{{platoon.value}}" {{#unless editable}}disabled{{/unless}} /><span class="mx">/<input type="number" min="0" name="system.troopers.max" value="{{platoon.max}}" {{#unless editable}}disabled{{/unless}} /></span></span>
+          <span class="fv"><input type="number" min="0" name="system.troopers.value" value="{{platoon.value}}" aria-label="Troopers up" {{#unless editable}}disabled{{/unless}} /><span class="mx">/</span><input type="number" min="0" name="system.troopers.max" value="{{platoon.max}}" aria-label="Troopers in all" {{#unless editable}}disabled{{/unless}} /></span>
           <span class="fbar struct"><span style="width: {{platoon.pct}}%"></span></span>
         </div>
-        {{#if platoon.mechanized}}{{#if platoon.wound}}<div class="penalty-line">▸ One mechanized trooper has taken 1 point (the next point eliminates them)</div>{{/if}}{{/if}}
-        <div class="mf-stats" style="margin-top:10px">
+        <div class="mf-stats inf-move">
           <label class="mf-stat"><span class="k">Ground MP</span><input type="number" min="0" name="system.movement.ground" value="{{system.movement.ground}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Jump MP</span><input type="number" min="0" name="system.movement.jump" value="{{system.movement.jump}}" {{#unless editable}}disabled{{/unless}} /></label>
           {{#if flies}}<label class="mf-stat"><span class="k">VTOL MP</span><input type="number" min="0" name="system.movement.vtol" value="{{system.movement.vtol}}" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
           {{#if swims}}<label class="mf-stat"><span class="k">UMU MP</span><input type="number" min="0" name="system.movement.umu" value="{{system.movement.umu}}" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
         </div>
-        {{#each beast.notes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
-        {{#if zeroMP}}<div class="penalty-line">▸ 0 MP: the platoon either moves or attacks in a turn</div>{{/if}}
+        {{#if platoon.mechanized}}{{#if platoon.wound}}<div class="penalty-line">▸ One mechanized trooper has taken 1 point (the next point eliminates them)</div>{{/if}}{{/if}}
+        {{#each beast.notes}}<div class="info-line">{{this}}</div>{{/each}}
+        {{#if zeroMP}}<div class="info-line">0 MP: it either moves or attacks in a turn</div>{{/if}}
         {{#if turnMove}}
         <div class="mf-turnmove" title="Infantry never add an attacker movement modifier; this sets the modifier for attacks against the platoon.">
           <span class="k">This turn</span>
@@ -68,11 +68,11 @@
           <input type="number" min="0" class="turn-move-field" data-field="hexes" value="{{turnMove.hexes}}" {{#unless editable}}disabled{{/unless}} /><span class="k" title="30 m per hex; token moves add up in metres">hexes · {{turnMove.meters}} m</span>{{#if isGM}}<button type="button" class="reset-move" title="Give all of this turn's MP back"><i class="fas fa-backward"></i> Reset</button>{{/if}}{{#if turnMove.mpNote}}<span class="k mf-mp-note" title="MP spent this turn: hexes, facing changes and terrain from the map">{{turnMove.mpNote}}</span>{{/if}}
         </div>
         {{/if}}
-        {{#if editable}}{{#if platoon.generic}}<div class="mf-actions"><button type="button" class="generic-platoon" title="Set troopers and MP from the Generic Conventional Infantry Units Table"><i class="fas fa-users"></i> Generic platoon ({{platoon.generic.troopers}} troopers, {{platoon.generic.ground}}{{#if platoon.generic.jump}} / {{platoon.generic.jump}} jump{{/if}} MP)</button></div>{{/if}}{{/if}}
+        {{#if editable}}{{#if platoon.generic}}<div class="mf-actions"><button type="button" class="generic-platoon" title="Set troopers and MP from the Generic Conventional Infantry Units Table"><i class="fas fa-users"></i> Set to the standard {{platoon.generic.troopers}} troopers, {{platoon.generic.ground}}{{#if platoon.generic.jump}} / {{platoon.generic.jump}} jump{{/if}} MP</button></div>{{/if}}{{/if}}
       </div>
 
       <div class="mf-panel">
-        <h4>Platoon Leader</h4>
+        <h4>Leader{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
         <div class="pilot">
           <div class="pic">{{#if crewLinked}}<img src="{{crewLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
           <div class="info">
@@ -97,47 +97,51 @@
             </div>
           </div>
         </div>
+        <div class="mf-stats inf-facts">
+          <div class="mf-stat" title="With every trooper up hitting; the Cluster Hits Table decides how many do"><span class="k">Damage, all hit</span><span class="v">{{platoon.damage}}{{#if platoon.burst}} <small title="Against conventional infantry">+1D6</small>{{/if}}</span></div>
+          <label class="mf-stat chk-stat" title="Mine engineers clear a minefield on a 9+ instead of 10+, and set it off on a 3 or less"><span class="k">Mine engineers</span><input type="checkbox" name="system.mineClearing" {{checked system.mineClearing}} {{#unless editable}}disabled{{/unless}}></label>
+        </div>
       </div>
     </div>
 
     <div class="mf-panel">
-      <h4>Attack {{#if editable}}{{#unless attached}}<button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire…</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech…</button> <button type="button" class="clear-mines" title="Clear the minefield the platoon stands in: takes its whole turn (10+; 5 or less sets it off)"><i class="fas fa-broom"></i> Clear mines</button> <label class="mf-minefolk" title="Mine engineers: 9+ clears, 3 or less sets it off"><input type="checkbox" name="system.mineClearing" {{checked system.mineClearing}}> engineers</label>{{/unless}}{{/if}}</h4>
-      <div class="penalty-line">▸ Damage at {{platoon.value}} troopers (all hitting): {{platoon.damage}} — the Cluster Hits Table decides how many hit; 2-point groups against units, all at once against infantry{{#if platoon.burst}}; +1D6 against conventional infantry{{/if}}.</div>
-      {{#each platoon.notes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
+      <h4>Attack {{#if editable}}{{#unless attached}}<span class="mf-h4-actions"><button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech</button> <button type="button" class="clear-mines" title="Clear the minefield the platoon stands in: takes its whole turn (10+; 5 or less sets it off)"><i class="fas fa-broom"></i> Clear mines</button></span>{{/unless}}{{/if}}</h4>
       <table class="wt ci-range">
-        <thead><tr><th>Range</th>{{#each platoon.ranges}}<th>{{d}}</th>{{/each}}</tr></thead>
-        <tbody><tr><td>To-hit</td>{{#each platoon.ranges}}<td>{{text}}</td>{{/each}}</tr></tbody>
+        <thead><tr><th>Range (hexes)</th>{{#each platoon.ranges}}<th>{{d}}</th>{{/each}}</tr></thead>
+        <tbody><tr><td>To hit</td>{{#each platoon.ranges}}<td>{{text}}</td>{{/each}}</tr></tbody>
       </table>
+      <div class="info-line">Damage goes in groups of 2 against units, all at once against infantry.</div>
+      {{#each platoon.notes}}<div class="info-line">{{this}}</div>{{/each}}
     </div>
 
     <div class="mf-panel">
-      <h4>Weapons &amp; Armor <span class="hint">leave the primary weapon empty to use the generic {{platoon.genericLabel}} tables</span></h4>
-      <div class="mf-stats wide">
-        <label class="mf-stat x2"><span class="k">Primary weapon</span><input type="text" name="system.arms.primary" value="{{system.arms.primary}}" list="mf-inf-weapons-{{actor.id}}" placeholder="generic {{platoon.genericLabel}}" {{#unless editable}}disabled{{/unless}} /></label>
-        <label class="mf-stat x2"><span class="k">Secondary weapon</span><input type="text" name="system.arms.secondary" value="{{system.arms.secondary}}" list="mf-inf-weapons-{{actor.id}}" {{#unless editable}}disabled{{/unless}} /></label>
-        <label class="mf-stat"><span class="k" title="Secondary weapons in each squad: with two or more, their range counts">Per squad</span><input type="number" min="0" name="system.arms.perSquad" value="{{system.arms.perSquad}}" {{#unless editable}}disabled{{/unless}} /></label>
+      <h4>Weapons &amp; Armor {{#unless system.arms.primary}}<span class="hint">no primary weapon: the generic {{platoon.genericLabel}} tables</span>{{/unless}}</h4>
+      <div class="mf-stats inf-arms">
+        <label class="mf-stat a2"><span class="k">Primary weapon</span><input type="text" name="system.arms.primary" value="{{system.arms.primary}}" list="mf-inf-weapons-{{actor.id}}" placeholder="generic {{platoon.genericLabel}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat a2"><span class="k">Support weapon</span><input type="text" name="system.arms.secondary" value="{{system.arms.secondary}}" list="mf-inf-weapons-{{actor.id}}" placeholder="none" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat" title="Support weapons in each squad: with two or more, their range counts"><span class="k">Per squad</span><input type="number" min="0" name="system.arms.perSquad" value="{{system.arms.perSquad}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat"><span class="k">Squad size</span><input type="number" min="1" name="system.arms.squadSize" value="{{system.arms.squadSize}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat a4"><span class="k">Armor kit</span><input type="text" class="kit-name" name="system.kit.name" value="{{system.kit.name}}" list="mf-inf-kits-{{actor.id}}" placeholder="none" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat" title="Damage to the platoon is divided by this, rounded up"><span class="k">Damage ÷</span><input type="number" min="0.5" step="0.5" name="system.kit.divisor" value="{{system.kit.divisor}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat chk-stat" title="No anti-'Mech attacks (its MP cost is already in the MP above)"><span class="k">Encumbers</span><input type="checkbox" name="system.kit.encumbering" {{checked system.kit.encumbering}} {{#unless editable}}disabled{{/unless}}></label>
         {{#if platoon.unlisted}}
-        <label class="mf-stat"><span class="k" title="This weapon isn't in the list: enter its figures">Damage / trooper</span><input type="number" min="0" step="0.01" name="system.arms.damage" value="{{system.arms.damage}}" {{#unless editable}}disabled{{/unless}} /></label>
+        <label class="mf-stat" title="This weapon isn't in the list: enter its figures"><span class="k">Dmg / trooper</span><input type="number" min="0" step="0.01" name="system.arms.damage" value="{{system.arms.damage}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat"><span class="k">Base range</span><input type="number" min="0" max="7" name="system.arms.range" value="{{system.arms.range}}" {{#unless editable}}disabled{{/unless}} /></label>
         {{/if}}
-        <label class="mf-stat x2"><span class="k">Armor kit</span><input type="text" class="kit-name" name="system.kit.name" value="{{system.kit.name}}" list="mf-inf-kits-{{actor.id}}" {{#unless editable}}disabled{{/unless}} /></label>
-        <label class="mf-stat"><span class="k" title="Damage to the platoon is divided by this, rounded up">Damage divisor</span><input type="number" min="0.5" step="0.5" name="system.kit.divisor" value="{{system.kit.divisor}}" {{#unless editable}}disabled{{/unless}} /></label>
       </div>
-      <div class="flags"><label class="chk" title="No anti-'Mech attacks (its MP cost is already in the MP above)"><input type="checkbox" name="system.kit.encumbering" {{checked system.kit.encumbering}} {{#unless editable}}disabled{{/unless}}> Encumbering armor</label></div>
       <datalist id="mf-inf-weapons-{{actor.id}}">{{#each weaponNames}}<option value="{{this}}"></option>{{/each}}</datalist>
       <datalist id="mf-inf-kits-{{actor.id}}">{{#each kitNames}}<option value="{{this}}"></option>{{/each}}</datalist>
     </div>
 
     <div class="mf-panel">
-      <h4>Field Guns {{#if editable}}{{#if weapons.length}}<button type="button" class="fire-weapons" title="Fire the field guns"><i class="fas fa-crosshairs"></i> Fire…</button> {{#if hasArtillery}}<button type="button" class="fire-artillery" title="Order a fire mission: pick a hex on the map"><i class="fas fa-burst"></i> Artillery…</button> {{/if}}{{#if laysMines}}<button type="button" class="lay-mines" title="Lay mines: a dispenser where the unit stands (Movement Phase), or Thunder LRMs at a hex"><i class="fas fa-land-mine-on"></i> Lay mines…</button> {{/if}} {{/if}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button>{{/if}}</h4>
-      {{#if weapons.length}}<div class="penalty-line">▸ Crewed: {{platoon.guns}} of {{weapons.length}}. They can't fire in a turn the platoon moved or used its own weapons.</div>{{/if}}
-      {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="field"}}
+      <h4>Field Guns{{#unless weapons.length}} <span class="hint">none</span>{{/unless}} {{#if editable}}<span class="mf-h4-actions">{{#if weapons.length}}<button type="button" class="fire-weapons" title="Fire the field guns"><i class="fas fa-crosshairs"></i> Fire</button> {{#if hasArtillery}}<button type="button" class="fire-artillery" title="Order a fire mission: pick a hex on the map"><i class="fas fa-burst"></i> Artillery</button> {{/if}}{{#if laysMines}}<button type="button" class="lay-mines" title="Lay mines: a dispenser where the unit stands (Movement Phase), or Thunder LRMs at a hex"><i class="fas fa-land-mine-on"></i> Lay mines</button> {{/if}} {{/if}}<button type="button" class="add-weapon"><i class="fas fa-plus"></i> Add</button></span>{{/if}}</h4>
+      {{#if weapons.length}}<div class="info-line">Crewed: {{platoon.guns}} of {{weapons.length}}. They can't fire in a turn the platoon moved or used its own weapons.</div>
+      {{> "systems/mech-foundry/templates/actor/parts/weapon-table.hbs" kind="field"}}{{/if}}
     </div>
 
     <div class="mf-panel">
-      <h4>Notes / Biography</h4>
-      <div class="mf-stats wide">
+      <h4>Notes</h4>
+      <div class="mf-stats inf-notes">
         <label class="mf-stat"><span class="k">Era</span><input type="text" name="system.era" value="{{system.era}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat"><span class="k">Cost (C-bills)</span><input type="number" min="0" name="system.cost" value="{{system.cost}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat"><span class="k">Battle Value</span><input type="number" min="0" name="system.bv" value="{{system.bv}}" {{#unless editable}}disabled{{/unless}} /></label>

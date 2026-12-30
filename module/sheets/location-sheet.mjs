@@ -109,7 +109,7 @@ export const LocationSheetMixin = (Base) => class extends Base {
     html.on('click', '.open-workshop', (ev) => {
       ev.preventDefault();
       const { page, boxes } = ev.currentTarget.dataset, only = boxes ? unitsHere(this.actor, { boxes: boxes.split(' ') }).filter(a => a.isOwner) : null;
-      openWorkshop(this.actor, page === 'repair' ? only?.find(a => a.type in STORES && jobsOf(a).length) : null, page, page === 'supply' ? only : null);
+      openWorkshop(this.actor, page === 'repair' ? only?.find(a => a.type in STORES && jobsOf(a).length) : null, page, ['refuel', 'rearm'].includes(page) ? only : null);
     });
     html.on('click', '.open-transfer', (ev) => {
       ev.preventDefault();

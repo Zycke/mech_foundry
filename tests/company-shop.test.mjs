@@ -237,10 +237,10 @@ console.log('Re-arming');
   add('arms', 'company', { locations: [{ id: 'l', actorId: 'fort' }], mtoe: [{ id: 'm', type: 'aerospace', locationId: 'fort', units: [{ actorId: 'jet' }] }, { id: 'n', type: 'mech', locationId: 'fort', units: [{ actorId: 'walker' }] }] });
   const store = () => base.system.cargoSupplies.groundAmmo.map(a => a.value);
   await check('everyone at a base, a walker too, as far as the stores go', [2, [11, 0], [15], [0, 4.33], true], async () => {
-    const n = R.unarmed(base).length; await as(player, () => Sh.rearm(base, R.unarmed(base).map(a => R.rearmPlan(base, a)).filter(u => u.lines.length)));
+    const n = R.unarmed(base).length; await as(player, () => Sh.rearm(base, R.unarmed(base).map(a => ({ uuid: a.uuid, lines: R.rearmPlan(base, a).flatMap(x => x.line ?? []) })).filter(u => u.lines.length)));
     return [n, [jet, mech].map(a => a.system.weapons[0].ammo), [jet.system.weapons[1].infernoAmmo], store(), /jet: LRM 20 ×6 \(1 t\), SRM 6 Inferno ×10 \(0.67 t\)/.test(messages.at(-1).content)];
   });
-  eq(R.rearmPlan(base, jet).needs.filter(n => !n.held).map(n => n.name), ['LRM 20', 'Bomb'], 'and what is missing is known');
+  eq(R.rearmPlan(base, jet).filter(n => !n.line).map(n => n.name), ['LRM 20', 'Bomb'], 'and what is missing is known');
   let asked = ''; const answer = (f) => { DialogV2.wait = async (o) => { asked = o.content; return o.buttons[0].callback({}, { form: { elements: Object.fromEntries(Object.entries(f).map(([k, value]) => [k, { value }])) } }); }; };
   base.system.cargoSupplies.groundAmmo.push({ id: 'c', name: 'Bombs', value: 2 });
   answer({ shots_0: '1', from_0: 'free', shots_1: '9', from_1: 'fort|groundAmmo|c' });

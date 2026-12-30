@@ -1,6 +1,6 @@
 {{!-- The warrior of a 'Mech or ProtoMech: linked character, hits, consciousness, skill ratings. --}}
 <div class="mf-panel">
-  <h4>Pilot</h4>
+  <h4>Pilot{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
   <div class="pilot">
     <div class="pic">{{#if pilotLinked}}<img src="{{pilotLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
     <div class="info">

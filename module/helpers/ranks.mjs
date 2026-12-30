@@ -8,11 +8,10 @@
  *  - people who come, go or change their condition on the MTOE change its troopers (syncRanks);
  *  - troopers changed on its sheet by hand change the people: more come from the reserves, fewer go back there, and who is up
  *    again is healthy again (followRanks). What a battle does shows by numbers until the wounded are looked for;
- *  - a unit's loadout is a platoon's weapons and armor kit; its name and veterancy (Gunnery, Anti-'Mech) follow as well.
+ *  - a unit's loadout is a platoon's weapons and armor kit; its name follows as well (its veterancy: veterans.mjs).
  * Writes from the MTOE carry the option `mfRoster`, those back skip syncRanks, so that neither answers the other.
  */
 import { blockTree, blockType, living } from "./locations.mjs";
-import { veterancy } from "./mtoe.mjs";
 import { addPeople, dischargePeople, updateRoster } from "./roster.mjs";
 import { ARMOR_KIT_ROWS, INFANTRY_WEAPON_ROWS } from "../data/infantry-weapons.mjs";
 import { armorKit, baTroopers, genericPlatoon, infantryWeapon, squadSize } from "./tw-infantry.mjs";
@@ -169,21 +168,18 @@ async function enlist(boxes, box, fresh) {
   for (const actor of fresh) if (actor.type === 'infantry' && actor.isOwner && hasGear(box.loadout) && !String(actor.system.arms?.primary ?? '').trim()) await actor.update(gearWrites(actor, box.loadout), { mfRoster: true });
 }
 
-/** Name, veterancy and equipment of a unit's actors. */
+/** Name and equipment of a unit's actors. */
 async function syncNames(before, after, old, box, actors) {
-  const from = actorName(before, old), to = actorName(after, box), was = veterancy(old.xp).index, is = veterancy(box.xp).index, gear = JSON.stringify(old.loadout ?? null) !== JSON.stringify(box.loadout ?? null);
-  if (from === to && was === is && !gear) return;
+  const from = actorName(before, old), to = actorName(after, box), gear = JSON.stringify(old.loadout ?? null) !== JSON.stringify(box.loadout ?? null);
+  if (from === to && !gear) return;
   for (const [i, actor] of actors.entries()) {
     if (!actor.isOwner) continue;
-    const data = {}, nth = actors.length > 1 ? ` ${i + 1}` : '', crew = actor.system.crew ?? {};
+    const data = {}, nth = actors.length > 1 ? ` ${i + 1}` : '';
     if (from !== to && actor.name === from + nth) Object.assign(data, { name: to + nth, 'prototypeToken.name': to + nth });
-    if (was !== is && !crew.actorId) for (const k of ['gunnery', 'antiMech']) if (num(crew[k]) === SKILL[k][was]) data[`system.crew.${k}`] = SKILL[k][is];
     if (gear && actor.type === 'infantry') Object.assign(data, gearWrites(actor, box.loadout));
     if (Object.keys(data).length) await actor.update(data, { mfRoster: true });
   }
 }
-/** Gunnery and Anti-'Mech of Green, Regular, Veteran and Elite infantry (Total Warfare p. 40). */
-export const SKILL = { gunnery: [5, 4, 3, 2], antiMech: [6, 5, 4, 3] };
 
 /** What a unit's actor is called: its callsign or name, with that of the unit above where several have it. */
 export function actorName(boxes, box) {
