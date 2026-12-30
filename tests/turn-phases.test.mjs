@@ -59,7 +59,7 @@ status.registerUnitStatuses();
 
 /* The socket: a player's request is handled on the GM's client, the answer comes back to the player's. */
 game.socket.emit = (channel, data) => {
-  if (data.eventType === 'gmRelayRequest') asGM(() => relay.onMessage(data));
+  if (data.eventType === 'gmRelayRequest') asGM(async () => { await relay.onMessage(data); for (let i = 0; i < 20; i++) await null; }); // (the phase change goes on after its answer)
   else { const was = game.user; game.user = game.users.get(data.userId); relay.onMessage(data); game.user = was; }
 };
 

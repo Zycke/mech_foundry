@@ -23,7 +23,7 @@ import { hexAt, hexCost, infantryRide, motiveOf, terrainRegions, tokenCenter, un
 
 const num = (v) => Number(v) || 0;
 const isMech = (a) => a?.type === 'mech';
-export const flies = (a) => a?.type === 'ground_vehicle' && ['vtol', 'wige'].includes(a.system?.movementType);
+export const flies = (a) => (a?.type === 'ground_vehicle' && ['vtol', 'wige'].includes(a.system?.movementType)) || (['infantry', 'battle_armor'].includes(a?.type) && num(a.system?.movement?.vtol) > 0);
 
 /** World setting: does the system move displaced tokens itself? (on by default) */
 export function displaceOn() {

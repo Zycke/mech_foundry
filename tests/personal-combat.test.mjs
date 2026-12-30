@@ -108,6 +108,48 @@ eq(v.system.damage.value, 50, 'end-of-round damage is not cut off at capacity');
 v = person('Val');
 eq([await v.burnEdge(-3), await v.burnEdge('x'), v.system.attributes.edg.burned || 0], [0, 0, 0], 'only a positive number of Edge points can be burned');
 
+console.log('Light, barriers and specialty rounds');
+{
+  const { barrierAP, hasGuidance, lightMod, sceneLight, throughBarrier } = await import('../module/helpers/personal-shots.mjs');
+  const { SPECIALTY_AMMO } = await import('../module/data/ammo.mjs');
+  eq([0, 0.3, 0.6, 0.8, 1].map(d => lightMod(sceneLight({ environment: { darknessLevel: d } }))), [0, -1, -2, -3, -4], "the light follows the scene's darkness");
+  eq([lightMod('dim', true), lightMod('dark', true), lightMod('pitch', true)], [-1, 0, -2], 'within reach it matters 2 less, but in dim light');
+  eq([barrierAP(5, ['half-ap-barriers']), barrierAP(4, ['no-ap-barriers']), barrierAP(3, [], 'Needler Rifle'), barrierAP(4)], [2, 0, 1, 4], 'AP against barriers: AET half, frangible none, needlers 2 less');
+  const shot = { ap: 3, standardDamage: 7, fatigueDamage: 1 };
+  eq([throughBarrier(shot, 1), throughBarrier(shot, 5)].map(d => [d.ap, d.standardDamage]), [[3, 7], [1, 5]], "the book's window lets a shot through whole; BAR 5 takes 2 off AP and damage (p. 188)");
+  eq([throughBarrier(shot, 10).standardDamage, throughBarrier(shot, 10).fatigueDamage], [0, 0], 'and enough of it stops the shot');
+
+  /** Fire a rifle (AP 4, BD 4) loaded with these rounds at Foe. */
+  const load = async (name, dice, options = {}, o = {}) => {
+    const { folder, notes, ar, ...round } = SPECIALTY_AMMO.find(r => r.name === name);
+    const by = person('Ana', { items: [weapon({ ammoType: round.ammoType, loadedAmmo: 'r', ...o.weapon }), { id: 'r', type: 'ammo', name, system: { ...round, quantity: { value: 10, max: 10 } } }, ...o.items ?? []] });
+    roll(...dice);
+    return { by, card: await attack(by, person('Foe'), options) };
+  };
+  let t = await load('Tracer Rounds', [[3, 5], 9, 1]), base = t.card.results[0].rawTotal;
+  eq([t.card.tracerMod, t.card.notes.length], [0, 1], 'tracers do nothing by day but show where the shots come from');
+  t = await load('Tracer Rounds', [[3, 5], 9, 1], { light: 'dark' });
+  eq(t.card.results[0].rawTotal - base, -2 + 1, 'in the dark they give +1');
+  const module = { id: 'm', type: 'electronics', name: 'Guided Rifle Module', system: {} };
+  t = await load('Guided Gyrojet Rounds', [[3, 5], 9, 1]);
+  eq([t.card.guidedMod, /need a Guided Rifle Module/.test(t.card.notes[0])], [0, true], 'guided rounds need their module');
+  t = await load('Guided Gyrojet Rounds', [[3, 5], 9, 1], {}, { items: [module] });
+  eq([t.card.guidedMod, hasGuidance(t.by)], [2, true], 'and give +2 with it');
+  t = await load('Air-Burst Rounds', [[4, 5], 9, 1], {}, { items: [module] });
+  eq([t.card.guidedMod, /Complex Action/.test(t.card.notes[0])], [0, true], 'air-burst rounds take the Complex Action without the +2');
+  t = await load('Radioactive Tracker Rounds', [[5, 5], 9, 1], { barrier: 10 });
+  eq([t.card.results[0].hit, /tagged/.test(t.card.notes[0])], [null, true], 'a tracker round tags its target even when it does no damage');
+  t = await load('Frangible Rounds', [[4, 5], 9, 1], { barrier: 2 });
+  eq([t.card.results[0].damage.standardDamage, t.card.results[0].damage.ap], [2, 1], 'frangible rounds meet a BAR 2 door with AP 0: 2 off');
+  t = await load('Explosive Rounds', [[1, 1], 9], {});
+  const gun = t.by.items.get('w');
+  eq([t.card.misfire.ap, t.card.misfire.bd, t.card.misfire.hit.actorId === t.by.id, gun.system.destroyed], [1, 2, true, true], 'explosive rounds blow the weapon up on a Fumble, with half AP 3 and BD 5 to the shooter');
+  await t.by.rollWeaponAttack('w', { target: token(person('Foe')) });
+  ok(/is destroyed/.test(warnings.at(-1)), 'a destroyed weapon does not fire');
+  t = await load('AET Rounds', [[1, 1], 9], {});
+  eq([t.card.misfire, t.by.items.get('w').system.destroyed], [null, false], 'other rounds only miss');
+}
+
 console.log('Opposed melee');
 const { OpposedRollHelper } = await import('../module/helpers/opposed-rolls.mjs');
 const { SocketHandler } = await import('../module/helpers/socket-handler.mjs');

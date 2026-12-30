@@ -34,7 +34,7 @@ const WEAPON_EFFECT_FLAGS = ['flags.mech-foundry.narc', 'flags.mech-foundry.tase
   'flags.mech-foundry.amsUsed', 'flags.mech-foundry.fired', 'flags.mech-foundry.mayMove', 'flags.mech-foundry.fallDrop', 'flags.mech-foundry.stuck', 'flags.mech-foundry.burned', 'flags.mech-foundry.dismounted', 'flags.mech-foundry.spotting'];
 
 const UPDATE_WHITELIST = {
-  mech: ['system.armor', 'system.structure', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
+  mech: ['system.armor', 'system.structure', 'system.shields', 'flags.mech-foundry.shaken', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
     'system.conditions', 'flags.mech-foundry.psr', 'flags.mech-foundry.breached', 'flags.mech-foundry.phaseDamage', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   ground_vehicle: ['system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
     ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
@@ -308,7 +308,7 @@ async function handleUpdate(payload) {
 }
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
-const CARD_FIELDS = new Set(['armor', 'structure', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+const CARD_FIELDS = new Set(['armor', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
   'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**

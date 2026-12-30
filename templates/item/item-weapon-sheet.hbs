@@ -103,6 +103,12 @@
             Subduing
           </label>
         </div>
+        <div class="form-group checkbox-group">
+          <label title="Explosive or air-burst ammunition went off in it. Untick it once it is repaired or replaced.">
+            <input type="checkbox" name="system.destroyed" {{#if system.destroyed}}checked{{/if}}/>
+            Destroyed
+          </label>
+        </div>
       </div>
       <div class="form-group bd-factors" data-bd-factor="system.bdFactor">
         <label>BD Factors <span class="hint-inline">(any combination)</span></label>

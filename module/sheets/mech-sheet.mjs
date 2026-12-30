@@ -5,6 +5,7 @@ import { heatResolvedThisTurn, resolveMechHeat, standardMechSlots, SLOT_TYPES } 
 import { pendingPSR } from "../helpers/tw-psr.mjs";
 import { mechEffectiveMP } from "../helpers/tw-movement.mjs";
 import { manualFall, rollPendingPSR, standUp, wakeRoll } from "../helpers/tw-falls.mjs";
+import { STRUCTURES, structureName } from "../helpers/tw-mech-gear.mjs";
 
 const CRIT_LOCATIONS = [
   ['head', 'Head'], ['ct', 'Center Torso'], ['lt', 'Left Torso'], ['rt', 'Right Torso'],
@@ -112,6 +113,8 @@ export class MechFoundryMechSheet extends MechFoundryUnitSheet {
       jump: Number(sys.movement?.jump) || 0,
       effective: mechEffectiveMP(this.actor) // after leg / hip / jump-jet damage and heat
     };
+
+    context.structureOptions = Object.entries(STRUCTURES).map(([value, label]) => ({ value, label, selected: value === structureName(sys.structureType) }));
 
     // Heat + live effects.
     context.heat = {

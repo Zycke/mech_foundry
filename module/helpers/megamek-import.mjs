@@ -15,12 +15,13 @@
 import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
-import { armorKit, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
+import { BEASTS, armorKit, beastMP, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
 import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
 import { ecmKind, gearFromNames, probeKind } from "./tw-gear.mjs";
 import { blkSpriteQuery, mtfSpriteQuery } from "./unit-sprites.mjs";
+import { isArray, isCapacitor, structureName } from "./tw-mech-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 export const rid = () => globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2, 18);
@@ -176,11 +177,11 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
     const a = bin.ammo;
     const users = weapons.filter(w => {
       const cw = catalogOf.get(w.id);
-      if (!cw || cw.family !== a.family) return false;
+      if (!cw || cw.family !== a.family || isArray(w)) return false;
       const size = cw.cluster || cw.damage;
       return !a.rack || !size || a.rack === size;
     });
-    const fallback = users.length ? users : weapons.filter(w => catalogOf.get(w.id)?.family === a.family);
+    const fallback = users.length ? users : weapons.filter(w => catalogOf.get(w.id)?.family === a.family && !isArray(w));
     if (!fallback.length) { warnings.push(`Ammunition "${bin.raw}" doesn't match any weapon.`); continue; }
     // LB-X cluster rounds are counted apart from slugs; Narc-capable missiles mark the launcher.
     const cluster = a.family === 'AC_LBX' && /cluster/i.test(bin.raw);
@@ -360,6 +361,9 @@ function clanCaseLocations({ clan, nocrit, kv, critSlots }) {
   return [...out].filter(loc => !critSlots[loc]?.some(x => x.type === 'case'));
 }
 
+/** Equipment read from the critical slots by tw-mech-gear.mjs. */
+const OWN_RULES = /ppc\s*capacitor|(small|medium|large)\s*shield|spikes|environmental\s*sealing|industrial\s*(triple|tsm)/i;
+
 /** Parse a MegaMek .mtf 'Mech file. */
 export function parseMtf(text) {
   const warnings = [];
@@ -472,7 +476,7 @@ export function parseMtf(text) {
   }
   const equipNames = Object.values(critSlots).flat().filter(s => s.type === 'equipment' && !/artemis/i.test(s.name)).map(s => s.name);
   const known = gearFromNames(equipNames).used; // MASC, TSM, ECM, probes, C3: read from the slots (tw-gear.mjs)
-  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n)); // physical weapons: tw-melee.mjs
+  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n) && !OWN_RULES.test(n)); // physical weapons: tw-melee.mjs
   if (unknown.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(unknown)].join(', ')}.`);
 
   // Heat sinks: "20 Single" / "17 Clan Double" / "10 IS Double".
@@ -484,7 +488,7 @@ export function parseMtf(text) {
       movement: { walk: num(kv['walk mp']), jump: num(kv['jump mp']) },
       engineType: engine ? engine[2] || 'Fusion' : (kv.engine || ''), engineRating: engine ? num(engine[1]) : 0, gyroType: /standard/i.test(kv.gyro ?? '') ? '' : kv.gyro ?? '', cockpitType: /standard/i.test(kv.cockpit ?? '') ? '' : kv.cockpit ?? '',
       heatSinks: { count: hs ? num(hs[1]) : 10, type: /double|laser/i.test(hs?.[2] || '') ? 'double' : 'single' },
-      armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
+      structureType: structureName(kv.structure), armor, structure, critSlots, caseLocations: clanCaseLocations({ clan, nocrit, kv, critSlots }), weapons,
       biography: fluffHtml([['Overview', kv.overview], ['Capabilities', kv.capabilities], ['Deployment', kv.deployment], ['History', kv.history]])
   };
   // "Ferro-Fibrous(Clan)"; patchwork names each location's type before its points.
@@ -604,7 +608,10 @@ function parseVehicle(b, warnings) {
   assignAmmo(weapons, bins, catalogOf, warnings);
   // Special equipment (MASC, supercharger, ECM, probes, C3) goes to the unit's gear record.
   const { gear, used } = gearFromNames(other);
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n));
+  // PPC capacitors: one for each PPC, as far as they go.
+  const caps = other.filter(n => isCapacitor({ name: n })).length;
+  for (const w of weapons.filter(x => /PPC/i.test(x.name)).slice(0, caps)) w.capacitor = true;
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n) && !isCapacitor({ name: n }));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   const structure = Math.ceil(tons / 10);
   warnings.push(`Internal structure set to ${structure} (⌈tonnage / 10⌉, the per-location value) for the sheet's single structure pool.`);
@@ -787,6 +794,12 @@ function parseProtoMech(b, warnings) {
   };
 }
 
+/** Fliers and divers: their platoon type and MP (MegaMek ConvInfantry.setMovementMode). */
+const RARE_MOTION = {
+  microcopter: ['mechanized', { ground: 1, vtol: 5 }], microlite: ['mechanized', { ground: 1, vtol: 6 }], submarine: ['mechanized', { ground: 0, umu: 3 }],
+  scuba: ['foot', { ground: 1, umu: 1 }], 'motorized scuba': ['motorized', { ground: 1, umu: 2 }]
+};
+
 /** Classify a platoon's weapon for the generic tables. */
 function platoonWeaponType(name) {
   const n = String(name || '').toLowerCase();
@@ -801,12 +814,15 @@ function platoonWeaponType(name) {
 function parseInfantry(b, warnings) {
   const clan = blkClan(b);
   const motion = first(b, 'motion_type').toLowerCase();
-  const platoonType = motion === 'jump' ? 'jump' : motion === 'motorized' ? 'motorized' : ['tracked', 'wheeled', 'hover'].includes(motion) ? 'mechanized' : 'foot';
-  if (!['leg', 'jump', 'motorized', 'tracked', 'wheeled', 'hover'].includes(motion)) warnings.push(`Movement "${motion}" imported as foot infantry.`);
+  // "Beast:Horse": the animal by name (MegaMek InfantryMount).
+  const ridden = motion.match(/^beast:\s*(.+)$/)?.[1], beast = ridden ? Object.keys(BEASTS).find(k => BEASTS[k].label.toLowerCase() === ridden) : '';
+  const rare = RARE_MOTION[motion];
+  const platoonType = beast ? 'beast' : rare ? rare[0] : motion === 'jump' ? 'jump' : motion === 'motorized' ? 'motorized' : ['tracked', 'wheeled', 'hover'].includes(motion) ? 'mechanized' : 'foot';
+  if (!beast && !rare && !['leg', 'jump', 'motorized', 'tracked', 'wheeled', 'hover'].includes(motion)) warnings.push(`Movement "${motion}" imported as foot infantry.`);
   const troopers = (num(first(b, 'squad_size')) * num(first(b, 'squadn'))) || 28;
   const secondary = num(first(b, 'secondn')) > 0 ? first(b, 'Secondary') : '';
   const weaponType = platoonWeaponType(secondary || first(b, 'Primary'));
-  const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: platoonType === 'mechanized' ? motion : 'tracked', weaponType };
+  const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: rare ? 'hover' : platoonType === 'mechanized' ? motion : 'tracked', ...(beast ? { beast } : {}), weaponType };
   const g = genericPlatoon(sys);
   // Support weapons slow a platoon when a squad has more than one (Total Warfare's generic platoons do).
   const mp = num(first(b, 'secondn')) === 1 ? genericPlatoon({ ...sys, weaponType: 'rifleBallistic' }) : g;
@@ -831,7 +847,7 @@ function parseInfantry(b, warnings) {
     system: {
       ...sys, arms, kit, mineClearing: !!(num(first(b, 'specialization')) & 8), // MegaMek's Minesweeping Engineers
       weapons, troopers: { value: troopers, max: troopers, wound: 0 },
-      movement: { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
+      movement: beast ? beastMP(BEASTS[beast]) : rare ? { jump: 0, vtol: 0, umu: 0, ...rare[1] } : { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
     }
   };
 }

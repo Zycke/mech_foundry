@@ -10,10 +10,11 @@
  */
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
+import { overWater } from "./tw-water.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
 import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { taserDown } from "./tw-taser.mjs";
-import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
+import { actorToken, crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
@@ -47,19 +48,26 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
     const gear = unitGear(actor);
     run = boostedRun(walk, gear.masc.working && boostArmed(actor, 'masc'), gear.supercharger.working && boostArmed(actor, 'supercharger')) ?? Math.ceil(walk * 1.5);
     walkLabel = 'Cruising'; runLabel = 'Flanking';
+    // A stunned crew, or a VTOL without its flight stabilizer, goes no faster than Cruising (TW pp. 194, 197).
+    if (cruiseOnly(actor)) { run = walk; runLabel = walkLabel; }
     // A turn spent entirely on pavement: 1 MP more (tracked, wheeled and hover vehicles).
     if (['tracked', 'wheeled', 'hover'].includes(actor.system?.movementType) && movedThisTurn(actor).road) { walk += 1; run += 1; }
   } else if (isProto(actor)) {
     ({ walk, run, jump } = protoEffectiveMP(actor));
   } else if (actor?.type === 'infantry' || actor?.type === 'battle_armor') {
     const e = infantryMP(actor);
-    walk = run = Math.max(e.ground, e.vtol, e.umu);
-    jump = e.jump;
-    walkLabel = runLabel = 'Ground';
+    // Swimmers use their UMU in the water and walk ashore.
+    const swims = e.umu > 0 && overWater(actor);
+    walk = run = swims ? e.umu : Math.max(e.ground, e.vtol, actorToken(actor).token ? 0 : e.umu);
+    jump = swims ? 0 : e.jump;
+    walkLabel = runLabel = swims ? 'UMU' : e.vtol > e.ground ? 'VTOL' : 'Ground';
   } else return null;
   if (mode === 'jumped') return { walk, run, jump, limit: jump, limitLabel: 'Jumping' };
   return { walk, run, jump, limit: run, limitLabel: runLabel, walkLabel };
 }
+
+/** Is this vehicle held to its Cruising MP? */
+export const cruiseOnly = (actor) => actor?.type === 'ground_vehicle' && (!!actor.system?.crits?.flightStabilizer || crewStunnedNow(actor));
 
 /** A warning when the unit's movement this turn is past its limit, or null. */
 export function movementWarning(actor) {
@@ -98,6 +106,7 @@ export function moveBlockReason(doc, user = game.user) {
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
+  if (phase === 'Movement' && actor?.flags?.['mech-foundry']?.found?.key === currentTurnKey()) return `${actor.name} was found in its hiding place this turn and can't move.`;
   if (!phase || mayMoveOutOfPhase(actor)) return null;
   if (phase === 'Movement') return turnBlock(actor);
   return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;

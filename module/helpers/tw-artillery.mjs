@@ -35,6 +35,7 @@ import { arcCheck, attackSide, tokenFacing } from "./tw-facing.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { sideOf } from "./tw-ecm.mjs";
+import { inAmbush, reveal } from "./tw-hidden.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { flies, onMap, stepPoint } from "./tw-displace.mjs";
 import { GROUND_HEX_M, metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
@@ -159,6 +160,7 @@ export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) 
       frag = groups.length ? await resolveDamageAgainst(actor, side, groups, rolls, name, { areaEffect: true, noIntercept: false }) : null;
     }
     hit.push({ actor, name, damage: dmg });
+    if (inAmbush(doc) && game.user.isGM) await reveal(doc, { how: 'the blast lays it bare' });
     if (frag) frags.push({ ...frag, title: `${name}: ${dmg} damage` });
     else notes.push(`${name} is sheltered by the building.`);
   }
@@ -224,7 +226,7 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
   if (at.onMap) {
     if (m.munition === 'fascam') {
       const { layField } = await import("./tw-mines.mjs");
-      await layField(scene, at.p, { kind: 'conventional', density: m.density });
+      await layField(scene, at.p, { kind: 'conventional', density: m.density, delivered: true });
       notes.push(`It lays a minefield (density ${m.density}).`);
     } else if (m.munition === 'smoke') {
       const { laySmoke } = await import("./tw-smoke.mjs"), radius = smokeRadius(m.weapon);

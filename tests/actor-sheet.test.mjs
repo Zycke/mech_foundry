@@ -146,12 +146,12 @@ console.log('Weapon attack');
   eq(shots.length, 0, 'closing the dialog fires nothing');
   answer({ modifier: 2, firingMode: 'burst', burstShots: 9, controlledShots: 3, suppressionArea: '', roundsPerSqm: 7, friendlyInLoF: true, aimedShot: true, aimedLocation: 'head' });
   await attempt(() => sheet(a)._onWeaponAttack(on('gun')));
-  eq(shots.splice(0)[0]?.[1], { modifier: 2, firingMode: 'burst', burstShots: 5, controlledShots: 3, suppressionArea: 1, roundsPerSqm: 5, target: null, ignoreCover: false, friendlyInLoF: true, aimedShot: true, aimedLocation: 'head' },
+  eq(shots.splice(0)[0]?.[1], { modifier: 2, firingMode: 'burst', burstShots: 5, controlledShots: 3, suppressionArea: 1, roundsPerSqm: 5, target: null, light: 'day', barrier: null, ignoreCover: false, friendlyInLoF: true, aimedShot: true, aimedLocation: 'head' },
     'a burst is fired as entered, within the limits');
   answer({ modifier: 1, indirectFire: true, spotter: true });
   await attempt(() => sheet(a)._onWeaponAttack(on('gl')));
   ok(/Area Effect/.test(dialogs.at(-1)?.window.title), 'a blast weapon with a second factor gets the area dialog');
-  eq(shots[0]?.[1], { modifier: 1, indirectFire: true, spotter: true }, 'and goes off as entered');
+  eq(shots[0]?.[1], { modifier: 1, light: 'day', indirectFire: true, spotter: true }, 'and goes off as entered');
 }
 
 console.log('Checks, wounds, items and XP');

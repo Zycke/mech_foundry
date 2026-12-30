@@ -30,11 +30,12 @@ import { queuePSR } from "./tw-psr.mjs";
 import { isInfantry, untargetableReason } from "./tw-infantry.mjs";
 import { fiveGroups, pilotingFor, postCard, resolveFall } from "./tw-falls.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "./tw-cards.mjs";
-import {
-  ATTACK_DIRECTIONS, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
+import { fixedSpot,
+  ATTACK_DIRECTIONS, crewStunnedNow, MECH_LOC_LABEL, REAR_ARMOR_KEY, actorToken, facingContext, firedThisTurn, locationGone, measureHexes, resolveDamageAgainst
 } from "./tw-combat.mjs";
 import { bearing, physicalArcCheck } from "./tw-facing.mjs";
 import { hasAES, tsmActive } from "./tw-gear.mjs";
+import { industrialTSM, raisedShield, shieldBash, torsoSpikes } from "./tw-mech-gear.mjs";
 import { CLUBS, clubHeld } from "./tw-club.mjs";
 import { formatMeters, GROUND_HEX_M, measureMeters } from "./tw-scale.mjs";
 import { skillHint, skillMod } from "./tw-skills.mjs";
@@ -162,6 +163,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   if (actor.type === 'ground_vehicle' && ['vtol', 'wige'].includes(sys.movementType)) return 'VTOLs and WiGEs cannot charge.';
   if (sys.conditions?.shutdown || sys.conditions?.immobile) return `${actor.name} is shut down or immobile.`;
   if (pilotUnconscious(actor)) return `${actor.name}'s warrior is unconscious.`;
+  if (crewStunnedNow(actor)) return `${actor.name}'s crew is stunned this turn.`;
 
   const done = physicalThisTurn(actor);
   const bothPunches = done.length === 1 && ['punchL', 'punchR'].includes(done[0]) && ['punchL', 'punchR'].includes(type) && done[0] !== type;
@@ -185,6 +187,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     const a = type === 'punchL' ? 'la' : type === 'punchR' ? 'ra' : arm;
     if (!a) return 'Choose the arm.';
     if (locationGone(actor, a)) return `The ${a.toUpperCase()} is destroyed.`;
+    if (raisedShield(actor) === a) return `The ${a.toUpperCase()} holds up its shield this phase.`;
     const lost = type === 'weapon' && carriedMelee(actor).find(m => m.key === weaponKey && m.loc === a && !m.works);
     if (lost) return `The ${lost.label.toLowerCase()} in the ${a.toUpperCase()} is destroyed.`;
     // One mounted in the torso needs no arm (and no arm actuators).
@@ -210,6 +213,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   if (type === 'club' || type === 'push') {
     for (const a of ['la', 'ra']) {
       if (locationGone(actor, a)) return `The ${a.toUpperCase()} is destroyed.`;
+      if (raisedShield(actor) === a) return `The ${a.toUpperCase()} holds up its shield this phase.`;
       if (armFired(actor, a)) return `A weapon in the ${a.toUpperCase()} fired this turn.`;
       const act = armActuators(actor, a);
       if (type === 'club' && act.noHand) return `The ${a.toUpperCase()} has no hand actuator: no clubbing.`;
@@ -279,9 +283,9 @@ export function actuatorEffects(actor, type, arm, weaponKey) {
 export function physicalDamage(actor, type, { weaponKey = null, hexes = 0, halvings = 0 } = {}) {
   const t = num(actor.system.tonnage);
   // TSM at heat 9+ doubles punches, kicks, clubs and bladed physical weapons (not saws, drills and the like; MegaMek).
-  const tsm = tsmActive(actor) && (['punchL', 'punchR', 'kick', 'club'].includes(type) || (type === 'weapon' && PHYSICAL_WEAPONS[weaponKey]?.tsm)) ? 2 : 1;
+  const tsm = (tsmActive(actor) || (actor.type === 'mech' && industrialTSM(actor.system))) && (['punchL', 'punchR', 'kick', 'club'].includes(type) || (type === 'weapon' && PHYSICAL_WEAPONS[weaponKey]?.tsm)) ? 2 : 1;
   switch (type) {
-    case 'punchL': case 'punchR': return halve(tsm * Math.ceil(t / (hasClaw(actor, type === 'punchL' ? 'la' : 'ra') ? 7 : 10)), halvings);
+    case 'punchL': case 'punchR': { const arm = type === 'punchL' ? 'la' : 'ra'; return halve(tsm * (Math.ceil(t / (hasClaw(actor, arm) ? 7 : 10)) + shieldBash(actor, arm)), halvings); }
     // By weight, and more with a melee weapon (a quad melee system twice that).
     case 'frenzy': return (t < 6 ? 1 : t <= 9 ? 2 : 3) + Math.ceil(t / 5) * ({ quad: 2, weapon: 1 }[actor.system.gear?.melee] ?? 0);
     case 'kick': return halve(tsm * Math.round(Math.ceil(t / 5) * (hasTalons(actor) ? 1.5 : 1)), halvings);
@@ -302,8 +306,9 @@ export function physicalDamage(actor, type, { weaponKey = null, hexes = 0, halvi
  * A charge (or a skid into a unit) strikes: damage both ways.
  * Returns { hitResult, selfResult }.
  */
-export async function chargeDamage(actor, targetActor, { hexes, direction, rolls, targetName = targetActor?.name || '', kind = 'charge' }) {
-  const damage = physicalDamage(actor, 'charge', { hexes }), tt = targetActor?.type;
+export async function chargeDamage(actor, targetActor, { hexes, direction, rolls, targetName = targetActor?.name || '', kind = 'charge', spikes = false }) {
+  const barbs = spikes ? torsoSpikes(actor) : 0, arm = kind === 'charge' ? raisedShield(actor) : '';
+  const damage = physicalDamage(actor, 'charge', { hexes }) + 2 * barbs, tt = targetActor?.type;
   const standing = tt === 'mech' && !targetActor.system?.conditions?.prone;
   const opts = { kind: 'physical' };
   if (actor.type === 'ground_vehicle' && standing) opts.locationRoller = rollKickLocation;
@@ -315,7 +320,8 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   const hitResult = damage > 0 ? { total: damage, ...await resolveDamageAgainst(targetActor, direction, fiveGroups(damage), rolls, targetName, opts) } : null;
   const back = Math.ceil(num(targetActor?.system?.tonnage) / 10);
   const selfResult = back > 0 ? await resolveDamageAgainst(actor, 'front', fiveGroups(back), rolls, actor.name, {
-    noIntercept: true, kind: 'physical',
+    noIntercept: true, kind: 'physical', spikesOut: barbs > 0,
+    ...(arm ? { locationRoller: fixedSpot(arm) } : {}), // it takes the blow on its raised shield
     extraPSR: actor.type === 'mech' && kind === 'charge' ? [{ key: 'charging', label: 'Made a successful charge', mod: 2 }] : [],
     forceMotive: actor.type === 'ground_vehicle' && kind === 'charge'
   }) : null;
@@ -339,6 +345,7 @@ export function physicalMods(actor, targetActor, r) {
     ...r.auto,
     ...act.mods
   ];
+  if (type !== 'frenzy' && actor.type === 'mech' && industrialTSM(actor.system)) mods.push({ label: 'Industrial TSM', value: 2 });
   if (targetActor?.type === 'mech' && targetActor.system?.conditions?.prone) mods.push({ label: 'Target prone (adjacent)', value: -2 });
   if ((type === 'charge' || type === 'dfa') && targetActor && !isInfantry(targetActor)) {
     // Nobody dodges for an immobile target: it counts as Piloting 4.
@@ -417,6 +424,7 @@ export async function physicalAttack(actor) {
       <div class="form-group"><label>Piloting rating <span class="tw-hint">${esc(skillHint(actor, 'piloting'))}</span></label><input type="number" name="piloting" value="${pilotingFor(actor)}" /></div>
       ${modRows}
       <div class="form-group tw-phys-charge"><label>Charge: hexes moved <span class="tw-hint">not counting the target's hex</span></label><input type="number" name="hexes" value="${movedThisTurn(actor).hexes}" min="0" /></div>
+      ${torsoSpikes(actor) ? `<div class="form-group tw-phys-charge"><label>Lead with the spikes <span class="tw-hint">+${2 * torsoSpikes(actor)} damage; any that are struck may break off</span></label><input type="checkbox" name="spikes" /></div>` : ''}
       <fieldset class="tw-terrain"><legend>Terrain (not used for death from above)</legend>
         <div class="form-group"><label>Light woods hexes between</label><input type="number" name="lightWoods" value="0" min="0" /></div>
         <div class="form-group"><label>Heavy woods hexes between</label><input type="number" name="heavyWoods" value="0" min="0" /></div>
@@ -439,6 +447,7 @@ export async function physicalAttack(actor) {
       auto: auto.map(x => ({ label: x.label, value: num(f[`auto_${x.key}`]?.value) })),
       table: f.table?.value ?? '',
       blade: !!f.blade?.checked,
+      spikes: !!f.spikes?.checked,
       hexes: Math.max(0, num(f.hexes.value)),
       terrain: {
         lightWoods: Math.max(0, num(f.lightWoods.value)),
@@ -508,7 +517,7 @@ export function physicalPreview(actor, target, r) {
   if (why) return `<b class="no">${esc(why)}</b>`;
   const { mods, act } = physicalMods(actor, targetActor, r), tn = sum(mods);
   const arc = r.arcCtx && actor.type === 'mech' ? physicalArcCheck({ type: r.type, arm: r.arm, forward: !!PHYSICAL_WEAPONS[r.weaponKey]?.forward, ...r.arcCtx }) : null;
-  const dmg = physicalDamage(actor, r.type, { weaponKey: r.weaponKey, hexes: r.hexes, halvings: act.halvings });
+  const dmg = physicalDamage(actor, r.type, { weaponKey: r.weaponKey, hexes: r.hexes, halvings: act.halvings }) + (r.type === 'charge' && r.spikes ? 2 * torsoSpikes(actor) : 0);
   const chance = [36, 36, 36, 35, 33, 30, 26, 21, 15, 10, 6, 3, 1][Math.max(0, tn)] ?? 0;
   return `${target?.building ? '<b>Automatic hit</b>' : `Needs <b>${tn > 12 ? 'more than 12' : `${Math.max(2, tn)}+`}</b> (${Math.round(chance / 36 * 100)}%)`} · ${r.type === 'push' ? 'pushes the target one hex' : `<b>${dmg}</b> damage`}${arc && !arc.ok ? ` · <b class="no">out of arc: ${esc(arc.why)}</b>` : ''}`;
 }
@@ -592,7 +601,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
   }
 
   const notes = [];
-  let hitResult = null, selfResult = null, fall = null;
+  let hitResult = null, selfResult = null, fall = null, pricked = null;
   if (hit && type === 'club' && clubHeld(actor) === 'tree' && (actor.isOwner || game.user.isGM)) {
     await writeDoc(actor, { 'flags.mech-foundry.club': null });
     notes.push('The tree it used as a club breaks');
@@ -644,12 +653,19 @@ export async function resolvePhysicalAttack(actor, target, r) {
         await writeDoc(targetActor, { 'flags.mech-foundry.psr': queuePSR(targetActor, [{ key: 'pushed', label: 'Was pushed', mod: 0 }]) });
       }
       notes.push(`${target?.name || 'Target'} must make a Piloting Skill Roll`);
-    } else if (type === 'charge') ({ hitResult, selfResult } = await chargeDamage(actor, targetActor, { hexes: r.hexes, direction, rolls, targetName: target?.name || '' }));
+    } else if (type === 'charge') ({ hitResult, selfResult } = await chargeDamage(actor, targetActor, { hexes: r.hexes, direction, rolls, targetName: target?.name || '', spikes: !!r.spikes }));
     else if (damage > 0) {
       const frag = await resolveDamageAgainst(targetActor, direction, groups, rolls, target?.name || '', { ...opts, kind: 'physical' });
       hitResult = { total: damage, ...frag };
     }
 
+    // It struck spikes with its own body (p. 196).
+    const with_ = { punchL: ['la'], punchR: ['ra'], charge: ['ct'], dfa: ['ll', 'rl'], kick: [locationGone(actor, 'rl') ? 'll' : 'rl'] }[type];
+    if (hitResult?.spiked && with_ && actor.type === 'mech') {
+      let i = 0;
+      pricked = await resolveDamageAgainst(actor, 'front', with_.map(() => 2 / with_.length), rolls, actor.name, { noIntercept: true, locationRoller: (dir) => fixedSpot(with_[i++])(dir) });
+      notes.push(`${target?.name || 'The target'}'s spikes do 2 damage to ${actor.name}`);
+    }
     // The attacker's side of charges and death from above.
     if (type === 'dfa') {
       selfResult = await resolveDamageAgainst(actor, 'front', fiveGroups(Math.ceil(num(actor.system.tonnage) / 5)), rolls, actor.name, {
@@ -711,7 +727,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     location: pw ? (arm || '').toUpperCase() : '',
     targetName: target?.name || '', attackerName: actor.name,
     mods: shown, weaponMods: [], tn, dice, rollTotal: roll.total, hit, margin: Math.abs(roll.total - tn),
-    outOfRange: false, damage: hit ? physicalDamage(actor, type, { weaponKey, hexes: r.hexes, halvings: act.halvings }) : 0,
+    outOfRange: false, damage: hit ? hitResult?.total ?? physicalDamage(actor, type, { weaponKey, hexes: r.hexes, halvings: act.halvings }) : 0,
     hitResult
   };
   const shielded = await endShield();
@@ -725,7 +741,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     attackerName: actor.name, targetName: target?.name || '',
     ctxLine: r.direction ? `${r.direction[0].toUpperCase()}${r.direction.slice(1)}` : '',
     round: roundLabel(), baseMods: shown, shots: [shot],
-    notes: shownNotes, selfFrags: selfResult ? [selfResult] : [], selfName: actor.name
+    notes: shownNotes, selfFrags: [selfResult, pricked].filter(Boolean), selfName: actor.name
   });
   const cardContent = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card);
   await ChatMessage.create({ flags: { 'mech-foundry': withSummary(endRecording(), volleySummary(card, { ...summaryContext(), kind: 'physical', attacker: actor, target: targetActor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: `${spec.label}`, content: cardContent, rolls });
@@ -734,5 +750,5 @@ export async function resolvePhysicalAttack(actor, target, r) {
   if (hitBuilding?.occupants) await postOccupantCard(target.name, hitBuilding.occupants);
   const collapse = shielded?.collapse ?? hitBuilding?.collapse;
   if (collapse) await collapseBuilding(collapse.uuid, { cfBefore: collapse.cfBefore });
-  return { hit, tn, mods: shown, hitResult, selfResult, notes, fall };
+  return { hit, tn, mods: shown, hitResult, selfResult, pricked, notes, fall };
 }

@@ -15,11 +15,11 @@
  * last turn's entries behind.
  */
 import { armorAt } from "./tw-armor.mjs";
-import { phaseRuleOn } from "./tw-phase-lock.mjs";
-import { currentTurnKey } from "./tw-turn.mjs";
+import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
+import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
-import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
+import { beastOf, concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
 import { GROUND_HEX_M, formatMeters, measureMeters, metersToHexes } from "./tw-scale.mjs";
@@ -28,6 +28,7 @@ import { hexAt, pathTerrain, terrainPartsText, terrainRegions, tokenCenter } fro
 import { gyroState, pendingPSR, standsThisTurn } from "./tw-psr.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
 import { isProto, protoAttackMods, protoEffectiveMP } from "./tw-proto.mjs";
+import { cockpitMod, shieldMobility } from "./tw-mech-gear.mjs";
 import { boostArmed, boostedRun, hasAES, tsmActive, unitGear } from "./tw-gear.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -81,6 +82,8 @@ export function mechEffectiveMP(actor) {
   const heatMP = Math.min(5, Math.floor(num(sys.heat?.value) / 5));
   if (heatMP) { walk = Math.max(0, walk - heatMP); notes.push(`heat −${heatMP}`); }
   if (clampedRiders(actor)) { walk = Math.max(0, walk - 1); notes.push('carrying battle armor −1'); }
+  const shield = shieldMobility(actor);
+  if (shield.mp) { walk = Math.max(0, walk - shield.mp); notes.push(...shield.notes); }
   // TSM at heat 9+: +2 Walking MP (tw-gear.mjs).
   if (tsmActive(actor) && legsGone < 2) { walk += 2; notes.push('TSM +2'); }
   // MASC / supercharger armed this turn: Running = Walking × 2 (× 2.5 with both).
@@ -91,7 +94,7 @@ export function mechEffectiveMP(actor) {
   if (heavy) notes.push('hardened armor: Run −1');
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
-  const jump = Math.max(0, jumpBase - jets);
+  const jump = shield.grounded ? 0 : Math.max(0, jumpBase - jets - shield.mp);
   if (jets) notes.push(`jump jets −${jets}`);
   return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase || heavy };
 }
@@ -836,7 +839,8 @@ export function isImmobile(actor) {
   if (taserDown(actor)) return true;
   if (!actor) return false;
   const c = actor.system?.conditions || {};
-  if (c.shutdown || c.immobile) return true;
+  // Damage that immobilizes a vehicle in an attack phase counts once the phase is over (TW p. 193).
+  if (c.shutdown || (c.immobile && !(c.immobileFrom && c.immobileFrom === currentPhaseKey()))) return true;
   if (['mech', 'protomech', 'ground_vehicle'].includes(actor.type) && pilotUnconscious(actor)) return true;
   if (legDamage(actor).gone > 1) return true;
   return false;
@@ -878,6 +882,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
 
   // Attacker 'Mech damage (weapon attacks only).
   if (attacker?.type === 'mech') {
+    if (cockpitMod(attacker.system)) add('cockpit', 'No advanced fire control', cockpitMod(attacker.system), attacker.system.cockpitType);
     if (num(attacker.system?.systemHits?.sensors) > 0) add('sensors', 'Sensor hit', 2, '');
     const arm = weaponArm(weapon);
     if (arm) {
@@ -906,9 +911,12 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     if (TRACKED_TYPES.has(targetActor.type)) {
       const mv = movedThisTurn(targetActor);
       const v = targetMoveMod(mv.hexes) + (mv.mode === 'jumped' ? 1 : 0);
-      if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
+      if (ambushTarget(attacker) === targetActor.uuid) add('targetMove', 'Point-blank from ambush: its movement doesn\'t count', 0, '');
+      else if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }
     if (targetActor.type === 'mech' && num(targetActor.system?.tonnage) > 100) add('largeTarget', 'Large target', -1, 'superheavy');
+    const ride = beastOf(targetActor);
+    if (ride?.toHit) add('largeTarget', `${ride.label}s: ${ride.size} animals`, ride.toHit, '');
     // Battle armor's spread-out formation: +1 for non-infantry attackers.
     if (targetActor.type === 'battle_armor' && !isInfantry(attacker)) add('battleArmor', 'Battle armor target', 1, '');
     for (const m of concealmentMods(targetActor, movedThisTurn(targetActor).hexes)) add(m.key, m.label, m.value, m.hint);

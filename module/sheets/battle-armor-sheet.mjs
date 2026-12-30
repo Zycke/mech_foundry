@@ -1,6 +1,6 @@
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, BATTLESUIT_GUNNERY_SKILLS, BATTLESUIT_ANTIMECH_SKILLS } from "../helpers/atow-conversion.mjs";
-import { jettison, vibroAttack, vibroBlock } from "../helpers/tw-battlesuit.mjs";
+import { bombBlock, bombRacks, dropMicroBombs, jettison, vibroAttack, vibroBlock } from "../helpers/tw-battlesuit.mjs";
 import { burdened, infantryMP, manipulatorCount, packsOf,
   BA_TECH, BA_WEIGHTS, MANIPULATORS, STEALTH_TYPES, attachedCarrier, attachment, baTroopers, baWeaponKind, squadSize, troopersForWrite
 } from "../helpers/tw-infantry.mjs";
@@ -78,6 +78,8 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
     context.antiMechBlock = antiMechCapability(this.actor);
     context.mpNotes = infantryMP(this.actor).notes;
     context.canJettison = packsOf(this.actor).length > 0 || burdened(this.actor);
+    context.hasBombs = bombRacks(this.actor).length > 0;
+    context.bombBlock = context.hasBombs ? bombBlock(this.actor) : null;
     context.hasVibro = manipulatorCount(this.actor, 'vibroClaw') > 0;
     context.vibroBlock = vibroBlock(this.actor);
     context.mountBlock = mountCapability(this.actor);
@@ -109,6 +111,7 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
     if (!this.isEditable) return;
     html.on('click', '.trooper-box', this._onTrooperBox.bind(this));
     html.on('click', '.vibro-attack', (ev) => { ev.preventDefault(); vibroAttack(this.actor); });
+    html.on('click', '.micro-bombs', (ev) => { ev.preventDefault(); dropMicroBombs(this.actor); });
     html.on('click', '.jettison', (ev) => { ev.preventDefault(); jettison(this.actor); });
   }
 

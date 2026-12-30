@@ -8,6 +8,13 @@ import { MechFoundryItem } from '../documents/item.mjs';
 import { CharacterWizard } from '../apps/character-wizard.mjs';
 import { repairArmorDialog } from '../helpers/armor-repair.mjs';
 import { ShopApplication } from '../apps/shop.mjs';
+import { BARRIERS, LIGHT, sceneLight } from '../helpers/personal-shots.mjs';
+
+/** The light an attack is made in, from the scene's darkness to begin with. */
+const lightField = () => `<div class="form-group">
+          <label>Light</label>
+          <select name="light">${Object.entries(LIGHT).map(([k, l]) => `<option value="${k}"${k === sceneLight(canvas.scene) ? ' selected' : ''}>${l.label}${l.mod ? ` (${l.mod})` : ''}</option>`).join('')}</select>
+        </div>`;
 
 const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -1836,6 +1843,11 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           <label>Modifier</label>
           <input type="number" name="modifier" value="0"/>
         </div>
+        ${lightField()}
+        <div class="form-group">
+          <label>Through a barrier</label>
+          <select name="barrier"><option value="">None</option>${BARRIERS.map((b, i) => `<option value="${i}">BAR ${i}: ${esc(b)}</option>`).join('')}</select>
+        </div>
         ${rangedOptionsHtml}
         ${aimedShotHtml}
         ${firingModeHtml}
@@ -1860,6 +1872,8 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
             // Suppression targets are auto-detected from the placed Region; the
             // numTargets fallback in rollWeaponAttack defaults to 1 when absent.
             target: hasTarget ? target : null,
+            light: f.light?.value || 'day',
+            barrier: f.barrier?.value ? Number(f.barrier.value) : null,
             ignoreCover: ticked('ignoreCover'),
             friendlyInLoF: ticked('friendlyInLoF'),
             aimedShot: ticked('aimedShot'),
@@ -1938,6 +1952,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
           <label>Additional Modifier</label>
           <input type="number" name="modifier" value="0"/>
         </div>
+        ${lightField()}
         <div class="form-group aoe-hint">
           <em><i class="fas fa-bullseye"></i> After clicking Attack, place the blast template on the map.</em>
         </div>
@@ -1946,7 +1961,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
     const form = await askForm({
       title: `Area Effect Attack: ${weapon.name}`, content: dialogContent, label: 'Attack (Place Template)', icon: 'fa-solid fa-bomb',
-      read: (f) => ({ modifier: parseInt(f.modifier.value) || 0, indirectFire: f.indirectFire.checked, spotter: f.indirectFire.checked && f.spotter.checked }),
+      read: (f) => ({ modifier: parseInt(f.modifier.value) || 0, light: f.light?.value || 'day', indirectFire: f.indirectFire.checked, spotter: f.indirectFire.checked && f.spotter.checked }),
       wire: (root) => {
         const indirect = root.querySelector('[name="indirectFire"]'), spotter = root.querySelector('[name="spotter"]');
         const update = () => {

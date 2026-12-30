@@ -8,13 +8,15 @@
  * or the lowest first as Total Warfare and the core rulebook have it (whoever
  * lost the initiative commits themselves first).
  */
+import { currentTurnKey } from "./tw-turn.mjs";
+
 const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
 
 /** Sheet buttons by phase: { selector: phase }. */
 export const PHASE_ACTIONS = {
-  '.weapon-attack, .fire-weapons, .set-fire, .fire-artillery, .platoon-attack, .weapon-unjam, .anti-mech-attack, .swarm-attack, .release-swarm, .clear-jam, .clear-malfunction, .find-club': 'Weapon Attack',
+  '.weapon-attack, .fire-weapons, .set-fire, .fire-artillery, .platoon-attack, .micro-bombs, .weapon-charge, .weapon-unjam, .anti-mech-attack, .swarm-attack, .release-swarm, .clear-jam, .clear-malfunction, .find-club': 'Weapon Attack',
   '.physical-attack, .remove-swarmers, .vibro-attack': 'Physical Attack',
-  '.boost-arm, .twist-set, .stand-up, .skid-check, .sideslip-check, .jump-shakeoff, .drop-prone-shakeoff, .vehicle-shakeoff, .takeoff-shakeoff, .mount-carrier, .dismount-carrier, .aero-maneuver, .aero-landing': 'Movement',
+  '.boost-arm, .twist-set, .sub-dive, .stand-up, .skid-check, .sideslip-check, .jump-shakeoff, .drop-prone-shakeoff, .vehicle-shakeoff, .takeoff-shakeoff, .mount-carrier, .dismount-carrier, .aero-maneuver, .aero-landing': 'Movement',
   '.resolve-heat': 'Heat'
 };
 
@@ -44,9 +46,16 @@ export function turnBlock(actor, combat = globalThis.game?.combat) {
   return `It is ${combat.combatant.name ?? up.name}'s turn: units act one at a time, ${turnOrder() === 'low' ? 'the lowest' : 'the highest'} initiative first.`;
 }
 
+/** The enemy a unit in ambush may fire on at once, having been found by it this Movement Phase (tw-hidden.mjs), or ''. */
+export function ambushTarget(actor) {
+  const f = actor?.flags?.['mech-foundry']?.found;
+  return f?.target && f.key === currentTurnKey() && game.combat?.phaseName === 'Movement' ? f.target : '';
+}
+
 /** Why something that belongs to `phase` can't be done now, or null. */
 export function phaseBlock(actor, phase) {
   const now = phaseHolding(actor);
+  if (phase === 'Weapon Attack' && ambushTarget(actor)) return null;
   return !now ? null : now === phase ? turnBlock(actor) : `That belongs to the ${phase} Phase (now: ${now} Phase).`;
 }
 

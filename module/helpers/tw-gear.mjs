@@ -91,10 +91,12 @@ export function unitGear(actor) {
     const rec = { has, working, name };
     if (key === 'ecm' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : ecmKind(name); rec.range = ECM_RANGE[rec.kind] ?? 6; }
     if (key === 'probe' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : probeKind(name); rec.range = PROBE_RANGE[rec.kind] ?? 4; }
-    if (key === 'c3' && has) { rec.role = cw.length ? 'master' : typeof manual === 'string' && ['master', 'slave', 'c3i'].includes(manual) && !found.length ? manual : c3Role(name); rec.network = String(g.c3Network ?? '').trim(); }
+    if (key === 'c3' && has) { rec.boosted = /boosted|C3\s*BS/i.test(name); rec.role = cw.length ? 'master' : typeof manual === 'string' && ['master', 'slave', 'c3i'].includes(manual) && !found.length ? manual : c3Role(name); rec.network = String(g.c3Network ?? '').trim(); }
     if (key === 'sweeper') rec.armor = g.sweeperArmor === undefined || g.sweeperArmor === null || g.sweeperArmor === '' ? 30 : num(g.sweeperArmor);
     out[key] = rec;
   }
+  // A Watchdog is an active probe as well (core rulebook p. 201).
+  if (out.ecm.kind === 'watchdog' && !out.probe.has) out.probe = { has: true, working: out.ecm.working, name: 'Watchdog', kind: 'clan', range: PROBE_RANGE.clan };
   return out;
 }
 
@@ -168,7 +170,7 @@ export function tsmActive(actor) {
  * critical slots): { gear, used: names it recognised }.
  */
 export function gearFromNames(names = []) {
-  const gear = { masc: false, supercharger: false, tsm: false, tc: false, sweeper: false, ecm: '', probe: '', c3: '', c3Network: '', destroyed: {} };
+  const gear = { masc: false, supercharger: false, tsm: false, tc: false, sweeper: false, ecm: '', ecmMode: '', probe: '', c3: '', c3Network: '', destroyed: {} };
   const used = [];
   for (const n of names) {
     const s = String(n ?? '');

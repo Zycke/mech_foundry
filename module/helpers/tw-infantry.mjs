@@ -245,9 +245,12 @@ const CI_RANGE_ROWS = {
   flamer: [-1, 0, 2, 4]
 };
 
-/** Range bracket for a conventional-infantry-style attack: { bracket, mod, inRange }. */
-export function ciRangeBracket(weaponType, distance) {
-  const row = weaponType?.rows ?? CI_RANGE_ROWS[weaponType] ?? CI_RANGE_ROWS.rifleBallistic;
+/** The base range of the generic weapons, for swimmers: under water infantry weapons reach half as far. */
+const CI_BASE_RANGE = { rifleBallistic: 1, rifleEnergy: 2, mg: 1, srm: 2, lrm: 3, flamer: 1 };
+
+/** Range bracket for a conventional-infantry-style attack: { bracket, mod, inRange }. `wet`: fired under water. */
+export function ciRangeBracket(weaponType, distance, wet = false) {
+  const row = wet ? BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.floor(num(weaponType?.range ?? CI_BASE_RANGE[weaponType] ?? 1) / 2)))] : weaponType?.rows ?? CI_RANGE_ROWS[weaponType] ?? CI_RANGE_ROWS.rifleBallistic;
   if (distance == null) return { bracket: '—', mod: 0, inRange: true, unknown: true };
   const d = Math.max(0, Math.floor(num(distance)));
   if (d >= row.length) return { bracket: 'Out of range', mod: 0, inRange: false };
@@ -308,7 +311,7 @@ export function platoonProfile(sys) {
   const burst = has('b') || first.damage > PRIMARY_CAP;
   const rows = [...BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.round(lead.range)))]];
   rows[0] += (either('p') ? 1 : 0) + (either('e') ? 1 : 0) - (burst ? 1 : 0);
-  return { name: second ? `${first.name} + ${n} × ${second.name} a squad` : first.name, per, rows, burst, nonPen: has('n'), aa: either('a') || first.flags.includes('a'), flame: either('f') || first.flags.includes('f') };
+  return { name: second ? `${first.name} + ${n} × ${second.name} a squad` : first.name, per, rows, range: num(lead.range), burst, nonPen: has('n'), aa: either('a') || first.flags.includes('a'), flame: either('f') || first.flags.includes('f') };
 }
 
 /** Detachable weapon packs a battle armor unit still carries. */
@@ -781,8 +784,38 @@ export const PLATOON_TYPES = {
   foot: 'Foot',
   motorized: 'Motorized',
   jump: 'Jump',
-  mechanized: 'Mechanized'
+  mechanized: 'Mechanized',
+  beast: 'Beast-mounted'
 };
+/** How big a riding animal is (TO:AUE p. 106; MegaMek InfantryMount): its to-hit modifier, whether its riders make leg and swarm attacks, extra MP into a building, height. */
+const BEAST_SIZES = {
+  large: { size: 'large', toHit: 0, leg: true, swarm: true, building: 0, height: 0 },
+  huge: { size: 'very large', toHit: -1, leg: true, swarm: false, building: 1, height: 1 },
+  monstrous: { size: 'monstrous', toHit: -2, leg: false, swarm: false, building: 2, height: 1 }
+};
+/**
+ * Riding animals: `mp` on the `by` way it goes ('ground', 'vtol' flying, 'umu' swimming), `ground` MP
+ * besides; in its own hex `burst` D6 more against platoons and `extra` damage against others; `divisor`
+ * for the damage it takes; `wades` how deep it goes.
+ */
+const beast = (label, size, by, mp, o = {}) => ({ label, ...BEAST_SIZES[size], by, mp, burst: 0, extra: 0, divisor: 1, wades: 0, ground: 0, ...o });
+export const BEASTS = {
+  donkey: beast('Donkey', 'large', 'ground', 2),
+  kangaroo: beast('Coventry Kangaroo', 'large', 'ground', 3, { burst: 1, extra: 1 }),
+  horse: beast('Horse', 'large', 'ground', 3),
+  camel: beast('Camel', 'large', 'ground', 2),
+  branth: beast('Branth', 'large', 'vtol', 6, { burst: 2, extra: 1 }),
+  raxx: beast('Odessan Raxx', 'large', 'ground', 2, { burst: 1, extra: 1 }),
+  tabiranth: beast('Tabiranth', 'large', 'ground', 2, { burst: 1, extra: 1 }),
+  tariq: beast('Tariq', 'large', 'ground', 5),
+  elephant: beast('Elephant', 'huge', 'ground', 2, { burst: 1, extra: 1, divisor: 2, wades: 1 }),
+  orca: beast('Orca', 'huge', 'umu', 5, { burst: 2, extra: 1, divisor: 2, wades: Infinity }),
+  hipposaur: beast('Hipposaur', 'monstrous', 'umu', 2, { burst: 10, extra: 4, divisor: 4, wades: Infinity, ground: 1 })
+};
+/** The animals a platoon rides, or null. */
+export const beastOf = (actor) => actor?.type === 'infantry' && actor.system?.platoonType === 'beast' ? BEASTS[actor.system.beast] ?? BEASTS.horse : null;
+/** The MP a platoon on these animals has. */
+export const beastMP = (b) => ({ ground: b.by === 'ground' ? b.mp : b.ground, jump: 0, vtol: b.by === 'vtol' ? b.mp : 0, umu: b.by === 'umu' ? b.mp : 0 });
 export const MECHANIZED_TYPES = { hover: 'Hover', wheeled: 'Wheeled', tracked: 'Tracked' };
 
 /**
@@ -940,10 +973,10 @@ async function killPlatoonTroopers(actor, n) {
 
 /** Damage past the platoon's armor kit: divided by its damage divisor, rounded up. */
 function pastKit(target, points, lines) {
-  const d = num(target.system?.kit?.divisor) || 1;
+  const kit = num(target.system?.kit?.divisor) || 1, ride = beastOf(target), d = kit * (ride?.divisor ?? 1);
   if (d === 1 || points <= 0) return points;
   const left = Math.ceil(points / d);
-  lines.push(`${target.system.kit.name || 'Armor'}: ÷${d} (${points} → ${left})`);
+  lines.push(`${[kit !== 1 && (target.system.kit.name || 'Armor'), ride?.divisor > 1 && ride.label].filter(Boolean).join(' and ')}: ÷${d} (${points} → ${left})`);
   return left;
 }
 

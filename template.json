@@ -389,6 +389,8 @@
       "engineType": "",
       "gyroType": "",
       "cockpitType": "",
+      "structureType": "",
+      "shields": {},
       "engineRating": 0,
       "heatSinks": {
         "count": 0,
@@ -529,6 +531,7 @@
         "supercharger": false,
         "tsm": false,
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "c3": "",
         "c3Network": "",
@@ -615,6 +618,7 @@
       },
       "conditions": {
         "immobile": false,
+        "immobileFrom": "",
         "turretJammed": false,
         "stunned": false,
         "stunFrom": 0,
@@ -640,6 +644,7 @@
         "supercharger": false,
         "tsm": false,
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "c3": "",
         "c3Network": "",
@@ -957,6 +962,7 @@
       },
       "gear": {
         "ecm": "",
+        "ecmMode": "",
         "probe": "",
         "booster": false,
         "magneticClamp": false,
@@ -1023,6 +1029,7 @@
       "mineClearing": false,
       "platoonType": "foot",
       "mechanizedType": "tracked",
+      "beast": "horse",
       "weaponType": "rifleBallistic",
       "troopers": {
         "value": 28,
@@ -1031,7 +1038,9 @@
       },
       "movement": {
         "ground": 1,
-        "jump": 0
+        "jump": 0,
+        "vtol": 0,
+        "umu": 0
       },
       "crew": {
         "name": "",
@@ -1247,6 +1256,7 @@
       "bd": 1,
       "bdFactor": "",
       "subduing": false,
+      "destroyed": false,
       "recoil": 0,
       "burstRating": 0,
       "range": {

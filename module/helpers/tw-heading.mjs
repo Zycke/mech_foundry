@@ -19,6 +19,7 @@ import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { costText, movePreview, pathInReach } from "./tw-range.mjs";
 import { GROUND_HEX_M, measureMeters, metersToHexes } from "./tw-scale.mjs";
 import { tokenCenter } from "./tw-terrain.mjs";
+import { submarineDepth } from "./tw-water.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -57,6 +58,7 @@ function wholePath(doc, movement) {
  * - 'prone': a 'Mech on the ground can only turn or try to stand;
  * - 'sideways': it goes neither forward nor backward;
  * - 'level': it changes levels while backing up (a 'Mech with sound legs may, one level at a time);
+ * - 'bottom': a submarine lies on the sea floor;
  * - 'range': it hasn't the MP (only while its movement is counted).
  */
 export function pathRefusal(doc, path) {
@@ -66,6 +68,9 @@ export function pathRefusal(doc, path) {
   const facing = tokenFacing(doc._source ?? doc), rec = currentTurnKey() ? moveRecord(actor) : null, jumped = !!rec?.modeSet && rec.mode === 'jumped';
   if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (Q / E), then move" };
   if (path.some(p => p.free)) return null;
+  // On the sea floor a submarine can only go up (TW p. 56).
+  const sub = submarineDepth(actor);
+  if (sub?.depth && sub.depth === sub.bottom) return { key: 'bottom', why: "lies on the bottom: it has to come up a level before it can move" };
   const p = movePreview(actor, path, { scene: doc.parent ?? globalThis.canvas?.scene, facing });
   if (p?.backedLevels && !jumped && turnsCostMP(actor)) return { key: 'level', why: actor.type === 'mech' ? "can't back up or down more than one level (none with a damaged hip or leg). Turn around first" : "can't change levels while moving backward. Turn around first" };
   if (p?.over && p.counts) return { key: 'range', preview: p, why: `has ${p.limit} ${p.limitLabel} MP${p.backs && p.limit === p.walk ? ' (no running while backing up)' : ''}, and that would take ${p.mp}: ${costText(p)}${p.before ? `, after ${p.before} already used` : ''}` };
@@ -109,7 +114,7 @@ function why(list) {
 
 /** Offer what can be done instead of the moves just refused. */
 async function offer(list) {
-  const jump = list.every(r => r.no.key !== 'prone' && mayJump(r.doc.actor, r.path)), gm = game.user.isGM;
+  const jump = list.every(r => !['prone', 'bottom'].includes(r.no.key) && mayJump(r.doc.actor, r.path)), gm = game.user.isGM;
   // As far as each can get, when MP is all that is missing.
   const reach = list.every(r => r.no.key === 'range') ? list.map(r => pathInReach(r.doc.actor, r.path, { scene: r.doc.parent, facing: tokenFacing(r.doc._source ?? r.doc) })) : [];
   const near = reach.length > 0 && reach.some(Boolean);

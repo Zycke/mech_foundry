@@ -55,6 +55,7 @@
 
 import { damageKind } from "./tw-armor.mjs";
 import { locationGone, mechWeaponLocation } from "./tw-mech-locations.mjs";
+import { behindShield } from "./tw-mech-gear.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -83,7 +84,7 @@ export function guidable(w) {
 export function isMissileAttack(w) {
   const kind = weaponKind(w);
   if (['lbx', 'ultra', 'rotary', 'narc', 'tag', 'ams', 'flamer'].includes(kind) || w?.infClass === 'clusterBallistic') return false;
-  return num(w?.clusterSize) > 0 && !/mortar|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? ''));
+  return num(w?.clusterSize) > 0 && !/mortar|machine gun|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? ''));
 }
 
 /** An autocannon's rating ("Light AC/5" → 5): the cluster column of its flak rounds. */
@@ -444,7 +445,7 @@ export function amsUsedThisTurn(actor, turnKey) {
 export function readyAMS(targetActor, turnKey) {
   if (!targetActor || targetActor.system?.conditions?.shutdown) return null;
   const used = amsUsedThisTurn(targetActor, turnKey);
-  return (targetActor.system?.weapons || []).find(w => weaponKind(w) === 'ams' && !w.destroyed && used.filter(id => id === w.id).length < 2
+  return (targetActor.system?.weapons || []).find(w => weaponKind(w) === 'ams' && !w.destroyed && !behindShield(targetActor, w) && used.filter(id => id === w.id).length < 2
     && !(targetActor.type === 'mech' && locationGone(targetActor, mechWeaponLocation(w)))
     && (/laser/i.test(w.name || '') || !String(w.ammoType || '').trim() || num(w.ammo) > 0)) || null;
 }

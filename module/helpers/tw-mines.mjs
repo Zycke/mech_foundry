@@ -83,7 +83,7 @@ const fieldsAt = (scene, p) => mineRegions(scene).filter(f => regionHas(f.region
 /*  Changing fields (the GM's client does it)   */
 /* -------------------------------------------- */
 
-async function applyField(scene, { uuid = '', x, y, kind, density, setting, revealed }) {
+async function applyField(scene, { uuid = '', x, y, kind, density, setting, revealed, delivered = false }) {
   if (uuid) {
     const f = mineRegions(scene).find(m => m.uuid === uuid);
     if (!f) return false;
@@ -91,7 +91,7 @@ async function applyField(scene, { uuid = '', x, y, kind, density, setting, reve
     else await f.behavior.update({ ...(density !== undefined ? { 'system.density': Math.min(MAX_DENSITY, density) } : {}), ...(revealed ? { 'system.revealed': true } : {}) });
     return true;
   }
-  await scene.createEmbeddedDocuments("Region", [{ name: `${MINE_KINDS[kind]} mines`, color: COLOR, visibility: hiddenFrom(false), flags: { 'mech-foundry': { mines: { x, y } } },
+  await scene.createEmbeddedDocuments("Region", [{ name: `${MINE_KINDS[kind]} mines`, color: COLOR, visibility: hiddenFrom(false), flags: { 'mech-foundry': { mines: { x, y, ...(delivered ? { delivered: true } : {}) } } },
     shapes: [{ type: "circle", x: Math.round(x), y: Math.round(y), radius: Math.round(sceneHexPixels(scene) / 2), hole: false }],
     behaviors: [{ type: MINE_BEHAVIOR, name: "Minefield", system: { kind, density, setting, revealed: false } }] }]);
   return true;
@@ -100,18 +100,21 @@ async function change(scene, data) {
   try { return game.user.isGM ? await applyField(scene, data) : await relayRequest('minefield', { sceneId: scene.id, ...data }); }
   catch (e) { console.warn("mech-foundry | could not change the minefield", e); return false; }
 }
-registerRelayHandler('minefield', async ({ sceneId, uuid = '', x, y, kind = 'conventional', density, setting = 50, revealed = false } = {}) => {
+registerRelayHandler('minefield', async ({ sceneId, uuid = '', x, y, kind = 'conventional', density, setting = 50, revealed = false, delivered = false } = {}) => {
   const scene = game.scenes?.get(sceneId), whole = density === undefined || (Number.isInteger(density) && density <= MAX_DENSITY);
   if (!scene || !whole || !MINE_KINDS[kind]) throw new Error("Not a minefield");
   if (!uuid && !(Number.isFinite(x) && Number.isFinite(y) && onMap({ x, y }, scene) && density >= 1 && setting >= 10 && setting <= 100)) throw new Error("Not a place for a minefield");
-  return applyField(scene, { uuid, x, y, kind, density, setting, revealed: !!revealed });
+  return applyField(scene, { uuid, x, y, kind, density, setting, revealed: !!revealed, delivered: !!delivered });
 });
 
+/** Show a field to everyone. */
+export const revealField = (scene, uuid) => change(scene, { uuid, revealed: true });
+
 /** Lay mines in the hex at `p`: added to a field of the same kind laid there before, up to density 30. */
-export async function layField(scene, p, { kind = 'conventional', density = 10, setting = 50 } = {}) {
+export async function layField(scene, p, { kind = 'conventional', density = 10, setting = 50, delivered = false } = {}) {
   if (!onMap(p, scene) || density <= 0) return false;
   const old = mineRegions(scene).find(f => f.kind === kind && f.patch && Math.hypot(f.patch.x - p.x, f.patch.y - p.y) <= sceneHexPixels(scene) / 2 && (kind !== 'vibrabomb' || f.setting === setting));
-  return old ? change(scene, { uuid: old.uuid, kind, density: Math.min(MAX_DENSITY, old.density + density) }) : change(scene, { x: p.x, y: p.y, kind, density: Math.min(MAX_DENSITY, density), setting });
+  return old ? change(scene, { uuid: old.uuid, kind, density: Math.min(MAX_DENSITY, old.density + density) }) : change(scene, { x: p.x, y: p.y, kind, density: Math.min(MAX_DENSITY, density), setting, delivered });
 }
 
 /** The painter's brush (GM): this field and no other of its own in the hex at `p`; null takes them away. */
@@ -176,7 +179,7 @@ async function explode(f, actor, name, hex, { rolls, notes, frags }) {
     if (r.groups?.length || r.lines) frags.push({ ...r, title: name });
   } else if (actor.type === 'infantry') {
     frags.push({ ...await resolvePlatoonHit(actor, { infantryDamage: f.density, clear: inTheOpen(hex) }, rolls), title: name });
-  } else frags.push({ ...await resolveDamageAgainst(actor, 'front', fiveGroups(f.density), rolls, name, { kind: 'fall', forceMotive: actor.type === 'ground_vehicle', locationRoller: actor.type === 'mech' ? rollKickLocation : null }), title: name });
+  } else frags.push({ ...await resolveDamageAgainst(actor, 'front', fiveGroups(f.density), rolls, name, { kind: 'fall', forceMotive: actor.type === 'ground_vehicle', noShield: true, locationRoller: actor.type === 'mech' ? rollKickLocation : null }), title: name });
 }
 
 /** A unit ran into a field on its way. Returns whether it went off. The GM alone hears of a near miss. */
@@ -312,7 +315,7 @@ export async function thunder(target, rack, { hit, margin }, rolls) {
     at = s.p; off = `, ${s.n} hex${s.n === 1 ? '' : 'es'} off`;
   }
   const spots = augmented ? [at, ...[0, 60, 120, 180, 240, 300].map(d => stepPoint(at, d, 1, sceneHexPixels(scene)))] : [at];
-  for (const q of spots) await layField(scene, q, { kind: augmented ? 'conventional' : mines.kind, density, setting: mines.setting });
+  for (const q of spots) await layField(scene, q, { kind: augmented ? 'conventional' : mines.kind, density, setting: mines.setting, delivered: true });
   return `It lays ${augmented ? 'seven minefields' : 'a minefield'} (density ${density}${off}).`;
 }
 

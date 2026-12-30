@@ -176,15 +176,19 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       - Buildings by class with Destroy Checks, forced and careful entry (ours have a CF, as in Total Warfare, which the
         infantry-in-buildings rules need).
       - Setting hexes on fire with 4 heat in a phase, no spreading (ours: Total Warfare rolls).
-      - Composite and reinforced structure, partial wings, coolant pods, radical heat sinks, Blue Shield, 'Mech shields,
-        spikes, PPC capacitors, bombast lasers, machine gun arrays, M-pods, Apollo saturation fire, Angel ECM against Streaks.
+      - Partial wings, coolant pods, radical heat sinks, Blue Shield, bombast lasers, M-pods, Apollo saturation fire.
       - A second explosion roll for inferno ammunition when overheating; vibroblades switched off.
       - Dodging a domino effect, falling onto a 'Mech below.
+- [x] **'Mech equipment** (0.10.69, `helpers/tw-mech-gear.mjs`, `tests/mech-gear.test.mjs`): composite and reinforced
+      structure, shields, spikes, PPC capacitors, machine gun arrays; IndustrialMechs (Total Warfare / MegaMek;
+      `helpers/tw-industrial.mjs`). Not in: a vehicle's or fighter's capacitor exploding, arrays on
+      battle armor, ejection, IndustrialMechs in vacuum. Shields count falls as outside damage, as the book words it.
 - [x] **Specialty ammo codes** (AToW p. 284): the ammo's AP and BD codes replace the weapon's, except that a burst-fire
       weapon keeps its B; AP and BD never drop below 0.
-- [ ] Specialty ammo effects that are only shown on the card, not applied (p. 285): AP against barriers, tracer, tracker
-      and guided bonuses, and explosive rounds destroying the weapon on a Fumble. Bow and arrow ammunition isn't in, as
-      bows take no loose ammunition here.
+- [x] **Specialty rounds, darkness and barriers** (AToW pp. 185-188, 236, 285; `helpers/personal-shots.mjs`): AP
+      against barriers, tracers, guided rounds and their module, tracker rounds, explosive misfires. The light starts
+      from the scene's darkness. Not in: a barrier's integrity, fog, rain and wind (type a modifier), bow and arrow
+      ammunition, as bows take no loose ammunition here.
 - [x] **Decided:** a center torso destroyed by ordinary damage leaves the warrior unharmed, reactor
       failure does not; a prone 'Mech makes no physical attacks on another 'Mech.
 - [x] **Armor repair** (`helpers/armor-repair.mjs`, AToW p. 259): each level of damage takes a patch
@@ -286,10 +290,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] Underwater combat for 'Mechs (0.10.57, `helpers/tw-water.mjs`; core rulebook pp. 62, 77, 98, 127): energy weapons
       one bracket further, torpedoes, legs only against a 'Mech standing in depth 1, hull breaches and HarJel, physical
       attacks at half damage, no air without life support.
-- [ ] Submarines and battle armor (UMU) under water; hover vehicles sinking when immobilized over water.
-- [ ] Motive-damage timing (TW applies it at the end of the phase; applied immediately).
-- [ ] Crew Stunned "no faster than Cruising" and Flight Stabilizer "Cruising only" (noted,
-      not enforced).
+- [x] Vehicles (0.10.65, `tests/vehicles.test.mjs`): submarines dive (token elevation, −6 m a level; Dive / Rise on the
+      sheet), torpedoes from ships, hull breaches; hovercraft immobilized over water sink; damage that immobilizes in an
+      attack phase counts when the phase is over; a stunned crew and a lost flight stabilizer hold a vehicle to Cruising MP;
+      Weapon Destroyed picks the weapon (weakest on 1–3, strongest on 4–6, as MegaMek) and explosive ones explode.
 
 **Weapons & equipment**
 - [x] Weapon to-hit modifiers (pulse −2, Clan ER pulse −1, heavy lasers +1 …) from the
@@ -309,11 +313,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Narc / Artemis-capable bins counted apart (the launcher's guidance setting covers them).
 - [x] Narc pods (0.10.55): homing and explosive; iNarc also ECM, haywire and nemesis. A pod sits on a location and goes with
       it. They can't be brushed off (core rulebook p. 193).
-- [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
-      C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
-      extra effects, ECM vs stealth armor, TacOps ghost targets, Watchdog's probe half, BA / ProtoMech
-      C3, probes spotting hidden units, network size limits (reported, not enforced), boosted C3.
+      C3 / C3i range sharing by network name (tw-ecm.mjs). 0.10.67 (`tests/electronics.test.mjs`): ECCM (Tactical Operations; the core
+      rulebook has none), Angel ECM against Bloodhounds, boosted C3 and Streaks, Watchdog's probe; units in ambush and
+      what probes find (`helpers/tw-hidden.mjs`). Not modelled: TacOps ghost targets, BA / ProtoMech C3, network size
+      limits (reported, not enforced), stopping a move at the hidden unit it runs into.
 - [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
       time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
@@ -321,15 +325,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Settled by the core rulebook (pp. 182, 190; 0.10.55): an artillery cannon is fired as a normal attack, without the
       immobile −4; a homing round's splash falls in the hex of the unit it goes for. Not modelled: cluster, flechette,
       illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
-      flak, off-board and counter-battery fire, AMS against homing rounds, probes finding mines,
+      flak, off-board and counter-battery fire, AMS against homing rounds, 
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins
       (the kind is picked when firing), mixed fields weakening each other.
-- [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: industrial / prototype TSM, MASC on vehicles beyond the MP change.
+- [x] MASC, superchargers, TSM (tw-gear.mjs / tw-boost.mjs). Not modelled: prototype TSM, MASC on vehicles beyond the MP change.
 - [ ] Ammo bins in crit slots vs. the weapon's pooled ammo count (bin size from Shots/Ton).
 
 **'Mechs**
-- [ ] Four-legged 'Mechs (deferred by decision); IndustrialMechs; small cockpits (+1 PSR); heavy-duty gyros;
-      fission-engine radiation.
+- [ ] Four-legged 'Mechs (deferred by decision); fission-engine radiation.
 - [ ] Physical-attack restrictions while prone; wrecking ball self-hit on a 2; spot welder
       +2 heat.
 
@@ -353,24 +356,26 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       platoons), heavy-burst, point-blank, encumbering, non-penetrating and flame-based weapons, field
       guns, terrain by how a mechanized platoon rides, vibro-claw attacks. Not modelled: dermal armor
       and other implants, disposable weapons, specializations, space suits and sneak suits,
-      beast mounts, anti-aircraft fire at airborne aerospace units, area-effect field artillery,
+      anti-aircraft fire at airborne aerospace units, area-effect field artillery,
       field gun firing arcs, burst-fire's own absorption row against infantry in buildings.
+      0.10.66 (`tests/infantry-moves.test.mjs`): beast-mounted platoons (TO:AUE p. 106), divers and fliers; swimmers use UMU MP
+      in water and are under it (only energy weapons, torpedoes and, at half range, infantry weapons there); mounting takes
+      all of a unit's MP and can't be undone the same turn; micro bombs. Not in: how long animals stay under, exact depth.
 - [ ] Infantry carriers: cargo bays, mounting / dismounting, the Infantry Destroyed if Carrying
       Unit Destroyed Table, Cargo / Infantry Hit crits, damage from the carrier's movement.
-- [ ] Mechanized battle armor details: MP / timing limits on mounting (all MP spent, not the
-      carrier's last MP), riders not counting for initiative or stacking, weapons spanning several
+- [ ] Mechanized battle armor details: riders not counting for initiative or stacking, weapons spanning several
       locations, ammo dumping, trailers / Large Support Vehicles (two units). (Rider tokens move with the
       carrier, and riders are lost with one destroyed in terrain they can't survive: 0.10.40,
       `helpers/tw-carry.mjs`.)
-- [ ] Anti-'Mech details: four-legged 'Mech swarm location column, IndustrialMech −1 (use Other),
+- [ ] Anti-'Mech details: four-legged 'Mech swarm location column,
       aimed shots on immobile targets, arms mounting physical weapons (the Pull off… dialog
       leaves that to the player), water (swarmers without UMU drowned), stacking / domino
       effects, TAG + anti-'Mech in one turn.
 - [~] Battle armor. Done (0.10.40, `helpers/tw-battlesuit.mjs`): squad support weapons, detachable
-      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open: micro bomb racks,
+      weapon packs and jettisoning, pop-up mines, vibro-claws. Tasers, 'Mech and battle armor (0.10.60, `helpers/tw-taser.mjs`). Open:
       tube artillery on import (its rules work for a weapon of that name), inferno self-detonation, torpedoes / multi-purpose missiles, UMU / VTOL
       movement rules, Narc and tasers held to one target a turn.
-- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
+- [ ] Importer follow-ups: equipment effects the importer only lists (A-Pods, fighters' PPC capacitors), quad / tripod / LAM 'Mechs, one-shot launchers, per-bin ammunition (bins are pooled per weapon), per-location vehicle
       structure. Done (0.10.59): bringing units already there up to date (pilot, crew, pictures, notes stay; damage goes),
       and importing a whole folder of unit files into a compendium, sorted by kind. No designs are shipped: MegaMek's
       unit files are CC BY-NC-SA.
@@ -380,8 +385,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       reserve. One transfer window (`apps/transfer.mjs`) moves supplies, people and MTOE units.
       Small craft can be locations. Every remove button on actor sheets asks first.
 - [x] Physical weapons (0.10.37, `tw-melee.mjs`): read from the critical slots into the attack window (hatchet, sword, saws, mace, lance,
-      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, shields, spikes,
-      industrial TSM, a chain whip's trip.
+      vibroblades, flail …), claws and talons. By hand: a lance's piercing roll. Not modelled: buzzsaws, a chain whip's trip.
 - [x] Weapons (0.10.35): damage that falls with range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers), plasma
       heat, Heavy Gauss recoil, inert Gauss ammunition, targeting computers and aimed shots (tw-weapons.mjs). Left at 0
       damage: artillery, fluid guns, TSEMP cannons, bomb racks and pop-up mines (their rules aren't automated).

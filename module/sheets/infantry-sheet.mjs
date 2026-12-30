@@ -2,7 +2,7 @@ import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN } from "../helpers/atow-conversion.mjs";
 import { fireWeapons, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { armorKit, armorKitNames, crewedGuns, infantryWeapon, infantryWeaponNames, platoonProfile,
-  CI_WEAPONS, MECHANIZED_TYPES, PLATOON_TYPES, attachedCarrier, attachment, ciDamage, ciRangeBracket, genericPlatoon, liveTroopers
+  BEASTS, CI_WEAPONS, MECHANIZED_TYPES, PLATOON_TYPES, attachedCarrier, attachment, beastMP, beastOf, ciDamage, ciRangeBracket, genericPlatoon, liveTroopers
 } from "../helpers/tw-infantry.mjs";
 import { antiMechCapability, swarmDamageBlock } from "../helpers/tw-antimech.mjs";
 
@@ -55,12 +55,16 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
     };
     context.techBases = opts({ is: 'Inner Sphere', clan: 'Clan' }, sys.techBase || 'is');
     context.platoonTypes = opts(PLATOON_TYPES, sys.platoonType || 'foot');
+    const ride = beastOf(this.actor);
+    context.beast = ride ? { ...ride, notes: [ride.burst && `In its own hex: +${ride.burst}D6 against infantry, +${ride.extra} against others`, ride.divisor > 1 && `Damage taken ÷${ride.divisor}`, ride.toHit && `${-ride.toHit} easier to hit (${ride.size})`, !ride.swarm && `No ${ride.leg ? 'swarm' : "anti-'Mech"} attacks`].filter(Boolean) } : null;
+    context.beasts = opts(Object.fromEntries(Object.entries(BEASTS).map(([k, b]) => [k, b.label])), sys.beast || 'horse');
+    context.swims = Number(sys.movement?.umu) > 0; context.flies = Number(sys.movement?.vtol) > 0;
     context.mechanizedTypes = opts(MECHANIZED_TYPES, sys.mechanizedType || 'tracked');
     context.weaponTypes = opts(CI_WEAPONS, generic);
     context.weaponNames = infantryWeaponNames();
     context.kitNames = armorKitNames();
     context.attackToHit = weaponToHitPreview(this.actor).platoon || null;
-    context.zeroMP = !Number(sys.movement?.ground) && !Number(sys.movement?.jump);
+    context.zeroMP = !['ground', 'jump', 'vtol', 'umu'].some(k => Number(sys.movement?.[k]) > 0);
 
     const att = attachment(this.actor);
     if (att?.mode === 'swarm') {
@@ -92,6 +96,13 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
     if (!this.isEditable) return;
     html.on('click', '.platoon-attack', (ev) => { ev.preventDefault(); fireWeapons(this.actor, ['platoon']); });
     html.on('click', '.generic-platoon', this._onGenericPlatoon.bind(this));
+    // Animals bring their MP.
+    html.on('change', '.beast-type, .platoon-type', (ev) => {
+      const type = ev.currentTarget.matches('.platoon-type') ? ev.currentTarget.value : 'beast', kind = ev.currentTarget.matches('.beast-type') ? ev.currentTarget.value : this.actor.system.beast || 'horse';
+      if (type !== 'beast') return;
+      ev.stopPropagation();
+      this.actor.update({ 'system.platoonType': 'beast', 'system.beast': kind, 'system.movement': beastMP(BEASTS[kind]) });
+    });
     // A kit from the list brings its divisor.
     html.on('change', '.kit-name', (ev) => {
       const kit = armorKit(ev.currentTarget.value);

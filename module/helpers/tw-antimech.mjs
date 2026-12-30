@@ -24,11 +24,12 @@ import { MECH_LOC_LABEL, actorToken, clusterHits, firedThisTurn, locationGone, m
 import { actuatorEffects, physicalDamage, physicalThisTurn, rollKickLocation, rollPunchLocation } from "./tw-physical.mjs";
 import { isAero } from "./tw-aero.mjs";
 import { crewedGuns,
-  BA_WEIGHTS, TRANSPORT_POSITIONS, attachedCarrier, attachment, baTroopers, baWeaponKind, infantryAttackDamage, isInfantry, knockOff, liveTroopers, manipulatorCount, platoonAttackDamage, ridersOf, swarmersOf, vibroBonus
+  BA_WEIGHTS, TRANSPORT_POSITIONS, attachedCarrier, attachment, baTroopers, beastOf, baWeaponKind, infantryAttackDamage, isInfantry, knockOff, liveTroopers, manipulatorCount, platoonAttackDamage, ridersOf, swarmersOf, vibroBonus
 } from "./tw-infantry.mjs";
 import { crewConditionMods, pilotingMods, skillMod } from "./tw-skills.mjs";
 import { hexAt, terrainRegions } from "./tw-terrain.mjs";
 import { beginUnsaved, endUnsaved } from "./tw-shield.mjs";
+import { isIndustrial } from "./tw-mech-gear.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
@@ -123,8 +124,9 @@ export function antiMechCapability(actor) {
 export function antiMechBlock(actor, type, targetActor, distance = null) {
   if (!isInfantry(actor)) return "Only infantry make anti-'Mech attacks.";
   if (liveTroopers(actor) <= 0) return `${actor.name} has no troopers left.`;
-  const cap = antiMechCapability(actor);
+  const cap = antiMechCapability(actor), ride = beastOf(actor);
   if (cap) return cap;
+  if (ride && !ride[type]) return `Riders of ${ride.size} animals (${ride.label}) make no ${type} attacks.`;
   if (attachment(actor)) return `${actor.name} is ${attachment(actor).mode === 'swarm' ? 'already swarming a unit' : 'riding a unit'}.`;
   if (currentTurnKey() && Object.keys(firedThisTurn(actor)).length) return `${actor.name} fired weapons this turn — an anti-'Mech attack replaces its weapon attack.`;
   if (antiMechThisTurn(actor)) return `${actor.name} has already made an anti-'Mech attack this turn.`;
@@ -162,6 +164,7 @@ export function antiMechMods(actor, type, targetActor) {
     if (['targetMove', 'immobile', 'targetSkid'].includes(m.key)) mods.push({ label: m.label, value: m.value, key: m.key });
   }
   if (targetActor.type === 'mech' && targetActor.system?.conditions?.prone) mods.push({ label: "'Mech prone", value: -2 });
+  if (isIndustrial(targetActor)) mods.push({ label: 'IndustrialMech', value: -1 });
   if (type === 'swarm') {
     if (targetActor.type === 'ground_vehicle') mods.push({ label: 'Vehicle', value: -2 });
     if (actor.type === 'battle_armor' && manipulatorCount(actor, 'magneticClaw')) mods.push({ label: 'Magnetic claws', value: -1 });
@@ -204,7 +207,7 @@ export async function antiMechAttack(actor) {
         <p class="tw-atk-target">Target: <strong>${esc(target?.name || '')}</strong> (same hex)</p>
         <div class="form-group"><label>Attack</label><select name="type">${opts}</select></div>
         <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)'], ['ultra', 'Ultra-heavy woods (+3)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. −1 vs an IndustrialMech)</span></label><input type="number" name="other" value="0" /></div>
+        <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. for darkness)</span></label><input type="number" name="other" value="0" /></div>
       </div>`,
     buttons: [
       { action: "roll", label: "Roll", icon: "fa-solid fa-dice", default: true, callback: (e, b) => ({ type: b.form.elements.type.value, targetWoods: b.form.elements.targetWoods.value, other: num(b.form.elements.other.value) }) },
@@ -612,6 +615,12 @@ export function mountBlock(actor, carrier, distance = null) {
   if (carrier.type === 'ground_vehicle' && ['vtol', 'wige', 'submarine'].includes(carrier.system?.movementType)) return 'A vehicle carrying mechanized battle armor may not use VTOL, WiGE or UMU movement.';
   if (!carrier.system?.omni && !actor.system?.equipment?.magneticClamps) return `${carrier.name} isn't an Omni unit: riding it needs magnetic clamps.`;
   if (ridersOf(carrier).length) return `${carrier.name} already carries a battle armor unit.`;
+  // Mounting takes all of its MP, so it can't have moved first (TW p. 223, errata).
+  if (currentTurnKey()) {
+    if (turnFlag(actor, 'dismounted')) return `${actor.name} came off its carrier this turn: it can't mount again until the next.`;
+    if (movedThisTurn(actor).mp > 0) return `${actor.name} has moved this turn, and mounting takes all of its MP. Bring the carrier to it instead.`;
+    if (Object.keys(firedThisTurn(actor)).length || antiMechThisTurn(actor)) return `${actor.name} has attacked this turn.`;
+  }
   return null;
 }
 
@@ -659,6 +668,7 @@ export async function mountCarrier(actor, target = [...(game.user?.targets ?? []
 export async function dismountCarrier(actor) {
   const a = attachment(actor);
   if (a?.mode !== 'ride') { ui.notifications.info(`${actor.name} isn't riding a unit.`); return null; }
+  if (currentTurnKey() && a.key === currentTurnKey()) { ui.notifications.warn(`${actor.name} mounted this turn: it can dismount from the next.`); return null; }
   const carrier = attachedCarrier(actor);
   beginRecording();
   await writeDoc(actor, { 'system.attached': { uuid: '', mode: '', key: '' }, ...(currentTurnKey() ? { 'flags.mech-foundry.dismounted': { key: currentTurnKey() } } : {}) });
