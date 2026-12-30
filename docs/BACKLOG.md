@@ -37,8 +37,11 @@ Priority things to test in a real v14 world:
       the check boxes of the combat windows; clubs only when held (Find club), physical weapons only when carried;
       a player's camouflage request and the GM's answer; fighters dropped on the MTOE are listed once and can be moved
       from unit to unit by dropping them on another.
-- [ ] **Combat HUD** (asked for 0.10.49, mock-ups shown): own and target paper dolls, MP and heat gauges, weapon list with Fire
-      and Physical; how much of a target players see is to be decided.
+- [ ] **Command bar and token cards** (0.10.50, `apps/combat-hud.mjs`, `helpers/unit-doll.mjs`): comes with an encounter, in
+      place of the hotbar, between the players' list and the sidebar; follows the selected unit unless pinned; Fire opens
+      the Fire window with the picked weapons; cards over selected tokens (and enemies pointed at) follow the map;
+      players see no numbers of others' units. Checked in Chromium with imported units, not in Foundry itself: its place
+      among Foundry's own panels needs a live look. Possible later: thrust for aerospace units.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
       jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;
       status icons (prone, roll pending) going away on the token and in the encounter tracker; the Fire window scrolling and

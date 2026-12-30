@@ -37,6 +37,10 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/actor/parts/mtoe-node.hbs",
     "systems/mech-foundry/templates/actor/parts/mtoe-panel.hbs",
     "systems/mech-foundry/templates/apps/transfer.hbs",
+    "systems/mech-foundry/templates/hud/command-bar.hbs",
+    "systems/mech-foundry/templates/hud/move-gauge.hbs",
+    "systems/mech-foundry/templates/hud/heat-gauge.hbs",
+    "systems/mech-foundry/templates/hud/token-card.hbs",
 
     // Item sheets
     "systems/mech-foundry/templates/item/item-skill-sheet.hbs",

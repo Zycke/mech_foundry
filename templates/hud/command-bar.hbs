@@ -1,0 +1,39 @@
+{{!-- The command bar (apps/combat-hud.mjs). --}}
+<header class="mf-hud-top">
+  {{#if several}}<select data-hud="unit" aria-label="Your unit">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>{{else}}<strong>{{unit.name}}</strong>{{/if}}
+  {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
+  {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{move.mp}} / {{move.max}} MP</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
+  <span class="mf-hud-gap"></span>
+  <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="Cards over the tokens you select"><i class="fas fa-id-card"></i> Token cards</button>
+  <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
+  <button type="button" data-hud="find" title="Show it on the map"><i class="fas fa-location-crosshairs"></i></button>
+  <button type="button" data-hud="sheet" title="Open its sheet"><i class="fas fa-file-lines"></i></button>
+  <button type="button" data-hud="fold" title="{{#if folded}}Unfold{{else}}Fold{{/if}} the bar"><i class="fas {{#if folded}}fa-chevron-up{{else}}fa-chevron-down{{/if}}"></i></button>
+  <button type="button" data-hud="close" title="Turn the command bar off (Shift+B)"><i class="fas fa-xmark"></i></button>
+</header>
+{{#unless folded}}
+<div class="mf-hud-row">
+  <div class="mf-hud-doll">{{{unit.front}}}{{#if unit.rear}}<div class="mf-hud-rear">{{{unit.rear}}}<small>rear</small></div>{{/if}}</div>
+  <div class="mf-hud-gauges">
+    {{#if move}}{{> "systems/mech-foundry/templates/hud/move-gauge.hbs" m=move}}{{/if}}
+    {{#if heat}}{{> "systems/mech-foundry/templates/hud/heat-gauge.hbs" h=heat}}{{/if}}
+  </div>
+  <div class="mf-hud-weapons">
+    {{#each weapons}}
+    <label class="{{#if off}}off{{/if}} {{#if on}}chosen{{/if}}" title="{{title}}"><input type="checkbox" data-hud="weapon" data-id="{{id}}" {{#if on}}checked{{/if}} {{#if off}}disabled{{/if}} />
+      <span class="n">{{name}}</span><span class="p">{{place}}</span><span class="r">{{range}}</span><span class="h">{{#if heat}}{{heat}}H{{/if}}</span><span class="a">{{#if (ne rounds null)}}×{{rounds}}{{/if}}</span><span class="t {{#if bad}}bad{{/if}}">{{hit}}</span></label>
+    {{else}}<p>No weapons.</p>{{/each}}
+  </div>
+  <div class="mf-hud-actions">
+    <button type="button" data-hud="fire" class="fire {{#if fireWhy}}late{{/if}}" {{#if fireWhy}}title="{{fireWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-crosshairs"></i> Fire{{#if picked}} {{picked}}{{else}}…{{/if}}</button>
+    {{#if physical}}<button type="button" data-hud="physical" class="{{#if hitWhy}}late{{/if}}" {{#if hitWhy}}title="{{hitWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-hand-fist"></i> Physical</button>{{/if}}
+    <button type="button" data-hud="all" class="plain">Pick all / none</button>
+  </div>
+  <div class="mf-hud-foe {{#unless foe}}none{{/unless}}">
+    {{#if foe}}
+    <div class="mf-hud-foe-text"><small>Target{{#if more}} (+{{more}} more){{/if}}</small><strong>{{foe.name}}</strong><span>{{foe.far}}</span>{{#if foe.moved}}<span>{{foe.moved}}</span>{{/if}}{{#if foe.ground}}<span>{{foe.ground}}</span>{{/if}}{{#each foe.states}}<span class="bad">{{this}}</span>{{/each}}{{#each foe.worst}}<span class="bad">{{this}}</span>{{/each}}</div>
+    {{#if foe.unread}}<p>No sensor data</p>{{else}}{{{foe.front}}}{{#if foe.rear}}<div class="mf-hud-rear">{{{foe.rear}}}<small>rear</small></div>{{/if}}{{/if}}
+    {{else}}<p>No target.<br />Point at a unit and press T.</p>{{/if}}
+  </div>
+</div>
+{{/unless}}

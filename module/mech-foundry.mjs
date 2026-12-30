@@ -74,6 +74,7 @@ import { registerCoreTheme } from "./helpers/core-theme.mjs";
 import { registerMegaMekImport } from "./helpers/megamek-import-ui.mjs";
 import { registerSprites } from "./helpers/megamek-sprites.mjs";
 import { registerCamouflage } from "./apps/camo-picker.mjs";
+import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -524,6 +525,7 @@ function _registerSystemSettings() {
     onChange: () => redrawAllFacing()
   });
   registerFacingKeys();
+  registerHudSettings();
 
   game.settings.register("mech-foundry", "enforceMovementPhase", {
     name: "MECHFOUNDRY.SettingEnforceMovementPhase",
@@ -629,6 +631,7 @@ Hooks.once("ready", () => registerToHitRefresh());
 registerMegaMekImport();
 registerSprites();
 registerCamouflage();
+registerCombatHud();
 registerCoreTheme();
 registerRosterSync();
 

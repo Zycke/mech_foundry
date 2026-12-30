@@ -1,0 +1,6 @@
+{{!-- A reference card over a token (apps/combat-hud.mjs). --}}
+<strong class="{{#unless own}}foe{{/unless}}">{{name}}</strong>
+{{#if unread}}<p>No sensor data</p>{{else}}
+<div class="mf-card-row">{{{front}}}{{#if rear}}<div class="mf-hud-rear">{{{rear}}}<small>rear</small></div>{{/if}}
+  <div class="mf-card-text">{{#if move}}<span>{{move.mp}} / {{move.max}} MP</span>{{else if moved}}<span>{{moved}}</span>{{/if}}{{#if heat}}<span>Heat {{heat.heat}}</span>{{/if}}{{#if ground}}<span>{{ground}}</span>{{/if}}{{#each states}}<span class="bad">{{this}}</span>{{/each}}{{#each worst}}<span class="bad">{{this}}</span>{{/each}}{{#if sound}}<span class="good">Undamaged</span>{{/if}}</div>
+</div>{{/if}}
