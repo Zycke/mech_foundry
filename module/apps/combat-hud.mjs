@@ -79,7 +79,7 @@ export function weaponRows(actor, chosen = new Set()) {
     const why = isArtillery(w) ? 'Use Artillery… on the sheet' : weaponBlock(actor, w), hit = toHit[w.id];
     const r = [w.rangeS ?? w.short, w.rangeM ?? w.medium, w.rangeL ?? w.long].map(num);
     return { id: w.id, name: w.name || 'Weapon', place: placeOf(w.location || w.arc), where: w.location || w.arc || '', range: r.some(Boolean) ? r.join('/') : '', heat: num(w.heat), rounds: usesAmmo(w) ? num(w.ammo) : null,
-      hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: `${num(w.heat) ? `Heat ${num(w.heat)}. ` : ''}${why || hit?.title || 'Target a unit (T) to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(w.id) };
+      hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor, title: `${[r.some(Boolean) ? `Range ${r.join('/')}` : '', num(w.heat) ? `heat ${num(w.heat)}` : '', usesAmmo(w) ? `${num(w.ammo)} rounds` : ''].filter(Boolean).join(', ')}. ${why || hit?.title || 'Target a unit (T) to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(w.id) };
   });
 }
 
@@ -103,6 +103,8 @@ export function readout(token) {
   };
 }
 
+const ROW = 26, LEAST = { w: 640, h: 146 }, NARROW = 950, USUAL = 1290; // px: a weapon's line, the smallest size, where the weapons get a row of their own, the usual width
+
 /* ------------------------------------------------------------------ */
 /*  The bar                                                             */
 /* ------------------------------------------------------------------ */
@@ -116,14 +118,13 @@ async function inPhase(actor, phase) {
 }
 
 class CombatHud {
-  #el = null; #unit = null; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
+  #el = null; #body = null; #drag = null; #count = 0; #unit = null; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
 
-  /** This user's units on the scene (the GM: those in the encounter, and the one selected). */
+  /** The units on the scene that this user owns (for a GM: all of them), those in the encounter first. */
   units() {
-    const all = (canvas?.tokens?.placeables ?? []).filter(t => isUnit(t) && t.actor.isOwner);
-    if (!game.user.isGM) return all;
-    const fighting = new Set([...(game.combat?.combatants ?? [])].map(c => c.tokenId));
-    return all.filter(t => fighting.has(t.document.id) || t.controlled || t.document.id === this.#unit);
+    const fighting = new Set([...(game.combat?.combatants ?? [])].map(c => c.tokenId)), name = (t) => t.document.name || t.actor.name;
+    return (canvas?.tokens?.placeables ?? []).filter(t => isUnit(t) && t.actor.isOwner)
+      .sort((a, b) => fighting.has(b.document.id) - fighting.has(a.document.id) || name(a).localeCompare(name(b)));
   }
 
   /** Shown: while an encounter runs, unless this user has switched it on or off. */
@@ -154,22 +155,27 @@ class CombatHud {
     const token = canvas?.ready && this.wanted ? this.token() : null;
     if (!token) { this.#remove(); return; }
     // Not while a list is open in it: that would close it.
-    if (this.#el?.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') { this.#waiting = true; return; }
-    const run = ++this.#run, html = await render('command-bar', this.context(token));
-    if (run !== this.#run || !this.wanted) return;
+    if (this.#drag || (this.#el?.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) { this.#waiting = true; return; }
+    const context = this.context(token), run = ++this.#run, html = await render('command-bar', context);
+    if (this.#drag) this.#waiting = true;
+    if (run !== this.#run || !this.wanted || this.#drag) return;
     const scroll = this.#el?.querySelector('.mf-hud-weapons')?.scrollTop ?? 0;
     if (!this.#el) {
       this.#el = Object.assign(document.createElement('section'), { id: 'mf-hud', className: 'mf-hud' });
       this.#el.setAttribute('aria-label', 'Command bar');
+      this.#body = Object.assign(document.createElement('div'), { className: 'mf-hud-body' });
+      this.#el.append(this.#body, ...['w', 'e', 'n', 'nw', 'ne'].map(edge => Object.assign(document.createElement('div'), { className: `mf-hud-edge ${edge}`, title: 'Drag to resize; double-click for the usual size' })));
       document.body.append(this.#el);
       document.body.classList.add('mf-hud-on');
       this.#listen(this.#el);
+      this.#resizing(this.#el);
     }
     this.#el.classList.toggle('folded', get("hudFolded", false));
-    this.#el.innerHTML = html;
+    this.#body.innerHTML = html;
+    this.#count = context.weapons.length;
+    this.place();
     const list = this.#el.querySelector('.mf-hud-weapons');
     if (list) list.scrollTop = scroll;
-    this.place();
   }
 
   context(token) {
@@ -182,7 +188,7 @@ class CombatHud {
       foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
     }
     return {
-      unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })), several: units.length > 1,
+      unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })),
       move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle'].includes(actor.type), foe,
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
@@ -222,22 +228,80 @@ class CombatHud {
     });
   }
 
-  /** Between the players' list and the sidebar. */
+  /** The room it has: from the players' list to the sidebar. */
+  #room() {
+    const box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width && r.height ? r : null; }, W = window.innerWidth, H = window.innerHeight;
+    const players = box('players'), side = box('sidebar');
+    return { left: players && players.right < W * 0.4 && players.bottom > H - 260 ? players.right + 8 : 10, right: side && side.left > W * 0.5 ? side.left - 8 : W - 10 };
+  }
+
+  /**
+   * Size and place it, between the players' list and the sidebar. Unless this
+   * user has dragged it to a size of their own it is as wide as its panels need
+   * and high enough for every weapon in one column. What room there is less, or
+   * more, the weapon panel takes: it hides details, then takes a second column
+   * if it is too low for one, and scrolls when neither helps.
+   */
   place() {
     if (!this.#el) return;
-    const box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width && r.height ? r : null; }, W = window.innerWidth;
-    const players = box('players'), side = box('sidebar'), left = players && players.right < W * 0.4 && players.bottom > window.innerHeight - 260 ? players.right + 8 : 10;
-    const right = side && side.left > W * 0.5 ? W - side.left + 8 : 10;
-    Object.assign(this.#el.style, { left: `${Math.round(left)}px`, right: `${Math.round(right)}px` });
-    const room = W - left - right;
-    this.#el.classList.toggle('tight', room < 1240);
-    this.#el.classList.toggle('narrow', room < 900);
+    const H = window.innerHeight, { left: L, right: R } = this.#room(), room = Math.max(300, R - L);
+    const own = this.#drag ?? get("hudSize", {}) ?? {}, folded = this.#el.classList.contains('folded');
+    const limit = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+    const list = this.#count * ROW + 16, most = Math.max(150, H * 0.5), width = Math.round(own.w ? limit(own.w, Math.min(LEAST.w, room), room) : Math.min(room, USUAL));
+    const narrow = width < NARROW, least = narrow ? 252 : LEAST.h, high = Math.round(limit(own.h ?? (narrow ? 140 + Math.min(list, 160) : Math.min(list, most)), least, H - 110));
+    const x = Math.round(limit(own.x ?? (L + R - width) / 2, L, R - width));
+    // The weapons give way first. The gauges help a little, and the dolls, which can't get much smaller, come last.
+    const gauge = narrow ? 0 : Math.round(limit(200 - (USUAL - width) / 2, 150, 200)), doll = narrow ? 96 : Math.round(limit((width - gauge - 278 - 200) / 3.24, 98, 116));
+    Object.assign(this.#el.style, { left: `${x}px`, width: `${width}px` });
+    this.#el.style.setProperty('--mf-hud-high', `${high}px`);
+    this.#el.style.setProperty('--mf-hud-doll', `${doll}px`);
+    this.#el.style.setProperty('--mf-hud-gauge', `${gauge}px`);
+    this.#el.classList.toggle('narrow', narrow);
+    this.#el.classList.toggle('snug', narrow ? width < 730 : gauge < 180);
+    const weapons = this.#el.querySelector('.mf-hud-weapons');
+    if (folded || !weapons || !this.#count) return;
+    const wide = weapons.clientWidth - 12, rows = Math.max(1, Math.floor((weapons.clientHeight - 12) / ROW)), columns = Math.min(Math.ceil(this.#count / rows), Math.max(1, Math.floor(wide / 285)));
+    weapons.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    weapons.style.gridTemplateRows = `repeat(${Math.ceil(this.#count / columns)}, ${ROW - 1}px)`;
+    const each = wide / columns;
+    weapons.classList.toggle('slim', each < 360);
+    weapons.classList.toggle('bare', each < 270);
+  }
+
+  /** Its edges and upper corners can be dragged; the size is this user's own. */
+  #resizing(el) {
+    el.addEventListener('pointerdown', (ev) => {
+      const edge = ev.target.closest('.mf-hud-edge');
+      if (!edge || ev.button !== 0) return;
+      ev.preventDefault();
+      const row = el.querySelector('.mf-hud-row'), r = el.getBoundingClientRect(), from = { px: ev.clientX, py: ev.clientY, x: r.left, w: r.width, h: row?.getBoundingClientRect().height ?? null };
+      const at = edge.className.split(' ').pop(), is = (d) => at.includes(d);
+      const stored = get("hudSize", {}) ?? {}, room = this.#room(), end = from.x + from.w; // a dragged edge stops where the room does; the other one stays put
+      const move = (e) => {
+        const dx = e.clientX - from.px, dy = e.clientY - from.py, size = { ...stored, ...this.#drag };
+        if (Math.abs(dx) + Math.abs(dy) < 3 && !this.#drag) return;
+        if (is('e')) Object.assign(size, { x: from.x, w: Math.max(LEAST.w, Math.min(room.right - from.x, from.w + dx)) });
+        if (is('w')) { const w = Math.max(LEAST.w, Math.min(end - room.left, from.w - dx)); Object.assign(size, { x: end - w, w }); }
+        if (is('n') && from.h) size.h = Math.max(LEAST.h, from.h - dy);
+        this.#drag = size;
+        this.place();
+      };
+      const up = async () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        const size = this.#drag;
+        this.#drag = null;
+        if (size) await set("hudSize", Object.fromEntries(Object.entries(size).map(([k, v]) => [k, Math.round(v)])));
+        if (this.#waiting) { this.#waiting = false; this.refresh(); }
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+    el.addEventListener('dblclick', (ev) => { if (ev.target.closest('.mf-hud-edge')) set("hudSize", {}); });
   }
 
   #remove() {
     this.#run++;
     this.#el?.remove();
-    this.#el = null;
+    this.#el = this.#body = this.#drag = null;
     document.body.classList.remove('mf-hud-on');
   }
 }
@@ -316,6 +380,7 @@ export function registerHudSettings() {
     choices: { auto: "MECHFOUNDRY.SettingHudAuto", always: "MECHFOUNDRY.SettingHudAlways", off: "MECHFOUNDRY.SettingHudOff" } });
   reg("hudCondition", { name: "MECHFOUNDRY.SettingHudCondition", hint: "MECHFOUNDRY.SettingHudConditionHint", scope: "world", config: true, type: Boolean, default: true });
   for (const key of ["hudCards", "hudPinned", "hudFolded"]) reg(key, { scope: "client", config: false, type: Boolean, default: false });
+  reg("hudSize", { scope: "client", config: false, type: Object, default: {} });
   game.keybindings.register("mech-foundry", "toggleHud", { name: "MECHFOUNDRY.SettingHud", editable: [{ key: "KeyB", modifiers: ["Shift"] }], onDown: () => { hud.toggle(); cards.refresh(); return true; }, precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
 }
 

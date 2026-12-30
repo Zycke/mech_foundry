@@ -42,7 +42,9 @@ Priority things to test in a real v14 world:
       the Fire window with the picked weapons; cards over selected tokens (and enemies pointed at) follow the map;
       players see no numbers of others' units.
       Since 0.10.51 the dolls show armor (a band inside each outline, thinner and recoloured as it goes) apart from
-      structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well. Checked in Chromium with imported units, not in Foundry itself: its place
+      structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well.
+      Since 0.10.53: pin and unit list at the top left; edges to drag (double-click: usual size); weapons in one column,
+      more columns or a scroll bar when the bar is too low for them. Seen working in Foundry (0.10.52). Checked in Chromium with imported units, not in Foundry itself: its place
       among Foundry's own panels needs a live look.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
       jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;
