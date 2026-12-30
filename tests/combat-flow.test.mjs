@@ -24,13 +24,13 @@ const mech = (sys = {}, o = {}) => new MockDocument({ type: 'mech', name: 'Behem
 console.log('Firing arcs');
 const at = (deg) => ({ x: 100 * Math.sin(deg * Math.PI / 180), y: -100 * Math.cos(deg * Math.PI / 180) });
 const reaches = (location, facing = 0) => [0, 45, 80, 110, 135, 180, 225, 250, 280, 315].filter(a => F.arcCheck({ actor: { type: 'mech' }, weapon: { location }, from: { x: 0, y: 0 }, facing, to: at(a) }).ok);
-eq(reaches('CT'), [0, 45, 80, 280, 315], 'torso weapons cover the front 180°');
+eq(reaches('CT'), [0, 45, 315], 'torso weapons cover the forward 120°');
 eq(reaches('LL'), reaches('CT'), 'leg weapons too');
-eq(reaches('LA'), [0, 45, 250, 280, 315], 'the left arm the same half circle, turned 30° left');
-eq(reaches('RA'), [0, 45, 80, 110, 315], 'the right arm turned 30° right');
-eq(reaches('CT (R)'), [110, 135, 180, 225, 250], 'rear-mounted weapons cover the rear 180°');
-eq(reaches('LT', 3), [110, 135, 180, 225, 250], 'turned about, it all turns with the unit');
-eq([['kick', 80], ['kick', 45], ['punchL', 250], ['punchR', 250], ['club', 80]].map(([type, a]) => F.physicalArcCheck({ type, from: { x: 0, y: 0 }, facing: 0, to: at(a) }).ok), [false, true, true, false, true], 'punches follow the arms, clubs the torso; kicks stay forward');
+eq(reaches('LA'), [0, 45, 250, 280, 315], 'the left arm that and the left side');
+eq(reaches('RA'), [0, 45, 80, 110, 315], 'the right arm that and the right side');
+eq(reaches('CT (R)'), [135, 180, 225], 'rear-mounted weapons cover the rear 120°');
+eq(reaches('LT', 3), [135, 180, 225], 'turned about, it all turns with the unit');
+eq([['kick', 80], ['kick', 45], ['punchL', 250], ['punchR', 250], ['club', 80]].map(([type, a]) => F.physicalArcCheck({ type, from: { x: 0, y: 0 }, facing: 0, to: at(a) }).ok), [false, true, true, false, false], 'punches follow the arms, clubs the torso; kicks stay forward');
 eq([85, 120, 180, 240].map(a => F.attackSideFromAngle(a, true)), ['front', 'right', 'rear', 'left'], 'hit locations are unchanged');
 
 console.log('Phase lock');

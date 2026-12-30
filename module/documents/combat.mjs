@@ -12,6 +12,7 @@ import { lowestFirst, turnOrder } from "../helpers/tw-phase-lock.mjs";
 import { landArtillery } from "../helpers/tw-artillery.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
+import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
@@ -105,8 +106,11 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await taserPhase(this); }
   }
+
+  /** Twisted torsos come back in line with the legs. */
+  _straighten() { return straightenTorsos([...this.combatants].map(c => c.token)); }
 
   /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */
   get firstPhase() { return this.round > 1 && this.hasUnits ? 1 : 0; }
@@ -141,6 +145,7 @@ export class MechFoundryCombat extends Combat {
     await super._onStartRound(context);
     if ((context?.round ?? this.round) <= 1) return; // starting the combat keeps the initiative rolled for it
     if (this.phaseIndex !== this.firstPhase) await this.setFlag('mech-foundry', 'phase', this.firstPhase);
+    await this._straighten(); // (the End Phase may have been skipped)
     await this._announcePhase();
     if (this.phaseName === 'Movement') await tryUnstick(this);
   }

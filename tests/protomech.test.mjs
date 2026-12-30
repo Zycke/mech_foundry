@@ -50,7 +50,7 @@ const fired = proto();
 fired.flags = { 'mech-foundry': { fired: { key: 'c:1', list: [{ id: 'arm', heat: 0 }] } } };
 ok(/same turn/.test(block(fired, 'gun') ?? '') && !block(fired, 'a'), 'the main gun and the arms not in one turn');
 ok(P.protoVolleyConflict([WEAPONS[0], WEAPONS[1]]) && !P.protoVolleyConflict([WEAPONS[0], WEAPONS[2]]), '… nor in one volley');
-eq(['gun', 'arm', 'a'].map(id => F.weaponArc(proto(), WEAPONS.find(w => w.id === id))), ['mainGun', 'rightArm', 'front'], 'firing arcs');
+eq(['gun', 'arm', 'a'].map(id => F.weaponArc(proto(), WEAPONS.find(w => w.id === id)).arc), ['mainGun', 'rightArm', 'forward'], 'firing arcs');
 eq([F.inArc('mainGun', 110), F.inArc('mainGun', 180), F.inArc('mainGun', 250)], [true, false, true], 'the main gun covers all but the rear');
 
 console.log('Taking damage');

@@ -2,20 +2,23 @@
  * Facing, firing arcs and attack direction on gridless (metric) scenes.
  *
  * A unit's facing is one of six hexside directions (0 = the token art's "up",
- * then clockwise in 60° steps), read from the token's rotation. Geometry follows
- * MegaMek's ComputeArc / Entity.sideTable, with angles measured clockwise from
- * straight ahead:
+ * then clockwise in 60° steps). A 'Mech's or ProtoMech's token points the way its
+ * torso does; the token flag `twist` (−1 left, 0, +1 right) is how far that is
+ * from its legs. The legs are the unit's facing for everything else: moving, the
+ * side it is hit on, leg weapons, kicks and pushes (core rulebook pp. 61-62).
+ * Geometry follows MegaMek's ComputeArc / Entity.sideTable, with angles measured
+ * clockwise from straight ahead:
  *
- * - Firing arcs of a 'Mech (house rule: no torso twist): torso, head and leg
- *   weapons cover the front half (270–90°), rear-mounted ones the rear half; an
- *   arm's half circle is turned 30° to its side (left 240–60°, right 300–120°).
- * - Other units: forward 300–60°, rear 120–240°, vehicle sides 60–120° (right)
- *   and 240–300° (left); aerospace nose
+ * - Firing arcs: forward 300–60°; left arm 240–60°, right arm 300–120°; rear
+ *   120–240°; vehicle sides 60–120° (right) and 240–300° (left); aerospace nose
  *   300–60°, left wing 300–0°, right wing 0–60°, aft 120–240°; turrets, battle
  *   armor and infantry all round (a locked turret fires forward).
  * - Attack direction on a 'Mech: front 270–90°, right 90–150°, rear 150–210°,
  *   left 210–270°. On vehicles and aerospace units: front 330–30°, right
  *   30–150°, rear 150–210°, left 210–330°.
+ * - A torso twists one hexside left or right of the legs, free, in the Movement
+ *   Phase (house rule: the book has it with the attacks); it straightens in the
+ *   End Phase and when the 'Mech falls.
  * - Moving never turns a unit: it keeps its facing until it is turned.
  * - Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles (not
  *   when jumping); infantry and battle armor turn freely.
@@ -40,9 +43,42 @@ export function snapFacing(deg) {
   return ((Math.round(((num(deg) % 360) + 360) % 360 / HEXSIDE) % 6) + 6) % 6;
 }
 
-/** A token's facing (0–5) from its rotation. */
-export function tokenFacing(doc, offset = artOffset()) {
+/** How far a token's torso is twisted from its legs, in hexsides: −1 left, 0, +1 right. */
+export function twistOf(doc) {
+  return Math.max(-1, Math.min(1, Math.trunc(num(doc?.flags?.['mech-foundry']?.twist))));
+}
+
+/** The way a token points (0–5): a 'Mech's torso, any other unit as a whole. */
+export function torsoFacing(doc, offset = artOffset()) {
   return snapFacing(num(doc?.rotation) + offset);
+}
+
+/** A unit's facing (0–5): its legs (hull), whatever a 'Mech's torso does. */
+export function tokenFacing(doc, offset = artOffset()) {
+  return (torsoFacing(doc, offset) - twistOf(doc) + 6) % 6;
+}
+
+/** The facing of a token's legs once an update's changes are in. */
+export function facingAfter(doc, changes) {
+  const now = doc?._source ?? doc;
+  return tokenFacing({ rotation: changes.rotation ?? now?.rotation, flags: { 'mech-foundry': { twist: changes.flags?.['mech-foundry']?.twist ?? twistOf(now) } } });
+}
+
+/** Does this token update twist (or straighten) the torso and leave the legs as they are? */
+export function onlyTwists(doc, changes) {
+  const twist = changes?.flags?.['mech-foundry']?.twist;
+  return twist !== undefined && !('x' in changes) && !('y' in changes) && twistOf({ flags: { 'mech-foundry': { twist } } }) !== twistOf(doc?._source ?? doc)
+    && facingAfter(doc, changes) === tokenFacing(doc?._source ?? doc);
+}
+
+/** The token update that puts the torso at a twist, over legs that stay put. */
+export function twistChange(doc, twist) {
+  return { rotation: facingRotation(tokenFacing(doc?._source ?? doc) + twist), flags: { 'mech-foundry': { twist } } };
+}
+
+/** Bring torsos back in line with the legs (End Phase, a fall, the end of a fight). */
+export async function straightenTorsos(docs) {
+  for (const doc of new Set(docs)) if (doc && twistOf(doc._source ?? doc)) await doc.update(twistChange(doc, 0), { mfSystem: true });
 }
 
 /** The token rotation for a facing. */
@@ -82,8 +118,6 @@ export function relativeAngle(from, facing, to) {
 const ARC_TEST = {
   all: () => true,
   forward: (fa) => fa >= 300 || fa <= 60,
-  front: (fa) => fa >= 270 || fa <= 90,
-  back: (fa) => fa >= 90 && fa <= 270,
   leftArm: (fa) => fa >= 240 || fa <= 60,
   rightArm: (fa) => fa >= 300 || fa <= 120,
   rear: (fa) => fa > 120 && fa < 240,
@@ -98,7 +132,7 @@ const ARC_TEST = {
   mainGun: (fa) => fa >= 240 || fa <= 120
 };
 const ARC_LABEL = {
-  all: 'all round', forward: 'forward arc', front: 'front arc', back: 'rear arc', leftArm: 'left-arm arc', rightArm: 'right-arm arc', rear: 'rear arc',
+  all: 'all round', forward: 'forward arc', leftArm: 'left-arm arc', rightArm: 'right-arm arc', rear: 'rear arc',
   leftSide: 'left-side arc', rightSide: 'right-side arc', nose: 'nose arc', leftWing: 'left-wing arc', rightWing: 'right-wing arc',
   ahead: 'hex directly ahead of its feet', mainGun: 'main-gun arc'
 };
@@ -108,43 +142,59 @@ export function inArc(arc, fa) {
   return (ARC_TEST[arc] || ARC_TEST.all)(((num(fa) % 360) + 360) % 360);
 }
 
-/** A weapon's firing arc (a key of the arcs above). Locations as the sheets write them. */
+/**
+ * A weapon's firing arc and whether it turns with the torso:
+ * { arc, twists }. Locations as the sheets write them.
+ */
 export function weaponArc(actor, weapon) {
   const loc = String(weapon?.location ?? weapon?.arc ?? '').trim().toLowerCase();
-  switch (actor?.type) {
-    case 'mech':
-      if (/\(r\)|rear/.test(loc) || weapon?.rear) return 'back';
-      if (/^(la|left arm)\b/.test(loc)) return 'leftArm';
-      if (/^(ra|right arm)\b/.test(loc)) return 'rightArm';
-      return 'front';
-    case 'protomech':
-      if (/^(la|left arm)$/.test(loc)) return 'leftArm';
-      if (/^(ra|right arm)$/.test(loc)) return 'rightArm';
-      return /^(mg|main gun)$/.test(loc) ? 'mainGun' : 'front';
-    case 'ground_vehicle':
-      if (/^(t|tur|turret)/.test(loc)) return actor.system?.crits?.turretLocked ? 'forward' : 'all';
-      if (/^(rear|rr|back|aft)$/.test(loc)) return 'rear';
-      if (/^(left|l|ls|left side|lside)$/.test(loc)) return 'leftSide';
-      if (/^(right|r|rs|right side|rside)$/.test(loc)) return 'rightSide';
-      return /^(body|hull|rotor)$/.test(loc) ? 'all' : 'forward';
-    case 'aerospace_fighter': case 'small_craft':
-      if (/aft|rear/.test(loc)) return 'rear';
-      if (/left\s*wing|^lw$/.test(loc)) return 'leftWing';
-      return /right\s*wing|^rw$/.test(loc) ? 'rightWing' : 'nose';
-    default: return 'all';
+  const t = actor?.type;
+  if (t === 'battle_armor' || t === 'infantry') return { arc: 'all', twists: false };
+  if (t === 'mech') {
+    const rear = /\(r\)|rear/.test(loc) || !!weapon?.rear;
+    if (/^(ll|rl|left leg|right leg)\b/.test(loc)) return { arc: rear ? 'rear' : 'forward', twists: false };
+    if (rear) return { arc: 'rear', twists: true };
+    if (/^(la|left arm)\b/.test(loc)) return { arc: 'leftArm', twists: true };
+    if (/^(ra|right arm)\b/.test(loc)) return { arc: 'rightArm', twists: true };
+    return { arc: 'forward', twists: true };
   }
+  if (t === 'protomech') {
+    if (/^(la|left arm)$/.test(loc)) return { arc: 'leftArm', twists: true };
+    if (/^(ra|right arm)$/.test(loc)) return { arc: 'rightArm', twists: true };
+    if (/^(mg|main gun)$/.test(loc)) return { arc: 'mainGun', twists: true };
+    return { arc: 'forward', twists: true };
+  }
+  if (t === 'ground_vehicle') {
+    if (/^(t|tur|turret)/.test(loc)) return { arc: actor.system?.crits?.turretLocked ? 'forward' : 'all', twists: false };
+    if (/^(rear|rr|back|aft)$/.test(loc)) return { arc: 'rear', twists: false };
+    if (/^(left|l|ls|left side|lside)$/.test(loc)) return { arc: 'leftSide', twists: false };
+    if (/^(right|r|rs|right side|rside)$/.test(loc)) return { arc: 'rightSide', twists: false };
+    if (/^(body|hull|rotor)$/.test(loc)) return { arc: 'all', twists: false };
+    return { arc: 'forward', twists: false };
+  }
+  if (t === 'aerospace_fighter' || t === 'small_craft') {
+    if (/aft|rear/.test(loc)) return { arc: 'rear', twists: false };
+    if (/left\s*wing|^lw$/.test(loc)) return { arc: 'leftWing', twists: false };
+    if (/right\s*wing|^rw$/.test(loc)) return { arc: 'rightWing', twists: false };
+    return { arc: 'nose', twists: false };
+  }
+  return { arc: 'all', twists: false };
 }
 
 /**
  * Can this weapon bear on the target? { ok, arc, label, why }.
- * @param {object} o  { actor, weapon, from (attacker centre), facing, to (target centre) }
+ * @param {object} o  { actor, weapon, from (attacker centre), facing (legs), twist, to (target centre) }
  */
-export function arcCheck({ actor, weapon, from, facing, to }) {
-  const arc = weaponArc(actor, weapon);
+export function arcCheck({ actor, weapon, from, facing, to, twist = 0 }) {
+  const { arc, twists } = weaponArc(actor, weapon);
   if (arc === 'all') return { ok: true, arc, label: ARC_LABEL.all, why: '' };
-  const fa = relativeAngle(from, facing, to);
-  const ok = inArc(arc, fa);
-  return { ok, arc, label: ARC_LABEL[arc], why: ok ? '' : `the target is ${arcZone(fa)}, outside the weapon's ${ARC_LABEL[arc]}` };
+  return reach({ arc, twists }, { from, facing, to, twist }, "the weapon's");
+}
+
+/** Is `to` inside an arc of the torso (`twists`) or the legs? */
+function reach({ arc, twists }, { from, facing, to, twist }, whose) {
+  const t = num(twist), fa = relativeAngle(from, num(facing) + (twists ? t : 0), to), ok = inArc(arc, fa);
+  return { ok, arc, label: ARC_LABEL[arc], why: ok ? '' : `the target is ${arcZone(fa)}${t ? ` of its ${twists ? 'torso' : 'legs'}` : ''}, outside ${whose} ${ARC_LABEL[arc]}` };
 }
 
 /** Where an angle lies, in words: ahead, to the right, behind, to the left. */
@@ -180,13 +230,10 @@ export function attackSide(targetActor, targetFacing, targetPos, attackerPos) {
   return attackSideFromAngle(fa, targetActor.type === 'mech');
 }
 
-/**
- * Arcs to draw for a unit: [{ from, to, kind }] in degrees relative to facing
- * (clockwise). Kinds `leftArm` / `rightArm` are drawn as a line along the edge.
- */
+/** Arc sectors to draw for a unit: [{ from, to, kind }] in degrees relative to facing (clockwise). */
 export function arcSectors(actor) {
   switch (actor?.type) {
-    case 'mech': case 'protomech': return [{ from: 270, to: 450, kind: 'forward' }, { from: 90, to: 270, kind: 'rear' }, { from: 240, to: 420, kind: 'leftArm' }, { from: 300, to: 480, kind: 'rightArm' }];
+    case 'mech': case 'protomech': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
     case 'ground_vehicle': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
     case 'aerospace_fighter': case 'small_craft': return [{ from: 300, to: 420, kind: 'forward' }, { from: 120, to: 240, kind: 'rear' }];
     default: return [];
@@ -194,31 +241,30 @@ export function arcSectors(actor) {
 }
 
 /**
- * A 'Mech physical attack's arc: arms and torso as for its weapons, a kick the
- * forward 120°, a push only straight ahead. Charges and death from above have none (null).
+ * A 'Mech physical attack's arc (MegaMek Punch / Kick / Club / Push attack
+ * actions): { arc, twists } — twists: measured from the torso (a twist turns
+ * it) rather than the legs. Charges and death from above have none (null).
  * @param {string} type       punchL, punchR, kick, club, push, weapon, charge, dfa
  * @param {object} opts       { arm: 'la' | 'ra', forward: a two-handed / forward-only physical weapon }
  */
 export function physicalArc(type, { arm = null, forward = false } = {}) {
   switch (type) {
-    case 'punchL': return 'leftArm';
-    case 'punchR': return 'rightArm';
-    case 'club': return 'front';
-    case 'weapon': return forward ? 'front' : arm === 'la' ? 'leftArm' : 'rightArm';
-    case 'kick': return 'forward';
-    case 'push': return 'ahead';
+    case 'punchL': return { arc: 'leftArm', twists: true };
+    case 'punchR': return { arc: 'rightArm', twists: true };
+    case 'club': return { arc: 'forward', twists: true };
+    case 'weapon': return forward ? { arc: 'forward', twists: true } : { arc: arm === 'la' ? 'leftArm' : 'rightArm', twists: true };
+    case 'kick': return { arc: 'forward', twists: false };
+    case 'push': return { arc: 'ahead', twists: false };
     default: return null;
   }
 }
 
 /**
  * Can this physical attack reach the target? { ok, arc, label, why }.
- * @param {object} o  { type, arm, forward, from, facing, to }
+ * @param {object} o  { type, arm, forward, from, facing (legs), twist, to }
  */
-export function physicalArcCheck({ type, arm = null, forward = false, from, facing, to }) {
-  const arc = physicalArc(type, { arm, forward });
-  if (!arc || !from || !to) return { ok: true, arc: arc ?? 'all', label: '', why: '' };
-  const fa = relativeAngle(from, facing, to);
-  const ok = inArc(arc, fa);
-  return { ok, arc, label: ARC_LABEL[arc], why: ok ? '' : `the target is ${arcZone(fa)}, outside the ${ARC_LABEL[arc]}` };
+export function physicalArcCheck({ type, arm = null, forward = false, from, facing, to, twist = 0 }) {
+  const pa = physicalArc(type, { arm, forward });
+  if (!pa || !from || !to) return { ok: true, arc: pa?.arc ?? 'all', label: '', why: '' };
+  return reach(pa, { from, facing, to, twist }, 'the');
 }

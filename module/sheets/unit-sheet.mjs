@@ -3,6 +3,8 @@ import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
 import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { CLUBS, clubHeld, findClub } from "../helpers/tw-club.mjs";
 import { MOVE_MODES, askResetMovement, lastTurns, movedThisTurn, mpBreakdown, setMovement, undoTurns, weaponOwnToHit } from "../helpers/tw-movement.mjs";
+import { setTorsoTwist, twistText, unitToken } from "../helpers/tw-facing-ui.mjs";
+import { twistOf } from "../helpers/tw-facing.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
 import { POD_KINDS, damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
@@ -145,6 +147,9 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
         ]
       };
     }
+    // Which way the torso of its token on the map is twisted.
+    const token = ['mech', 'protomech'].includes(this.actor.type) ? unitToken(this.actor) : null, twist = twistOf(token);
+    if (token) context.torso = { twist, left: twist < 0, right: twist > 0, text: twistText(twist) || 'straight' };
     if (this.actor.type === 'mech') context.club = CLUBS[clubHeld(this.actor)]?.toLowerCase() ?? '';
     if (['mech', 'ground_vehicle'].includes(this.actor.type)) context.gear = gearContext(this.actor);
     if (isAero(this.actor)) context.aeroTurn = { ...aeroTurnState(this.actor), inCombat: !!currentTurnKey() };
@@ -275,6 +280,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.boost-arm', (ev) => { ev.preventDefault(); engageBoost(this.actor, ev.currentTarget.dataset.which); });
     html.on('change', '.turn-move-field', this._onTurnMoveChange.bind(this));
     html.on('click', '.undo-turns', (ev) => { ev.preventDefault(); undoTurns(this.actor); });
+    html.on('click', '.twist-set', (ev) => { ev.preventDefault(); setTorsoTwist(unitToken(this.actor), Number(ev.currentTarget.dataset.dir)); });
     html.on('click', '.reset-move', (ev) => { ev.preventDefault(); if (game.user.isGM) askResetMovement(this.actor); });
     html.on('click', '.find-club', (ev) => { ev.preventDefault(); findClub(this.actor); });
     html.on('change', '.weapon-flag', this._onWeaponFlagChange.bind(this));

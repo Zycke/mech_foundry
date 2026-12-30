@@ -69,6 +69,17 @@
             <input type="number" min="0" class="turn-move-field" data-field="hexes" value="{{turnMove.hexes}}" {{#unless editable}}disabled{{/unless}} /><span class="k" title="30 m per hex; token moves add up in metres">hexes · {{turnMove.meters}} m</span><input type="number" min="0" class="turn-move-field" data-field="turns" value="{{turnMove.turns}}" {{#unless isGM}}disabled{{/unless}} title="Hexsides turned this turn, 1 MP each (the GM can change it)" /><span class="k">turns</span>{{#if editable}}<button type="button" class="undo-turns" {{#unless turnMove.canUndoTurns}}disabled{{/unless}} title="Turn back to how it faced before its last turns, and get their MP back"><i class="fas fa-arrow-rotate-left"></i> Undo turning</button>{{/if}}{{#if isGM}}<button type="button" class="reset-move" title="Give all of this turn's MP back"><i class="fas fa-backward"></i> Reset</button>{{/if}}{{#if turnMove.mpNote}}<span class="k mf-mp-note" title="MP spent this turn: hexes, facing changes and terrain from the map">{{turnMove.mpNote}}</span>{{/if}}
           </div>
           {{/if}}
+          {{#if torso}}
+          <div class="mf-turnmove mf-twist" title="Free, in the Movement Phase (Shift+Q / Shift+E on the map). Head, torso and arm weapons, punches and clubs reach from the torso's facing; movement, leg weapons, kicks and the side it is hit on go by the legs.">
+            <span class="k">Torso</span>
+            <span class="mf-twist-state{{#if torso.twist}} on{{/if}}">{{torso.text}}</span>
+            {{#if editable}}
+            <button type="button" class="twist-set{{#if torso.left}} active{{/if}}" data-dir="-1" aria-label="Twist torso left" title="Twist 60° left of the legs"><i class="fas fa-angles-left"></i></button>
+            <button type="button" class="twist-set" data-dir="0" aria-label="Straighten torso" title="Straighten"{{#unless torso.twist}} disabled{{/unless}}><i class="fas fa-arrows-up-to-line"></i></button>
+            <button type="button" class="twist-set{{#if torso.right}} active{{/if}}" data-dir="1" aria-label="Twist torso right" title="Twist 60° right of the legs"><i class="fas fa-angles-right"></i></button>
+            {{/if}}
+          </div>
+          {{/if}}
         </div>
         <div class="mf-panel">
           <h4>Equipment</h4>

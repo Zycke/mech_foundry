@@ -49,7 +49,7 @@ function parseForm(html) {
   return f;
 }
 async function fire(attacker, target, { form = {}, distance = 90, rolls = [] } = {}) {
-  const at = { center: { x: 0, y: 0 }, document: { rotation: 0, elevation: 0, disposition: 1 }, actor: attacker };
+  const at = { center: { x: 0, y: 0 }, document: { rotation: 90, elevation: 0, disposition: 1 }, actor: attacker };
   const tt = target && { center: { x: distance, y: 0 }, name: target.name, document: { rotation: 0, elevation: 0, disposition: -1 }, actor: target };
   attacker.getActiveTokens = () => [at];
   canvas.tokens.placeables = [at, tt].filter(Boolean);
@@ -474,12 +474,13 @@ await section('Missiles', async () => {
   // Swarm: 6 of 10 hit the target, the other 4 roll against the unit beside it.
   const own = mech({ weapons: [lrm({ swarmAmmo: 6 })] }, { name: 'Gunner' }), a = mech({}, { name: 'First' }), b = mech({}, { name: 'Second' });
   const at = (actor, x, y, d) => ({ center: { x, y }, name: actor.name, document: { rotation: 0, elevation: 0, disposition: d }, actor });
-  const near = at(b, 270, 25, -1), wait = foundry.applications.api.DialogV2.wait;
+  const near = at(b, 270, 25, -1), back = b.system.armor.ctRear.value, wait = foundry.applications.api.DialogV2.wait;
+  near.document.rotation = 90; // it looks away from the gunner
   dice.push(11, 7, 7, 7, 12, 7, 7);
   const from = at(own, 0, 0, 1), tt = at(a, 270, 0, -1); own.getActiveTokens = () => [from]; canvas.tokens.placeables = [from, tt, near]; game.user.targets = new Set([tt]);
   foundry.applications.api.DialogV2.wait = async (o) => { const f = parseForm(o.content); f.w_l.checked = true; f.m_l.value = 'swarm'; let out; await Promise.resolve(); out = o.buttons[0].callback(null, { form: { elements: f } }); return out; };
   await T.fireWeapons(own); foundry.applications.api.DialogV2.wait = wait;
-  eq([a.system.armor.ct.value, b.system.armor.ct.value, own.system.weapons[0].swarmAmmo], [24, 27, 5], 'swarm: what misses the first unit strikes the next, for one round of ammunition');
+  eq([a.system.armor.ct.value, back - b.system.armor.ctRear.value, own.system.weapons[0].swarmAmmo], [24, 3, 5], 'swarm: what misses the first unit strikes the next (in the back it turns), for one round of ammunition');
   eq(card.lines.length, 2, 'a line each on the card');
 });
 

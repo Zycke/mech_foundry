@@ -13,7 +13,7 @@
  * done instead: a jump, going as far as it can, or for the GM, to put the unit
  * there regardless.
  */
-import { HEXSIDE, hexsideTurns, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
+import { HEXSIDE, facingAfter, hexsideTurns, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
 import { TRACKED_TYPES, mayMoveOutOfPhase, moveCounts, moveRecord, movedThisTurn, setMovement, turnsFree } from "./tw-movement.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { costText, movePreview, pathInReach } from "./tw-range.mjs";
@@ -80,13 +80,13 @@ export function moveRefusal(doc, movement, options = {}) {
   return pathRefusal(doc, wholePath(doc, movement));
 }
 
-/** Why a unit can't turn in place to this rotation, or null: it hasn't the MP (only while its movement is counted). */
-export function turnRefusal(doc, rotation) {
+/** Why a unit can't turn in place as this update has it, or null: it hasn't the MP (only while its movement is counted). */
+export function turnRefusal(doc, changes) {
   const actor = doc?.actor;
   if (!headingRuleOn() || !moveCounts(actor)) return null;
   const rec = moveRecord(actor), set = rec?.modeSet ? rec.mode : '';
   if (!rec || !turnsCostMP(actor, set) || turnsFree(actor)) return null;
-  const turns = hexsideTurns(tokenFacing(doc._source ?? doc), tokenFacing({ rotation }));
+  const turns = hexsideTurns(tokenFacing(doc._source ?? doc), facingAfter(doc, changes));
   const mp = movedThisTurn(actor).mp, lim = movementLimit(actor, '') ?? {}, walks = set === 'walked' || rec.backward > 0;
   const limit = num(walks ? lim.walk : lim.run), label = walks ? lim.walkLabel : lim.limitLabel;
   return !turns || mp + turns <= limit ? null : `${doc.name || actor.name} has ${Math.max(0, limit - mp) || 'no'} MP left to turn with: ${mp} of ${limit} ${label} MP are used, and that takes ${turns}.`;
@@ -142,7 +142,7 @@ export function registerHeadingRule() {
   let refused = [], asking = false, told = 0;
   Hooks.on("preUpdateToken", (doc, changes, options, userId) => {
     if (userId !== game.user.id || options.mfSystem || options.isUndo || !('rotation' in changes) || 'x' in changes || 'y' in changes || moveBlockReason(doc)) return;
-    const why = turnRefusal(doc, changes.rotation), { rotation } = changes;
+    const why = turnRefusal(doc, changes), { rotation } = changes;
     if (!why) return;
     if (!game.user.isGM) ui.notifications.warn(why);
     else if (!asking) {

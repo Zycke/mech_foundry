@@ -340,7 +340,7 @@ export async function orderFire(actor, token, aim, ready = unitWeapons(actor).fi
     if (hexes > kind.hexes) return `out of range (${kind.hexes} hexes)`;
     if (/arrow/i.test(w.name) && hexes <= 6) return 'out of range (an Arrow IV needs 7 hexes or more)';
     if (!rounds.length) return 'no ammunition';
-    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
+    const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, twist: facing.twist, to: facing.to }) : null;
     return arc && !arc.ok ? `out of arc: ${arc.why}` : '';
   };
   const rows = ready.map(x => { const no = why(x), t = flightTurns(hexes, x.kind.cruise); return `<tr><td><input type="checkbox" name="a_${x.w.id}"${no ? '' : ' checked'}${/range|ammunition/.test(no) ? ' disabled' : ''} /></td>
