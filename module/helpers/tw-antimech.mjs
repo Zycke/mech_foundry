@@ -199,7 +199,7 @@ export async function antiMechAttack(actor) {
       <div class="tw-attack-dialog">
         <p class="tw-atk-target">Target: <strong>${esc(target?.name || '')}</strong> (same hex)</p>
         <div class="form-group"><label>Attack</label><select name="type">${opts}</select></div>
-        <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Target standing in${mapWoods ? ' <span class="tw-hint">(from map)</span>' : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods (+1)'], ['heavy', 'Heavy woods (+2)'], ['ultra', 'Ultra-heavy woods (+3)']].map(([k, l]) => `<option value="${k}"${k === (mapWoods || 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="form-group"><label>Other modifier <span class="tw-hint">+ harder, − easier (e.g. −1 vs an IndustrialMech)</span></label><input type="number" name="other" value="0" /></div>
       </div>`,
     buttons: [
@@ -226,6 +226,7 @@ export async function resolveAntiMech(actor, target, { type = 'leg', targetWoods
   const mods = antiMechMods(actor, type, targetActor);
   if (targetWoods === 'light') mods.push({ label: 'Target in light woods', value: 1 });
   if (targetWoods === 'heavy') mods.push({ label: 'Target in heavy woods', value: 2 });
+  if (targetWoods === 'ultra') mods.push({ label: 'Target in ultra-heavy woods', value: 3 });
   if (other) mods.push({ label: 'Other', value: other });
   const tn = sum(mods);
 

@@ -32,7 +32,7 @@ import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammo
 import { currentTurnKey } from "./tw-turn.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
-import { autoAttackMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
+import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
 import { damagePSRUpdate, queuePSR, standsThisTurn, warriorDamage } from "./tw-psr.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
@@ -549,7 +549,7 @@ function vehicleCritColumn(facing) {
  * location, apply armor→structure damage, and roll motive/critical effects as
  * the location table dictates. Mutates and saves the target once.
  */
-export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '' } = {}) {
+export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false } = {}) {
   target = unitNow(target);
   const tracker = armorTracker('ground_vehicle', target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
@@ -599,7 +599,9 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       if (!onAim) { locRoll = await new Roll("2d6").evaluate(); rolls.push(locRoll); }
     }
     const [token, flags = ''] = onAim ? [aim] : hitTable[col][locRoll.total];
-    const facing = resolveVehicleFacing(token, direction, hasTurret);
+    // Hull down, everything but a shot from behind strikes the turret.
+    const low = hullDown && hasTurret && direction !== 'rear';
+    const facing = low ? 'turret' : resolveVehicleFacing(token, direction, hasTurret);
 
     // Swarming infantry (any location) and riding battle armor may be hit first.
     let g = g0;
@@ -1374,7 +1376,7 @@ export async function resolveMechHeat(actor, preset = null) {
 export async function resolveDamageAgainst(targetActor, direction, groupSizes, rolls, targetName = '', {
   noPSR = false, locationRoller = null, extraPSR = [], forceMotive = false, partialCover = false, explode = null,
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
-  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, kind = areaEffect ? 'area' : '', aim = ''
+  forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, kind = areaEffect ? 'area' : '', aim = '', hullDown = false
 } = {}) {
   targetActor = unitNow(targetActor);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
@@ -1696,7 +1698,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
-    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim });
+    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft') {
     return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind });
   }
@@ -1799,7 +1801,7 @@ export function targetBlock(actor, targetActor) {
 /** Shots between a swarming unit and the battle armor riding its target ignore target movement and terrain. */
 const closeQuarters = (actor, targetActor) => !!attachment(actor) && !!attachment(targetActor);
 const CLOSE_QUARTERS_DROP = ['targetMove', 'targetSkid'];
-const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'none', partialCover: false };
+const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'none', partialCover: false, extras: [] };
 
 /** The weapons a unit attacks with (a conventional platoon has a single platoon attack). */
 export function unitWeapons(actor) {
@@ -1908,7 +1910,7 @@ function situationalMods(r, mode, actor, targetActor) {
   if (mode === 'a2g') {
     return [...airToGroundMods(actor, r.a2gType), ...(r.a2gType === 'bomb' ? [] : terrainMods(r.terrain || {}))];
   }
-  return [...terrainMods(r.terrain || {}), ...probeMods(r)];
+  return [...terrainMods(r.terrain || {}), ...hullDownMods(targetActor, r.terrain || {}, r.direction), ...probeMods(r)];
 }
 
 /** Sum of the shared automatic modifiers the attack uses (bombing drops target movement). */
@@ -1946,7 +1948,7 @@ export function weaponToHitPreview(actor) {
   const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
   if (map && close) Object.assign(map, CLOSE_QUARTERS_TERRAIN);
   const ew = mode === 'ground' && attackerToken?.center && target?.center && !isInfantry(actor) ? electronicWarfare(attackerToken, target) : null;
-  const mapMods = map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
+  const mapMods = map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facingContext(actor, attackerToken, target, targetActor)?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
   const out = {};
   const facing = facingContext(actor, attackerToken, target, targetActor);
@@ -2114,7 +2116,7 @@ export async function fireWeapons(actor, preselect = []) {
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, other: 0,
     terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
-      : map ? [...terrainMods(map), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
+      : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Why a weapon can't bear (unchecked, but the player / GM may fire anyway).
   const rowBlock = (w) => {
     const arc = facing ? arcCheck({ actor, weapon: w, from: facing.from, facing: facing.attackerFacing, to: facing.to }) : null;
@@ -2171,7 +2173,8 @@ export async function fireWeapons(actor, preselect = []) {
       </fieldset>` : `<fieldset class="tw-terrain"><legend>Terrain &amp; target</legend>
         <div class="form-group"><label>Light woods / smoke hexes between${fromMap}</label><input type="number" name="lightWoods" value="${map?.lightWoods ?? 0}" min="0" /></div>
         <div class="form-group"><label>Heavy woods / smoke hexes between${fromMap}</label><input type="number" name="heavyWoods" value="${map?.heavyWoods ?? 0}" min="0" /></div>
-        <div class="form-group"><label>Target standing in${fromMap}${targetActor?.type === 'infantry' ? ` <span class="tw-hint">conventional infantry in the open take double damage${map && !map.inOpen ? ' (not in the open here)' : ''}</span>` : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="form-group"><label>Target standing in${fromMap}${targetActor?.type === 'infantry' ? ` <span class="tw-hint">conventional infantry in the open take double damage${map && !map.inOpen ? ' (not in the open here)' : ''}</span>` : ''}</label><select name="targetWoods">${[['none', 'Open'], ['light', 'Light woods / smoke (+1)'], ['heavy', 'Heavy woods / smoke (+2)'], ['ultra', 'Ultra-heavy woods / jungle (+3)']].map(([k, l]) => `<option value="${k}"${k === (map?.targetWoods ?? 'none') ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        ${map?.extras?.length ? `<div class="form-group"><label>Other terrain${fromMap} <span class="tw-hint">${esc(map.extras.map(m => `${m.label} +${m.value}`).join(', '))}</span></label><input type="number" name="terrainExtra" value="${map.extras.reduce((t, m) => t + m.value, 0)}" /></div>` : ''}
         <div class="form-group"><label>Partial cover (+1; leg hits strike the cover)${map?.partialCover ? ` <span class="tw-hint">(from map: ${esc(map.coverWhy)})</span>` : ''}</label><input type="checkbox" name="partialCover"${map?.partialCover ? ' checked' : ''} /></div>
         <div class="form-group"><label>Secondary target</label><select name="secondary"><option value="none">No (primary)</option>${isInfantry(actor)
           ? '<option value="front">Yes (+1; infantry have no arcs)</option>'
@@ -2194,7 +2197,8 @@ export async function fireWeapons(actor, preselect = []) {
       targetWoods: f.targetWoods?.value ?? 'none',
       partialCover: !!f.partialCover?.checked,
       secondary: f.secondary?.value ?? 'none',
-      inOpen: map ? map.inOpen : true
+      inOpen: map ? map.inOpen : true,
+      extras: map?.extras ?? [], extra: f.terrainExtra ? num(f.terrainExtra.value) : null, targetFortified: !!map?.targetFortified
     },
     a2gType: f.a2gType?.value ?? 'strafe',
     atmoHexes: Math.max(0, num(f.atmoHexes?.value)),
@@ -2543,6 +2547,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls) {
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
+      hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : null
     });
     if (munition === 'semiguided' && !taggedThisTurn(targetActor, currentTurnKey())) notes.push('Semi-guided missiles without a TAG designation fire as standard LRMs.');

@@ -101,6 +101,7 @@
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked conditions.shutdown}} {{#unless editable}}disabled{{/unless}}> Shutdown</label>
             <label class="chk"><input type="checkbox" name="system.conditions.prone" {{checked conditions.prone}} {{#unless editable}}disabled{{/unless}}> Prone</label>
+            <label class="chk" title="Behind partial cover: +2 to hit it; its leg weapons can't fire. Going hull down costs 2 MP; moving on ends it."><input type="checkbox" name="system.conditions.hullDown" {{checked conditions.hullDown}} {{#unless editable}}disabled{{/unless}}> Hull down</label>
           </div>
           {{#if editable}}
           <div class="mf-actions">

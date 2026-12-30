@@ -508,7 +508,8 @@
       "caseLocations": [],
       "conditions": {
         "shutdown": false,
-        "prone": false
+        "prone": false,
+        "hullDown": false
       },
       "weapons": [],
       "pilot": {
@@ -615,7 +616,8 @@
         "stunned": false,
         "stunFrom": 0,
         "stunnedThrough": 0,
-        "crewKilled": false
+        "crewKilled": false,
+        "hullDown": false
       },
       "elevation": 0,
       "crew": {

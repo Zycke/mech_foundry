@@ -219,14 +219,19 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       skid reminders on pavement / ice; levels and height-based line of sight (hills, building
       height, woods / smoke only where tall enough), partial cover from terrain, physical attacks
       across levels, falls when displaced 2+ levels down; buildings (class / CF, entry MP, wall
-      rolls and damage both ways, absorption for units inside, collapse). Not modelled: swamp
-      bog-down, road bonus MP for vehicles, careful vs. fast ice movement, TacOps diagrammed line
-      of sight, level-based falls outside displacement (e.g. skids off a ledge), charges /
-      death from above / pushes into buildings (and units displaced into one), floors /
-      basements / overload collapse, per-hex CF within one building region, fire.
+      rolls and damage both ways, absorption for units inside, collapse). 0.10.39
+      (`helpers/tw-ground.mjs`): jungle, ultra-heavy woods, ultra-rough / rubble, fields, industrial
+      zones, mud, sand, tundra, snow, quicksand, rapids / torrents, magma, hazardous liquid, fortified
+      positions, bridges, fire; bogging down and getting free, ice and magma crust breaking, fire heat
+      and damage, fires spreading (world setting "Fire and Wind"), road bonus MP, hull down, ground
+      modifiers on Piloting Skill Rolls, bridges and upper floors collapsing under load.
+      Not modelled: going under a bridge (a unit on a bridge region is on its deck), basements,
+      weapons setting fires, terrain wearing down (woods, snow and ice melting), geysers, industrial
+      zone explosions, sinking deeper in quicksand, careful vs. fast ice movement, TacOps diagrammed
+      line of sight, a hull-down vehicle that backed in, per-hex CF within one building region.
 - [x] Buildings: movement, damage absorption, collapse, building PSRs — from the map's terrain
       regions (see the terrain item for what's not modelled).
-- [ ] Water / underwater, hull down, life support while submerged; hover vehicles sinking
+- [ ] Underwater combat, life support while submerged; hover vehicles sinking
       when immobilized over water.
 - [ ] Motive-damage timing (TW applies it at the end of the phase; applied immediately).
 - [ ] Crew Stunned "no faster than Cruising" and Flight Stabilizer "Cruising only" (noted,

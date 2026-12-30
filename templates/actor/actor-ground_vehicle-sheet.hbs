@@ -61,6 +61,7 @@
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.immobile" {{checked conditions.immobile}} {{#unless editable}}disabled{{/unless}}> Immobile</label>
             <label class="chk"><input type="checkbox" name="system.conditions.turretJammed" {{checked conditions.turretJammed}} {{#unless editable}}disabled{{/unless}}> Turret Jam</label>
+            <label class="chk" title="In a fortified position: +2 to hit it from the front and sides, hits strike the turret, its front weapons can't fire. Moving on ends it."><input type="checkbox" name="system.conditions.hullDown" {{checked conditions.hullDown}} {{#unless editable}}disabled{{/unless}}> Hull down</label>
           </div>
           {{#if editable}}
           <div class="mf-actions">

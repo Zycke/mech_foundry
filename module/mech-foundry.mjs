@@ -520,6 +520,15 @@ function _registerSystemSettings() {
     type: Boolean,
     default: true
   });
+  game.settings.register("mech-foundry", "fireSpread", {
+    name: "MECHFOUNDRY.SettingFireSpread",
+    hint: "MECHFOUNDRY.SettingFireSpreadHint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: { off: "Fires don't spread", 0: "Wind blows north", 45: "Wind blows north-east", 90: "Wind blows east", 135: "Wind blows south-east", 180: "Wind blows south", 225: "Wind blows south-west", 270: "Wind blows west", 315: "Wind blows north-west" },
+    default: "off"
+  });
   game.settings.register("mech-foundry", "autoDisplace", {
     name: "MECHFOUNDRY.SettingAutoDisplace",
     hint: "MECHFOUNDRY.SettingAutoDisplaceHint",

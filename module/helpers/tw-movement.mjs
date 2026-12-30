@@ -188,7 +188,9 @@ export function movedThisTurn(actor) {
   // jumping) plus terrain and level changes from the map and attempts to stand (not when jumping).
   const terrain = mode === 'jumped' ? 0 : rec.terrain, stand = mode === 'jumped' ? 0 : standing;
   const mp = hexes + (turnsCostMP(actor, mode) ? turns : 0) + terrain + stand;
-  return { hexes, meters, turns, backward, terrain, terrainParts: terrain ? rec.terrainParts : {}, stand, mp, mode, modeSet };
+  // Moved, and all of it on pavement?
+  const legs = rec.log.filter(e => e.meters > 0), road = legs.length > 0 && legs.every(e => e.road);
+  return { hexes, meters, turns, backward, terrain, terrainParts: terrain ? rec.terrainParts : {}, stand, mp, mode, modeSet, road };
 }
 
 /** The way a unit was last travelling this turn (a bearing), or null: the direction it skids in. */
@@ -387,7 +389,7 @@ export function registerMovementTracking() {
     if (path.length < 2 || !tracked(actor)) return;
     const move = { token: doc.id, from: { ...path[0], rotation: num(start.rotation) }, to: end, turns: 0, backward: backwardLegs(tokenFacing(start), path), key: currentTurnKey(),
       points: path.map(p => tokenCenter(doc, p)), scene: doc.parent ?? globalThis.canvas?.scene };
-    return inOrder(actor, () => charge(actor, move)).then(t => t && terrainAftermath(actor, t, { backward: move.backward > 0 }));
+    return inOrder(actor, () => charge(actor, move)).then(t => terrainAftermath(actor, t ?? { psr: [] }, { backward: move.backward > 0, doc }));
   });
 
   // Turning in place (Q / E, the HUD or the rotation handle).
@@ -422,7 +424,7 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
     open: { parts: rec.openParts, psr: rec.openPsr } }) : null;
   if (!meters && !turns) return;
   const heading = meters ? bearing(points.at(-2), points.at(-1)) : null;
-  const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
+  const entry = { id: foundry.utils.randomID(), token, from, to, meters, turns, backward, heading, road: !!t?.road, terrain: t?.mp ?? 0, parts: partsList(t?.parts),
     openParts: partsList(rec.openParts), openPsr: rec.openPsr, landing: [], dropped: [] };
   const falls = actor.type === 'mech' && !actor.system?.conditions?.prone;
   const own = (list) => (falls ? list ?? [] : []).map(r => ({ ...r, move: entry.id }));
@@ -443,6 +445,8 @@ async function charge(actor, { token, from, to, turns, backward, key, points = n
   if (t) { rec.openParts = t.open.parts; rec.openPsr = t.open.psr; }
   else if (meters) { rec.openParts = {}; rec.openPsr = []; }
   rec.log.push(entry);
+  // Moving on ends hull down.
+  if (meters && actor.system?.conditions?.hullDown) await actor.update({ 'system.conditions': { ...actor.system.conditions, hullDown: false } });
   await saveRecord(actor, rec, psr);
   // The over-MP warning (tw-phase.mjs).
   Hooks.callAll("mechFoundryUnitMoved", actor, t);
@@ -479,11 +483,17 @@ async function refund(actor, tokenId, at, back) {
  * After a move through terrain: roll the building walls it passed and tell the
  * mover (and the GM) which Piloting Skill Rolls are owed.
  */
-async function terrainAftermath(actor, t, { backward = false } = {}) {
+async function terrainAftermath(actor, t, { backward = false, doc = null } = {}) {
   // Building walls passed: rolled now (a failure is damage, not a fall).
   if (t.walls?.length) {
     const { resolveBuildingWalls } = await import("./tw-buildings.mjs");
     await resolveBuildingWalls(actor, t.walls, { backward });
+  }
+  // Soft ground, ice, magma, fire, bridges (tw-ground.mjs); then the floor it stands on.
+  if (doc && (t.hazards?.length || num(doc.elevation) > 0)) {
+    const { checkFloor, resolveHazards } = await import("./tw-ground.mjs");
+    if (t.hazards?.length) await resolveHazards(actor, doc, t.hazards);
+    await checkFloor(doc);
   }
   const notes = [];
   if (t.psr.length) notes.push(`${t.psr.length === 1 ? 'a Piloting Skill Roll' : `${t.psr.length} Piloting Skill Rolls`} pending (${t.psr.map(r => `${r.label}${r.mod ? ` ${r.mod > 0 ? '+' : '−'}${Math.abs(r.mod)}` : ''}`).join('; ')}) — roll from the sheet or the GM checklist`);
@@ -659,6 +669,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     // Airborne VTOL: an additional +1 target movement modifier (TW p. 197).
     if (targetActor.type === 'ground_vehicle' && targetActor.system?.movementType === 'vtol' && num(targetActor.system?.elevation) >= 1) add('airborneVTOL', 'Airborne VTOL', 1, `elevation ${num(targetActor.system.elevation)}`);
     if (skidded(targetActor)) add('targetSkid', 'Target skidded', 2, '');
+    const stuck = targetActor.flags?.['mech-foundry']?.stuck?.why;
+    if (stuck) add('targetStuck', 'Target bogged down', -2, stuck);
   }
   return mods;
 }
@@ -686,13 +698,28 @@ export function rangeDependentMods(weapon, targetActor, range) {
   return mods;
 }
 
+/**
+ * +2 against a hull-down target: a 'Mech behind partial cover, or a vehicle in a
+ * fortified position fired at from anywhere but behind it (MegaMek ComputeTerrainMods).
+ */
+export function hullDownMods(targetActor, { partialCover = false, targetFortified = false } = {}, direction = 'front') {
+  if (!targetActor?.system?.conditions?.hullDown) return [];
+  const helps = targetActor.type === 'mech' ? partialCover : targetActor.type === 'ground_vehicle' && targetFortified && direction !== 'rear';
+  return helps ? [{ label: 'Hull down', value: 2 }] : [];
+}
+
 /** Terrain / cover / secondary-target modifiers from the dialog inputs. */
-export function terrainMods({ lightWoods = 0, heavyWoods = 0, targetWoods = 'none', partialCover = false, secondary = 'none' } = {}) {
+export function terrainMods({ lightWoods = 0, heavyWoods = 0, targetWoods = 'none', partialCover = false, secondary = 'none', extras = [], extra = null } = {}) {
   const mods = [];
+  // Fields, industrial zones …: as entered in the dialog, else from the map.
+  const more = extras.reduce((t, m) => t + m.value, 0);
+  if (extra !== null && extra !== more) { if (extra) mods.push({ label: 'Other terrain between', value: extra }); }
+  else mods.push(...extras);
   if (lightWoods > 0) mods.push({ label: `Light woods/smoke between ×${lightWoods}`, value: lightWoods });
   if (heavyWoods > 0) mods.push({ label: `Heavy woods/smoke between ×${heavyWoods}`, value: 2 * heavyWoods });
   if (targetWoods === 'light') mods.push({ label: 'Target in light woods/smoke', value: 1 });
   if (targetWoods === 'heavy') mods.push({ label: 'Target in heavy woods/smoke', value: 2 });
+  if (targetWoods === 'ultra') mods.push({ label: 'Target in ultra-heavy woods', value: 3 });
   if (partialCover) mods.push({ label: 'Partial cover', value: 1 });
   if (secondary === 'front') mods.push({ label: 'Secondary target (front arc)', value: 1 });
   if (secondary === 'side') mods.push({ label: 'Secondary target (side/rear)', value: 2 });
