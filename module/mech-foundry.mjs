@@ -55,6 +55,7 @@ import { initGMRelay } from "./helpers/gm-relay.mjs";
 import { registerPersonalCards } from "./helpers/personal-cards.mjs";
 import { registerMovementTracking } from "./helpers/tw-movement.mjs";
 import { registerHeadingRule } from "./helpers/tw-heading.mjs";
+import { registerMoveRuler } from "./helpers/tw-ruler.mjs";
 import { registerCarriedTokens } from "./helpers/tw-carry.mjs";
 import { checklistHTML, registerPhaseEnforcement, toggleChecklist } from "./helpers/tw-phase.mjs";
 import { acknowledge, roundSummaryHTML } from "./helpers/tw-round.mjs";
@@ -610,6 +611,7 @@ registerMovementTracking();
 registerCarriedTokens();
 registerPhaseEnforcement(); // after movement tracking: reads its measured distance
 registerHeadingRule();
+registerMoveRuler();
 registerFacingDisplay();
 // Terrain regions: colour / name them; show the terrain under a hovered token.
 registerTerrainDisplay();

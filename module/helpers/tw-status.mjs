@@ -96,15 +96,36 @@ export async function syncUnitStatuses(actor) {
   if (actor) await inTurn(actor, () => syncStatuses(actor));
 }
 
-async function syncStatuses(actor) {
+/** The unit as it is now: a hook can hand over a token's actor from before the change it reports. */
+const latest = (actor) => (actor.isToken ? actor.token?.actor : game.actors?.get?.(actor.id)) ?? actor;
+
+async function syncStatuses(old) {
+  const actor = latest(old);
   if (!UNIT_TYPES.has(actor.type) || !(actor.isOwner || game.user.isGM)) return;
   if (typeof actor.toggleStatusEffect !== 'function') return;
-  for (const [id, want] of Object.entries(desiredStatuses(actor))) {
-    const has = !!actor.statuses?.has(id);
-    if (has === want) continue;
-    if (id === 'dead' && !(CONFIG.statusEffects || []).some(e => e.id === 'dead')) continue;
-    await actor.toggleStatusEffect(id, id === 'dead' ? { active: want, overlay: true } : { active: want });
-  }
+  for (const [id, want] of Object.entries(desiredStatuses(actor))) await setStatus(actor, id, want);
+}
+
+/**
+ * Turn one status on or off. What counts is the icons there are, not the set of
+ * statuses Foundry works out from them: one left over is removed by itself, and
+ * one there twice is cut to one.
+ */
+async function setStatus(actor, id, want) {
+  const icons = [...(actor.effects ?? [])].filter(e => e.statuses?.has?.(id)), has = icons.length > 0 || !!actor.statuses?.has(id);
+  if (want && !has) {
+    if (id === 'dead' && !(CONFIG.statusEffects || []).some(e => e.id === 'dead')) return;
+    await actor.toggleStatusEffect(id, id === 'dead' ? { active: true, overlay: true } : { active: true });
+  } else if (!want && has && !icons.length) await actor.toggleStatusEffect(id, { active: false });
+  else if (icons.length > (want ? 1 : 0)) await actor.deleteEmbeddedDocuments("ActiveEffect", icons.slice(want ? 1 : 0).map(e => e.id));
+}
+
+const SETTLE = 60; // ms
+const due = new Map();
+/** Sync a unit once the change just reported, and any others with it, have settled. */
+function syncSoon(actor, wait = SETTLE) {
+  clearTimeout(due.get(actor.uuid));
+  due.set(actor.uuid, setTimeout(() => { due.delete(actor.uuid); syncUnitStatuses(actor).catch(err => console.warn("mech-foundry | status icons", err)); }, wait));
 }
 
 /**
@@ -118,7 +139,7 @@ export async function syncBuildingStatus(doc) {
   if (typeof actor.toggleStatusEffect !== 'function') return null;
   return inTurn(actor, async () => {
     const want = !!buildingAround(actor, doc);
-    if (!!actor.statuses?.has('mfInBuilding') !== want) await actor.toggleStatusEffect('mfInBuilding', { active: want });
+    await setStatus(actor, 'mfInBuilding', want);
     return want;
   });
 }
@@ -166,9 +187,23 @@ export function registerUnitStatuses() {
   Hooks.on("canvasReady", (canvas) => syncSceneBuildingStatuses(canvas?.scene));
   Hooks.on("updateCombat", (combat, changes) => 'round' in changes || 'active' in changes ? syncStuns(combat) : undefined);
   Hooks.on("deleteCombat", (combat) => syncStuns(combat));
+  // Every phase, the active GM puts right whatever icon was missed.
+  Hooks.on("updateCombat", (combat, changes) => {
+    if (!isActiveGM() || !('round' in changes || foundry.utils.hasProperty(changes, 'flags.mech-foundry.phase'))) return;
+    for (const c of combat.combatants ?? []) if (UNIT_TYPES.has(c.actor?.type)) syncSoon(c.actor, 400);
+  });
+  // The encounter tracker shows these icons too.
+  let redraw = null;
+  const tracker = (effect) => {
+    if (!game.combat || !UNIT_TYPES.has(effect?.parent?.type) || !UNIT_STATUSES.some(x => effect.statuses?.has?.(x.id))) return;
+    clearTimeout(redraw);
+    redraw = setTimeout(() => ui.combat?.render?.(), 100);
+  };
+  Hooks.on("createActiveEffect", tracker);
+  Hooks.on("deleteActiveEffect", tracker);
   onUnitUpdate((actor, changes, options, userId) => {
     if (userId !== game.user.id) return;
-    if (UNIT_TYPES.has(actor.type)) { syncUnitStatuses(actor); return; }
+    if (UNIT_TYPES.has(actor.type)) { syncSoon(actor); return; }
     // A linked pilot / crew character changed (e.g. knocked unconscious).
     if (!foundry.utils.hasProperty(changes, 'system.unconscious')) return;
     for (const unit of game.actors ?? []) {

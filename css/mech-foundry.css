@@ -6672,3 +6672,15 @@
 .mech-foundry .mf-portrait { position: relative; flex: none; width: fit-content; height: fit-content; line-height: 0; }
 .mech-foundry .mf-portrait .mf-camo-open { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 11px; line-height: 1; border-radius: 4px; background: rgba(14, 18, 22, 0.85); border: 1px solid #ffa62b; color: #ffa62b; opacity: 0.85; }
 .mech-foundry .mf-portrait .mf-camo-open:hover, .mech-foundry .mf-portrait .mf-camo-open:focus-visible { opacity: 1; background: #ffa62b; color: #14181d; }
+
+/* The combat windows (firing, physical attacks …) never outgrow the screen: their middle scrolls, the buttons stay in view. */
+.application.dialog:has(.tw-attack-dialog) { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+.application.dialog:has(.tw-attack-dialog) .window-content { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.application.dialog:has(.tw-attack-dialog) .window-content > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.application.dialog:has(.tw-attack-dialog) .dialog-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.application.dialog:has(.tw-attack-dialog) .form-footer { flex: none; }
+.tw-attack-dialog details.tw-fold { margin: 6px 0; border: 1px solid rgba(128, 128, 128, 0.35); border-radius: 4px; }
+.tw-attack-dialog details.tw-fold > summary { padding: 5px 8px; cursor: pointer; font-size: 0.82rem; font-weight: 600; background: rgba(128, 128, 128, 0.14); }
+.tw-attack-dialog details.tw-fold[open] > summary { margin-bottom: 5px; }
+.tw-attack-dialog details.tw-fold > :not(summary) { margin-left: 8px; margin-right: 8px; }
+.tw-attack-dialog details.tw-fold > table { width: calc(100% - 16px) !important; }

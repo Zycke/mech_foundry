@@ -30,7 +30,7 @@ import { boostArmed, boostedRun, tsmActive, unitGear } from "./tw-gear.mjs";
 const num = (v) => Number(v) || 0;
 
 /** Actor types whose movement is tracked (ground units). */
-const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
+export const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
 
 export const MOVE_MODES = [
   { key: 'stationary', label: 'Stationary', vlabel: 'Stationary', mod: 0 },
@@ -147,7 +147,7 @@ export function inferMode(actor, hexes, turns = 0, terrain = 0, stand = 0) {
 }
 
 /** MP spent on attempts to stand this turn: 2 each, or 1 with only 1 Running MP (MegaMek GetUpStep). */
-function standMP(actor) {
+export function standMP(actor) {
   const stands = actor?.type === 'mech' ? standsThisTurn(actor) : 0;
   return stands ? stands * (mechEffectiveMP(actor).run === 1 ? 1 : 2) : 0;
 }

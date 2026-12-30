@@ -226,7 +226,7 @@
   "MECHFOUNDRY.SettingFiringArcLength": "Firing Arc Length",
   "MECHFOUNDRY.SettingFiringArcLengthHint": "How far the firing arcs reach beyond the token's edge, in token widths (1 = one token width).",
   "MECHFOUNDRY.SettingNoSideways": "Hold Units to How They Can Move",
-  "MECHFOUNDRY.SettingNoSidewaysHint": "'Mechs, ProtoMechs and vehicles can only be dragged forward or backward (within 30° of their facing, or of straight behind), can't change levels while backing up, and a prone 'Mech has to stand up first. Jumping units go anywhere. The GM is asked instead of stopped.",
+  "MECHFOUNDRY.SettingNoSidewaysHint": "'Mechs, ProtoMechs and vehicles can only be dragged forward or backward (within 30° of their facing, or of straight behind), can't change levels while backing up, and a prone 'Mech has to stand up first. In its Movement Phase no unit goes further than its MP. Jumping units go any way they like. The GM is asked instead of stopped.",
   "MECHFOUNDRY.SettingAutoMoveRolls": "Roll Movement Checks Automatically",
   "MECHFOUNDRY.SettingAutoMoveRollsHint": "Piloting Skill Rolls for rubble and water, skids and sideslips are rolled as the token moves, and a failure stops it where it happens. A unit with jump jets is asked whether it jumped. Off: they are queued or announced for the players to roll.",
   "MECHFOUNDRY.SettingWeaponFires": "Missed Shots Start Fires",

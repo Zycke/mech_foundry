@@ -19,7 +19,7 @@ mv.registerMovementTracking(); ph.registerPhaseEnforcement(); H.registerHeadingR
 
 const drain = async () => { for (let i = 0; i < 12; i++) await new Promise(r => setTimeout(r, 1)); };
 const combat = (phaseName = 'Movement') => { game.combat = { id: 'C', round: 1, started: true, phaseName, combatants: [], getFlag: () => undefined }; };
-const unit = (type = 'mech', movement = { walk: 5, jump: 0 }, more = {}) => new MockDocument({ name: 'Unit', type, system: { tonnage: 50, movement, heat: { value: 0 }, systemHits: {}, structure: {}, critSlots: {}, conditions: {}, pilot: {}, ...more } });
+const unit = (type = 'mech', movement = {}, more = {}) => new MockDocument({ name: 'Unit', type, system: { tonnage: 50, movement: { walk: 5, cruise: 5, ground: 5, jump: 0, ...movement }, heat: { value: 0 }, systemHits: {}, structure: {}, critSlots: {}, conditions: {}, pilot: {}, ...more } });
 let last;
 /** A move as Foundry makes it: everything in it is read-only but autoRotate and showRuler. */
 async function go(doc, points, { method = 'dragging', pending = [], action = 'walk', ...options } = {}) {
@@ -131,7 +131,7 @@ console.log('Backing up, prone, standing up');
     eq([await go(t(180), [off(0, 900)]), await go(t(180, 'ground_vehicle'), [off(0, 900)]), await go(t(0), [off(0, 900)])], [false, true, true], `nor backward into water, which a wading 'Mech goes down into (${w})`);
   }
   combat();
-  const j = unit(); j.flags = {}; await mv.setMovement(j, { mode: 'jumped' });
+  const j = unit('mech', { jump: 5 }); j.flags = {}; await mv.setMovement(j, { mode: 'jumped' });
   eq(await go(token(j), [off(180, 900)]), true, 'a jump may');
   canvas.scene.regions = [];
 

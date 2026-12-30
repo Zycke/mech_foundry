@@ -33,6 +33,10 @@ Priority things to test in a real v14 world:
       and the GM (or a unit with jets) is asked what to do instead.
 - [ ] **Backing up a hill, prone 'Mechs** (0.10.46): both are refused with a message; the GM is asked. After Stand Up,
       turning costs nothing until the 'Mech moves on.
+- [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
+      jumping units; a drag past the unit's MP refused ("Go as far as it can"); the drag line's colours and MP label;
+      status icons (prone, roll pending) going away on the token and in the encounter tracker; the Fire window scrolling and
+      folding on small screens; Undo on a weapon attack (ammunition, weapons fired, damage; the card goes).
 - [ ] **Camouflage** (0.10.47): the palette button on a unit's picture, in a token's HUD, right-click on an actor or folder,
       the MTOE panel; a painted unit's tokens change with it; the files appear in the world's folder.
 - [ ] **Terrain Painter**: the brush at the bottom of the scene controls opens the hexes and the window; painting,

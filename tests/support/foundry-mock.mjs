@@ -40,6 +40,7 @@ export class MockDocument {
   prepareDerivedData() {}
   async _preUpdate() {}
   getActiveTokens() { return []; }
+  async delete() { docs.delete(this.uuid); this.deleted = true; return this; }
   async update(data) {
     for (const [k, v] of Object.entries(data)) {
       const old = get(this, k);
@@ -74,7 +75,15 @@ globalThis.Roll = class {
     return this;
   }
 };
-globalThis.ChatMessage = { create: async (m) => { messages.push(m); return m; }, getSpeaker: () => ({}) };
+/** Dotted keys become nested objects, in arrays too: Foundry does this to whatever a document is created with. */
+export const expand = (v) => {
+  if (Array.isArray(v)) return v.map(expand);
+  if (!isObject(v) || Object.getPrototypeOf(v) !== Object.prototype) return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) set(out, k, expand(x));
+  return out;
+};
+globalThis.ChatMessage = { create: async (m) => { m = expand(m); messages.push(m); return m; }, getSpeaker: () => ({}) };
 globalThis.Hooks = { on() {}, once() {}, callAll() {} };
 globalThis.CONFIG = {};
 globalThis.CONST = { REGION_VISIBILITY: { ALWAYS: 2 } };
