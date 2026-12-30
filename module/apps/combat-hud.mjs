@@ -22,6 +22,8 @@ import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-t
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
+import { airShot, airState, airTarget, airToken, altitudeOf } from "../helpers/tw-air.mjs";
+import { openAirMap } from "./air-map.mjs";
 
 const T = "systems/mech-foundry/templates/hud";
 const OWN = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
@@ -180,16 +182,19 @@ class CombatHud {
 
   context(token) {
     const actor = token.actor, key = token.document.id, chosen = this.#choices.get(key) ?? new Set(), weapons = weaponRows(actor, chosen);
-    const picked = weapons.filter(w => w.on), heat = picked.reduce((t, w) => t + w.heat, 0), target = [...(game.user.targets ?? [])][0] ?? null, units = this.units();
+    const picked = weapons.filter(w => w.on), heat = picked.reduce((t, w) => t + w.heat, 0), prey = airTarget(actor), target = prey ? airToken(prey) : [...(game.user.targets ?? [])][0] ?? null, units = this.units(), inAir = !!airState(actor);
     let foe = null;
-    if (target?.actor && target !== token) {
+    if (prey) {
+      const seen = readout(target), shot = airShot(actor, prey);
+      foe = { ...seen, worst: seen.worst.slice(0, 2), ground: '', moved: `Altitude ${altitudeOf(prey)}, velocity ${num(prey.system.flight?.velocity)}`, far: shot ? `${shot.range} hexes, its ${{ front: 'nose', rear: 'tail', left: 'left side', right: 'right side' }[shot.side]}` : '' };
+    } else if (target?.actor && target !== token) {
       const m = measureMeters([token.center, target.center])?.meters;
       const seen = readout(target);
       foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
     }
     return {
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })),
-      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe,
+      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || ['aerospace_fighter', 'small_craft'].includes(actor.type),
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
       more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)
@@ -222,6 +227,7 @@ class CombatHud {
           await fireWeapons(actor, weaponRows(actor, choices()).filter(w => w.on).map(w => w.id));
           break;
         }
+        case 'air': openAirMap(actor); return;
         case 'physical': if (await inPhase(actor, 'Physical Attack')) await physicalAttack(actor); break;
       }
       this.refresh();

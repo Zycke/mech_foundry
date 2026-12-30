@@ -26,6 +26,7 @@ import { electronicWarfare, opposed } from "./tw-ecm.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
+import { airShot, airTarget } from "./tw-air.mjs";
 import { arrayGuns, arrayReady, behindShield, capacitor, capacitorHeat, capacitorSlot, fittedWeapon, hurtStructure, isArray, isCapacitor, isIndustrial, raisedShield, shieldState, shielded, spikesIn, structureCrit, structureKind } from "./tw-mech-gear.mjs";
 import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
@@ -2205,14 +2206,15 @@ export function actorToken(actor) {
  * from the map's terrain regions when the scene has them (else open ground).
  */
 export function weaponToHitPreview(actor) {
-  const target = [...(game.user?.targets ?? [])][0] || null;
-  const targetActor = target?.actor || null;
+  const picked = [...(game.user?.targets ?? [])][0] || null, shot = airShot(actor, airTarget(actor) ?? picked?.actor); // (on the air map)
+  const target = shot?.to ?? picked, targetActor = target?.actor || null;
   if (!targetActor || targetActor === actor || targetBlock(actor, targetActor)) return {};
-  const { token: attackerToken, ambiguous } = actorToken(actor);
+  const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : actorToken(actor);
   if (ambiguous) return {}; // which token's range?
+  if (shot?.why) return Object.fromEntries(unitWeapons(actor).map(w => [w.id, { text: 'N/A', oor: true, title: shot.why }]));
   const mode = attackMode(actor, targetActor);
   const close = closeQuarters(actor, targetActor);
-  const range = attackerToken ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  const range = shot ? shot.range : attackerToken ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
   const map = mode === 'ground' && attackerToken?.center && target?.center ? mapAttackTerrain(actor, targetActor, attackerToken.center, target.center, { attackerElevation: unitElevation(actor, attackerToken.document), targetElevation: unitElevation(targetActor, target.document) }) : null;
@@ -2221,7 +2223,8 @@ export function weaponToHitPreview(actor) {
   const mapMods = map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facingContext(actor, attackerToken, target, targetActor)?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe, probeName: ew?.probe?.name } })] : [];
   const v = { gunnery: gunneryFor(actor), autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatToHitMod(actor), range, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0, terrain: mapMods.reduce((t, m) => t + m.value, 0) };
   const out = {};
-  const facing = facingContext(actor, attackerToken, target, targetActor);
+  const facing = facingContext(actor, attackerToken, target, targetActor), angle = shot ? aeroAngleMod(targetActor, shot.side) : null;
+  if (angle) v.terrain += angle.value;
   for (const w of unitWeapons(actor)) {
     const wet = mode === 'ground' ? waterShot(map, actor, w) : null, row = weaponPreviewRow(actor, wet?.weapon ?? w, targetActor, mode);
     // The ammunition the fire dialog starts with (armor-piercing rounds: +1 …).
@@ -2237,7 +2240,8 @@ export function weaponToHitPreview(actor) {
     for (const m of roundMods) parts.push(`${m.label} ${m.value > 0 ? '+' : ''}${m.value}`);
     for (const m of mapMods) parts.push(`${m.label} +${m.value}`);
     if (mode === 'a2g') parts.push('air-to-ground: pick strafe / strike / bomb in the fire dialog');
-    if (mode === 'aero') parts.push('angle of attack added in the fire dialog');
+    if (mode === 'aero' && !angle) parts.push(shot ? 'from behind' : 'angle of attack added in the fire dialog');
+    if (angle) parts.push(`${angle.label} +${angle.value}`);
     if (v.heat) parts.push(`Heat +${v.heat}`);
     parts.push(range == null ? 'range unknown (no token on the map)' : `Range ${range} (${p.bracket})`);
     out[w.id] = p.oor
@@ -2329,9 +2333,12 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
 
   const gunnery = gunneryFor(actor);
   const heatMod = heatToHitMod(actor);
-  const { token: attackerToken, ambiguous } = actorToken(actor);
+  // On the air map: from there, at the fighter picked there (tw-air.mjs).
+  const picked = at ?? [...(game.user?.targets ?? [])][0] ?? null, shot = at ? null : airShot(actor, airTarget(actor) ?? picked?.actor);
+  if (shot?.why) { ui.notifications.warn(shot.why); return; }
+  const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : actorToken(actor);
   if (ambiguous) { ui.notifications.warn(`${actor.name} has several tokens on this scene: select the one that is firing.`); return; }
-  let target = at ?? [...(game.user?.targets ?? [])][0] ?? null;
+  let target = shot?.to ?? picked;
   // No unit targeted: offer the buildings in reach (tw-buildings.mjs).
   if (!target && attackerToken) {
     const b = await chooseBuildingTarget(actor, attackerToken);
@@ -2344,7 +2351,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const tb = targetBlock(actor, targetActor);
   if (tb) { ui.notifications.warn(tb); return; }
   const mode = attackMode(actor, targetActor);
-  const autoDist = attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
+  const autoDist = shot ? shot.range : attackerToken && target ? measureHexes(attackerToken, target, mode === 'aero' ? AERO_HEX_M : GROUND_HEX_M) : null;
   const close = closeQuarters(actor, targetActor);
   const shared = [...autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, targetActor)]
     .filter(m => !(close && CLOSE_QUARTERS_DROP.includes(m.key)));
@@ -2392,7 +2399,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   const modRows = shared.map(x => `
       <div class="form-group"><label>${esc(x.label)}${x.hint ? ` <span class="tw-hint">${esc(x.hint)}</span>` : ''}</label><input type="number" name="auto_${x.key}" value="${x.value}" /></div>`).join('');
   const v0 = { gunnery, autoSum: shared.reduce((t, m) => t + m.value, 0), heat: heatMod, range: autoDist, c3Range: ew?.c3?.range ?? null, c3Jammed: ew?.c3?.jammed, other: 0,
-    terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
+    terrain: mode === 'aero' ? num(aeroAngleMod(targetActor, facing?.side ?? 'front')?.value) : mode === 'a2g' ? airToGroundMods(actor, 'strafe').reduce((t, m) => t + m.value, 0)
       : map ? [...terrainMods(map), ...hullDownMods(targetActor, map, facing?.side), ...probeMods({ terrain: map, ew: { probe: !!ew?.probe } })].reduce((t, m) => t + m.value, 0) : 0 };
   // Indirect fire (tw-indirect.mjs): offered whenever a weapon can, and picked when nothing else reaches.
   const lobs = mode === 'ground' && attackerToken?.center && target?.center && !building ? ready.filter(firesIndirectly) : [];
@@ -2615,7 +2622,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null } =
   }
   if (!shots.length) return;
   // Weapon-fire animations (Sequencer path per weapon, else Automated Animations by name); visual only.
-  await animateVolley(attackerToken, target, fired);
+  if (!shot) await animateVolley(attackerToken, target, fired);
   // One condensed card for the whole volley (tw-cards.mjs / tw-volley.hbs).
   const dir = dirList.find(d => d.key === result.direction)?.label;
   const tracksHeat = actor.type === 'mech' || isAero(actor);

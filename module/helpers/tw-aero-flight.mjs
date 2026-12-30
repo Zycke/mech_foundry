@@ -93,10 +93,24 @@ export async function rollPendingControl(actor) {
   }
   const update = { 'flags.mech-foundry.psr': psrRolled(actor) };
   if (failed) update['system.conditions'] = { ...(actor.system.conditions || {}), outOfControl: true };
-  await writeDoc(actor, update);
+  // In an atmosphere it drops 1D6 altitudes (MegaMek resolveControl): on the air map that is done here.
+  let drop = 0;
+  const flying = actor.flags?.['mech-foundry']?.air?.combat && actor.flags['mech-foundry'].air.combat === game.combat?.id && actor.system.flight?.inAtmosphere && num(actor.system.flight?.altitude) > 0;
+  if (failed && flying && !actor.system.conditions?.outOfControl) {
+    const r = await new Roll("1d6").evaluate();
+    rolls.push(r);
+    drop = r.total;
+  }
   const notes = failed
     ? [`${actor.name} goes OUT OF CONTROL: next turn it can't spend thrust voluntarily and moves randomly (Random Movement on the sheet); +2 to its attacks. A Control Roll in the End Phase brings it back.`]
     : [`${actor.name} stays in control.`];
+  if (drop) {
+    const low = Math.max(0, num(actor.system.flight.altitude) - drop);
+    update['system.flight.altitude'] = low;
+    notes.push(`It drops ${drop} altitude${drop === 1 ? '' : 's'}${low ? ` to ${low}` : ' and hits the ground: the fighter is lost'}.`);
+    if (!low) update['system.structuralIntegrity'] = { ...actor.system.structuralIntegrity, value: 0 };
+  }
+  await writeDoc(actor, update);
   await postCard(actor, 'Control Roll', { results, notes }, rolls);
   return { results, failed };
 }
@@ -379,10 +393,10 @@ export async function aeroManeuver(actor, preset = null) {
     if (!r || r === "cancel") return null;
   }
   const m = SPECIAL_MANEUVERS[r.maneuver] || null;
-  const thrust = num(r.accel) + num(r.facings) * facingCost(vel) + (m ? m.thrust(vel) : 0);
+  const thrust = r.thrust ?? num(r.accel) + num(r.facings) * facingCost(vel) + (m ? m.thrust(vel) : 0); // (the air map has counted it)
   const notes = [`Thrust spent: ${thrust} (Safe ${safe}, Max ${max})${thrust > max ? ' — MORE THAN MAX THRUST' : ''}.`];
   if (m) {
-    if (vel < m.minVel) notes.push(`${m.label} needs velocity ${m.minVel}+ (current ${vel}).`);
+    if (vel < m.minVel && r.thrust === undefined) notes.push(`${m.label} needs velocity ${m.minVel}+ (current ${vel}).`);
     notes.push(`${m.label}: ${m.effect}`);
   }
   if (r.evading) notes.push('Evasive action: attacks against it are harder; it can\'t attack this turn.');

@@ -238,6 +238,7 @@
   "MECHFOUNDRY.SettingFiringArcLength": "Firing Arc Length",
   "MECHFOUNDRY.SettingFiringArcLengthHint": "How far the firing arcs reach beyond the token's edge, in token widths (1 = one token width).",
   "MECHFOUNDRY.HudToggle": "Command Bar",
+  "MECHFOUNDRY.AirMap": "Air Map",
   "MECHFOUNDRY.SettingHud": "Command Bar",
   "MECHFOUNDRY.SettingHudHint": "A bar along the bottom with your unit's condition, movement, heat and weapons, and the unit you are targeting. It takes the place of the hotbar while it is shown. Shift+B or the gauge button in the token controls turns it on and off.",
   "MECHFOUNDRY.SettingHudAuto": "During encounters",

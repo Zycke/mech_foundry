@@ -341,11 +341,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Physical attacks against flying VTOLs (table not supplied).
 
 **Aerospace**
-- [ ] Aero token movement on the map (velocity, facing, straight-movement enforcement);
-      the high-altitude map; re-entry.
+- [~] **Air map** (0.10.70, `apps/air-map.mjs`, `helpers/tw-air.mjs`, `tests/air-map.test.mjs`): fighters fly on 500 m hexes in
+      a window of their own, by velocity, thrust, altitude and special maneuvers; dogfights are fired from there. In space
+      too. Not in: fuel, the high-altitude map, re-entry, stalls ending other than by a Control Roll. Needs a live look.
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [ ] Strafing every hex along a flight path (one target per shot today).
-- [ ] Stalling / altitude loss in atmosphere; shutdown drift in space; failed vertical
+- [ ] Shutdown drift in space; failed vertical
       landing crashes.
 - [ ] Capital missiles; large craft (DropShips / WarShips: arc heat, bays); conventional
       fighters; VSTOL gating for VIFF / vertical landings.

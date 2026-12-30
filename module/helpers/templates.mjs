@@ -87,6 +87,7 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/chat/opposed-roll.hbs",
 
     // Dialog partials
-    "systems/mech-foundry/templates/dialog/defender-prompt.hbs"
+    "systems/mech-foundry/templates/dialog/defender-prompt.hbs",
+    "systems/mech-foundry/templates/apps/air-map.hbs"
   ]);
 };
