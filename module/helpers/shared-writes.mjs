@@ -10,11 +10,12 @@
  * Each operation re-checks that the requesting user owns the actors involved.
  */
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
-import { companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
+import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
 import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, searchField, strip } from "./tw-upkeep.mjs";
 import { cargoLimit } from "./cargo.mjs";
+import { randomName } from "../data/names.mjs";
 import { ammoNeeds, ammoTons, keepLoad } from "./tw-supplies.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
@@ -241,7 +242,8 @@ const nameThem = ({ company, box, wounded, dead }) => inTurn(company, () => {
   return company.update({ 'system.mtoe': boxes });
 });
 async function writeHealing(healed) {
-  const { updates, roster } = healing(healed);
+  const { updates, roster, techs } = healing(healed);
+  for (const [location, ids] of techs) await inTurn(location, () => location.update({ 'flags.mech-foundry.workshop.hurt': placeState(location).hurt.filter(t => !ids.includes(t.id)) }));
   for (const [actor, data] of updates) await inTurn(actor, () => actor.update(data));
   for (const [id, list] of roster) {
     const company = game.actors.get(id);
@@ -302,9 +304,11 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
       if (parts) { data[store.path] = Math.round((store.tons + parts) * 100) / 100; got.push(`${parts} t of spare parts`); }
       for (const a of r.ammo) { const n = fit(a.tons); if (!n) continue; const list = supplies.groundAmmo ??= [], same = list.find(x => x.name === a.name); if (same) same.value = Math.round((Number(same.value) + n) * 100) / 100; else list.push({ id: foundry.utils.randomID(), name: a.name, usedBy: '', value: n }); data['system.cargoSupplies.groundAmmo'] = list; got.push(`${n} t of ${a.name}`); }
       for (const f of r.fuel) { const n = fit(f.tons); if (n) { data[`system.cargoSupplies.${f.kind}.fuel`] = Math.round(((Number(supplies[f.kind]?.fuel) || 0) + n) * 100) / 100; got.push(`${n} t of ${f.kind} fuel`); } }
-      if (r.dead) Object.assign(data, loseTechs(location, crew.id, r.dead));
+      const names = new Set(), lost = crew.id ? Array.from({ length: r.dead }, () => randomName(names)) : [], hurt = crew.id ? Array.from({ length: r.hurt }, () => ({ id: foundry.utils.randomID(), name: randomName(names), dept: crew.id.replace(/-\d+$/, '') })) : [];
+      if (lost.length) { Object.assign(data, loseTechs(location, crew.id, lost.length)); await remember(location, lost); notes.push(`Killed: ${lost.join(', ')}.`); }
+      if (hurt.length) notes.push(`Out of action until they are well: ${hurt.map(t => t.name).join(', ')}.`);
       results.push(...r.results); notes.push(...r.notes, got.length ? `Into the stores of ${location.name}: ${got.join(', ')}.` : 'Nothing for the stores.', `${byline(crew, r.minutes)}.`);
-      await Actor.updateDocuments([{ _id: location.id, ...data, 'flags.mech-foundry.workshop': bookTime(location, crew.id, r.minutes) }, ...(w.isToken ? [] : [{ _id: w.id, ...r.data }])]);
+      await Actor.updateDocuments([{ _id: location.id, ...data, 'flags.mech-foundry.workshop': { ...bookTime(location, crew.id, r.minutes), hurt: [...state.hurt, ...hurt] } }, ...(w.isToken ? [] : [{ _id: w.id, ...r.data }])]);
       if (w.isToken) await w.update(r.data);
     });
     return postCard(w, 'Salvage', { results, notes, icon: 'fa-recycle' }, rolls);
@@ -338,6 +342,11 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
   throw new Error("There is nothing to do.");
 }
 
+/** Bay Techs who were killed go to the memorial of their company. */
+async function remember(location, names) {
+  const [company] = companiesOf(location), { memorialEntry } = await import("./roster.mjs");
+  if (company) await inTurn(company, () => company.update({ 'system.memorial': [...foundry.utils.deepClone(company.system.memorial || []), ...names.map(name => memorialEntry({ name, job: 'Bay Tech', unit: location.name }))] }));
+}
 /** Bay Techs lost from a team: off its department and the people at the location. */
 function loseTechs(location, team, n) {
   const id = team.replace(/-\d+$/, ''), departments = foundry.utils.deepClone(location.system.departments ?? []), d = departments.find(x => x.id === id), here = Number(location.system.personnel?.bayTechs) || 0;

@@ -265,7 +265,7 @@ export function medTeams(location) {
  * people of MTOE units, and the wounded of platoons and squads.
  */
 export function patientsAt(location, units) {
-  const out = [];
+  const out = placeState(location).hurt.map(t => ({ id: `b|${location.id}|${t.id}`, name: t.name, of: 'Bay Techs', hits: 1, linked: false }));
   for (const a of units) {
     const s = a.system, crew = s[CREW[a.type]];
     if (crew && num(crew.hits) > 0 && num(crew.hits) < 6) out.push({ id: `a|${a.id}`, name: crew.name || `Pilot of ${a.name}`, of: a.name, hits: num(crew.hits), linked: !!(crew.actorId && game.actors.get(crew.actorId)) });
@@ -282,21 +282,38 @@ export function patientsAt(location, units) {
 const boxesOf = (actor) => [...game.actors].filter(c => c.type === 'company').flatMap(company => (company.system.mtoe || []).filter(b => (b.units || []).some(u => u.actorId === actor.id)).map(box => ({ company, box })));
 const namesIn = (actor) => boxesOf(actor).slice(0, 1).flatMap(({ box }) => box.personnel ?? []);
 /**
- * Whose names go with `found` wounded and `dead` of a platoon or squad: { company, box (id), wounded: [person ids], dead: [person ids], who }, or
+ * Whose names go with `found` wounded and `dead` of a platoon or squad: { company, box (id), wounded: [person ids], dead: [person ids], who (all the wounded), named (all the dead) }, or
  * null when its MTOE unit names nobody. Those the GM already marked there come first.
  */
 export function nameLosses(actor, found, dead) {
   const [at] = boxesOf(actor);
   if (!at?.box.personnel?.length || !(found + dead)) return null;
   const { box, company } = at, mates = (box.units || []).map(u => game.actors.get(u.actorId)).filter(Boolean), taken = new Set(mates.flatMap(a => recordOf(a).lost.who)), free = box.personnel.filter(p => !p.vehicleId && !taken.has(p.id));
-  const buried = mates.reduce((t, a) => t + num(recordOf(a).lost.dead), 0), marked = Math.max(0, box.personnel.filter(p => p.status === 'KIA').length - buried);
+  // `named`: the killed who are already accounted for.
+  const told = new Set(mates.flatMap(a => recordOf(a).lost.named)), marked = box.personnel.filter(p => p.status === 'KIA' && !told.has(p.id)).map(p => p.id).slice(0, dead);
   const mix = free.filter(p => p.status === 'Healthy').map(p => [Math.random(), p.id]).sort((a, b) => a[0] - b[0]).map(x => x[1]), hurt = free.filter(p => p.status === 'Wounded').map(p => p.id).slice(0, found);
   const wounded = mix.splice(0, found - hurt.length);
-  return { company, box: box.id, wounded, dead: mix.splice(0, Math.max(0, dead - marked)), who: [...hurt, ...wounded] };
+  const lost = mix.splice(0, dead - marked.length);
+  return { company, box: box.id, wounded, dead: lost, who: [...hurt, ...wounded], named: [...marked, ...lost] };
 }
+/** What a unit's sheet gets when `n` new people take the places of its dead. `killed`: those still listed as such on the MTOE, who are accounted for now. */
+export function reinforced(actor, n, killed = []) {
+  const record = recordOf(actor);
+  record.lost.named = [...new Set([...record.lost.named.filter(id => killed.includes(id)), ...killed])];
+  record.lost.dead = Math.max(0, num(record.lost.dead) - n);
+  return { 'flags.mech-foundry.workshop': storeRecord(record), ...backUp(actor, n) };
+}
+/** `n` more troopers up: in battle armor, in a suit without armor left. */
+function backUp(a, n) {
+  if (a.type === 'infantry') return { 'system.troopers.value': Math.min(num(a.system.troopers.max), num(a.system.troopers.value) + n) };
+  let k = n;
+  return { 'system.troopers': baTroopers(a).map(t => ({ damage: !t.alive && k-- > 0 ? t.capacity - 1 : t.damage })) };
+}
+/** Whether a vehicle's crew may turn out to be wounded rather than dead: a house rule, as the book has it for infantry, battle armor and teams only. */
+const crewsSurvive = () => { try { return !!game.settings.get("mech-foundry", "vehicleCrewsSurvive"); } catch { return false; } };
 /** Those a platoon or squad lost: { lost, wounded, dead, open (not looked for yet) }, or null for other units. */
 export function casualties(actor) {
-  if (!['infantry', 'battle_armor'].includes(actor?.type) && !(actor?.type === 'ground_vehicle' && actor.system.conditions?.crewKilled)) return null;
+  if (!['infantry', 'battle_armor'].includes(actor?.type) && !(actor?.type === 'ground_vehicle' && actor.system.conditions?.crewKilled && crewsSurvive())) return null;
   const c = recordOf(actor).lost;
   if (actor.type === 'ground_vehicle') return { lost: 1, wounded: 0, dead: num(c.dead), open: c.dead ? 0 : 1 };
   const lost = actor.type === 'infantry' ? Math.max(0, num(actor.system.troopers?.max) - num(actor.system.troopers?.value)) : baTroopers(actor).filter(t => !t.alive).length, wounded = Math.min(lost, num(c.wounded)), dead = Math.min(lost - wounded, num(c.dead));
@@ -309,21 +326,22 @@ export async function searchField(actor, rolls = []) {
   for (let i = 0; i < num(c?.open); i++) if ((await roll.d2()).total >= tn) found++;
   const dead = num(c?.open) - found;
   const names = actor.type === 'ground_vehicle' ? null : nameLosses(actor, found, dead);
-  record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead, who: [...record.lost.who, ...(names?.who ?? [])] };
+  record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead, who: [...record.lost.who, ...(names?.who ?? [])], named: [...record.lost.named, ...(names?.named ?? [])] };
   if (actor.type !== 'ground_vehicle') return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names };
   record.lost.wounded = 0;
   return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(found ? { 'system.conditions.crewKilled': false, 'system.crew.driverHit': true, 'system.crew.commanderHit': true } : {}) }, found, dead, tn };
 }
 export const careMods = (team, o) => [{ key: 'skill', label: `${RANKS[team.rank].label} doctor`, value: MEDICS[team.rank] }, ...siteMods({ short: 0 }, { ...o, clan: false })].filter(m => m.value || m.key === 'skill');
 
-/** Heal `n` hits of patients (Map id → hits): writes to gather, { updates: Map(actor → data), roster: Map(company id → [{ box, person, hits }]) }. */
+/** Heal `n` hits of patients (Map id → hits): writes to gather, { updates: Map(actor → data), roster: Map(company id → [{ box, person, hits }]), techs: Map(location → [ids of its technicians]) }. */
 export function healing(healed) {
-  const updates = new Map(), roster = new Map(), put = (a, d) => updates.set(a, { ...(updates.get(a) ?? {}), ...d }), back = new Map(), gone = new Map();
+  const updates = new Map(), roster = new Map(), put = (a, d) => updates.set(a, { ...(updates.get(a) ?? {}), ...d }), back = new Map(), gone = new Map(), techs = new Map();
   for (const [id, n] of healed) {
     const [kind, uid, x, y] = id.split('|'), a = game.actors.get(uid);
     if (!a) continue;
     if (kind === 'a') { const path = CREW[a.type], hits = Math.max(0, num(a.system[path].hits) - n); put(a, { [`system.${path}.hits`]: hits, ...(hits ? {} : { [`system.${path}.unconscious`]: false }) }); }
     else if (kind === 'v') put(a, { [`system.crew.${x}`]: false });
+    else if (kind === 'b') techs.set(a, [...(techs.get(a) ?? []), x]);
     else if (kind === 't') back.set(a, num(back.get(a)) + 1);
     else if (kind === 'p') {
       // A named trooper who is well again is back in the ranks.
@@ -337,8 +355,7 @@ export function healing(healed) {
     record.lost.wounded = Math.max(0, num(record.lost.wounded) - n);
     record.lost.who = record.lost.who.filter(id => !gone.get(a)?.includes(id));
     put(a, { 'flags.mech-foundry.workshop': storeRecord(record) });
-    if (a.type === 'infantry') put(a, { 'system.troopers.value': Math.min(num(a.system.troopers.max), num(a.system.troopers.value) + n) });
-    else { let k = n; put(a, { 'system.troopers': baTroopers(a).map(t => ({ damage: !t.alive && k-- > 0 ? t.capacity - 1 : t.damage })) }); } // back in a suit without armor left
+    put(a, backUp(a, n));
   }
-  return { updates, roster };
+  return { updates, roster, techs };
 }

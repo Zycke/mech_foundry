@@ -83,6 +83,7 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/chat/parts/tw-roll-line.hbs",
     "systems/mech-foundry/templates/chat/tw-heat.hbs",
     "systems/mech-foundry/templates/chat/tw-psr.hbs",
+    "systems/mech-foundry/templates/chat/casualties.hbs",
     "systems/mech-foundry/templates/chat/aoe-attack.hbs",
     "systems/mech-foundry/templates/chat/opposed-roll.hbs",
 

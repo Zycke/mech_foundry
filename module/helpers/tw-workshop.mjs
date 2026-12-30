@@ -17,9 +17,10 @@
  * technology of an item by its name (`techOf`), one structure for all of a vehicle.
  *
  * On the unit: flag `workshop` { quality, diag: [[key, 'repair' | 'replace']], tried: [[key, { rank, cycle, how }]], sought: [[key, cycle]],
- * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead, who: [ids of the wounded who are named in the MTOE] },
+ * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead, who, named: [ids of the wounded, the dead who are named in the MTOE] },
  * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
- * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid] }.
+ * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid],
+ * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }] }.
  */
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
@@ -274,7 +275,7 @@ export const sites = (location) => [...new Set([location, ...(location?.id ? com
 /** What a place remembers (see the top). `cycle`: the day, the same everywhere in a company. */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
 /** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
@@ -290,11 +291,11 @@ export const teamsFor = (location, actor) => actor && actor === location ? [crew
  * (an installation's) `rank`. What is left over makes one below strength. [{ id, name, rank, size, short (modifier), left (minutes today), overtime, late }]
  */
 export function teamsAt(location) {
-  const { used, rank, overtime } = placeState(location), sys = location?.system ?? {}, out = [];
+  const { used, rank, overtime, hurt } = placeState(location), sys = location?.system ?? {}, out = [], away = (id) => hurt.filter(t => t.dept === id).length;
   const crews = (id, name, n, r) => { for (let i = 0; i * TEAM < n; i++) { const size = Math.min(TEAM, n - i * TEAM), key = `${id}-${i + 1}`; out.push({ id: key, name: `${name} ${i + 1}`, rank: r, size, short: SHORT[TEAM - size], ...clock(key, used, overtime) }); } };
   const depts = (sys.departments ?? []).filter(d => departmentType(d.type).primary === 'bayTechs');
-  depts.forEach((d, i) => crews(d.id || `d${i}`, 'Tech team', Math.trunc(num(d.assignedPrimary)), veterancy(d.xp).index));
-  const free = Math.trunc(num(sys.personnel?.bayTechs)) - depts.reduce((t, d) => t + num(d.assignedPrimary), 0);
+  depts.forEach((d, i) => crews(d.id || `d${i}`, 'Tech team', Math.trunc(num(d.assignedPrimary)) - away(d.id || `d${i}`), veterancy(d.xp).index));
+  const free = Math.trunc(num(sys.personnel?.bayTechs)) - depts.reduce((t, d) => t + num(d.assignedPrimary), 0) - away('free');
   if (free > 0) crews('free', depts.length ? 'Spare tech team' : 'Tech team', free, rank);
   return out;
 }
@@ -304,7 +305,7 @@ export function teamsAt(location) {
 /** What a unit's record in the workshop holds. */
 export function recordOf(actor) {
   const f = actor.flags?.['mech-foundry']?.workshop ?? {};
-  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), rushed: [...(f.rushed ?? [])], pending: clone(f.pending ?? []), kept: Number.isInteger(f.kept) ? f.kept : null, lost: { wounded: num(f.lost?.wounded), dead: num(f.lost?.dead), who: [...(f.lost?.who ?? [])] }, faults: clone(f.faults ?? []) };
+  return { quality: QUALITY.some(q => q.key === f.quality) ? f.quality : /clan/i.test(actor.system?.techBase ?? '') ? 'F' : 'D', diag: new Map(f.diag ?? []), tried: new Map(f.tried ?? []), sought: new Map(f.sought ?? []), rushed: [...(f.rushed ?? [])], pending: clone(f.pending ?? []), kept: Number.isInteger(f.kept) ? f.kept : null, lost: { wounded: num(f.lost?.wounded), dead: num(f.lost?.dead), who: [...(f.lost?.who ?? [])], named: [...(f.lost?.named ?? [])] }, faults: clone(f.faults ?? []) };
 }
 export const storeRecord = (r) => ({ rushed: r.rushed, pending: r.pending, kept: r.kept, lost: r.lost, quality: r.quality, diag: [...r.diag], tried: [...r.tried], sought: [...r.sought], faults: r.faults });
 /** A job as it stands now: damaged further, it is another one. */
@@ -331,7 +332,6 @@ export function jobBlock(job, how, team, record, cycle, jobs = []) {
   if (!job.ways[how]) return how === 'repair' ? 'It can only be replaced.' : 'It can only be repaired.';
   if (how === 'repair' && record.diag.get(job.key) === 'replace') return 'Beyond repair: it has to be replaced.';
   if (how === 'repair' && Number.isInteger(job.fault) && job.fault >= team.rank) return job.fault < 3 ? `It takes better technicians than the ${RANKS[job.fault].label} ones who did it.` : 'An Elite team did it: only a new one will be right.';
-  if (record.pending.some(p => p.key === job.key)) return 'Rushed: its roll is still to come.';
   if (job.after && jobs.some(j => j.key === job.after)) return 'The location has to be replaced first.';
   const t = record.tried.get(stamp(job));
   if (t && t.how === how && t.rank >= team.rank && (how === 'repair' || t.cycle === cycle)) return how === 'repair' ? `${RANKS[t.rank].label} technicians have failed at it: ${t.rank < 3 ? 'only better ones can try, or replace it' : 'it has to be replaced'}.` : 'Failed today: try again tomorrow, or with better technicians.';
@@ -379,17 +379,22 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
       if (salvaged) notes.push(`${job.name}: only a salvaged part (Campaign Operations p. 215 for what may be wrong with it).`);
     }
     const mods = jobMods(job, how, team, { ...o, salvaged, rushed: record.rushed }), tn = mods.reduce((t, m) => t + m.value, 0);
+    // The faulty repair this one takes the place of.
+    const of = key.replace(/^fault:/, ''), was = record.faults.find(f => f.key === of), settle = () => {
+      record.faults = record.faults.filter(f => f.key !== of);
+      view.flags['mech-foundry'] = { ...(view.flags['mech-foundry'] ?? {}), workshop: { ...(view.flags['mech-foundry']?.workshop ?? {}), faults: record.faults } };
+    };
     let good = 0;
     for (let i = 0; i < job.count; i++) {
       if (how === 'replace' && from === 'stock' && Math.round((held - parts) * 100) < Math.round(job.tons * 100)) { notes.push(`${job.name}: ${job.tons} t of spare parts needed, ${Math.round((held - parts) * 100) / 100} t in store.`); break; }
       if (o.rush) {
         // The roll comes when it is first used: until then it seems to work.
-        const was = clone(system);
+        const before = clone(system);
         job.fix(system, {});
-        record.pending.push({ key, name: job.name, mods, tn, undo: differences(was, system), partial: w.partial, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', ways: job.ways, tech: job.tech, tons: job.tons, rank: team.rank });
+        record.pending.push({ key, fault: i ? null : was ?? null, name: was?.label ?? job.name, mods, tn, undo: differences(before, system), partial: w.partial, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', ways: job.ways, tech: job.tech, tons: job.tons, rank: team.rank });
         if (!record.rushed.includes(key)) record.rushed.push(key);
         if (how === 'replace' && from === 'stock') parts += job.tons;
-        time(); good++;
+        settle(); time(); good++;
         continue;
       }
       const r = await d2(), ok = r.total >= tn && !(num(o.extra) && r.total === 2), faulty = !ok && w.partial && tn - r.total <= w.partial;
@@ -400,9 +405,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
       if (!ok && !faulty) { record.tried.set(stamp(job), { rank: team.rank, cycle, how }); continue; }
       job.fix(system, { partial: !!faulty, w });
       good++;
-      const of = key.replace(/^fault:/, ''), was = record.faults.find(f => f.key === of);
-      record.faults = record.faults.filter(f => f.key !== of);
-      view.flags['mech-foundry'] = { ...(view.flags['mech-foundry'] ?? {}), workshop: { ...(view.flags['mech-foundry']?.workshop ?? {}), faults: record.faults } };
+      settle();
       if (faulty) { record.faults.push({ key: of, ways: job.ways, tech: job.tech, tons: job.tons, label: was?.label ?? job.name, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', rank: team.rank }); notes.push(`${job.name}: not quite right, ${w.effect}.`); }
     }
     if (good) done++;
@@ -439,14 +442,16 @@ function putBack(system, list) {
 export async function rushedRolls(actor, rolls = []) {
   const record = recordOf(actor), system = clone(actor.system), results = [], notes = [];
   if (!record.pending.length) return null;
-  for (const p of record.pending) {
+  // The last work first: what an earlier one leaves is what it was before any of them.
+  for (const p of [...record.pending].reverse()) {
     const r = await new Roll("2d6").evaluate();
     rolls.push(r);
     const ok = r.total >= p.tn, faulty = !ok && p.partial && p.tn - r.total <= p.partial;
     results.push({ label: p.name, mods: p.mods, tn: p.tn, total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok || !!faulty });
     if (ok) continue;
-    if (faulty) { record.faults.push({ key: p.key, label: p.name, effect: p.effect, kind: p.kind, weaponId: p.weaponId, rank: p.rank, ways: p.ways, tech: p.tech, tons: p.tons }); notes.push(`${p.name}: not quite right, ${p.effect}.`); }
-    else { putBack(system, p.undo); notes.push(`${p.name}: the rushed work gives out.`); }
+    const of = p.key.replace(/^fault:/, '');
+    if (faulty) { record.faults = record.faults.filter(f => f.key !== of); record.faults.push({ key: of, label: p.name, effect: p.effect, kind: p.kind, weaponId: p.weaponId, rank: p.rank, ways: p.ways, tech: p.tech, tons: p.tons }); notes.push(`${p.name}: not quite right, ${p.effect}.`); }
+    else { putBack(system, p.undo); if (p.fault && !record.faults.some(f => f.key === of)) record.faults.push(p.fault); notes.push(`${p.name}: the rushed work gives out.`); }
   }
   record.pending = [];
   const data = { 'flags.mech-foundry.workshop': storeRecord(record) };

@@ -78,6 +78,7 @@ import { registerCamouflage } from "./apps/camo-picker.mjs";
 import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { registerAirMap } from "./apps/air-map.mjs";
 import { registerWorkshop } from './apps/workshop.mjs';
+import { registerCasualties } from './helpers/casualties.mjs';
 import { OpposedRollHelper } from "./helpers/opposed-rolls.mjs";
 import { DiceMechanics } from "./helpers/dice-mechanics.mjs";
 import { ItemEffectsHelper, EFFECT_CATEGORIES, getEffectTypeOptions } from "./helpers/effects-helper.mjs";
@@ -581,6 +582,14 @@ function _registerSystemSettings() {
     choices: { off: "Fires don't spread", 0: "Wind blows north", 45: "Wind blows north-east", 90: "Wind blows east", 135: "Wind blows south-east", 180: "Wind blows south", 225: "Wind blows south-west", 270: "Wind blows west", 315: "Wind blows north-west" },
     default: "off"
   });
+  game.settings.register("mech-foundry", "vehicleCrewsSurvive", {
+    name: "MECHFOUNDRY.SettingCrewsSurvive",
+    hint: "MECHFOUNDRY.SettingCrewsSurviveHint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false
+  });
   game.settings.register("mech-foundry", "autoDisplace", {
     name: "MECHFOUNDRY.SettingAutoDisplace",
     hint: "MECHFOUNDRY.SettingAutoDisplaceHint",
@@ -648,6 +657,7 @@ registerCamouflage();
 registerCombatHud();
 registerAirMap();
 registerWorkshop();
+registerCasualties();
 registerCoreTheme();
 registerRosterSync();
 

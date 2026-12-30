@@ -7,6 +7,7 @@
  * cubicles leave; used tonnage is the sum of all stored supplies.
  */
 import { unitDestroyed } from "./tw-status.mjs";
+import { wrecked } from "./tw-upkeep.mjs";
 import { PLATOON_TYPES, cargoUse, componentTons, isClanShip, shipMasses } from "./ship-tonnage.mjs";
 
 /** Ship-supply categories (numeric, tons). */
@@ -192,11 +193,11 @@ export function cargoTransferPlan(from, to, lines) {
 
 /**
  * A combat unit's condition from its own data: Destroyed by the rule the combat
- * code uses, Damaged when armor or structure is below max, else Undamaged. Null
+ * code uses (but not for a dead crew: the machine only waits for another), Damaged when armor or structure is below max, else Undamaged. Null
  * when the actor has no armor / structure totals (its manual status counts).
  */
 export function unitDamageStatus(actor) {
-  if (unitDestroyed(actor)) return 'Destroyed';
+  if (['mech', 'ground_vehicle'].includes(actor?.type) ? wrecked(actor) : unitDestroyed(actor)) return 'Destroyed';
   let ar = actor?.system?.derived?.armorTotal, st = actor?.system?.derived?.structureTotal;
   if (actor?.type === 'naval_ship') {
     const arcs = Object.values(actor.system.armor || {}), sum = (k) => arcs.reduce((t, a) => t + (Number(a?.[k]) || 0), 0);

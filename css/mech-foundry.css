@@ -7011,3 +7011,14 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-recover .row input { width: 16px; height: 16px; margin: 0; }
 .mf-recover .row small { display: block; opacity: 0.75; }
 .mf-recover .hint { font-size: 12px; opacity: 0.75; }
+.mech-foundry.company-sheet .mtoe-roster tr.kia td { color: #a3b0b9; }
+.mech-foundry.company-sheet .mtoe-roster tr.kia td:first-child { text-decoration: line-through; }
+.mech-foundry.company-sheet .mtoe-roster a.to-memorial { color: #ffcf87; }
+.mech-foundry.company-sheet .mf-memorial .waiting { display: flex; gap: 12px; align-items: center; margin: 8px 0; padding: 8px 10px; border-left: 3px solid #f0857a; background: rgba(240, 133, 122, 0.1); }
+.mech-foundry.company-sheet .mf-memorial .waiting p { flex: 1; margin: 0; }
+.mech-foundry.company-sheet .mf-memorial .waiting button { flex: 0 0 auto; width: auto; }
+.mech-foundry.company-sheet .mf-memorial .mtoe-roster input.memorial-note { width: 100%; height: 24px; text-align: left; font-size: 1em; }
+.mf-casualties .cas { display: flex; justify-content: space-between; gap: 10px; padding: 3px 10px; font-size: 13px; }
+.mf-casualties .cas small { display: block; opacity: 0.75; }
+.mf-casualties .cas .st { flex: 0 0 auto; text-align: right; font-weight: 700; }
+.mf-casualties .cas.kia .st { color: #f0857a; }

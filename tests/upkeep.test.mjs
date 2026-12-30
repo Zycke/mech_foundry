@@ -67,6 +67,13 @@ console.log('Rushed work and overtime');
   eq([a.system.armor.ct.value, keep(a).pending.length, /gives out/.test(cards.at(-1).context.notes.join())], [4, 0, true], 'failed as the battle begins: the armor is gone again');
   eq(num({ rushed: keep(a).rushed }), 5, 'and what was rushed is 1 harder afterwards');
   r = await W.workOn(a, [{ key: 'armor:ct', how: 'replace' }], { ...VET, rank: 0 }, { ...HOME, quality: 'D', rush: 1 }, { cycle: 1, held: 50 }); ok(/can't rush/.test(r.notes[0]), 'Green technicians can\'t');
+  // Rushed, damaged again, repaired again: both rolls count, and the first can still undo it all.
+  a.flags = {}; a.system.armor.ct.value = 4; for (const v of [null, 8]) { if (v) a.system.armor.ct.value = v; roll(); await a.update((await W.workOn(a, [{ key: 'armor:ct', how: 'replace' }], VET, { ...HOME, quality: 'D', rush: 1 }, { cycle: 1, held: 50 })).data); }
+  eq([a.system.armor.ct.value, keep(a).pending.length], [10, 2], 'what breaks again before its roll can be repaired again'); roll(2, 2); await rollRushed(a); eq(a.system.armor.ct.value, 4, 'and is as it was at first when nothing holds');
+  // Putting a faulty repair right in a hurry: gone if it holds, back if not, never a second one.
+  const sinks = { key: 'worn:s', label: 'Heat sinks', effect: '2 out of order', kind: '', weaponId: '', rank: -1, ways: { repair: W.way(-1, 120, 1, 'still 1 heat more') }, tech: 'C', tons: 2, sinks: 2 }, hot = mech('Hot', { heatSinks: { count: 8, type: 'single' } });
+  const hurry = async (die) => { hot.system.heatSinks.count = 8; hot.flags = { 'mech-foundry': { workshop: { faults: [structuredClone(sinks)] } } }; roll(); const x = await W.workOn(hot, [{ key: 'fault:worn:s', how: 'repair' }], VET, { ...HOME, quality: 'D', rush: 1 }, { cycle: 1, held: 50 }); await hot.update(x.data); const left = W.jobsOf(hot).length; roll(die); await rollRushed(hot); return [left, hot.system.heatSinks.count, keep(hot).faults.map(f => f.key)]; };
+  eq([await hurry(12), await hurry(4), await hurry(2)], [[0, 10, []], [0, 10, ['worn:s']], [0, 8, ['worn:s']]], 'a rushed fix of a faulty repair: it holds, not quite, or not at all');
   const base = add('Yard', 'installation', { personnel: { bayTechs: 7 } }, { 'mech-foundry': { workshop: { used: [['free-1', 480]] } } });
   eq(W.teamsAt(base)[0].left, 0, 'after 8 hours a team is done');
   await S.setWorkshop(base, { overtime: { team: 'free-1', on: true } });
@@ -109,5 +116,40 @@ console.log('At a base');
   await S.nextCycle(base, 1); eq([plt.system.pilot.hits, U.medTeams(base)[0].left], [1, 25], 'the next day');
   await S.nextCycle(base, 15); await S.nextCycle(base, 15);
   eq([plt.system.pilot.hits, world.Co.system.mtoe[0].personnel[0].status, inf.system.troopers.value], [0, 'Healthy', 26], 'time heals the rest; two troopers are back');
+}
+
+console.log('Hurt technicians, memorial, casualties');
+{
+  const R = await import('../module/helpers/roster.mjs'), K = await import('../module/helpers/casualties.mjs');
+  const base = world.Depot, co = world.Co, wreck = mech('Trap'); wreck.system.structure.ct.value = 0; base.system.personnel.bayTechs = 7;
+  await S.setWorkshop(base, { wreck: { uuid: wreck.uuid, on: true } }); co.system.memorial = [];
+  // Rolls a 2: 3 of the team are hurt, the first and last of them live.
+  roll(2, 3, 8, 6, 9); await S.upkeep(base, { do: 'strip', wreck: wreck.uuid, keys: ['gyro'], team: 'free-1', options: {} }); used('a mishap');
+  eq([base.system.personnel.bayTechs, W.placeState(base).hurt.length, W.teamsAt(base)[0].size, W.teamsAt(base)[0].short > 0], [6, 2, 4, true], 'one Bay Tech dead, two can\'t work: a team of 4, which has it harder');
+  eq(co.system.memorial.map(p => [p.job, p.unit, !!p.name]), [['Bay Tech', 'Depot', true]], 'the dead one is remembered');
+  const sick = U.patientsAt(base, []).filter(p => p.of === 'Bay Techs'); eq(sick.length, 2, 'the others are patients');
+  roll(12); await S.upkeep(base, { do: 'heal', patients: [sick[0].id], options: {} }); eq(W.teamsAt(base)[0].size, 5, 'back at work once healed');
+  await S.nextCycle(base, 1); await S.nextCycle(base, 15); eq(W.teamsAt(base)[0].size, 6, 'or after 15 days');
+
+  // A character killed in their 'Mech, whom nobody else crews.
+  add('pc', 'character', {}); world.pc.name = 'Jo Tanaka'; const m = mech('Hero'); m.system.pilot = { name: '', actorId: 'pc', hits: 6 };
+  const box = { id: 'h', type: 'mech', name: 'Command Lance', locationId: '', units: [{ actorId: 'Hero' }], personnel: [] }; co.system.mtoe.push(box); co.system.personnel.mechPilots = 1;
+  eq(R.awaitingMemorial(co).filter(p => p.boxId === 'h').map(p => [p.id, p.name, p.job]), [['sheet:Hero', 'Jo Tanaka', 'MechWarrior']], 'a killed character waits too');
+  await R.toMemorial(co, ['sheet:Hero']); eq([co.system.memorial.at(-1).name, m.system.pilot.actorId, m.system.pilot.hits], ['Jo Tanaka', '', 0], 'on the memorial, and the \'Mech is free');
+  await R.updateRoster(co, (r) => { R.addPeople(r, r.boxes.at(-1), 1); }); eq([co.system.mtoe.at(-1).personnel[0].vehicleId, m.system.pilot.name === co.system.mtoe.at(-1).personnel[0].name], ['Hero', true], 'the next one takes it over');
+  co.system.mtoe.at(-1).personnel[0].status = 'KIA'; await R.updateRoster(co, (r) => { R.dischargePeople(r, r.boxes.at(-1)); r.boxes.pop(); }); eq(co.system.memorial.length, 3, 'a unit that is disbanded leaves its dead to the memorial');
+
+  // Vehicle crews: dead by the book, looked for by the house rule.
+  const t = add('Tank2', 'ground_vehicle', { tonnage: 40 }); t.system.conditions.crewKilled = true; const get = game.settings.get;
+  game.settings.get = (_s, k) => k !== 'vehicleCrewsSurvive'; eq(U.casualties(t), null, 'a vehicle\'s crew is dead'); game.settings.get = get; eq(U.casualties(t).open, 1, 'unless the house rule is on');
+
+  const { unitDamageStatus } = await import('../module/helpers/cargo.mjs'), empty = mech('Empty'); empty.system.pilot.hits = 6; empty.system.derived = { armorTotal: L(10), structureTotal: L(10) }; eq(unitDamageStatus(empty), 'Undamaged', 'a \'Mech whose pilot died isn\'t destroyed'); empty.system.structure.ct.value = 0; eq(unitDamageStatus(empty), 'Destroyed', 'one without a center torso is');
+  game.users.activeGM.isSelf = true;
+  // Only what happened in the battle, and not what is hidden.
+  const a = mech('Alpha'), x = mech('Foe'), h = mech('Sneak'); a.system.pilot.hits = 1; const c = { started: true, round: 2, flags: {}, combatants: [[a, 1], [x, -1], [h, -1, true]].map(([actor, disposition, hidden]) => ({ actor, hidden, token: { disposition } })), async update(d) { for (const [k, v] of Object.entries(d)) foundry.utils.setProperty(this, k, v); } };
+  await K.takeRoll(c); eq(K.casualtiesOf(c), [], 'nothing yet: an old wound is no casualty');
+  x.system.structure.ct.value = 0; h.system.structure.ct.value = 0; a.system.pilot.hits = 3; cards.length = 0; await K.tellCasualties(c);
+  eq(cards[0].context.sides.map(s => [s.name, s.units, s.people.map(p => [p.status, p.note])]), [['Allies', [], [['Wounded', '2 hits']]], ['Enemy', ['Foe'], []]], 'then the new ones');
+  eq(await K.tellCasualties({ ...c, round: 0 }), null, 'an encounter that never began has none');
 }
 done('upkeep');

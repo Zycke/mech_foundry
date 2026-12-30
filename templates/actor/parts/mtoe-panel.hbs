@@ -48,6 +48,7 @@
   {{#if d.troopLabel}}
   <div class="mtoe-people-head">
     <span class="mtoe-sub">{{d.troopLabel}}: {{d.strength}}{{#if d.killed}} <small>+ {{d.killed}} killed</small>{{/if}}</span>
+    {{#if d.killed}}{{#if editable}}<button type="button" class="to-memorial" data-box-id="{{d.id}}" title="Their places are then free for others from the reserves"><i class="fas fa-monument"></i> Killed to the memorial</button>{{/if}}{{/if}}
     {{#if editable}}
     <span class="people-add">
       <input type="number" class="people-count" min="1" max="{{d.spare}}" value="1" aria-label="How many to add" {{#unless d.spare}}disabled{{/unless}} />
@@ -64,7 +65,7 @@
     <thead><tr><th>Name</th><th>Medical</th>{{#if d.paired}}<th>{{d.vehicleLabel}}</th><th>Condition</th>{{/if}}<th></th></tr></thead>
     <tbody>
       {{#each d.roster}}
-      <tr>
+      <tr class="{{#if this.person.kia}}kia{{/if}}{{#if this.pilot.kia}}kia{{/if}}">
         {{#if this.person}}
         <td>{{#if ../d.gmEdit}}<input type="text" class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="name" value="{{this.person.name}}" aria-label="Name" {{#if this.person.character}}disabled title="The character linked on the unit's own sheet"{{/if}} />{{else}}{{this.person.name}}{{/if}}</td>
         <td>{{#if ../d.gmEdit}}<select class="person-field" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" data-field="status" aria-label="Medical condition of {{this.person.name}}">
@@ -80,7 +81,7 @@
           {{#if this.vehicle}}{{#if ../editable}}<a class="mtoe-unit-remove" data-box-id="{{../d.id}}" data-actor-id="{{this.vehicle.actorId}}" title="Take {{this.vehicle.name}} out of this unit"><i class="fas fa-trash"></i></a>{{/if}}{{/if}}</td>
         <td>{{> "systems/mech-foundry/templates/actor/parts/mtoe-condition.hbs" v=this.vehicle boxId=../d.id statuses=../vehicleStatuses editable=../editable}}</td>
         {{/if}}
-        <td>{{#if this.person}}{{#if ../editable}}<a class="remove-personnel" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" title="Take {{this.person.name}} out of this unit"><i class="fas fa-user-minus"></i></a>{{/if}}{{/if}}</td>
+        <td>{{#if this.pilot.kia}}{{#if ../editable}}<a class="to-memorial" data-person-id="{{this.pilot.id}}" title="Move {{this.pilot.name}} to the memorial"><i class="fas fa-monument"></i></a>{{/if}}{{/if}}{{#if this.person}}{{#if ../editable}}{{#if this.person.kia}}<a class="to-memorial" data-person-id="{{this.person.id}}" title="Move {{this.person.name}} to the memorial"><i class="fas fa-monument"></i></a>{{else}}<a class="remove-personnel" data-box-id="{{../d.id}}" data-person-id="{{this.person.id}}" title="Take {{this.person.name}} out of this unit"><i class="fas fa-user-minus"></i></a>{{/if}}{{/if}}{{/if}}</td>
       </tr>
       {{/each}}
     </tbody>

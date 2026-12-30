@@ -43,6 +43,7 @@
     <a class="item" data-tab="personnel">Personnel</a>
     <a class="item" data-tab="status">Status</a>
     <a class="item" data-tab="mtoe">MTOE</a>
+    <a class="item" data-tab="memorial">Memorial</a>
     <a class="item" data-tab="assets">Assets</a>
     <a class="item" data-tab="finances">Finances</a>
   </nav>
@@ -296,7 +297,7 @@
                 <tr>
                   <td class="med-type-col">{{this.label}}</td>
                   {{#each this.cells}}
-                  <td>{{#if ../derived}}<span title="From the MTOE units and the reserves">{{this.value}}</span>{{else}}<input type="number" min="0" name="system.medical.{{../key}}.{{this.key}}" value="{{this.value}}" {{#unless ../../editable}}disabled{{/unless}} />{{/if}}</td>
+                  <td>{{#if ../derived}}<span title="From the MTOE units, the reserves and the memorial">{{this.value}}</span>{{else}}<input type="number" min="0" name="system.medical.{{../key}}.{{this.key}}" value="{{this.value}}" {{#unless ../../editable}}disabled{{/unless}} />{{/if}}</td>
                   {{/each}}
                 </tr>
                 {{/each}}
@@ -322,6 +323,31 @@
       </div>
     </div>
 
+    {{!-- ==================== MEMORIAL TAB ==================== --}}
+    <div class="tab" data-tab="memorial" data-group="primary">
+      <div class="tab-content mf-memorial">
+        <div class="items-header logi-summary-head"><h3><i class="fas fa-monument"></i> In memoriam{{#if memorial.rows.length}}: {{memorial.rows.length}}{{/if}}</h3></div>
+        {{#if memorial.waiting.length}}
+        <div class="waiting">
+          <p><b>Killed, still on the MTOE:</b> {{#each memorial.waiting}}{{this.name}} ({{this.job}}, {{this.unit}}){{#unless @last}}, {{/unless}}{{/each}}</p>
+          {{#if editable}}<button type="button" class="to-memorial"><i class="fas fa-monument"></i> Move all here</button>{{/if}}
+        </div>
+        {{/if}}
+        {{#if memorial.rows.length}}
+        <table class="mtoe-roster">
+          <thead><tr><th>Name</th><th>Job</th><th>Unit</th><th>Date</th><th>Remembered for</th><th></th></tr></thead>
+          <tbody>
+            {{#each memorial.rows}}
+            <tr><td><b>{{this.name}}</b></td><td>{{this.job}}</td><td>{{this.served}}</td><td>{{this.when}}</td>
+              <td>{{#if ../editable}}<input type="text" class="memorial-note" data-person-id="{{this.id}}" value="{{this.note}}" placeholder="Where they fell, what they did …" aria-label="Note on {{this.name}}" />{{else}}{{this.note}}{{/if}}</td>
+              <td>{{#if ../isGM}}<a class="memorial-remove" data-person-id="{{this.id}}" title="Take {{this.name}} off the memorial"><i class="fas fa-trash"></i></a>{{/if}}</td></tr>
+            {{/each}}
+          </tbody>
+        </table>
+        {{else}}<p class="logi-note">Nobody yet. Whoever is killed stays on the MTOE as KIA until they are moved here: one at a time, a unit's, or all.</p>{{/if}}
+      </div>
+    </div>
+
     {{!-- ==================== MTOE TAB ==================== --}}
     <div class="tab" data-tab="mtoe" data-group="primary">
       <div class="tab-content mtoe-tab">
@@ -331,6 +357,7 @@
           {{#if editable}}
           <button type="button" class="add-mtoe-unit"><i class="fas fa-plus"></i> Add unit</button>
           <button type="button" class="open-transfer" data-kind="units"><i class="fas fa-right-left"></i> Transfer</button>
+          {{#if memorial.waiting.length}}<button type="button" class="to-memorial" title="Everyone killed, in all units"><i class="fas fa-monument"></i> All {{memorial.waiting.length}} killed to the memorial</button>{{/if}}
           {{/if}}
         </div>
         {{#if mtoe.any}}

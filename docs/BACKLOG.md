@@ -385,8 +385,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       one calendar for all of a company's bases; the GM recovers wrecks from the map (Salvage tab, "From the battlefield"); work
       that would need 13 or more isn't begun. Decided: vehicle crews are searched for like infantry (the book names infantry,
       battle armor and teams only).
-- [ ] New people in a platoon or squad on the MTOE don't raise the troopers on its sheet, and technicians hurt in a mishap go on
-      working.
+- [x] **The fallen** (0.10.89, `helpers/casualties.mjs`, `roster.mjs` toMemorial, the company's Memorial tab): the killed stay on
+      the MTOE as KIA until a button moves them to the memorial, with their job, one at a time, a unit's or all; whoever takes
+      their place raises the troopers of a platoon or squad again (in battle armor, in a suit without armor left). Technicians
+      hurt in a mishap can't work until they are well. When a battle ends its casualties are told in the chat. Decided: a
+      vehicle's crew is dead, as in the book, unless the setting "Vehicle Crews May Survive" is on.
 - [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).
