@@ -34,6 +34,17 @@
  *   - Precision AC: the target movement modifier is reduced by up to 2.
  *   - Armor-piercing AC: +1 to-hit; a hit the armor stops still rolls for a
  *     critical hit, at −4 (AC/2), −3 (AC/5), −2 (AC/10) or −1 (AC/20).
+ *   - Armor-piercing kin: tandem-charge SRMs roll for a critical at −2 the same way.
+ *   - Flak AC: the cannon's size on the Cluster Hits Table, 5-point groups, −2 to hit
+ *     anything flying. Caseless AC: twice the rounds, but a natural 2 ruins the feed.
+ *     Fléchette AC: full damage to conventional infantry, half to anything else.
+ *   - Acid SRM: −1 on the cluster roll; 3 a missile, whatever the armor would stop,
+ *     where 3+ points of reactive, reflective, ballistic-reinforced or ferro-lamellor
+ *     armor are left. Fragmentation LRM / SRM: every missile's damage to conventional
+ *     infantry, nothing to anything else.
+ *   - Swarm LRM: missiles that miss fly on to another unit in that hex or next to it.
+ *   - Smoke LRM / SRM: fired at a hex (tw-smoke.mjs).
+ *   (BattleTech core rulebook pp. 190–194; what it leaves out follows MegaMek.)
  * - Damage by range (Heavy Gauss, Snub-Nose PPC, variable-speed pulse lasers,
  *   the last with −3 / −2 / −1 to-hit too); plasma weapons' heat; targeting
  *   computers and aimed shots: see the sections below.
@@ -73,6 +84,9 @@ export function isMissileAttack(w) {
   return num(w?.clusterSize) > 0 && !/mortar|rocket launcher|\bRL\b|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? ''));
 }
 
+/** An autocannon's rating ("Light AC/5" → 5): the cluster column of its flak rounds. */
+export const acSize = (w) => num(String(w?.name ?? '').match(/(\d+)/)?.[1]) || num(w?.damage);
+
 /** LB-X size (its cluster column): "LB 10-X AC" → 10. */
 export function lbxSize(w) {
   const m = String(w?.name ?? '').match(/LB\s*-?\s*(\d+)/i);
@@ -94,6 +108,7 @@ export function fireModes(w, targetActor = null) {
       return String(w?.ammoType ?? '').trim() && left.length ? left : modes;
     }
     case 'flamer': return tracksHeat(targetActor) || !targetActor ? [{ value: 'damage', label: 'Damage' }, { value: 'heat', label: 'Heat' }] : [];
+    case 'narc': return podModes(w);
     default: return munitionModes(w);
   }
 }
@@ -114,10 +129,19 @@ export const MUNITIONS = {
   semiguided: { field: 'sgAmmo', label: 'Semi-guided', short: 'SG', applies: (w) => guidable(w) && isLRM(String(w?.name ?? '')) },
   precision: { field: 'precisionAmmo', label: 'Precision', short: 'Prec', applies: isStandardAC },
   ap: { field: 'apAmmo', label: 'Armor-piercing', short: 'AP', applies: isStandardAC },
-  // Laid on a hex (tw-mines.mjs), and artillery rounds (tw-artillery.mjs): never offered against a unit.
+  flak: { field: 'flakAmmo', label: 'Flak', short: 'Flak', applies: isStandardAC },
+  caseless: { field: 'caselessAmmo', label: 'Caseless', short: 'Csls', applies: isStandardAC },
+  flechette: { field: 'flechetteAmmo', label: 'Fléchette', short: 'Flec', applies: isStandardAC },
+  acid: { field: 'acidAmmo', label: 'Acid', short: 'Acid', applies: (w) => guidable(w) && isSRM(String(w?.name ?? '')) },
+  tandem: { field: 'tandemAmmo', label: 'Tandem-charge', short: 'Tand', applies: (w) => guidable(w) && isSRM(String(w?.name ?? '')) },
+  frag: { field: 'fragAmmo', label: 'Fragmentation', short: 'Frag', applies: (w) => guidable(w) && !/torpedo|\b[LS]RT/i.test(String(w?.name ?? '')) },
+  swarm: { field: 'swarmAmmo', label: 'Swarm', short: 'Swrm', applies: (w) => guidable(w) && isLRM(String(w?.name ?? '')) },
+  // Laid on a hex (tw-mines.mjs, tw-smoke.mjs), and artillery rounds (tw-artillery.mjs): never offered against a unit.
   thunder: { field: 'thunderAmmo', label: 'Thunder', short: 'Thun', ground: true, applies: (w) => guidable(w) && isLRM(String(w?.name ?? '')) },
   homing: { field: 'homingAmmo', label: 'Homing', short: 'Hom', ground: true, applies: (w) => isArtillery(w) && /arrow|long tom|sniper/i.test(w.name) },
-  fascam: { field: 'fascamAmmo', label: 'FASCAM (mines)', short: 'Mine', ground: true, applies: (w) => isArtillery(w) && !/cruise|tube/i.test(w.name) }
+  fascam: { field: 'fascamAmmo', label: 'FASCAM (mines)', short: 'Mine', ground: true, applies: (w) => isArtillery(w) && !/cruise|tube/i.test(w.name) },
+  smoke: { field: 'smokeAmmo', label: 'Smoke', short: 'Smk', ground: true, applies: (w) => isArtillery(w) ? !/cruise|tube/i.test(w.name) : guidable(w) && !/torpedo|\b[LS]RT/i.test(String(w?.name ?? '')) },
+  inferno4: { field: 'inferno4Ammo', label: 'Inferno IV', short: 'Inf4', ground: true, applies: (w) => isArtillery(w) && /arrow/i.test(w.name) }
 };
 
 /** An artillery piece that fires missions at a hex (not an artillery cannon). */
@@ -197,10 +221,11 @@ export function apCritMod(w) {
  * off the target movement modifier; semi-guided cancels it against a TAG-designated target.
  * @param {number} targetMove  the target movement modifier in the attack
  */
-export function munitionToHit(w, mode, { targetMove = 0, tagged = false } = {}) {
+export function munitionToHit(w, mode, { targetMove = 0, tagged = false, flying = false } = {}) {
   const m = munitionOf(w, mode);
   if (m === 'ap') return [{ label: 'Armor-piercing ammunition', value: 1 }];
   if (m === 'precision' && targetMove > 0) return [{ label: 'Precision ammunition', value: -Math.min(2, targetMove) }];
+  if (m === 'flak' && flying) return [{ label: 'Flak against a flier', value: -2 }];
   if (m === 'semiguided' && tagged && targetMove > 0) return [{ label: 'Semi-guided vs TAG', value: -targetMove }];
   return [];
 }
@@ -216,6 +241,7 @@ export function shotsFor(w, mode) {
 export function jams(w, mode, natural) {
   const kind = weaponKind(w);
   const shots = shotsFor(w, mode);
+  if (munitionOf(w, mode) === 'caseless') return natural === 2;
   if (kind === 'ultra') return shots === 2 && natural === 2;
   if (kind === 'rotary') return natural <= racJamThreshold(shots);
   return false;
@@ -293,12 +319,13 @@ export function plasmaEffect(w) {
 export function directFire(w, mode = '') {
   const n = String(w?.name ?? '');
   if (/machine gun|\bMG\b|taser|\bAMS\b|anti-?missile|\bpods?\b|fluid gun|nail|silver bullet|grenade|long tom|sniper|thumper|point defense/i.test(n) && !/bearhunter/i.test(n)) return false;
-  if (weaponKind(w) === 'lbx' && mode === 'cluster') return false;
+  if ((weaponKind(w) === 'lbx' && mode === 'cluster') || munitionOf(w, mode) === 'flak') return false;
   return ['energy', 'plasma', 'ballistic'].includes(damageKind(w, munitionOf(w, mode) ?? '')) || munitionOf(w, mode) === 'ap';
 }
 
 /** Can this weapon make an aimed shot with a targeting computer / at an immobile target? */
 export function canAim(w, mode = '', immobile = false) {
+  if (munitionOf(w, mode) === 'flak') return false;
   if (immobile) return !num(w?.clusterSize) && !(weaponKind(w) === 'lbx' && mode === 'cluster');
   return directFire(w, mode) && !/pulse|\bVSP|variable[\s-]?speed|\bHAG\b|hyper-?assault/i.test(String(w?.name ?? '')) && shotsFor(w, mode) === 1;
 }
@@ -362,10 +389,25 @@ export function clusterRollTotal(roll, mods = []) {
   return Math.max(2, Math.min(12, num(roll) + mods.reduce((t, m) => t + num(m.value), 0)));
 }
 
-/** Narc pods attached to a unit: [{ by, loc }]. */
-export function narcPods(actor) {
+/** What a Narc launcher can fire: homing or explosive pods, and an iNarc launcher three more. */
+export const POD_KINDS = {
+  homing: { label: 'Homing pod', tip: 'Narc-capable missiles get +2 on the cluster roll against this unit' },
+  explosive: { label: 'Explosive pod', tip: '4 damage (iNarc: 6) instead of a pod' },
+  ecm: { label: 'ECM pod', inarc: true, tip: 'This unit counts as inside enemy ECM' },
+  haywire: { label: 'Haywire pod', inarc: true, tip: '+1 on all its weapon attacks, and it can\'t spot for indirect fire' },
+  nemesis: { label: 'Nemesis pod', inarc: true, tip: 'Artemis IV, Narc-capable and semi-guided missiles of its own side strike it when it stands in their line of fire' }
+};
+export const isINarc = (w) => /\bi-?narc|improved narc/i.test(String(w?.name ?? ''));
+/** Fire-dialog choices for a Narc launcher (the kind of pod loaded). */
+const podModes = (w) => Object.entries(POD_KINDS).filter(([, k]) => !k.inarc || isINarc(w)).map(([value, k]) => ({ value, label: k.label }));
+
+/**
+ * Pods on a unit: [{ by, weapon, kind, loc }] of one kind (homing unless told otherwise; null: every kind).
+ * A pod goes with the location it sits on.
+ */
+export function narcPods(actor, kind = 'homing') {
   const list = actor?.flags?.['mech-foundry']?.narc;
-  return Array.isArray(list) ? list : [];
+  return (Array.isArray(list) ? list : []).filter(p => (!kind || (p.kind ?? 'homing') === kind) && !(p.loc && actor.type === 'mech' && locationGone(actor, p.loc)));
 }
 
 /** Is the unit TAG-designated this turn? */

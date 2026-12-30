@@ -5,7 +5,7 @@
  * while armor is left there.
  *
  * Damage comes in kinds: 'energy', 'flame', 'plasma', 'ballistic', 'ap'
- * (armor-piercing rounds), 'missile', 'physical', 'fall' (falls, skids,
+ * (armor-piercing rounds), 'acid' (acid missiles), 'missile', 'physical', 'fall' (falls, skids,
  * collisions), 'area', or '' (infantry attacks and anything else).
  *
  * - Hardened: each point stops 2 damage (not armor-piercing rounds); −2 on the
@@ -36,7 +36,8 @@ const has = (list, kind) => list.includes(kind);
 const HALVED = {
   reactive: ['missile', 'area'], reflective: ['energy', 'flame', 'plasma'], ballistic: ['ballistic', 'ap', 'missile']
 };
-const KIND_LABEL = { energy: 'energy', flame: 'flamer', plasma: 'plasma', ballistic: 'ballistic', ap: 'armor-piercing', missile: 'missile', physical: 'physical', fall: 'impact', area: 'area' };
+const ACID = ['reactive', 'reflective', 'ballistic', 'ferroLamellor'];
+const KIND_LABEL = { acid: 'acid', energy: 'energy', flame: 'flamer', plasma: 'plasma', ballistic: 'ballistic', ap: 'armor-piercing', missile: 'missile', physical: 'physical', fall: 'impact', area: 'area' };
 
 /** The type of armor on one location of a unit ('ct', 'front', 'nose' …). */
 export function armorAt(type, sys, loc) {
@@ -52,7 +53,7 @@ export function hasArmor(type, sys, key) {
 
 /** The kind of damage a weapon does with the ammunition it fires; its `damageType` field overrides. */
 export function damageKind(weapon, mode = '') {
-  if (mode === 'ap') return 'ap';
+  if (mode === 'ap' || mode === 'acid') return mode;
   if (KIND_LABEL[weapon?.damageType]) return weapon.damageType;
   const n = String(weapon?.name ?? '');
   if (/flamer/i.test(n)) return 'flame';
@@ -82,6 +83,8 @@ export function hitArmor(key, slot, amount, kind = '', { suit = false } = {}) {
   if (a <= 0 || d <= 0) return { lost: 0, shown: 0, through: d, changed: false };
   const take = (points, through, changed) => { slot.value = a - points; return { lost: points, shown: points, through, changed }; };
   const plain = (points, changed) => take(Math.min(a, points), Math.max(0, points - a), changed);
+  // Acid eats special armor: 3 a missile while 3 points of it are left, and it never does less than its 2.
+  if (kind === 'acid' && ACID.includes(key)) return a >= 3 ? plain(d * 3 / 2, true) : plain(d, false);
   if (key === 'hardened' && kind !== 'ap') {
     // A lone point of damage takes half a point of armor, kept in `half`.
     const left = 2 * a - (slot.half ? 1 : 0) - d;

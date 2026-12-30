@@ -31,7 +31,7 @@ export function firesIndirectly(w) {
 /** Can a unit see and report a target? Not when destroyed, shut down, out cold or flying past. */
 function canSpot(actor) {
   const c = actor?.system?.conditions ?? {}, crew = actor?.system?.pilot ?? actor?.system?.crew ?? {};
-  return !!actor && !unitDestroyed(actor) && !c.shutdown && !crew.unconscious && !(num(actor.system?.flight?.altitude) > 0);
+  return !!actor && !unitDestroyed(actor) && !c.shutdown && !crew.unconscious && !narcPods(actor, 'haywire').length && !(num(actor.system?.flight?.altitude) > 0);
 }
 
 /** What the spotter's own movement adds (infantry: nothing). */

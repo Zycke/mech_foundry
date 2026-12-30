@@ -91,29 +91,29 @@ export async function tryUnstick(combat) {
 /** Terrain the system may put on the map by itself. */
 const PATCHES = new Set(['magma', 'brokenIce', 'fire', 'lightSmoke']);
 
-async function createPatch(scene, { x, y, terrain, round = null }) {
+async function createPatch(scene, { x, y, terrain, round = null, radius = 0 }) {
   const made = await scene.createEmbeddedDocuments("Region", [{
     name: TERRAIN_TYPES[terrain].label, color: TERRAIN_TYPES[terrain].color, visibility: CONST.REGION_VISIBILITY?.ALWAYS ?? 2, flags: { 'mech-foundry': { patch: terrain, round } },
-    shapes: [{ type: "circle", x: Math.round(x), y: Math.round(y), radius: Math.round(sceneHexPixels(scene) / 2), hole: false }],
+    shapes: [{ type: "circle", x: Math.round(x), y: Math.round(y), radius: Math.round((radius + 0.5) * sceneHexPixels(scene)), hole: false }],
     behaviors: [{ type: TERRAIN_BEHAVIOR, name: TERRAIN_TYPES[terrain].label, system: { terrain } }]
   }]);
   return !!made?.length;
 }
 
-/** Turn one hex around a point into this terrain (the GM's client does it for a player). */
-export async function changeGround(scene, p, terrain) {
-  const at = { x: p.x, y: p.y, terrain, round: game.combat?.round ?? null };
+/** Turn one hex around a point (and `radius` hexes around it) into this terrain (the GM's client does it for a player). */
+export async function changeGround(scene, p, terrain, radius = 0) {
+  const at = { x: p.x, y: p.y, terrain, radius, round: game.combat?.round ?? null };
   if (!scene || !PATCHES.has(terrain)) return false;
   try { return game.user.isGM ? await createPatch(scene, at) : await relayRequest('terrainPatch', { sceneId: scene.id, ...at }); }
   catch (e) { console.warn("mech-foundry | could not change the terrain", e); return false; }
 }
-registerRelayHandler('terrainPatch', async ({ sceneId, x, y, terrain, round } = {}) => {
+registerRelayHandler('terrainPatch', async ({ sceneId, x, y, terrain, round, radius = 0 } = {}) => {
   const scene = game.scenes?.get(sceneId);
-  if (!scene || !PATCHES.has(terrain) || !Number.isFinite(x) || !Number.isFinite(y) || !onMap({ x, y }, scene)) throw new Error("Not a terrain change the system makes");
+  if (!scene || !PATCHES.has(terrain) || !Number.isFinite(x) || !Number.isFinite(y) || !onMap({ x, y }, scene) || ![0, 1].includes(radius) || (radius && terrain !== 'fire')) throw new Error("Not a terrain change the system makes");
   // Only what lies there already gives way, and only what isn't burning yet is set on fire.
   const hex = hexAt({ x, y }, terrainRegions(scene));
   if ((terrain === 'magma' && !hex.magma) || (terrain === 'brokenIce' && !hex.ice) || (terrain === 'fire' && (hex.fire || !(burnable(hex) || game.combat?.started))) || terrain === 'lightSmoke') throw new Error("The ground there can't change like that");
-  return createPatch(scene, { x, y, terrain, round: Number(round) || null });
+  return createPatch(scene, { x, y, terrain, radius, round: Number(round) || null });
 });
 
 /* -------------------------------------------- */
@@ -355,6 +355,22 @@ export async function groundHeatPhase(combat) {
     }
     if (pool && !unitDestroyed(actor)) await (hex.hazard ? liquidDamage(actor, hex.depth, out) : magmaDamage(actor, out));
     await postCard(actor, 'The Ground', { results, notes, frags, icon: 'fa-fire' }, rolls);
+  }
+}
+
+/** An Inferno IV missile: its hex and the six around it burn, and whoever is there takes 10 heat (or the flames). */
+export async function firestorm(scene, p, out) {
+  const px = sceneHexPixels(scene), caught = [];
+  await changeGround(scene, p, 'fire', 1);
+  out.notes.push('The hex and the six around it are on fire.');
+  for (const doc of [...(scene.tokens ?? [])]) {
+    const actor = doc.actor;
+    if (!actor || !GROUND_UNITS.has(actor.type) || unitDestroyed(actor) || caught.includes(actor.uuid) || (flies(actor) && unitElevation(actor, doc) > 0)) continue;
+    const c = tokenCenter(doc);
+    if (Math.hypot(c.x - p.x, c.y - p.y) > px * 1.5) continue;
+    caught.push(actor.uuid);
+    if (tracksHeat(actor)) out.notes.push(`${doc.name || actor.name}: ${await addHeat(actor, 10, 'Inferno IV')}`);
+    else await flames(actor, out);
   }
 }
 

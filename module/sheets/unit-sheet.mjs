@@ -5,7 +5,7 @@ import { CLUBS, clubHeld, findClub } from "../helpers/tw-club.mjs";
 import { MOVE_MODES, askResetMovement, lastTurns, movedThisTurn, mpBreakdown, setMovement, undoTurns, weaponOwnToHit } from "../helpers/tw-movement.mjs";
 import { c3Network, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
 import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
-import { damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
+import { POD_KINDS, damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
@@ -13,6 +13,7 @@ import { boostArmed, boostTarget, tsmActive, unitGear } from "../helpers/tw-gear
 import { engageBoost } from "../helpers/tw-boost.mjs";
 import { sideslipCheck, skidCheck, vehicleCrash } from "../helpers/tw-skid.mjs";
 import { setFire } from "../helpers/tw-fire.mjs";
+import { fireAtHex, hexShots } from "../helpers/tw-smoke.mjs";
 import { fireArtillery } from "../helpers/tw-artillery.mjs";
 import { clearMines, laysMines, layMines } from "../helpers/tw-mines.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
@@ -95,6 +96,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     context.isGM = game.user.isGM;
     context.hasArtillery = (this.actor.system.weapons ?? []).some(isArtillery);
     context.laysMines = laysMines(this.actor);
+    context.hexShots = hexShots(this.actor);
     context.hullDownBlock = ['mech', 'ground_vehicle'].includes(this.actor.type) ? hullDownBlock(this.actor) : null;
     context.weightClasses = WEIGHT_CLASSES;
     context.armorInfo = this._armorInfo();
@@ -122,7 +124,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       animSize: Number(w.animationSize) > 0 ? Number(w.animationSize) : 1
     }));
     const turnKey = currentTurnKey();
-    const markers = { narc: narcPods(this.actor), tagged: taggedThisTurn(this.actor, turnKey), extHeat: Math.min(EXTERNAL_HEAT_CAP, externalHeat(this.actor, turnKey)) };
+    const markers = { narc: narcPods(this.actor, null).map(p => { const k = POD_KINDS[p.kind ?? 'homing'] ?? POD_KINDS.homing; return { by: p.by, label: (p.kind ?? 'homing') === 'homing' ? 'NARC POD' : k.label.toUpperCase(), tip: k.tip, loc: p.loc ? p.loc.toUpperCase() : '' }; }), tagged: taggedThisTurn(this.actor, turnKey), extHeat: Math.min(EXTERNAL_HEAT_CAP, externalHeat(this.actor, turnKey)) };
     markers.any = !!(markers.narc.length || markers.tagged || markers.extHeat);
     context.weaponMarkers = markers;
     // Weapon-fire animations (tw-animate.mjs): which animation modules are running.
@@ -282,6 +284,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.fire-artillery', async (ev) => { ev.preventDefault(); await this.#writes; fireArtillery(this.actor); });
     html.on('click', '.lay-mines', async (ev) => { ev.preventDefault(); await this.#writes; layMines(this.actor); });
     html.on('click', '.clear-mines', (ev) => { ev.preventDefault(); clearMines(this.actor); });
+    html.on('click', '.fire-hex', async (ev) => { ev.preventDefault(); const what = ev.currentTarget.dataset.what; await this.#writes; fireAtHex(this.actor, what); });
     html.on('click', '.set-fire', async (ev) => { ev.preventDefault(); await this.#writes; setFire(this.actor); });
     html.on('click', '.hull-down', (ev) => { ev.preventDefault(); toggleHullDown(this.actor); });
     html.on('click', '.skid-check', (ev) => { ev.preventDefault(); skidCheck(this.actor); });

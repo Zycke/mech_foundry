@@ -178,8 +178,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [?] Check against p. 259 (read only as a summary): the
       penalty without tools (*−3*), whether total BAR for the time means undamaged BAR (*yes*).
       House rules: workbench +1, full workshop +2; armor with no patch cost uses 10% of its price.
-- [?] **Aerospace heat-scale avoid numbers** — not in the pages supplied; taken from the
-      standard Aerospace Fighter record-sheet heat scale. One table in code
+- [x] **Aerospace heat-scale avoid numbers**: the same as MegaMek's (TWGameManager checkRandomAeroMovement,
+      HeatResolver). The core rulebook's fighters don't track heat. One table in code
       (`AERO_HEAT` in `module/helpers/tw-aero-flight.mjs`):
       - Random movement avoid: 5+ at 5 heat, 6+ at 10, 7+ at 15, 8+ at 20, 10+ at 25.
       - Pilot damage avoid: 6+ at 21 heat, 9+ at 27.
@@ -283,10 +283,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       sides for ECM / C3 come from token disposition (a secret token counts as hostile).
 - [x] Special munitions: Inferno SRM, semi-guided LRM, precision and armor-piercing AC, each
       with its own count on the weapon (tw-weapons.mjs MUNITIONS).
-- [ ] More munitions: swarm LRMs (with the other swarm rules), fragmentation, tandem-charge, smoke, flechette, Narc / Artemis-capable bins as
-      separate munitions.
-- [ ] Removing Narc pods by physical action / when the location is destroyed; iNarc pod types
-      (ECM, haywire, nemesis, homing).
+- [x] More munitions (0.10.55): flak, caseless and fléchette autocannon rounds; acid, tandem-charge, fragmentation, swarm and
+      smoke missiles; missiles worth 15+ damage clear mines; smoke and Inferno IV artillery rounds (`tw-weapons.mjs`,
+      `tw-smoke.mjs`). From the BattleTech core rulebook pp. 190–194, else MegaMek. Not in: tracer, incendiary, heat-seeking,
+      listen-kill, follow-the-leader, dead-fire and magnetic-pulse rounds; caseless rounds in rotary autocannons;
+      Narc / Artemis-capable bins counted apart (the launcher's guidance setting covers them).
+- [x] Narc pods (0.10.55): homing and explosive; iNarc also ECM, haywire and nemesis. A pod sits on a location and goes with
+      it. They can't be brushed off (core rulebook p. 193).
 - [ ] Vehicle "Weapon Destroyed" explosions.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). Not modelled: ECCM and Angel ECM's
@@ -296,8 +299,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
       time, scatter, blast, adjusted fire, homing rounds and FASCAM; artillery cannons; conventional, inferno,
       active and vibrabomb fields, dispensers, Thunder LRMs, clearing by infantry and by artillery.
-      Readings to confirm: an artillery cannon fired at a unit uses that unit's to-hit modifiers; the splash of a
-      homing round falls on the hex it was aimed at. Not modelled: smoke, cluster, flechette, inferno-IV,
+      Settled by the core rulebook (pp. 182, 190; 0.10.55): an artillery cannon is fired as a normal attack, without the
+      immobile −4; a homing round's splash falls in the hex of the unit it goes for. Not modelled: cluster, flechette,
       illumination and air-defence rounds, blasts by height (they reach units on the ground at any level),
       flak, off-board and counter-battery fire, AMS against homing rounds, minesweepers, probes finding mines,
       EMP / command-detonated / sea mines, a side knowing its own fields, Thunder kinds as separate bins

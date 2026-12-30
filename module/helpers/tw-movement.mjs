@@ -16,6 +16,7 @@
 import { armorAt } from "./tw-armor.mjs";
 import { phaseRuleOn } from "./tw-phase-lock.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { narcPods } from "./tw-weapons.mjs";
 import { concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
 import { catalogToHit } from "./megamek-import.mjs";
 import { crewConditionMods } from "./tw-skills.mjs";
@@ -823,6 +824,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   const skidded = (a) => !!currentTurnKey() && a?.flags?.['mech-foundry']?.skid?.key === currentTurnKey();
   if (skidded(attacker)) add('attackerSkid', 'Attacker skidded', 1, '');
   if (currentTurnKey() && attacker?.flags?.['mech-foundry']?.spotting?.key === currentTurnKey()) add('spotting', 'Spotting for indirect fire', 1, '');
+
+  if (narcPods(attacker, 'haywire').length) add('haywire', 'Haywire pod', 1, '');
 
   // The weapon's own to-hit modifier (pulse lasers −2 …).
   if (weapon) {

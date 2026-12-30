@@ -435,4 +435,56 @@ await section('Targeting computers and aimed shots', async () => {
   eq(v.system.armor.turret.value, v.system.hasTurret ? 15 : 20, 'and at a vehicle');
 });
 
+await section('Autocannon rounds', async () => {
+  const ac = (o) => ({ id: 'a', name: 'AC/10', location: 'RT', heat: 3, damage: 10, rangeMin: 0, rangeS: 5, rangeM: 10, rangeL: 15, ammoType: 'AC/10', ammo: 5, ...o });
+  const by = (f, n) => mech({ weapons: [ac({ [f]: n })] }, { name: 'Gunner' }), who = () => mech({}, { name: 'Target' });
+  const shoot = (a, b, mode, rolls, o = {}) => fire(a, b, { form: { w_a: { checked: true }, m_a: { value: mode } }, rolls, ...o });
+  let t = who(), r = await shoot(by('flakAmmo', 4), t, 'flak', [10, 7, 7, 7]);
+  eq([r.shots[0]?.hitResult?.clusterInfo?.size, t.system.armor.ct.value], [10, 24], 'flak: the cannon’s size on the cluster table, a point each'); 
+  eq(W.munitionToHit(ac(), 'flak', { flying: true })[0]?.value, -2, '−2 at a flier'); eq(W.munitionToHit(ac(), 'flak', {}).length, 0, 'none at a unit on the ground');
+  t = who(); const a = by('caselessAmmo', 10); await shoot(a, t, 'caseless', [2, 9]);
+  eq([a.system.weapons[0].jammed, a.system.weapons[0].destroyed, a.system.weapons[0].caselessAmmo], [true, true, 9], 'caseless: a natural 2 ruins the feed, 8+ the gun');
+  ok(t.system.armor.ct.value === 30, 'and nothing is hit');
+  t = who(); await shoot(by('flechetteAmmo', 5), t, 'flechette', [10, 7]); eq(t.system.armor.ct.value, 25, 'fléchettes: half damage to a ’Mech');
+  const foot = unit('infantry', { troopers: { value: 28, max: 28 } }, { name: 'Foot' }); await shoot(by('flechetteAmmo', 5), foot, 'flechette', [10]); eq(foot.system.troopers.value, 8, 'all of it to a platoon, twice in the open');
+});
+
+await section('Missiles', async () => {
+  const srm = (o) => ({ id: 's', name: 'SRM 6', location: 'RT', heat: 4, damage: 2, clusterSize: 6, rangeMin: 0, rangeS: 3, rangeM: 6, rangeL: 9, ammoType: 'SRM 6', ammo: 15, ...o });
+  const lrm = (o) => ({ id: 'l', name: 'LRM 10', location: 'RT', heat: 4, damage: 1, clusterSize: 10, rangeMin: 6, rangeS: 7, rangeM: 14, rangeL: 21, ammoType: 'LRM 10', ammo: 12, ...o });
+  const shoot = (w, b, mode, rolls, o = {}) => fire(mech({ weapons: [w] }, { name: 'Gunner' }), b, { form: { [`w_${w.id}`]: { checked: true }, [`m_${w.id}`]: { value: mode } }, rolls, ...o });
+  const { hitArmor } = await import('../module/helpers/tw-armor.mjs');
+  const acid = (key, value) => { const s = { value }; hitArmor(key, s, 2, 'acid'); return s.value; };
+  eq([acid('reactive', 10), acid('ferroLamellor', 10), acid('ballistic', 2), acid('standard', 10)], [7, 7, 0, 8], 'acid: 3 a missile off special armor, 2 off anything else');
+  let t = mech({}, { name: 'Target' }), r = await shoot(srm({ fragAmmo: 10 }), t, 'frag', [10]); eq(t.system.armor.ct.value, 30, 'fragmentation: nothing to a ’Mech');
+  const foot = unit('infantry', { troopers: { value: 28, max: 28 } }, { name: 'Foot' }); await shoot(srm({ fragAmmo: 10 }), foot, 'frag', [10]); eq(foot.system.troopers.value, 4, 'every missile’s damage to a platoon');
+  // Tandem: 2 missiles on a 2 (SRM 6), each a location and a critical roll at −2.
+  t = mech({}, { name: 'Target' }); r = await shoot(srm({ tandemAmmo: 10 }), t, 'tandem', [10, 2, 7, 9, 7, 7]);
+  eq(t.system.armor.ct.value, 26, 'tandem-charge: 2 a missile, each with its own roll to pierce');
+  // Swarm: 6 of 10 hit the target, the other 4 roll against the unit beside it.
+  const own = mech({ weapons: [lrm({ swarmAmmo: 6 })] }, { name: 'Gunner' }), a = mech({}, { name: 'First' }), b = mech({}, { name: 'Second' });
+  const at = (actor, x, y, d) => ({ center: { x, y }, name: actor.name, document: { rotation: 0, elevation: 0, disposition: d }, actor });
+  const near = at(b, 270, 25, -1), wait = foundry.applications.api.DialogV2.wait;
+  dice.push(11, 7, 7, 7, 12, 7, 7);
+  const from = at(own, 0, 0, 1), tt = at(a, 270, 0, -1); own.getActiveTokens = () => [from]; canvas.tokens.placeables = [from, tt, near]; game.user.targets = new Set([tt]);
+  foundry.applications.api.DialogV2.wait = async (o) => { const f = parseForm(o.content); f.w_l.checked = true; f.m_l.value = 'swarm'; let out; await Promise.resolve(); out = o.buttons[0].callback(null, { form: { elements: f } }); return out; };
+  await T.fireWeapons(own); foundry.applications.api.DialogV2.wait = wait;
+  eq([a.system.armor.ct.value, b.system.armor.ct.value, own.system.weapons[0].swarmAmmo], [24, 27, 5], 'swarm: what misses the first unit strikes the next, for one round of ammunition');
+  eq(card.lines.length, 2, 'a line each on the card');
+});
+
+await section('Narc pods', async () => {
+  const inarc = { id: 'n', name: 'iNarc', location: 'LA', heat: 0, damage: 0, rangeMin: 0, rangeS: 4, rangeM: 9, rangeL: 15, ammoType: 'iNarc', ammo: 4 };
+  eq(W.fireModes(inarc).map(m => m.value), ['homing', 'explosive', 'ecm', 'haywire', 'nemesis'], 'an iNarc launcher has five kinds'); eq(W.fireModes({ name: 'Narc Missile Beacon' }).map(m => m.value), ['homing', 'explosive'], 'a Narc two');
+  const t = mech({}, { name: 'Target' }), put = (kind, rolls) => fire(mech({ weapons: [structuredClone(inarc)] }, { name: 'Gunner' }), t, { form: { w_n: { checked: true }, m_n: { value: kind } }, rolls });
+  await put('haywire', [10, 3]);
+  const mv = await import('../module/helpers/tw-movement.mjs');
+  eq(mv.autoAttackMods(t, null, null).find(m => m.key === 'haywire')?.value, 1, 'haywire: +1 on its own attacks'); eq(W.narcPods(t).length, 0, 'and no help to Narc missiles');
+  eq(t.flags['mech-foundry'].narc[0].loc, 'ra', 'the pod sits on a location'); t.system.structure.ra.value = 0; eq(W.narcPods(t, 'haywire').length, 0, 'and goes with it'); t.system.structure.ra.value = 12;
+  const before = t.system.armor.ct.value; await put('explosive', [10, 7]); eq(t.system.armor.ct.value, before - 6, 'explosive: 6 from an iNarc');
+  await put('ecm', [10, 7]);
+  const { enemyECM } = await import('../module/helpers/tw-ecm.mjs'), tok = { center: { x: 0, y: 0 }, document: { disposition: 1 }, actor: t }, src = (await import('../module/helpers/tw-ecm.mjs')).ecmSources([tok]);
+  ok(enemyECM(1, tok.center, { x: 900, y: 0 }, { sources: src, pxPerHex: 30 }) && !enemyECM(-1, { x: 900, y: 0 }, tok.center, { sources: src, pxPerHex: 30 }) && !enemyECM(1, { x: -90, y: 0 }, { x: 90, y: 0 }, { sources: src, pxPerHex: 30 }), 'ECM pod: jams the unit it sits on, nobody else');
+});
+
 done('weapons fire');

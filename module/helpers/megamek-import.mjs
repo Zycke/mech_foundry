@@ -100,7 +100,16 @@ export function findAmmoLabel(label, opts = {}) {
 /** The special munition an ammunition bin holds (tw-weapons.mjs MUNITIONS), or null for standard rounds. */
 export function ammoMunition(name) {
   const n = String(name ?? '');
+  if (/inferno[\s-]*iv/i.test(n) || (/inferno/i.test(n) && /arrow/i.test(n))) return 'inferno4';
   if (/inferno/i.test(n)) return 'inferno';
+  if (/smoke/i.test(n)) return 'smoke';
+  if (/swarm/i.test(n)) return 'swarm';
+  if (/fragmentation/i.test(n)) return 'frag';
+  if (/tandem/i.test(n)) return 'tandem';
+  if (/acid|\bax\b|ax[\s-]?head/i.test(n)) return 'acid';
+  if (/fl[eé]chette/i.test(n)) return 'flechette';
+  if (/caseless/i.test(n)) return 'caseless';
+  if (/\bflak\b/i.test(n)) return 'flak';
   if (/thunder(?!bolt)/i.test(n)) return 'thunder';
   if (/homing|copperhead/i.test(n)) return 'homing';
   if (/fascam/i.test(n)) return 'fascam';
@@ -186,7 +195,7 @@ function assignAmmo(weapons, bins, catalogOf, warnings) {
     if (!groups.has(key)) groups.set(key, { users: fallback, shots: 0, perTon: 0, label: ammoLabel(a), cluster, munition });
     const g = groups.get(key);
     // Precision and armor-piercing rounds: half the shots a ton.
-    g.shots += bin.shots ?? (['precision', 'ap'].includes(munition) ? Math.floor(a.shots / 2) : a.shots);
+    g.shots += bin.shots ?? (['precision', 'ap'].includes(munition) ? Math.floor(a.shots / 2) : munition === 'caseless' ? a.shots * 2 : a.shots);
     g.perTon = Math.max(g.perTon, a.name.includes('[Half]') ? a.shots * 2 : a.shots);
     feeds.set(bin, fallback[0].id);
   }

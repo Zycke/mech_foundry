@@ -28,6 +28,7 @@ import { stealthActive, stealthOn } from "./tw-armor.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
 import { mapAttackTerrain, unitElevation } from "./tw-terrain.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
+import { narcPods } from "./tw-weapons.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -49,11 +50,12 @@ function operating(actor) {
   return !!actor && !actor.system?.conditions?.shutdown && !unitDestroyed(actor);
 }
 
-/** Working ECM suites on the scene: [{ token, name, range (hexes), side }]. */
+/** Working ECM suites on the scene: [{ token, name, range (hexes), side }], and the ECM pods ({ pod: true, side: the side of the unit they jam }). */
 export function ecmSources(tokens = sceneTokens()) {
   const out = [];
   for (const t of tokens) {
     const a = t?.actor;
+    if (a && centerOf(t) && narcPods(a, 'ecm').length) out.push({ token: t, name: 'an ECM pod', range: 0, side: sideOf(t), pod: true });
     // A suite running its unit's stealth armor makes no bubble.
     if (!a || !centerOf(t) || !operating(a) || stealthOn(a)) continue;
     const ecm = unitGear(a).ecm;
@@ -84,6 +86,8 @@ function segDist(p, a, b) {
 export function enemyECM(side, a, b = a, { sources = ecmSources(), pxPerHex = pxHex() } = {}) {
   if (!a || !b || !(pxPerHex > 0)) return null;
   for (const s of sources) {
+    // A pod only jams the unit it sits on: lines that start or end there, for its own side.
+    if (s.pod) { const c = centerOf(s.token); if (s.side === side && [a, b].some(p => Math.hypot(p.x - c.x, p.y - c.y) < 1)) return s; continue; }
     if (s.side === side) continue;
     if (hexesFromPx(segDist(centerOf(s.token), a, b), pxPerHex) <= s.range) return s;
   }

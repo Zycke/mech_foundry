@@ -177,6 +177,52 @@ console.log('Homing');
   combat('Physical Attack'); dice.push(4, 7, 7, 7);
   await A.landArtillery(game.combat, { homing: true });
   eq(armor(unit('mech')) - armor(foe), 20, 'then it strikes the designated unit for 20 in one place');
+
+  // The splash is in the target's hex, not the one aimed at; a Nemesis pod next to it may draw the round.
+  clear();
+  const b = unit('mech', { weapons: [structuredClone(ARROW)] }, 'Catapult'), bt = place(b, 0), lit = unit('mech', {}, 'Lit'), beside = unit('mech', {}, 'Beside'), aimed = unit('mech', {}, 'Aimed at');
+  place(lit, 14, 0, -1); place(beside, 14.1, 0, -1); place(aimed, 10, 0, -1);
+  lit.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } };
+  answer({ a_arrow: { checked: true } });
+  await A.orderFire(b, bt, { x: 10 * HEX, y: 0 }); combat('Physical Attack'); dice.push(4, 7, 7, 7, 7);
+  await A.landArtillery(game.combat, { homing: true });
+  const lost = (x) => armor(unit('mech')) - armor(x); dice.length = 0;
+  eq([lost(lit), lost(beside), lost(aimed)], [20, 5, 0], 'and 5 to whatever shares its hex');
+  clear();
+  const c = unit('mech', { weapons: [structuredClone(ARROW)] }, 'Catapult'), ct = place(c, 0), lure = unit('mech', {}, 'Lure'), lit2 = unit('mech', {}, 'Lit');
+  place(lit2, 14, 0, -1); place(lure, 15, 0, -1);
+  lit2.flags = { 'mech-foundry': { tagged: { key: 'C:1', by: 'x' } } }; lure.flags = { 'mech-foundry': { narc: [{ by: 'y', kind: 'nemesis' }] } };
+  answer({ a_arrow: { checked: true } });
+  await A.orderFire(c, ct, { x: 10 * HEX, y: 0 }); combat('Physical Attack'); dice.push(2, 9, 7, 7);
+  await A.landArtillery(game.combat, { homing: true }); dice.length = 0;
+  eq([lost(lit2), lost(lure)], [0, 20], 'a Nemesis pod next to it draws the round on a 1–3');
+}
+
+console.log('Smoke and Inferno IV');
+{
+  const SM = await import('../module/helpers/tw-smoke.mjs'), { hexAt, terrainRegions } = await import('../module/helpers/tw-terrain.mjs');
+  const at = (x, y = 0) => hexAt({ x: x * HEX, y: y * HEX }, terrainRegions(scene));
+  clear();
+  const gun = unit('mech', { weapons: [{ ...TOM, id: 'arrow', name: 'Arrow IV', rangeL: 8, ammoType: 'Arrow IV', ammo: 0, smokeAmmo: 2, inferno4Ammo: 1 }] }, 'Catapult'), gt = place(gun, 0);
+  answer({ a_arrow: { checked: true }, r_arrow: { value: 'smoke' }, how: { value: 'direct' } }); dice.push(12);
+  await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 });
+  eq([at(10).smoke, at(11).smoke, at(12).smoke, gun.system.weapons[0].smokeAmmo], ['heavy', 'heavy', null, 1], 'smoke over the hex and the six around it');
+  const set = (o, d) => { for (const [k, v] of Object.entries(d)) { const ks = k.split('.'); let t = o; while (ks.length > 1) t = t[ks.shift()] ??= {}; t[ks[0]] = v; } };
+  scene.regions.forEach(r => { r.update = async (d) => set(r, d); });
+  const ages = []; for (const round of [1, 2, 3]) { combat('End', round); await SM.thinSmoke(game.combat); ages.push(at(10).smoke); }
+  eq(ages, ['heavy', 'light', null], 'light at the end of the next turn, gone after the one that follows');
+  combat(); const foe = unit('mech', {}, 'Foe'), tank = unit('ground_vehicle', {}, 'Tank'); place(foe, 11, 0, -1); place(tank, 14, 0, -1);
+  answer({ a_arrow: { checked: true }, r_arrow: { value: 'inferno4' }, how: { value: 'direct' } }); dice.push(12);
+  await A.orderFire(gun, gt, { x: 10 * HEX, y: 0 }); dice.length = 0;
+  eq([!!at(10).fire, !!at(11).fire, !!at(12).fire, foe.flags['mech-foundry'].externalHeat.value], [true, true, false, 10], 'Inferno IV: seven hexes burn, 10 heat to a ’Mech in them');
+  // Missiles: heavy smoke from a rack worth more than 5, light from a small one; 15 points sweep mines.
+  clear(); const lrm = (n, o) => ({ id: 'l', name: `LRM ${n}`, location: 'LT', damage: 1, clusterSize: n, heat: 1, rangeMin: 0, rangeS: 7, rangeM: 14, rangeL: 21, ammoType: 'LRM', ammo: 5, ...o });
+  const shoot = async (w, extra) => { const u = unit('mech', { weapons: [w] }, 'Launcher'); place(u, 0); answer({ w_l: { checked: true } }); dice.push(12); await T.fireWeapons(u, ['l'], { target: groundTarget(scene, { x: 5 * HEX, y: 0 }, 'x', extra) }); return u; };
+  await shoot(lrm(5, { smokeAmmo: 2 }), { smoke: true }); eq(at(5).smoke, 'light', 'an LRM 5 lays light smoke');
+  scene.regions = []; const u = await shoot(lrm(10, { smokeAmmo: 2 }), { smoke: true }); eq([at(5).smoke, u.system.weapons[0].smokeAmmo, u.system.weapons[0].ammo], ['heavy', 1, 5], 'an LRM 10 heavy, from its own rounds');
+  scene.regions = []; await M.layField(scene, { x: 5 * HEX, y: 0 }, { density: 10 }); dice.length = 0; const u2 = unit('mech', { weapons: [lrm(15)] }, 'Sweeper'); place(u2, 0); answer({ w_l: { checked: true } }); dice.push(12, 5);
+  await T.fireWeapons(u2, ['l'], { target: groundTarget(scene, { x: 5 * HEX, y: 0 }, 'x', { sweep: true }) }); eq(M.mineRegions(scene).length, 0, 'fifteen points of missiles clear a minefield on 5+');
+  eq([SM.hexShots(unit('mech', { weapons: [lrm(10)] })), SM.hexShots(unit('mech', { weapons: [lrm(15, { smokeAmmo: 1 })] }))], [{ smoke: false, sweep: false }, { smoke: true, sweep: true }], 'the buttons show when a launcher can');
 }
 
 const field = (x0, x1, system) => box(x0, x1, 'mech-foundry.minefield', { kind: 'conventional', density: 10, setting: 50, revealed: false, ...system });

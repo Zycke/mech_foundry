@@ -14,12 +14,19 @@
  *   5-point groups, coming from where it landed.
  * - Homing rounds land at the end of the Weapon Attack Phase, after TAG: on a
  *   4+ they strike a designated unit within 8 hexes, all in one place, and do
- *   5 damage to whoever stands in the hex they were aimed at.
- * - FASCAM rounds lay a minefield where they land (tw-mines.mjs).
+ *   5 damage to whatever else is in that unit's hex; on less, 5 to everything
+ *   there (core rulebook p. 190). A unit next to it with a Nemesis pod draws
+ *   the round on a 1–3.
+ * - An artillery cannon is fired like any other weapon, without the −4 against an
+ *   immobile target (core rulebook p. 182).
+ * - FASCAM rounds lay a minefield where they land (tw-mines.mjs), smoke rounds
+ *   heavy smoke over the hexes the blast would cover (tw-smoke.mjs), and Inferno
+ *   IV missiles set their hex and the six around it on fire: 10 heat to whoever
+ *   is there.
  */
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { actorToken, facingContext, firedThisTurn, gunneryFor, heatToHitMod, resolveDamageAgainst, unitWeapons, weaponBlock } from "./tw-combat.mjs";
-import { ammoField, isArtillery, isArtilleryCannon, shotsLeft, taggedThisTurn } from "./tw-weapons.mjs";
+import { MUNITIONS, ammoField, isArtillery, isArtilleryCannon, narcPods, shotsLeft, taggedThisTurn } from "./tw-weapons.mjs";
 import { attachment, liveTroopers, resolvePlatoonHit } from "./tw-infantry.mjs";
 import { skillMod } from "./tw-skills.mjs";
 import { fiveGroups, postCard } from "./tw-falls.mjs";
@@ -217,13 +224,21 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
       const { layField } = await import("./tw-mines.mjs");
       await layField(scene, at.p, { kind: 'conventional', density: m.density });
       notes.push(`It lays a minefield (density ${m.density}).`);
+    } else if (m.munition === 'smoke') {
+      const { laySmoke } = await import("./tw-smoke.mjs"), radius = smokeRadius(m.weapon);
+      const laid = await laySmoke(scene, at.p, { heavy: true, radius });
+      notes.push(`Heavy smoke covers ${radius ? `the hex and ${radius === 1 ? 'the six around it' : `those within ${radius} hexes`}` : 'the hex'}${laid ? '' : ' (draw a smoke region there: no GM online)'}.`);
+    } else if (m.munition === 'inferno4') {
+      const { firestorm } = await import("./tw-ground.mjs");
+      await mark(scene, { ...at.p, hexes: 1, kind: 'blast', id: m.id, label: m.weapon });
+      await firestorm(scene, at.p, { rolls, notes, frags });
     } else {
       await mark(scene, { ...at.p, hexes: m.kind.radius, kind: 'blast', id: m.id, label: m.weapon });
       ({ collapses } = await blast(scene, at.p, m.kind, { rolls, notes, frags }));
       if (res.success) { const { sweepFields } = await import("./tw-mines.mjs"); notes.push(...await sweepFields(scene, at.p, 5, rolls)); }
     }
   }
-  await postCard(actor, `${m.weapon}: ${m.munition === 'fascam' ? 'Mines Away' : 'Impact'}`, { results: [res], notes, frags, icon: 'fa-burst' }, rolls);
+  await postCard(actor, `${m.weapon}: ${{ fascam: 'Mines Away', smoke: 'Smoke', inferno4: 'Firestorm' }[m.munition] ?? 'Impact'}`, { results: [res], notes, frags, icon: 'fa-burst' }, rolls);
   for (const c of collapses) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore, scene });
   return { res, at, frags };
 }
@@ -237,7 +252,15 @@ async function landHoming(actor, m, scene) {
     .filter(x => x.hexes <= HOMING_HEXES).sort((a, b) => a.hexes - b.hexes);
   if (!lit.length) notes.push(`No unit within ${HOMING_HEXES} hexes was TAG-designated this turn: the round is wasted.`);
   else {
-    const { doc, c } = lit[0], name = doc.name || doc.actor.name, roll = await new Roll("2d6").evaluate();
+    // A Nemesis pod on a unit next to the designated one may draw the round.
+    const lures = [...(scene.tokens ?? [])].filter(d => d.actor && d !== lit[0].doc && narcPods(d.actor, 'nemesis').length).map(d => ({ doc: d, c: tokenCenter(d) })).filter(x => Math.hypot(x.c.x - lit[0].c.x, x.c.y - lit[0].c.y) <= px * 1.5);
+    let mark = lit[0];
+    if (lures.length) {
+      const l = await new Roll("1d6").evaluate();
+      rolls.push(l);
+      if (l.total <= 3) { mark = lures[(l.total - 1) % lures.length]; notes.push(`${mark.doc.name || mark.doc.actor.name}'s Nemesis pod draws the round (${l.total}, 1–3).`); }
+    }
+    const { doc, c } = mark, name = doc.name || doc.actor.name, roll = await new Roll("2d6").evaluate();
     rolls.push(roll);
     const res = { label: `Homes in on ${name}`, mods: [{ label: 'Homing round', value: 4 }], tn: 4, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: roll.total >= 4 };
     results.push(res);
@@ -246,7 +269,7 @@ async function landHoming(actor, m, scene) {
       const damage = m.kind.damage - (/arrow/i.test(m.weapon) ? 0 : 10);
       frags.push({ ...await resolveDamageAgainst(doc.actor, attackSide(doc.actor, tokenFacing(doc), c, m.from), [damage], rolls, name), title: `${name}: ${damage} damage` });
     }
-    await blast(scene, aim, { damage: 5, falloff: 5, radius: 0 }, { rolls, notes, frags, skip: res.success ? doc.actor.uuid : '' });
+    await blast(scene, c, { damage: 5, falloff: 5, radius: 0 }, { rolls, notes, frags, skip: res.success ? doc.actor.uuid : '' });
   }
   await postCard(actor, `${m.weapon}: Homing Round`, { results, notes, frags, icon: 'fa-satellite-dish' }, rolls);
   return { results, frags };
@@ -278,10 +301,13 @@ export const roundsInTheAir = (actor) => (actor?.flags?.['mech-foundry']?.fireMi
 /*  Firing                                      */
 /* -------------------------------------------- */
 
-const MUNITION_LABEL = { '': 'Standard', homing: 'Homing (needs TAG)', fascam: 'FASCAM (mines)' };
+const MUNITION_LABEL = { '': 'Standard', homing: 'Homing (needs TAG)', fascam: 'FASCAM (mines)', smoke: 'Smoke', inferno4: 'Inferno IV' };
+const ROUNDS = ['homing', 'fascam', 'smoke', 'inferno4'];
+/** Hexes around the one hit that a smoke round covers. */
+const smokeRadius = (name) => /long/i.test(name) ? 2 : /thumper/i.test(name) ? 0 : 1;
 /** The rounds a piece has: [{ value, label }]. */
 function roundsFor(w, kind) {
-  return ['', 'homing', 'fascam'].filter(k => k === '' ? shotsLeft(w, '') > 0 || !String(w.ammoType ?? '').trim() : num(w[{ homing: 'homingAmmo', fascam: 'fascamAmmo' }[k]]) > 0)
+  return ['', ...ROUNDS].filter(k => k === '' ? shotsLeft(w, '') > 0 || !String(w.ammoType ?? '').trim() : MUNITIONS[k].applies(w) && num(w[MUNITIONS[k].field]) > 0)
     .filter(k => !(k && kind.cruise)).map(k => ({ value: k, label: `${MUNITION_LABEL[k]}${String(w.ammoType ?? '').trim() ? ` (${shotsLeft(w, k)})` : ''}` }));
 }
 
