@@ -61,8 +61,8 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
-export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs and external tanks or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
+export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil((num(sys?.bombs) + num(sys?.tanks)) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
 /** MP on the ground (Total Warfare p. 88): half the Safe Thrust, for landed craft with wheels; none for round ships. */
@@ -76,10 +76,20 @@ export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1)
  */
 const shipTank = (sys) => !!sys?.movement && 'initialFuel' in sys.movement;
 /** The points it has left. */
-export const fuelHeld = (sys) => num(shipTank(sys) ? sys.movement.currentFuel : sys?.fuel);
-export const fuelTank = (sys) => Math.max(num(shipTank(sys) ? sys.movement.initialFuel : sys?.fuelMax), fuelHeld(sys));
+export const fuelHeld = (sys) => shipTank(sys) ? num(sys.movement.currentFuel) : num(sys?.fuel) + num(sys?.tankFuel);
+export const fuelTank = (sys) => shipTank(sys) ? Math.max(num(sys.movement.initialFuel), num(sys.movement.currentFuel)) : Math.max(num(sys?.fuelMax), num(sys?.fuel)) + num(sys?.tanks) * podFuel(sys);
+/** The points in a full external tank: half a ton (Strategic Operations p. 33). `system.tanks` hang under the wings, with `system.tankFuel` in all of them. */
+export const podFuel = (sys) => fuelType(sys).perTon / 2;
+/** What hanging so many bombs or (full) external tanks under the wings writes. */
+export const hang = (sys, field, n) => field === 'tanks' ? { 'system.tanks': num(sys.tanks) + n, 'system.tankFuel': num(sys.tankFuel) + n * podFuel(sys) } : { 'system.bombs': num(sys.bombs) + n };
 /** What to write to leave it with so many points. */
-export const fuelData = (sys, left) => { const n = Math.max(0, Math.round(num(left) * 100) / 100); return shipTank(sys) ? { 'system.movement.currentFuel': n, 'system.movement.initialFuel': fuelTank(sys) } : { 'system.fuel': n, 'system.fuelMax': fuelTank(sys) }; };
+export function fuelData(sys, left) {
+  const n = Math.max(0, Math.round(num(left) * 100) / 100);
+  if (shipTank(sys)) return { 'system.movement.currentFuel': n, 'system.movement.initialFuel': fuelTank(sys) };
+  // The external tanks are emptied first, and filled last.
+  const own = num(sys.fuel), size = Math.max(num(sys.fuelMax), own), more = n - fuelHeld(sys), fuel = more > 0 ? Math.min(size, own + more) : Math.min(own, n), rest = Math.round((n - fuel) * 100) / 100;
+  return { 'system.fuel': fuel, 'system.fuelMax': size, ...(num(sys.tanks) || num(sys.tankFuel) ? { 'system.tankFuel': rest } : {}) };
+}
 export const tracksFuel = (sys) => fuelTank(sys) > 0;
 const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
 /** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */

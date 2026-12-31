@@ -649,6 +649,12 @@ function parseVehicle(b, warnings) {
   return { type: 'ground_vehicle', name: blkName(b), warnings, system };
 }
 
+const DROGUE = /refuel+ing\s*drogue/i;
+/** A tanker: its drogues, and the tons in its liquid cargo bays, which it is there to give away. */
+function tanker(b) {
+  const drogues = equipmentLines(b).filter(l => DROGUE.test(l)).length;
+  return { drogues, giveFuel: drogues ? Math.round((b.transporters ?? []).map(l => l.toLowerCase().split(':')).reduce((t, [kind, size]) => t + (kind === 'liquidcargobay' ? num(size) : 0), 0) * 100) / 100 : 0 };
+}
 function parseAero(b, warnings, type) {
   const clan = blkClan(b);
   const tons = num(first(b, 'tonnage'));
@@ -657,13 +663,13 @@ function parseAero(b, warnings, type) {
   const loc = (i) => ({ value: armorVals[i] ?? 0, max: armorVals[i] ?? 0, threshold: Math.ceil((armorVals[i] ?? 0) / 10) });
   const si = num(first(b, 'structural_integrity')) || Math.max(Math.floor(tons / 10), safe);
   const weapons = [], catalogOf = new Map(), bins = [], other = [];
-  for (const [tag, where] of [['Nose Equipment', 'Nose'], ['Left Wing Equipment', 'Left Wing'], ['Right Wing Equipment', 'Right Wing'], ['Aft Equipment', 'Aft'], ['Fuselage Equipment', 'Fuselage'],
+  for (const [tag, where] of [['Nose Equipment', 'Nose'], ['Left Wing Equipment', 'Left Wing'], ['Right Wing Equipment', 'Right Wing'], ['Aft Equipment', 'Aft'], ['Fuselage Equipment', 'Fuselage'], ['Body Equipment', 'Fuselage'], ['Wings Equipment', 'Fuselage'],
     ['Left Side Equipment', 'Left Wing'], ['Right Side Equipment', 'Right Wing']]) {
     loadEquipment(b[tag], where, { clan }, weapons, catalogOf, bins, other);
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
   const { gear } = gearFromNames(other);
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n) && !isSupport(n));
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n) && !isSupport(n) && !DROGUE.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
   const system = {
@@ -672,7 +678,7 @@ function parseAero(b, warnings, type) {
       thrust: { safe, max: Math.ceil(safe * 1.5) }, structuralIntegrity: { value: si, max: si },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '',
       heatSinks: { count: num(first(b, 'heatsinks')), type: num(first(b, 'sink_type')) === 1 ? 'double' : 'single' },
-      fuel: num(first(b, 'fuel')), fuelMax: num(first(b, 'fuel')),
+      fuel: num(first(b, 'fuel')), fuelMax: num(first(b, 'fuel')), ...tanker(b),
       // The file lists nose, right wing, left wing, aft.
       armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
@@ -680,7 +686,7 @@ function parseAero(b, warnings, type) {
       ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
   };
   const names = type === 'small_craft' ? ['Nose', 'Right Side', 'Left Side', 'Aft'] : ['Nose', 'Right Wing', 'Left Wing', 'Aft'];
-  Object.assign(system, blkArmor(b, type, system, armorVals.map((n, k) => [names[k], n, ['nose', 'rightWing', 'leftWing', 'aft'][k]])));
+  Object.assign(system, blkArmor(b, type, system, armorVals.map((n, k) => [names[k], n, ['nose', 'rightWing', 'leftWing', 'aft'][k]]), { support: first(b, 'UnitType') === 'FixedWingSupport' }));
   // Early primitive small craft: their points are what was left of the armor bought (two thirds).
   if (type === 'small_craft' && num(first(b, 'armor_type')) === 40) system.armorTons = armorTons(type, system, Math.ceil(armorVals.reduce((t, n) => t + n, 0) / 0.66));
   return { type, name: blkName(b), warnings, system };
@@ -884,6 +890,9 @@ function parseBlocks(b) {
       if (/support/i.test(unitType)) warnings.push('Support vehicle imported as a combat vehicle (BAR and support rules aren\'t modelled).');
       return parseVehicle(b, warnings);
     case 'AeroSpaceFighter': case 'Aero': case 'ConvFighter':
+      return parseAero(b, warnings, 'aerospace_fighter');
+    case 'FixedWingSupport':
+      warnings.push('Fixed-wing support aircraft imported as an aerospace fighter (BAR and support rules aren\'t modelled).');
       return parseAero(b, warnings, 'aerospace_fighter');
     case 'SmallCraft':
       return parseAero(b, warnings, 'small_craft');

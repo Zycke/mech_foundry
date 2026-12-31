@@ -1142,6 +1142,16 @@ async function applyAeroCrit(system, c) {
       return 'the engine is destroyed';
     }
     case 'Gear': crits.landingGear = true; return '';
+    case 'Bomb': {
+      const w = c.wings ?? {}, bombs = num(w.bombs), tanks = num(w.tanks);
+      if (!bombs && !tanks) return 'nothing hangs there';
+      const r = tanks && bombs ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
+      if (r) c.rolls.push(r);
+      if (r ? r.total <= bombs : bombs) { w.bombs = bombs - 1; return 'a bomb is useless'; }
+      const fuel = Math.round(num(w.tankFuel) / tanks);
+      w.tanks = tanks - 1; w.tankFuel = Math.max(0, num(w.tankFuel) - fuel);
+      return `an external tank is lost, and ${fuel} points of fuel with it`;
+    }
     case 'Life Support': crits.lifeSupport = true; return '';
     case 'Crew':
       if (!ship) { c.crewEvents.push(CREW_DAMAGE.pilotHit); return ''; } // hit ladder + consciousness after the loop
@@ -1232,7 +1242,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const conditions = foundry.utils.deepClone(target.system.conditions || {});
   const crew = foundry.utils.deepClone(target.system.crew || {});
   const weapons = foundry.utils.deepClone(target.system.weapons || []), weaponsBefore = JSON.stringify(weapons);
-  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value);
+  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { bombs = 0, tanks = 0, tankFuel = 0 } = target.system, wings = { bombs, tanks, tankFuel };
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
@@ -1265,7 +1275,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
       const r = await new Roll("2d6").evaluate();
       rolls.push(r);
       if (r.total < need) { notes.push(`${why}: rolled ${r.total}, no critical hit (${need}+)`); continue; }
-      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
+      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, wings, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
       // A fuel tank goes up on a 10+.
       if (system === 'Fuel') {
         crit.system = 'Fuel tank';
@@ -1306,6 +1316,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const applied = await writeUnit(target, {
     ...(big && turnNow ? { 'flags.mech-foundry.capitalScale': { key: turnNow, by, at: soFar } } : {}), ...(big && num(kf.max) ? { 'system.kfDrive': kf } : {}),
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, ...(JSON.stringify(weapons) === weaponsBefore ? {} : { 'system.weapons': weapons }),
+    ...(wings.bombs !== bombs ? { 'system.bombs': wings.bombs, 'system.bombLoad': Math.max(num(target.system.bombLoad), num(bombs)) } : {}), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
@@ -2049,7 +2060,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isShip(targetActor)) {
     // On a fuel line a hit may strike another of them (tw-refuel.mjs).
-    const other = air.by && !air.crush && game.combat?.flags?.['mech-foundry']?.air?.space ? await (await import("./tw-refuel.mjs")).strayShot(targetActor, rolls) : null;
+    const other = air.by && !air.crush && game.combat?.flags?.['mech-foundry']?.air?.on ? await (await import("./tw-refuel.mjs")).strayShot(targetActor, rolls) : null;
     const out = await resolveAeroAttack(other ?? targetActor, direction, groupSizes, rolls, { kind, ...air });
     if (other) out.warriorLines.unshift(`On a 6 the shot strikes ${other.name} instead of ${targetActor.name}: they are on a fuel line.`);
     return out;

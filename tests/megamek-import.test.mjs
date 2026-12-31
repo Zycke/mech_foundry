@@ -547,6 +547,10 @@ ok(eq([mixed.armorType, mixed.armorByLoc, mixed.armorTons], ['patchwork', { la: 
 let threw = null;
 try { parseUnitFile('<UnitType>\nGunEmplacement\n</UnitType>\n', 'Gun.blk'); } catch (e) { threw = e.message; }
 ok(/Unsupported unit type/.test(threw || ''), 'gun emplacements are refused with a clear message');
+{ // A support aircraft with a drogue and a tank of fuel to give away.
+  const t = (k, v) => `<${k}>\n${v}\n</${k}>\n`, u = await parseUnitFile([t('UnitType', 'FixedWingSupport'), t('Name', 'Tanker'), t('Model', ''), t('year', 3000), t('type', 'IS Level 2'), t('tonnage', 80), t('motion_type', 'Aerodyne'), t('transporters', 'LiquidCargoBay:23.93:1:1::-1:0'), t('SafeThrust', 5), t('fuel', 250), t('engine_type', 0), t('armor_type', 51), t('barrating', 10), t('armor', '25\n17\n16\n24'), t('Nose Equipment', 'SRM 4'), t('Aft Equipment', 'RefuelingDrogue'), t('Body Equipment', 'IS Ammo SRM-4')].join('\n'), 'x.blk'), s = u.system;
+  ok(eq([u.type, s.drogues, s.giveFuel, s.fuel, s.thrust.safe, s.armor.leftWing.max, s.weapons[0].ammo > 0], ['aerospace_fighter', 1, 23.93, 250, 5, 16, true]), 'a fixed-wing support aircraft comes in as a fighter, its drogue and cargo of fuel too');
+}
 
 {
   const I = await import('../module/helpers/megamek-import.mjs'), blk = (t) => Object.entries(t).map(([k, v]) => `<${k}>\n${v}\n</${k}>\n`).join('\n');

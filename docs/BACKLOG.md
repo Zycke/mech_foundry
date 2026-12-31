@@ -38,7 +38,8 @@ Priority things to test in a real v14 world:
       a lance dropped from the air map and from the sheet (tokens, facing, a player's drop through the GM), a crash on the map, the window for the units aboard
       a lost ship, a landed fighter dragged across the map (MP, facing);
       a ship's fuel going down as she flies, Refuel and Refill from her holds, a journey that burns fuel as the clock goes on, a Cargo hit's window; a fighter on a
-      fuel line over two turns with its player at another screen, and one refueled in a bay.
+      fuel line over two turns with its player at another screen, and one refueled in a bay;
+      a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -467,7 +468,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       while the unit isn't destroyed. Decided: a kitchen serves the whole company, and only if there are enough for all troops in its units (150
       each); the rest works where the unit is based; a MASH team is as good as the vehicle's MTOE unit, which learns from every battle like other doctors.
       The boxes for the GM stay. A DropShip's bays are a basic facility (p. 193) and can't be made a better one; a maintenance facility is part of a base.
-- [ ] Battle armor's salvage arms, paramedic infantry; what refit kits cost; fixed-wing support vehicles can't be imported.
+- [ ] Battle armor's salvage arms, paramedic infantry; what refit kits cost.
 - [ ] Departments' grades in play: Gunnery in naval combat; new recruits don't lower a department's XP.
 - [ ] Technicians: a team that lost people and is brought up to strength starts its count of battles again (p. 211).
 - [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
@@ -604,7 +605,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Refueling in space** (0.10.123, `helpers/tw-refuel.mjs`, `tests/refuel-space.test.mjs`; Strategic Operations pp. 32-33): fighters and small craft on a
       ship's fuel line or in her bay, and docked ships from each other. Decided: small craft may use a line too; docked ships pass a ton a turn, as in a bay (the
       book has no rate), and may fire meanwhile; the fuel comes from the ship's holds or her tank, as chosen; a ship with fewer than six cubicles has one line.
-      Not in: air-to-air refueling in an atmosphere, external fuel tanks.
+      In the air (0.10.124): six turns behind a craft with drogues, then a roll each turn. Decided: it stays in step after a success and rolls on; any fighter
+      or small craft may have drogues on its sheet; a tanker's liquid cargo is fuel to give (`system.giveFuel`). Fixed-wing support aircraft can be imported
+      (as fighters), among them the Stork refueling craft.
+- [x] **External fuel tanks** (0.10.124, `helpers/tw-shed.mjs`; Strategic Operations p. 33): `system.tanks`, `tankFuel`, `tankLoad`; counted with the bombs for
+      thrust, used up first, hung when re-arming (External Fuel Tank in the compendium, half a ton), lost to a Bomb hit, dropped at once with a roll or at the
+      end of the next turn without one. Not in: a cap of a bomb or tank for every 5 tons (the sheet only says so).
 - [ ] Space: vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
 - [ ] Ships: a destroyed Gauss rifle's explosion.

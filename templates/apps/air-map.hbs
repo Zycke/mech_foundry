@@ -130,9 +130,10 @@
     <div>{{#each hangar.list}}<div class="line"><span>{{name}}</span>{{#if fuel}}<button type="button" class="{{#if pumping}}laying{{else}}thin{{/if}}" data-action="pump" data-uuid="{{uuid}}" title="{{#if pumping}}Taking on a ton a turn: stop{{else}}Refuel it: a ton a turn{{/if}}"><i class="fas fa-gas-pump"></i> {{fuel}}</button>{{/if}}<button type="button" class="thin" data-action="sortie" data-uuid="{{uuid}}" {{#if ../hangar.why}}disabled{{/if}}>Launch</button></div>{{/each}}</div>
     {{else}}<button type="button" data-action="board" {{#if hangar.why}}disabled{{/if}} title="A Control Roll{{#if hangar.thrust}}, 5 harder while she thrusts{{/if}}"><i class="fas fa-plane-arrival"></i> Land in {{hangar.land}}</button>{{#if hangar.why}}<p class="hint">{{hangar.why}}</p>{{/if}}{{/if}}{{/if}}
 
+    {{#if wings}}<div class="line"><span title="Every 5 cost a point of Safe Thrust">{{wings}}</span><button type="button" class="thin" data-action="shed">Drop…</button></div>{{/if}}
     {{#with refuel}}<h5>Fuel</h5>
-    {{#if on}}<p class="warn">{{#if on.line}}On a fuel line of {{on.name}} until the end of round {{on.until}}: no thrust and no shots.{{else}}Taking on fuel from {{on.name}}, a ton a turn.{{/if}}</p><button type="button" class="thin" data-action="unhook">{{#if on.line}}Let go of the line{{else}}Stop{{/if}}</button>{{/if}}
-    {{#if lines}}<p class="warn">On her fuel lines: {{lines}}. No thrust and no shots.</p><button type="button" class="thin" data-action="unhook_all">Send them off</button>{{/if}}
+    {{#if on}}<p class="warn">{{#if on.step}}{{on.step}}{{else}}{{#if on.line}}On a fuel line of {{on.name}} until the end of round {{on.until}}: no thrust and no shots.{{else}}Taking on fuel from {{on.name}}, a ton a turn.{{/if}}{{/if}}</p><button type="button" class="thin" data-action="unhook">{{#if on.step}}Fall out{{else}}{{#if on.line}}Let go of the line{{else}}Stop{{/if}}{{/if}}</button>{{/if}}
+    {{#if lines}}<p class="warn">{{#if ship}}On her fuel lines: {{lines}}. No thrust and no shots.{{else}}On its drogues: {{lines}}. They follow its every move.{{/if}}</p><button type="button" class="thin" data-action="unhook_all">Send them off</button>{{/if}}
     {{#each from}}<button type="button" class="thin" data-action="refuel" data-uuid="{{uuid}}" {{#if why}}disabled{{/if}}><i class="fas fa-gas-pump"></i> Fuel from {{name}}…</button>{{#if why}}<p class="hint">{{why}}</p>{{/if}}{{/each}}
     {{/with}}
     {{#with contact}}<h5>In contact</h5>

@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { askShed, wingsText } from "../helpers/tw-shed.mjs";
 import { askRefuel, clearLines, inBay, refuelContext, stopRefuel } from "../helpers/tw-refuel.mjs";
 import { askDrop, dropPlace, droppable } from "../helpers/tw-drop.mjs";
 import { askUpFire, upSources } from "../helpers/tw-upfire.mjs";
@@ -78,6 +79,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       board: async function () { const a = this.actor; if (a && await inPhase(a, 'Movement', true)) { await landIn(a); this.render(); } },
       ram: async function (_e, el) { const a = this.actor, t = this.#find(el.dataset.uuid)?.actor; if (a && t && await inPhase(a, 'Weapon Attack') && await foundry.applications.api.DialogV2.confirm({ window: { title: 'Ram' }, content: `<p>${esc(el.title)}</p><p>First they need the nerve: 11+ on 2D6. Then ${esc(a.name)} can't fire, and rams as the phase ends.</p>`, rejectClose: false })) { await declareRam(a, t); this.render(); } },
       refuel: async function (_e, el) { const a = this.actor, s = this.#find(el.dataset.uuid)?.actor; if (a && s) { await askRefuel(a, s); this.render(); } },
+      shed: async function () { const a = this.actor; if (a) { await askShed(a); this.render(); } },
       unhook: async function () { const a = this.actor; if (a) { await stopRefuel(a); this.render(); } },
       unhook_all: async function () { const a = this.actor; if (a) { await clearLines(a); this.render(); } },
       pump: async function (_e, el) { const s = this.actor, f = globalThis.fromUuidSync?.(el.dataset.uuid); if (!s || !f) return; if (inBay(s).find(x => x.actor === f)?.pumping) await stopRefuel(f); else await askRefuel(f, s, { bay: true }); this.render(); },
@@ -312,7 +314,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       troops: !!actor && !!state && !state.entering && time === 'fly' && (gm || actor.isOwner) && ['naval_ship', 'small_craft'].includes(actor.type) && !dropPlace(actor, combat).why && droppable(actor, combat).length > 0,
       upfire: battle.space && battle.planet !== null && time === 'fire' && (gm || upSources(combat).length > 0),
       place: !plan && state && actor && battle.space ? placeText(actor, state) : '', planets: battle.space ? [['', 'No planet'], ...[6, 10, 15, 20, 30].map(n => [String(n), `A planet, ${n} hexes below the middle`])].map(([value, label]) => ({ value, label, selected: value === String(battle.planet ?? '') })) : null,
-      refuel: actor && !actor.missile && state && !state.entering && battle.space ? refuelContext(actor) : null,
+      refuel: actor && !actor.missile && state && !state.entering ? refuelContext(actor) : null,
+      wings: actor && !actor.missile && state && !state.entering ? wingsText(actor) : '',
       contact: actor && state && !state.entering && battle.space ? this.#contactContext(actor, state, units) : actor && state && time === 'fire' ? { rams: this.#ramContext(actor) } : null,
       random: !!state && !state.docked && !state.entering && loose && !flown && time === 'fly' && !!combat.started, wild: !!actor && tumbles(actor), plan, fire,
       quiet: state?.docked ? '' : !actor ? 'None of your fighters is on the air map.' : state?.entering || plan || fire || (loose && !flown) ? '' : time === 'fly' ? 'It has flown this turn.' : 'Nothing to do on the map in this phase.',

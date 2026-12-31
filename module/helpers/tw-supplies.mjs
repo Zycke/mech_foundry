@@ -31,7 +31,7 @@ export function keepLoad(w) { if (tracked(w) && !w.load) w.load = loadOf(w); ret
 /** A bin that isn't quite right holds half. */
 const halved = (actor, w) => weaponFaults(actor, w.id)?.half ? 0.5 : 1;
 
-/** What fills a unit's bins: [{ weaponId ('' for bombs), field, name (the round), weapon, have, full, missing, perTon }]. */
+/** What fills a unit's bins: [{ weaponId ('' for bombs and tanks), field, name (the round), weapon, have, full, missing, perTon }]. */
 export function ammoNeeds(actor) {
   const sys = actor?.system ?? {}, out = [];
   if (!ARMED.has(actor?.type)) return out;
@@ -53,6 +53,8 @@ export function ammoNeeds(actor) {
   }
   const bombs = num(sys.bombLoad) - num(sys.bombs);
   if (bombs > 0) out.push({ weaponId: '', field: 'bombs', name: 'Bomb', weapon: 'Under the wings', have: num(sys.bombs), full: num(sys.bombLoad), missing: bombs, perTon: 1 });
+  const tanks = num(sys.tankLoad) - num(sys.tanks);
+  if (tanks > 0) out.push({ weaponId: '', field: 'tanks', name: 'External Fuel Tank', weapon: 'Under the wings', have: num(sys.tanks), full: num(sys.tankLoad), missing: tanks, perTon: 2 });
   return out;
 }
 /** Put rounds (`need`: a line of ammoNeeds) into a weapon or a ship's bay; changes it. */

@@ -15,7 +15,7 @@ import { shipArcs } from "./ship-arcs.mjs";
 import { putIn, takeOut } from "./stores.mjs";
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, payroll, transferPlan } from "./locations.mjs";
-import { fuelData, fuelHeld, fuelType } from "./tw-aero.mjs";
+import { fuelData, fuelHeld, fuelType, hang } from "./tw-aero.mjs";
 import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, hopeless, jobMinutes, prepareWork, refurbish, recordOf, refitMods, refitPlace, timeOf, worseQuality, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, salvageMinutes, salvageOf, searchField, strip, upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
 import { cargoCapacity, cargoLimit, cargoUsed } from "./cargo.mjs";
@@ -482,7 +482,7 @@ async function applyRearm({ uuid, units }, user, clock = null) {
         // A ton or part of one at a time; a bomb takes a quarter (Campaign Operations p. 209).
         loads += need.weaponId ? Math.ceil(shots / ton - 1e-9) : shots / 4;
         if (need.weaponId) { loadRound(weapons.find(x => x.id === need.weaponId), need, shots); data['system.weapons'] = weapons; }
-        else data['system.bombs'] = (Number(actor.system.bombs) || 0) + shots;
+        else Object.assign(data, hang(actor.system, need.field, shots));
         got.push(`${need.name} ×${shots} (${tons} t)`);
       }
       if (got.length) out.push(`${actor.name}: ${got.join(', ')}`);

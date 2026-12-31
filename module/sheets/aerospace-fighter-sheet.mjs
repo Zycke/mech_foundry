@@ -1,3 +1,4 @@
+import { askShed, wingsText } from "../helpers/tw-shed.mjs";
 import { askDrop } from "../helpers/tw-drop.mjs";
 import { askDoors, askLiftOff, landShip } from "../helpers/tw-landed.mjs";
 import { landed } from "../helpers/tw-ship.mjs";
@@ -6,7 +7,7 @@ import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
-import { setAeroTurn, burnFuel, fuelTank, taxiMP, tracksFuel } from "../helpers/tw-aero.mjs";
+import { setAeroTurn, burnFuel, fuelHeld, fuelTank, podFuel, taxiMP, tracksFuel } from "../helpers/tw-aero.mjs";
 import { refuelUnit } from "../helpers/refuel.mjs";
 import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
@@ -95,7 +96,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       velocity: Number(sys.flight?.velocity) || 0,
       altitude: Number(sys.flight?.altitude) || 0,
       thrustSpent: context.aeroTurn.thrust, // this turn's, in combat
-      fuel: Number(sys.fuel) || 0, fuelMax: fuelTank(sys), low: tracksFuel(sys) && (Number(sys.fuel) || 0) < fuelTank(sys)
+      fuel: Number(sys.fuel) || 0, fuelMax: Math.max(Number(sys.fuelMax) || 0, Number(sys.fuel) || 0), tankFuel: Number(sys.tankFuel) || 0, wings: wingsText(this.actor), low: tracksFuel(sys) && fuelHeld(sys) < fuelTank(sys)
     };
 
     // Critical-hit pip trackers + flags.
@@ -175,6 +176,8 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       await setAeroTurn(this.actor, { thrust, burned: fuel?.burned ?? 0 });
       if (fuel) await this.actor.update(fuel.update);
     });
+    html.on('change', '.ext-tanks', (ev) => { const n = Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0), s = this.actor.system, was = Number(s.tanks) || 0, pod = podFuel(s); this.actor.update({ 'system.tanks': n, 'system.tankFuel': Math.min(n * pod, (Number(s.tankFuel) || 0) + Math.max(0, n - was) * pod), 'system.tankLoad': Math.max(Number(s.tankLoad) || 0, n) }); }); // (new ones are full)
+    html.on('click', '.shed', (ev) => { ev.preventDefault(); askShed(this.actor); });
     html.on('click', '.refuel', (ev) => { ev.preventDefault(); refuelUnit(this.actor); });
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
     html.on('click', '.resolve-heat', (ev) => {

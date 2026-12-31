@@ -72,7 +72,7 @@ export function blkSpriteQuery(b) {
   const has = (re) => Object.entries(b).some(([tag, lines]) => /equipment$/i.test(tag) && lines.some(l => re.test(l)));
   const kind = {
     BattleArmor: 'ba', Infantry: 'infantry', ProtoMek: motion === 'quad' ? 'proto_quad' : 'proto', ProtoMech: motion === 'quad' ? 'proto_quad' : 'proto',
-    AeroSpaceFighter: 'aero', Aero: 'aero', ConvFighter: 'aero', SmallCraft: sphere ? 'small_craft_sphere' : 'small_craft_aero',
+    AeroSpaceFighter: 'aero', Aero: 'aero', ConvFighter: 'aero', FixedWingSupport: 'aero', SmallCraft: sphere ? 'small_craft_sphere' : 'small_craft_aero',
     Dropship: sphere ? 'dropship_sphere' : 'dropship_aero', Jumpship: 'jumpship', Warship: 'warship', SpaceStation: 'space_station'
   }[type] ?? vehicleDefault(type === 'VTOL' ? 'vtol' : motion, tons, {
     support,

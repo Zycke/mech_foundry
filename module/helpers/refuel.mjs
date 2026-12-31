@@ -8,7 +8,7 @@
  * they are at (`cargoSupplies`, in tons): ship fuel, 80 points a ton; ground fuel
  * and 160 for an internal combustion engine (MegaMek getFuelPointsPerTon).
  */
-import { fuelData, fuelTank, isAero, tracksFuel } from "./tw-aero.mjs";
+import { fuelData, fuelTank, isAero, tracksFuel, hang } from "./tw-aero.mjs";
 import { airState } from "./tw-air.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { fuelNeed, fuelStores, unitsAt } from "./locations.mjs";
@@ -83,7 +83,7 @@ export async function rearmUnit(actor) {
   if (free.length) {
     const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), data = {};
     for (const l of free) {
-      if (!l.weaponId) { data['system.bombs'] = (Number(actor.system.bombs) || 0) + l.shots; continue; }
+      if (!l.weaponId) { Object.assign(data, hang(actor.system, l.field, l.shots)); continue; }
       loadRound(weapons.find(x => x.id === l.weaponId), l, l.shots);
       data['system.weapons'] = weapons;
     }
