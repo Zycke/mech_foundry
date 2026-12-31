@@ -538,7 +538,7 @@ async function applyRefit({ uuid, unit, order: o0, team, rank }, user, clock) {
   });
 }
 
-async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], list = [], wreck = '', keys = [], plan = null, team = '', rank = 1, options = {} }, user) {
+async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], list = [], wreck = '', keys = [], plan = null, team = '', rank = 1, options = {}, quiet = false }, user) {
   const location = await ownedActor(uuid, user), { forecast, nextTeam, promised } = await import("./tw-clock.mjs");
   if (!isLocation(location)) throw new Error("There is no workshop there.");
   const state = placeState(location), id = () => foundry.utils.randomID(), add = [], busy = (u, k) => state.queue.some(o => o.unit === u && (k === undefined || o.payload?.key === k));
@@ -611,7 +611,7 @@ async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], lis
   await save([...placeState(location).queue, ...add]);
   const at = forecast(location), last = Math.max(...add.map(o => at.get(o.id)));
   const { doneText } = await import("./tw-clock.mjs");
-  ui.notifications?.info(`${location.name}: ${add.length} order${add.length === 1 ? '' : 's'} given, done ${doneText(last)}.`);
+  if (!quiet) ui.notifications?.info(`${location.name}: ${add.length} order${add.length === 1 ? '' : 's'} given, done ${doneText(last)}.`);
 }
 
 /** The clock went from one time to another (tw-clock.mjs): do what was finished meanwhile, and tell it in one go. In turn with everybody's changes. */

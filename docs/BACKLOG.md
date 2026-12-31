@@ -422,6 +422,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       on a unit's sheet they are fitted at once. Salvage gives items, a quality level lower; repairs can use them. Decided: a design
       has no weight free unless it is entered; an Omni's weapons and equipment all count as pods; which of a Clan or Inner Sphere weapon a mixed
       unit has is told by its numbers.
+- [x] **The workshop at a glance** (0.10.101, `helpers/ready.mjs`): pages down the side with the clock below; an Overview of what every unit lacks,
+      what the teams do and what is in store, with Get ready for one unit or all; conditions folded up; column headings; rolls with their
+      chance; a refit's two sides next to each other.
 - [ ] Refits: changing armor, engines, gyros, internal structure or turrets (Campaign Operations pp. 212-213, classes A and D-F).
 - [ ] Refits: splitting a weapon over two locations.
 - [ ] Salvaging naval ships.

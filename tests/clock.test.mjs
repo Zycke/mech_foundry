@@ -58,6 +58,15 @@ console.log('Before the work');
   await S.order(b, { do: 'work', unit: a.uuid, list: [{ key: 'w:g', how: 'replace', from: 'stock' }], team: 'free-1', options: REPAIR }); eq([queue(b).length, warnings.at(-1)], [1, 'Pick what to repair.'], 'the same job isn\'t ordered twice'); await S.order(b, { do: 'cancel', ids: [queue(b)[0].id] }); eq([queue(b).length, T.promised(b).parts.size], [0, 0], 'called off');
 }
 
+console.log('Everyone ready in one go');
+{
+  const { getReady, unitState } = await import('../module/helpers/ready.mjs'); game.time.worldTime = 8 * T.HOUR; settings.clockDone = 8 * T.HOUR; const b = world(14), a = game.actors.get('A'), c = game.actors.get('B'); hurt(a, 'ct', 2); hurt(a, 'lt', 1); c.system.weapons = [{ id: 'l', name: 'LRM 20', ammoType: 'LRM 20', ammo: 0, shotsPerTon: 6, load: { ammo: 12 } }, { id: 's', name: 'SRM 6', ammoType: 'SRM 6', ammo: 0, shotsPerTon: 15, load: { ammo: 15 } }]; b.system.cargoSupplies.groundAmmo = [{ id: 'x', name: 'LRM 20', value: 5 }];
+  const row = (x) => { const s = unitState(b, x); return [s.state, s.repair.text, s.ammo.text, s.upkeep.text]; }; eq([row(a), row(c)], [['work', '2 jobs', 'full', 'due'], ['work', 'sound', 'low', 'due']], 'what each lacks');
+  eq([await getReady(b, [a, c]), queue(b).map(o => `${o.what} ${o.kind}`).sort(), new Set(queue(b).map(o => o.team)).size], [2, ['A maintain', 'A work', 'A work', 'B maintain', 'B rearm'], 2], 'all of it ordered, shared between the teams');
+  eq([row(a), row(c)], [['ordered', 'under way', 'full', 'under way'], ['work', 'sound', 'part missing', 'under way']], 'and seen to be, with what the stores don\'t have'); eq(await getReady(b, [a, c]), 0, 'once');
+  dice.push(12, 12, 12, 12); await go(9); eq([row(a), row(c)], [['ready', 'sound', 'full', 'in 28 d'], ['work', 'sound', 'none in store', 'in 28 d']], 'then they are');
+}
+
 console.log('The rest of the base');
 {
   game.time.worldTime = 8 * T.HOUR; settings.clockDone = 8 * T.HOUR; const b = world(), a = game.actors.get('A'), c = game.actors.get('B'); await S.setWorkshop(b, { auto: true, medics: { n: 1, rank: 1 } }); a.system.pilot.hits = 2; a.system.pilot.name = 'Kai';
