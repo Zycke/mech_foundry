@@ -77,7 +77,7 @@ export function strip(scene, p, heading, most, skip = null) {
 /* ---------------- Exhaust ---------------- */
 
 const EXHAUST = [12, 10, 8, 6, 4, 2];
-/** Her exhaust: 12D6 in the hexes next to a round ship, 2D6 less for each further out; one with wings a hex less far. `rear`: only behind her (heading). */
+/** Her exhaust: 12D6 in the hexes next to a round ship, 2D6 less for each further out; one with wings a hex less far. `rear`: only behind her (her facing, in hexsides). */
 async function exhaust(ship, scene, p, { rolls, notes, frags, rear = null }) {
   const table = [0, 0];
   for (const n of winged(ship) ? EXHAUST.slice(1) : EXHAUST) { const r = await new Roll(`${n}d6`).evaluate(); rolls.push(r); table.push(r.total); }
@@ -144,7 +144,7 @@ export async function landShip(ship) {
   if (!mayPlace()) return void ui.notifications.warn('Landing puts her token on the map: ask the GM to do it, or for the right to create tokens.');
   const { AOEHelper } = await import("./aoe-helper.mjs"), px = sceneHexPixels(scene), p = await AOEHelper._placeRegionInteractive({ name: ship.name, color: '#59e0d0', shape: { type: 'circle', x: 0, y: 0, radius: 1.5 * px }, hint: 'Where she comes to stand, a hex and the six around it: click to confirm, right-click or Escape to cancel.' });
   if (!p) return null;
-  const at = { x: p.x, y: p.y }, vertical = !winged(ship), regions = terrainRegions(scene), near = inTheExhaust(ship, scene, at), base = num(skillMod(ship, 'piloting').value) + sum(controlRollMods({ ...ship, type: ship.type, system: { ...ship.system, flight: { ...ship.system.flight, inAtmosphere: true } }, flags: ship.flags }));
+  const at = { x: p.x, y: p.y }, vertical = !winged(ship), regions = terrainRegions(scene), near = inTheExhaust(ship, scene, at), base = num(skillMod(ship, 'piloting').value) + sum(controlRollMods(Object.create(ship, { system: { value: { ...ship.system, flight: { ...ship.system.flight, inAtmosphere: true } } } })));
   const work = (f) => { const heading = num(f.heading?.value), length = vertical ? 15 : 1 + strip(scene, at, (heading + 180) % 360, 14, ship).length, field = f.field?.value ?? '', velocity = Math.max(0, num(f.velocity?.value)), ground = groundUnder(vertical ? footprint(at, px) : [...footprint(at, px), ...strip(scene, at, (heading + 180) % 360, 14, ship)], regions, { vertical, field }), short = length < 15, mods = landingMods(ship, ground, { velocity, vertical, short }); return { heading, length, field, velocity, short, mods, tn: base + sum(mods) }; };
   const r = await askForm({ title: `Land ${ship.name}`, label: 'Land', icon: 'fa-solid fa-plane-arrival', content: `<div class="tw-attack-dialog mf-landing"><div class="form-group"><label>${vertical ? 'Her "front" points to' : 'She rolls towards'} ${vertical ? '' : '<span class="tw-hint">15 hexes of level ground behind her</span>'}</label><select name="heading">${HEADINGS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
       <div class="form-group"><label>Velocity</label><input type="number" name="velocity" min="0" max="12" value="${vertical ? 1 : 2}" /></div>
@@ -189,7 +189,7 @@ export async function askLiftOff(ship) {
   const token = landedToken(ship);
   if (!token) return void ui.notifications.warn('Open the map she stands on first.');
   if (!(game.user.isGM || token.isOwner)) return void ui.notifications.warn('She isn\'t yours.');
-  const scene = token.parent, p = tokenCenter(token), long = winged(ship) ? strip(scene, p, tokenFacing(token), 20, ship).length : 0, near = inTheExhaust(ship, scene, p), tn = num(skillMod(ship, 'piloting').value) + sum(controlRollMods(ship)) + sum(liftMods(ship));
+  const scene = token.parent, p = tokenCenter(token), long = winged(ship) ? strip(scene, p, 60 * tokenFacing(token), 20, ship).length : 0, near = inTheExhaust(ship, scene, p), tn = num(skillMod(ship, 'piloting').value) + sum(controlRollMods(ship)) + sum(liftMods(ship));
   const r = await askForm({ title: `Lift off: ${ship.name}`, label: 'Lift off', icon: 'fa-solid fa-plane-departure', content: `<div class="tw-attack-dialog"><p>${winged(ship) ? long >= 20 ? 'There are 20 level hexes ahead of her: no roll needed.' : `Only ${long} level hexes ahead of her, and she needs 20: straight up, then.` : 'Straight up.'} ${winged(ship) && long >= 20 ? '' : `Control Roll <b>${Math.max(2, tn)}+</b> (${hitChance(tn)}%).`}</p>
       <div class="form-group"><label>She stands on a landing pad <span class="tw-hint">1 easier</span></label><input type="checkbox" name="pad" /></div>${near.length ? `<p class="tw-hint"><i class="fas fa-fire"></i> In her exhaust${winged(ship) ? ', if behind her' : ''}: ${near.slice(0, 8).map(x => esc(x.name)).join(', ')}${near.length > 8 ? ` and ${near.length - 8} more` : ''}.</p>` : ''}</div>`, read: (f) => ({ pad: f.pad.checked }) });
   return r ? liftOff(ship, { ...r, along: winged(ship) && long >= 20 }) : null;
@@ -293,7 +293,7 @@ async function throughDoor(ship, actor, rolls, notes) {
 export async function unload(ship, actors) {
   const token = landedToken(ship), scene = token?.parent;
   if (!token) return null;
-  const px = sceneHexPixels(scene), c = tokenCenter(token), size = num(scene.grid?.size) || 100, heading = tokenFacing(token), rolls = [], notes = [], key = currentTurnKey(), taken = [...scene.tokens].filter(t => t !== token).map(t => tokenCenter(t)), spots = [];
+  const px = sceneHexPixels(scene), c = tokenCenter(token), size = num(scene.grid?.size) || 100, heading = 60 * tokenFacing(token), rolls = [], notes = [], key = currentTurnKey(), taken = [...scene.tokens].filter(t => t !== token).map(t => tokenCenter(t)), spots = [];
   for (const ring of [2, 3]) for (let i = 0; i < 6 * ring; i++) { const p = stepPoint(c, heading + 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 60 / ring, ring, px); if (!taken.some(t => Math.hypot(t.x - p.x, t.y - p.y) < px * 0.7) && !hexAt(p, terrainRegions(scene)).building) spots.push(p); }
   const go = actors.slice(0, spots.length), { placeTokens } = await import("../apps/deploy.mjs");
   await placeTokens(scene, go.map(actor => ({ actor, unit: '' })), { side: num(token.disposition), fight: !!game.combat, spots: go.map((a, i) => { const w = (num(a.prototypeToken?.width) || 1) * size, h = (num(a.prototypeToken?.height) || 1) * size; return { x: Math.round(spots[i].x - w / 2), y: Math.round(spots[i].y - h / 2) }; }), quiet: true });
