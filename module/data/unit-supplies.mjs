@@ -46,7 +46,7 @@ function build() {
       out.push(ammo(`${name} ${m.label}`, 'Special Munitions', kind, n, 1, 'groundAmmo'));
     }
   }
-  out.push(ammo('Bomb', 'Unit Ammunition', 'Other Weapons', 1, 1, 'groundAmmo', IMG.bomb));
+  for (const name of ['Bomb', 'Cluster Bomb', 'Laser-Guided Bomb']) out.push(ammo(name, 'Unit Ammunition', 'Other Weapons', 1, 1, 'groundAmmo', IMG.bomb));
   out.push(ammo('External Fuel Tank', 'Unit Ammunition', 'Other Weapons', 2, 1, 'groundAmmo', IMG.fluid));
   const supply = (name, folder, group, key, img) => out.push({ folder, item: { name, type: 'supplies', img, system: { description: '', supplyType: folder, quantity: 1, mass: 1000, cost: 0, notes: 'By the ton' }, flags: { 'mech-foundry': { store: { group, key } } } } });
   for (const f of SHIP_SUPPLY_FIELDS) supply(f.label, 'Ship Supplies', 'ship', f.key, f.key === 'fuel' ? IMG.fluid : f.key === 'spareParts' ? IMG.parts : IMG.stores);

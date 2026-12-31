@@ -104,7 +104,7 @@ export async function flakChecks(combat) {
     if (!list.length) continue;
     const e = quickEntries(combat).find(x => x.id === id), rolls = [], notes = [];
     let marks = null;
-    if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space, firstMark }); notes.push(...r.notes); marks = r.marks; }
+    if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space && !w.low, firstMark }); notes.push(...r.notes); marks = r.marks; }
     beginRecording();
     await actor.update({ 'flags.mech-foundry.flak': { list: [] } });
     if (!e || !(marks ?? e.list).length) continue;

@@ -18,6 +18,7 @@
  *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
 import { crewOut, isDefensive, isShip, shipThrust, volleyOf } from "./tw-ship.mjs";
+import { BOMB_KINDS } from "./tw-bombs.mjs";
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
 import { aeroShot, gunneryFor, resolveAeroAttack, weaponBlock } from "./tw-combat.mjs";
@@ -51,7 +52,7 @@ export const gunChanges = (from, to) => { const out = {}; (to ?? []).forEach((w,
 /** What a fighter of a squadron needs to remember between rounds. */
 export function packState(x, type) {
   if (!x.copy) return x.state ?? null;
-  const s = x.copy.system, mine = { alt: num(s.flight.altitude), heat: num(s.heat?.value), ...(x.spare === undefined ? {} : { spare: x.spare }), ...(x.state?.bombs ? { bombs: x.state.bombs } : {}), ooc: !!s.conditions.outOfControl, shut: !!s.conditions.shutdown };
+  const s = x.copy.system, mine = { alt: num(s.flight.altitude), heat: num(s.heat?.value), ...(x.spare === undefined ? {} : { spare: x.spare }), ...Object.fromEntries(BOMB_KINDS.filter(k => x.state?.[k.field]).map(k => [k.field, x.state[k.field]])), ooc: !!s.conditions.outOfControl, shut: !!s.conditions.shutdown };
   if (x.actor) return mine; // (the rest is on its sheet)
   return { ...mine, armor: Object.fromEntries(Object.entries(s.armor).map(([k, a]) => [k, num(a.value)])), si: num(s.structuralIntegrity.value), crits: s.crits, hits: num(s.crew.hits), out: !!s.crew.unconscious, guns: gunChanges(type.system.weapons, s.weapons) };
 }

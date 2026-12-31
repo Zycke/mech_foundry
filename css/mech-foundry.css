@@ -6941,7 +6941,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-entry small.mf-air-hint { display: block; font-size: 12px; font-style: italic; line-height: 1.3; }
 .mf-air-ground { margin-top: 4px; padding: 6px 8px 8px; border-left: 3px solid #ffa62b; background: rgba(255, 166, 43, 0.08); display: flex; flex-direction: column; gap: 6px; }
 .mf-air-ground h6 { display: flex; justify-content: space-between; margin: 0; border: 0; font-size: 13px; font-weight: 700; color: #ffcf87; }
-.mf-air-ground .step { grid-template-columns: 1fr 30px 24px 30px; }
+.mf-air-ground .step, .mf-air-entry .step { grid-template-columns: 1fr 30px 24px 30px; }
 .mf-air-ground .plan span { min-width: 0; overflow-wrap: anywhere; } .mf-air-ground .plan small { display: block; }
 .mf-air-ground .plan button { width: auto; flex: none; margin: 0; }
 .mf-air-entry small.low, .mf-air-side .line.low { color: #ffb070; }
@@ -7437,3 +7437,16 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry .now .fuel.low { color: #ff9a8f; }
 .mf-air-map .line [data-action=pump] { margin-left: auto; margin-right: 6px; }
 .mech-foundry .mf-troops .none { opacity: 0.7; }
+
+/* Bombs and tanks on a fighter's sheet; who commands a company unit. */
+.mech-foundry.mech-sheet .mf-under-wings { width: 100%; border-collapse: collapse; margin: 8px 0 0; background: none; border: none; }
+.mech-foundry.mech-sheet .mf-under-wings th { font-size: 0.68rem; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; color: var(--mf-ink-dim); background: none; padding: 2px 4px; }
+.mech-foundry.mech-sheet .mf-under-wings td { padding: 2px 4px; border-top: 1px solid var(--mf-line); font-size: 0.82rem; }
+.mech-foundry.mech-sheet .mf-under-wings .num { width: 62px; text-align: right; }
+.mech-foundry.mech-sheet .mf-under-wings input { width: 54px; height: 22px; text-align: right; background: var(--mf-bg); border: 1px solid var(--mf-steel); border-radius: 2px; color: var(--mf-ink); font-family: var(--mf-font-mono); }
+.mech-foundry.mech-sheet .mf-under-wings .ext-fuel { font-size: 0.75rem; color: var(--mf-ink-dim); white-space: nowrap; }
+.mech-foundry.mech-sheet .mf-note { margin: 3px 4px 6px; font-size: 0.75rem; color: var(--mf-ink-dim); }
+.mech-foundry.mech-sheet .mf-note.over { color: #ff9d8c; }
+.mech-foundry .mtoe-box .mt-commander { color: #8fd0ff; }
+.mf-air-ground > select { width: 100%; height: 26px; margin: 4px 0; }
+.mf-air-ground .row button { white-space: nowrap; }

@@ -727,7 +727,7 @@
       },
       "engineType": "",
       "engineRating": 0,
-      "bombLoad": 0,
+      "bombLoad": 0, "clusterBombs": 0, "clusterLoad": 0, "laserBombs": 0, "laserLoad": 0,
       "tanks": 0, "tankFuel": 0, "tankLoad": 0, "drogues": 0, "giveFuel": 0, "bombs": 0,
       "conventional": false, "vstol": false,
       "heatSinks": {
@@ -831,7 +831,7 @@
       },
       "engineType": "",
       "engineRating": 0,
-      "bombLoad": 0,
+      "bombLoad": 0, "clusterBombs": 0, "clusterLoad": 0, "laserBombs": 0, "laserLoad": 0,
       "tanks": 0, "tankFuel": 0, "tankLoad": 0, "drogues": 0, "giveFuel": 0, "bombs": 0,
       "heatSinks": {
         "count": 0,

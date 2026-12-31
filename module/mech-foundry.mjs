@@ -29,6 +29,7 @@ import { MechFoundryBattleArmorSheet } from "./sheets/battle-armor-sheet.mjs";
 import { MechFoundryInfantrySheet } from "./sheets/infantry-sheet.mjs";
 import { isLocation } from "./helpers/locations.mjs";
 import { registerRosterSync, upgradeCompanies } from "./helpers/roster.mjs";
+import { registerCommand } from "./helpers/command.mjs";
 import { registerRanks } from "./helpers/ranks.mjs";
 import { MechFoundryInstallationSheet } from "./sheets/installation-sheet.mjs";
 
@@ -688,6 +689,7 @@ registerClock();
 registerCalendar();
 registerCoreTheme();
 registerRosterSync();
+registerCommand();
 registerRanks();
 
 // Actors tab: build a new character with the creation wizard.

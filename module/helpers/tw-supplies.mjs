@@ -5,6 +5,7 @@
  * A weapon remembers its full load in `load` ({ field: shots }): what it was imported with, or had before its first shot
  * or the first change on the sheet. Without one, what it has rounded up to whole tons.
  */
+import { BOMB_KINDS } from "./tw-bombs.mjs";
 import { weaponFaults } from "./tw-faults.mjs";
 import { MUNITIONS, ammoPools } from "./tw-weapons.mjs";
 
@@ -51,8 +52,7 @@ export function ammoNeeds(actor) {
       if (full > shots) out.push({ weaponId: w.id, field, name: roundName(w, key), weapon: w.name, have: shots, full, missing: full - shots, perTon: ton });
     }
   }
-  const bombs = num(sys.bombLoad) - num(sys.bombs);
-  if (bombs > 0) out.push({ weaponId: '', field: 'bombs', name: 'Bomb', weapon: 'Under the wings', have: num(sys.bombs), full: num(sys.bombLoad), missing: bombs, perTon: 1 });
+  for (const { field, load, item } of BOMB_KINDS) if (num(sys[load]) > num(sys[field])) out.push({ weaponId: '', field, name: item, weapon: 'Under the wings', have: num(sys[field]), full: num(sys[load]), missing: num(sys[load]) - num(sys[field]), perTon: 1 });
   const tanks = num(sys.tankLoad) - num(sys.tanks);
   if (tanks > 0) out.push({ weaponId: '', field: 'tanks', name: 'External Fuel Tank', weapon: 'Under the wings', have: num(sys.tanks), full: num(sys.tankLoad), missing: tanks, perTon: 2 });
   return out;
@@ -73,7 +73,7 @@ const words = (name) => String(name ?? '').toLowerCase().replace(/auto\s*cannon/
 /** Of what a place has in store ([{ group, id, name, tons }]), the entry that holds these rounds: its own name, or its family's ("SRM" for "SRM 6"). */
 export function stockFor(name, stock) {
   const want = words(name), key = [...want].sort().join(' '), have = stock.filter(s => s.tons > 0).map(s => ({ s, w: words(s.name) })).filter(x => x.w.length);
-  const special = Object.values(MUNITIONS).flatMap(m => words(m.label)).concat('cluster').filter(x => want.includes(x));
+  const special = Object.values(MUNITIONS).flatMap(m => words(m.label)).concat('cluster', 'guided').filter(x => want.includes(x));
   return (have.find(x => [...x.w].sort().join(' ') === key) ?? have.find(x => /[a-z]/.test(x.w.join('')) && x.w.every(y => want.includes(y)) && special.every(y => x.w.includes(y))))?.s ?? null;
 }
 /** Are two names the same round ("LRM-20 Ammo", "LRM 20")? */

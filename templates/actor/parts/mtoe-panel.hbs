@@ -38,6 +38,9 @@
     {{/unless}}
     <label>Readiness
       <select class="mtoe-box-status" data-box-id="{{d.id}}" {{#unless editable}}disabled{{/unless}}>{{#each statuses}}<option value="{{this.key}}" {{#if (eq this.key ../d.status)}}selected{{/if}}>{{this.key}}</option>{{/each}}</select>{{#if d.byLosses}}<small class="by-losses" title="Less than 80% of it can fight, or less than half. It can be set lower here, not higher.">{{d.ready}}, by its losses</small>{{/if}}</label>
+    <label title="Controls every unit in it and in the units under it: their sheets, their tokens, and as a squadron or in a battle that is worked out">In command
+      {{#if d.mayAppoint}}<select class="mtoe-commander" data-box-id="{{d.id}}"><option value="">— Nobody —</option>{{#each d.candidates}}<option value="{{this.id}}" {{#if (eq this.id ../d.commander)}}selected{{/if}}>{{this.name}}</option>{{/each}}</select>
+      {{else}}<input type="text" value="{{#if d.commanderName}}{{d.commanderName}}{{else}}—{{/if}}" disabled />{{/if}}{{#if d.above}}<small>also {{d.above}}, from above</small>{{/if}}</label>
     <label>XP · {{d.vet.label}} ({{#if (gte d.vet.mod 0)}}+{{/if}}{{d.vet.mod}})
       {{#if d.command}}<input type="number" value="{{d.vet.xp}}" title="The average of all its sub-units" disabled />
       {{else if d.crewed}}<input type="number" value="{{d.vet.xp}}" title="From the departments on its own sheet" disabled />

@@ -32,7 +32,7 @@
  * 'quick': tw-air-quick.mjs), space }.
  */
 import { isDropShip, isShip, landed, rounded } from "./tw-ship.mjs";
-import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel, conventional, hangs, vstol } from "./tw-aero.mjs";
+import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel, conventional, vstol } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -390,17 +390,21 @@ export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid
 
 /* ---------------- Dice and writes ---------------- */
 
+/** Where the craft of a side come in: the `index`th from the middle of its edge. */
+export function fieldEdge(deep, side, index = 0) {
+  const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = deep ? side < 0 ? { q: 10, r: out - 5 } : { q: -10, r: out + 5 } : side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
+  return { ...at, head: turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0) };
+}
 /** A fighter joins the air map: its side's edge, nose to the battle map, until it is placed somewhere else (`entering`). */
-export async function launch(actor, { side = 0, index = 0, combat = game.combat } = {}) {
+export async function launch(actor, { side = 0, index = 0, low = false, combat = game.combat } = {}) {
   if (tracksFuel(actor.system) && !fuelHeld(actor.system)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
   if (landed(actor)) { ui.notifications.warn(`${actor.name} is on the ground: it takes off from its sheet.`); return; }
   const wing = wingWith(combat, actor);
   if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
-  const deep = airBattle(combat).space && !conventional(actor);
-  if (conventional(actor) && airBattle(combat).space && airBattle(combat).planet === null) { ui.notifications.warn(`${actor.name} is a conventional fighter: it can't fly in space.`); return; }
-  if (isShip(actor) && !deep && !isDropShip(actor)) { ui.notifications.warn(`${actor.name} flies on the space map: the GM can tick Space.`); return; }
-  const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = deep ? side < 0 ? { q: 10, r: out - 5 } : { q: -10, r: out + 5 } : side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
-  const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = deep;
+  const deep = airBattle(combat).space && !low && !conventional(actor);
+  if (conventional(actor) && !low && airBattle(combat).space && airBattle(combat).planet === null) { ui.notifications.warn(`${actor.name} is a conventional fighter: it can't fly in space.`); return; }
+  if (isShip(actor) && !deep && !isDropShip(actor)) { ui.notifications.warn(`${actor.name} flies on the space map: the GM can add it to the battle.`); return; }
+  const { head, ...at } = fieldEdge(deep, side, index), sys = actor.system, space = deep;
   await writeDoc(actor, {
     'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '', low: !deep && airBattle(combat).space, site: null },
     ...(!space && rounded(actor) ? { 'system.flight.velocity': 0 } : num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': drifter(actor) ? 0 : Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),

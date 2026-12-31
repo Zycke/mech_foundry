@@ -46,6 +46,7 @@ import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
 import { damagePSRUpdate, pendingPSR, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
+import { BOMB_KINDS, bombCount, bombWrite } from "./tw-bombs.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
   airToGroundMods, flies, isAero, isAirToGround, buildsHeat } from "./tw-aero.mjs";
@@ -1145,11 +1146,11 @@ async function applyAeroCrit(system, c) {
     }
     case 'Gear': crits.landingGear = true; return '';
     case 'Bomb': {
-      const w = c.wings ?? {}, bombs = num(w.bombs), tanks = num(w.tanks);
+      const w = c.wings ?? {}, bombs = bombCount(w), tanks = num(w.tanks), kinds = BOMB_KINDS.filter(k => num(w[k.field]) > 0);
       if (!bombs && !tanks) return 'nothing hangs there';
-      const r = tanks && bombs ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
+      const r = kinds.length + (tanks ? 1 : 0) > 1 ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
       if (r) c.rolls.push(r);
-      if (r ? r.total <= bombs : bombs) { w.bombs = bombs - 1; return 'a bomb is useless'; }
+      if (r ? r.total <= bombs : bombs) { let at = r?.total ?? 1; const k = kinds.find(x => (at -= num(w[x.field])) <= 0) ?? kinds[0]; w[k.field] = num(w[k.field]) - 1; return `a ${k.short} is useless`; }
       const fuel = Math.round(num(w.tankFuel) / tanks);
       w.tanks = tanks - 1; w.tankFuel = Math.max(0, num(w.tankFuel) - fuel);
       return `an external tank is lost, and ${fuel} points of fuel with it`;
@@ -1244,7 +1245,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const conditions = foundry.utils.deepClone(target.system.conditions || {});
   const crew = foundry.utils.deepClone(target.system.crew || {});
   const weapons = foundry.utils.deepClone(target.system.weapons || []), weaponsBefore = JSON.stringify(weapons);
-  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { bombs = 0, tanks = 0, tankFuel = 0 } = target.system, wings = { bombs, tanks, tankFuel };
+  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { tanks = 0, tankFuel = 0 } = target.system, hung = Object.fromEntries(BOMB_KINDS.map(k => [k.field, num(target.system[k.field])])), wings = { ...hung, tanks, tankFuel };
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
@@ -1318,7 +1319,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const applied = await writeUnit(target, {
     ...(big && turnNow ? { 'flags.mech-foundry.capitalScale': { key: turnNow, by, at: soFar } } : {}), ...(big && num(kf.max) ? { 'system.kfDrive': kf } : {}),
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, ...(JSON.stringify(weapons) === weaponsBefore ? {} : { 'system.weapons': weapons }),
-    ...(wings.bombs !== bombs ? { 'system.bombs': wings.bombs, 'system.bombLoad': Math.max(num(target.system.bombLoad), num(bombs)) } : {}), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
+    ...bombWrite(target.system, Object.fromEntries(BOMB_KINDS.map(k => [k.key, hung[k.field] - wings[k.field]]))), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
