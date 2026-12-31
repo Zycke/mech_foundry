@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { groundRows, groundTargets, landedToken, shootGround } from "../helpers/tw-landed.mjs";
 import { dockedArcs } from "../helpers/tw-contact.mjs";
 import { airShot, airState, airBattle, airTarget, airUnits, missileUnits } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
@@ -9,7 +10,7 @@ import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeap
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
 import { autoAttackMods } from "../helpers/tw-movement.mjs";
 import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
-import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, isTele, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
+import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, isTele, landed, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
@@ -147,14 +148,77 @@ function listHTML(actor, rows, on) {
   const arcs = [...shipArcs(actor.system.shipType).map(a => a.key), ''], groups = arcs.map(key => ({ key, list: rows.filter(r => key ? r.arc === key : !arcs.includes(r.arc) || !r.arc) })).filter(g => g.list.length).sort((a, b) => b.list.some(r => !r.why) - a.list.some(r => !r.why));
   return groups.map(({ key, list }) => {
     const ready = list.filter(r => !r.why);
-    return `<div class="arc${ready.length ? '' : ' off'}"><h4><span>${esc(arcLabel(actor, key) || 'No arc')}</span>${ready.length ? `<a data-arc="${esc(key)}">${ready.every(r => on.has(r.id)) ? 'none' : 'all'}</a>` : `<small>${esc([...new Set(list.map(r => r.why))].join(', '))}</small>`}</h4>${!ready.length ? '' : list.map(r => `<label class="bay${r.why ? ' off' : ''}" title="${esc(r.own.map(m => `${m.label} ${sign(m.value)}`).join(', '))}"><input type="checkbox" name="bay" value="${esc(r.id)}" ${on.has(r.id) ? 'checked' : ''} ${r.why ? 'disabled' : ''}/><span class="nm">${esc(r.name)}${r.volleys !== Infinity ? `<small>${r.volleys} volley${r.volleys === 1 ? '' : 's'} left</small>` : ''}</span><span class="dm">${r.damage}</span><span class="ht">${r.heat}</span><span class="tn">${chip(r)}</span></label>`).join('')}</div>`;
+    return `<div class="arc${ready.length ? '' : ' off'}"><h4><span>${esc(arcLabel(actor, key) || 'No arc')}</span>${ready.length ? `<a data-arc="${esc(key)}">${ready.every(r => on.has(r.id)) ? 'none' : 'all'}</a>` : `<small>${esc([...new Set(list.map(r => r.why))].join(', '))}</small>`}</h4>${!ready.length ? '' : list.map(r => `<label class="bay${r.why ? ' off' : ''}" title="${esc(r.tip ?? r.own.map(m => `${m.label} ${sign(m.value)}`).join(', '))}"><input type="checkbox" name="bay" value="${esc(r.id)}" ${on.has(r.id) ? 'checked' : ''} ${r.why ? 'disabled' : ''}/><span class="nm">${esc(r.name)}${r.volleys !== Infinity ? `<small>${r.volleys} volley${r.volleys === 1 ? '' : 's'} left</small>` : ''}</span><span class="dm">${r.damage}</span><span class="ht">${r.heat}</span><span class="tn">${chip(r)}</span></label>`).join('')}</div>`;
   }).join('') || '<p class="notes">She has no weapon bays.</p>';
+}
+
+/** From the ground: fire these bays, every weapon by itself. Returns the shots. */
+export async function fireLanded(actor, target, ids, { other = 0 } = {}) {
+  const g = groundRows(actor, target, { other }), picked = g.rows.filter(r => ids.includes(r.id) && !r.why), turn = shipTurn(actor), heat = picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
+  if (!picked.length) return [];
+  if (heat > room) { ui.notifications.warn(`${actor.name} can take ${Math.max(0, room)} more heat this turn, and these bays make ${heat}.`); return []; }
+  const rolls = [];
+  let shots = [], recorded = {};
+  beginUnsaved(beginRecording());
+  try { await spendBays(actor, picked); shots = await shootGround(actor, target, picked, g, rolls); } finally { endUnsaved(); recorded = endRecording(); }
+  const card = volleyCard({ title: 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [`Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
+  await ChatMessage.create({
+    flags: { 'mech-foundry': withSummary(recorded, volleySummary(card, { ...summaryContext(), kind: 'fire', attacker: actor, target: target.actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: card.title,
+    content: await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card), rolls
+  });
+  return shots;
+}
+/** The window of a landed DropShip: whom, and with which bays. */
+async function openLandedFire(actor) {
+  if (!landedToken(actor)) return ui.notifications.warn('Open the map she stands on first.');
+  const targets = groundTargets(actor);
+  if (!targets.length) return ui.notifications.warn('Target a unit on the map first (T).');
+  const on = new Set(), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat), read = (f) => ({ target: num(f.target.value), other: num(f.other.value) });
+  const rowsOf = (o) => groundRows(actor, targets[o.target], o), html = (rows) => listHTML(actor, rows.map(r => ({ ...r, own: [], tip: r.guns.map(g => `${g.count > 1 ? `${g.count}× ` : ''}${g.weapon.name} ${g.oor ? 'out of range' : `(${g.bracket.toLowerCase()}) ${Math.max(2, g.tn)}+`}`).join(', '), damage: Math.round(r.damage), tn: r.worst > r.tn ? `${r.tn}–${r.worst}` : r.tn })), on);
+  const content = `<div class="tw-attack-dialog mf-ship-fire">
+    <div class="top"><label>Target <select name="target">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select></label><label>Other modifier <input type="number" name="other" value="0" /></label></div>
+    <p class="base"></p><div class="bay head"><span></span><span>Weapon bay</span><span>Damage</span><span>Heat</span><span>To hit</span></div><div class="bays"></div>
+    <div class="sum"><div class="gauge"><i class="had" style="width: ${sinks ? Math.min(100, turn.heat / sinks * 100) : 100}%"></i><i class="add"></i></div><span class="txt"></span><a data-best>Best for the heat</a></div></div>`;
+  const wire = (root) => {
+    const form = root?.querySelector?.('form') ?? root;
+    if (!form?.querySelectorAll) return;
+    const draw = () => {
+      const { view, shared, rows } = rowsOf(read(form.elements)), ready = new Set(rows.filter(r => !r.why).map(r => r.id));
+      for (const id of on) if (!ready.has(id)) on.delete(id);
+      form.querySelector('.bays').innerHTML = html(rows);
+      form.querySelector('.base').innerHTML = `<b>${view.range} hexes</b>${view.why ? ` <span class="why">${esc(view.why)}</span>` : ''} · every weapon rolls by itself · before range <b>${num(skillMod(actor, 'gunnery').value) + sum(shared)}+</b> <small>${[skillMod(actor, 'gunnery'), ...shared].map(m => `${esc(m.label)} ${m.key === 'gunnery' ? m.value : sign(m.value)}`).join(' · ')}</small>`;
+      const heat = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.heat, 0), hits = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.damage * r.chance / 100, 0), bar = form.querySelector('.sum');
+      bar.classList.toggle('over', heat > room);
+      bar.querySelector('.add').style.width = `${sinks ? Math.min(100 - turn.heat / sinks * 100, heat / sinks * 100) : 0}%`;
+      bar.querySelector('.txt').innerHTML = heat > room ? `<b>${turn.heat + heat} of ${sinks} heat</b>: ${heat - room} too much` : `<b>${turn.heat + heat} of ${sinks} heat</b> · ${on.size} bay${on.size === 1 ? '' : 's'}, about ${Math.round(hits)} damage`;
+      const go = root.querySelector('button[data-action="fire"]');
+      if (go) go.disabled = !on.size || heat > room;
+      return rows;
+    };
+    form.addEventListener('input', (ev) => { if (ev.target.name === 'bay') on[ev.target.checked ? 'add' : 'delete'](ev.target.value); draw(); });
+    form.addEventListener('click', (ev) => {
+      const arc = ev.target.closest('[data-arc]'), best = ev.target.closest('[data-best]');
+      if (!arc && !best) return;
+      ev.preventDefault();
+      const { rows } = rowsOf(read(form.elements));
+      if (best) { on.clear(); for (const id of bestBays(rows, room)) on.add(id); }
+      else { const list = rows.filter(r => !r.why && r.arc === arc.dataset.arc), all = list.every(r => on.has(r.id)); for (const r of list) on[all ? 'delete' : 'add'](r.id); }
+      draw();
+    });
+    draw();
+  };
+  const pick = await foundry.applications.api.DialogV2.wait({
+    window: { title: `Fire: ${actor.name}`, icon: 'fa-solid fa-crosshairs', resizable: true }, position: { width: 620 }, content, rejectClose: false, render: (event, dialog) => wire(dialog?.element ?? event?.target?.element ?? null),
+    buttons: [{ action: 'fire', label: 'Fire', icon: 'fa-solid fa-dice', default: true, callback: (_ev, button) => ({ ...read(button.form.elements), ids: [...on] }) }, { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }]
+  });
+  return pick && pick !== 'cancel' && pick.ids?.length ? fireLanded(actor, targets[pick.target], pick.ids, pick) : undefined;
 }
 
 /** Open it. */
 export async function openShipFire(actor) {
   const block = aeroFireBlock(actor);
   if (block) return ui.notifications.warn(block);
+  if (landed(actor)) return openLandedFire(actor);
   const targets = shipTargets(actor);
   if (!targets.length) return ui.notifications.warn('There is nothing here for a ship to fire at: target a fighter, small craft or DropShip, or add one to the encounter.');
   const on = new Set(), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat);

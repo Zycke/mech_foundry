@@ -9,6 +9,7 @@
  * automatically, and a card per unit — movement, attacks, damage taken, heat,
  * conditions.
  */
+import { landed } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, pilotUnconscious } from "./tw-movement.mjs";
 import { heatResolvedThisTurn } from "./tw-combat.mjs";
@@ -93,7 +94,8 @@ export function roundSummary(combat, records = turnRecords()) {
     // Movement / flight.
     if (flies(a)) {
       const v = num(a.system?.flight?.velocity);
-      unit.lines.push({ k: 'Flight', v: `Velocity ${v}${num(a.system?.flight?.altitude) ? ` · altitude ${num(a.system.flight.altitude)}` : ''}` });
+      if (landed(a)) unit.lines.push({ k: 'Landed', v: 'On the ground' });
+      else unit.lines.push({ k: 'Flight', v: `Velocity ${v}${num(a.system?.flight?.altitude) ? ` · altitude ${num(a.system.flight.altitude)}` : ''}` });
     } else {
       const mv = movedThisTurn(a);
       const lim = movementLimit(a, mv.mode);

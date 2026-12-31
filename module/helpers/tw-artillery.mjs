@@ -25,6 +25,7 @@
  *   IV missiles set their hex and the six around it on fire: 10 heat to whoever
  *   is there.
  */
+import { landed } from "./tw-ship.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { actorToken, facingContext, firedThisTurn, gunneryFor, heatToHitMod, resolveDamageAgainst, unitWeapons, weaponBlock } from "./tw-combat.mjs";
 import { MUNITIONS, ammoField, isArtillery, isArtilleryCannon, narcPods, shotsLeft, taggedThisTurn } from "./tw-weapons.mjs";
@@ -125,7 +126,7 @@ const BLASTED = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 
 const FROM_ABOVE = [['la', 'Left Arm'], ['lt', 'Left Torso'], ['ct', 'Center Torso'], ['rt', 'Right Torso'], ['ra', 'Right Arm'], ['head', 'Head']];
 const aboveRoller = async () => { const roll = await new Roll("1d6").evaluate(), [loc, label] = FROM_ABOVE[roll.total - 1]; return { roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label, crit: false, rear: false }; };
 /** Is it in the air, out of reach of a blast on the ground? */
-const airborne = (actor, doc) => num(actor.system?.flight?.altitude) > 0 || (flies(actor) && unitElevation(actor, doc) > 0);
+const airborne = (actor, doc) => !landed(actor) && (actor.type === 'naval_ship' || num(actor.system?.flight?.altitude) > 0) || (flies(actor) && unitElevation(actor, doc) > 0);
 
 /**
  * A shell goes off at `p`: everyone within its radius is hit, and buildings.
@@ -135,12 +136,12 @@ const airborne = (actor, doc) => num(actor.system?.flight?.altitude) > 0 || (fli
  */
 export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) {
   const px = sceneHexPixels(scene), regions = terrainRegions(scene), collapses = [], hit = [];
-  const at = (d) => { const ring = Math.max(0, Math.ceil(d / px - 0.5)); return ring > kind.radius ? 0 : Math.max(0, Math.round(kind.damage - kind.falloff * ring)); };
+  const at = (d) => { const ring = Math.max(0, Math.ceil(d / px - 0.5)); if (kind.table) return kind.table[ring] ?? 0; return ring > kind.radius ? 0 : Math.max(0, Math.round(kind.damage - kind.falloff * ring)); };
   // Buildings first: they shelter whoever is inside with the CF they had.
   const cover = new Map();
   for (const rec of regions.filter(r => r.terrain === 'building' && currentCF(r) > 0)) {
     let dmg = 0;
-    for (let deg = 0; deg < 360 && dmg < at(0); deg += 30) for (let k = 0; k <= kind.radius; k++) if (regionHas(rec.region, k ? stepPoint(p, deg, k, px) : p)) dmg = Math.max(dmg, at(k * px));
+    for (let deg = 0; deg < 360 && (kind.table || dmg < at(0)); deg += 30) for (let k = 0; k <= kind.radius; k++) if (regionHas(rec.region, k ? stepPoint(p, deg, k, px) : p)) dmg = Math.max(dmg, at(k * px));
     if (!dmg) continue;
     const cf = currentCF(rec);
     if (!kind.noShelter) cover.set(rec.behavior?.uuid, Math.ceil(cf / 10));
@@ -151,7 +152,9 @@ export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) 
   for (const doc of [...(scene?.tokens ?? [])]) {
     const actor = doc.actor;
     if (!actor || !BLASTED.has(actor.type) || actor.uuid === skip || attachment(actor) || airborne(actor, doc) || hit.some(h => h.actor === actor)) continue;
-    const c = tokenCenter(doc), d = Math.hypot(c.x - p.x, c.y - p.y);
+    // (A landed DropShip is struck wherever one of her hexes is.)
+    const c = tokenCenter(doc), d = Math.max(0, Math.hypot(c.x - p.x, c.y - p.y) - (landed(actor) ? px : 0));
+    if (kind.only && !kind.only(c)) continue;
     let dmg = at(d);
     if (!dmg) continue;
     const name = doc.name || actor.name, hex = hexAt(c, regions), inside = hex.buildingRec && unitElevation(actor, doc) < hex.buildingRec.height ? cover.get(hex.buildingRec.behavior?.uuid) ?? 0 : 0;

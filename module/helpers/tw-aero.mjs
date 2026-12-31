@@ -10,7 +10,7 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
-import { crewOut, isShip, shipThrust } from "./tw-ship.mjs";
+import { crewOut, isShip, landed, shipThrust } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -159,7 +159,7 @@ export function aeroAttackMods(attacker, targetActor) {
     if (sys.conditions?.outOfControl) add('aeroOOC', 'Attacker out of control', 2);
     if (num(sys.flight?.altitude) === 1 && flies(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
   }
-  if (flies(targetActor)) {
+  if (flies(targetActor) && !landed(targetActor)) {
     const tsys = targetActor.system || {};
     if (num(tsys.flight?.velocity) === 0) add('targetVel0', 'Target at 0 velocity', -2);
     const tt = aeroTurnState(targetActor);
@@ -212,5 +212,5 @@ export function airToGroundMods(attacker, attackType) {
 
 /** Is this an air-to-ground attack (aerospace attacker, ground target)? */
 export function isAirToGround(attacker, targetActor) {
-  return isAero(attacker) && !!targetActor && !flies(targetActor);
+  return isAero(attacker) && !!targetActor && (!flies(targetActor) || !!landed(targetActor));
 }

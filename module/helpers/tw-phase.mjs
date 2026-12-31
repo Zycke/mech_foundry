@@ -8,7 +8,7 @@
  * - the GM phase checklist in the combat tracker: what each unit has done in the
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
-import { isShip, shipTurn } from "./tw-ship.mjs";
+import { isShip, landed, shipTurn } from "./tw-ship.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
 import { overWater } from "./tw-water.mjs";
@@ -166,7 +166,7 @@ export function checklistRows(combat) {
       const label = a.type === 'ground_vehicle' ? mode?.vlabel : mode?.label;
       const air = airBattle(combat).mode === 'fly' ? airState(a, combat) : null;
       row.done = air ? hasFlown(a) : mv.mp > 0 || mv.modeSet;
-      row.status = air ? (row.done ? `flew ${Math.max(0, (air.trail?.length ?? 1) - 1)} hexes` : 'to fly on the map') : row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : flies(a) ? 'moves by velocity' : 'not moved';
+      row.status = air ? (row.done ? `flew ${Math.max(0, (air.trail?.length ?? 1) - 1)} hexes` : 'to fly on the map') : row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : landed(a) ? 'on the ground' : flies(a) ? 'moves by velocity' : 'not moved';
       if (lim && mv.mp > lim.limit) row.warn = `over ${lim.limitLabel} MP ${lim.limit}`;
     } else if (phase === 'Weapon Attack') {
       const fired = isShip(a) ? shipTurn(a).fired.size : Object.keys(firedThisTurn(a)).length;

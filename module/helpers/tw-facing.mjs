@@ -130,6 +130,8 @@ const ARC_TEST = {
   shipForeLeft: (fa) => fa > 240, shipForeRight: (fa) => fa > 0 && fa < 120, shipAftLeft: (fa) => fa > 180 && fa < 300, shipAftRight: (fa) => fa > 60 && fa < 180,
   shipLeftBroadside: (fa) => fa >= 240 && fa <= 300, shipRightBroadside: (fa) => fa >= 60 && fa <= 120,
   shipWingLeftAft: (fa) => fa >= 180 && fa < 240, shipWingRightAft: (fa) => fa > 120 && fa <= 180,
+  // The sides of a round DropShip on the ground (Total Warfare p. 249).
+  leftHalf: (fa) => fa >= 180, rightHalf: (fa) => fa <= 180,
   // A push: only the hex directly ahead of the feet (±30° gridless).
   ahead: (fa) => fa >= 330 || fa <= 30,
   // A ProtoMech's main gun: everything but the rear.
@@ -236,6 +238,8 @@ export function attackSideFromAngle(fa, mech = true) {
 export function attackSide(targetActor, targetFacing, targetPos, attackerPos) {
   if (!targetActor || ['infantry', 'battle_armor', 'protomech'].includes(targetActor.type)) return 'front';
   const fa = relativeAngle(targetPos, targetFacing, attackerPos);
+  // A round DropShip on the ground is always struck in the side.
+  if (targetActor.type === 'naval_ship' && targetActor.flags?.['mech-foundry']?.landed?.scene && targetActor.system?.shipType !== 'dropship_aerodyne') return ((fa % 360) + 360) % 360 >= 180 ? 'left' : 'right';
   return attackSideFromAngle(fa, targetActor.type === 'mech');
 }
 

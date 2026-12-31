@@ -10,11 +10,13 @@
     {{#if editable}}<button type="button" class="fire-weapons" {{#if c.block}}disabled title="{{c.block}}"{{/if}}><i class="fas fa-crosshairs"></i> Fire…</button>{{/if}}
     {{#if c.bigGuns}}{{#if editable}}<button type="button" class="orbital-fire" title="{{#if c.orbitalWhy}}{{c.orbitalWhy}}{{else}}Her capital weapons at a hex of the battle map{{/if}}" {{#if c.orbitalWhy}}disabled{{/if}}><i class="fas fa-satellite"></i> From orbit…</button>{{/if}}{{/if}}
   </div>
+  {{#if c.landed}}<div class="down"><span><i class="fas fa-plane-arrival"></i> She stands on <b>{{c.landed.where}}</b>. She is 4 easier to hit there, and hits 2 better herself.</span>{{#if editable}}<button type="button" class="ship-doors" title="Units aboard, and those next to her"><i class="fas fa-dolly"></i> In and out…</button><button type="button" class="ship-lift"><i class="fas fa-plane-departure"></i> Lift off…</button>{{/if}}</div>{{/if}}
   <div class="now">
+    {{#if c.dropship}}{{#unless c.landed}}{{#if editable}}<button type="button" class="ship-land" title="On the map being viewed: a Control Roll, and her exhaust"><i class="fas fa-plane-arrival"></i> Land here…</button>{{/if}}{{/unless}}{{/if}}
     <button type="button" class="ship-map" title="Fly, shoot and launch fighters on hexes of 18 km"><i class="fas fa-shuttle-space"></i> Space map</button>
-    <label>Velocity <input type="number" min="0" name="system.flight.velocity" value="{{c.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
+    {{#unless c.landed}}<label>Velocity <input type="number" min="0" name="system.flight.velocity" value="{{c.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
     {{#if c.inCombat}}<label title="Above Safe Thrust: +2 to her attacks">Thrust this turn <input type="number" min="0" class="ship-thrust" value="{{c.thrust}}" {{#unless editable}}disabled{{/unless}} /></label>
-    <label class="chk" title="2 thrust: +2 to hit her, and +2 for her own bays"><input type="checkbox" class="ship-evading" {{checked c.evading}} {{#unless editable}}disabled{{/unless}} /> Evading</label>{{/if}}
+    <label class="chk" title="2 thrust: +2 to hit her, and +2 for her own bays"><input type="checkbox" class="ship-evading" {{checked c.evading}} {{#unless editable}}disabled{{/unless}} /> Evading</label>{{/if}}{{/unless}}
     <label class="chk" title="+2 to her attacks, and she can't spend thrust"><input type="checkbox" name="system.conditions.outOfControl" {{checked c.conditions.outOfControl}} {{#unless editable}}disabled{{/unless}} /> Out of control</label>
     <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked c.conditions.shutdown}} {{#unless editable}}disabled{{/unless}} /> Shut down</label>
     <label class="chk" title="Control Rolls 2 harder; damage forces them"><input type="checkbox" name="system.flight.inAtmosphere" {{checked c.inAtmosphere}} {{#unless editable}}disabled{{/unless}} /> In an atmosphere</label>

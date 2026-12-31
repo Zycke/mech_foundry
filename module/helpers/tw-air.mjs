@@ -26,7 +26,7 @@
  * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode ('fly', or
  * 'quick': tw-air-quick.mjs), space }.
  */
-import { isShip } from "./tw-ship.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
 import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelFor, fuelTank, isAero, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
@@ -42,7 +42,7 @@ const num = (v) => Number(v) || 0;
 export const CEILING = 10;
 const WEIGHT = { station: 1, jumpship: 2, warship: 3 };
 /** When it moves in the Movement Phase: 0 what is on the ground, then the heaviest first (Total Warfare p. 76, Strategic Operations p. 50). */
-export const flightRank = (actor) => isShip(actor) ? WEIGHT[actor.system?.shipType] ?? 4 : actor?.type === 'small_craft' ? 5 : isAero(actor) ? 6 : 0;
+export const flightRank = (actor) => landed(actor) ? 0 : isShip(actor) ? WEIGHT[actor.system?.shipType] ?? 4 : actor?.type === 'small_craft' ? 5 : isAero(actor) ? 6 : 0;
 
 /* ---------------- Hexes ---------------- */
 
@@ -104,7 +104,7 @@ export function airUnits(combat = globalThis.game?.combat) {
   const seen = new Set(), out = [];
   for (const c of combat?.combatants ?? []) {
     const actor = c.actor;
-    if (!flies(actor) || seen.has(actor.uuid)) continue;
+    if (!flies(actor) || landed(actor) || seen.has(actor.uuid)) continue;
     seen.add(actor.uuid);
     const d = c.flags?.['mech-foundry']?.side ?? c.token?.disposition ?? actor.prototypeToken?.disposition ?? 0;
     out.push({ combatant: c, actor, side: d < 0 ? -1 : num(d), state: airState(actor, combat), name: c.name || actor.name, lost: unitDestroyed(actor) });

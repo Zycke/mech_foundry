@@ -9,6 +9,7 @@
  *   their nose up, or roll; standing still takes them 2 thrust a turn, and everybody else falls.
  * - The ground row is where the space map ends.
  */
+import { isDropShip } from "./tw-ship.mjs";
 import { airBattle, airState, airUnits, drifter, rowOf, safeSpeed, zoneOf } from "./tw-air.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { safeThrust } from "./tw-aero.mjs";
@@ -47,7 +48,7 @@ export async function enterAir(actor, { loose = false } = {}) {
 /** Off the map: down to where the battle on the ground is. */
 async function goDown(actor) {
   await writeDoc(actor, { 'flags.mech-foundry.air': { combat: '' }, 'system.flight.inAtmosphere': true, 'system.flight.altitude': 10 });
-  await postCard(actor, 'Atmosphere', { results: [], notes: [`${actor.name} is down among the clouds, and off the space map. In the air over the battle it comes in at altitude 10.`], icon: 'fa-cloud' }, []);
+  await postCard(actor, 'Atmosphere', { results: [], notes: [`${actor.name} is down among the clouds, and off the space map. ${isDropShip(actor) ? 'She can land on the battle map from her sheet.' : 'In the air over the battle it comes in at altitude 10.'}`], icon: 'fa-cloud' }, []);
 }
 export const rounded = (actor) => /spheroid/.test(actor.system?.shipType ?? '') || !!actor.system?.spheroid;
 

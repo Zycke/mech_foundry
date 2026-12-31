@@ -31,6 +31,8 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **Ships on the ground and from orbit** (0.10.114-0.10.116): the placing circle for a landing and an orbital shot, the size and rotation of her token,
+      exhaust on a real map, fire at her and from her, a unit's token gone when it comes aboard, a tele-operated missile over several turns.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -574,7 +576,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       flag `air.missiles`; a bay's missiles fly as one. In quick battles and without the map they are fired like ordinary ones.
 - [x] **Orbital bombardment** (0.10.115, `helpers/tw-orbital.mjs`, `tests/orbital.test.mjs`; Strategic Operations pp. 91-95): lands through the artillery code. Not
       in: fire up from the ground and between the ground and the air (pp. 95-97), hills and buildings that stop the blast, craters, Naval C3.
-- [ ] Ships, next: landed DropShips on the battle map.
+- [x] **DropShips on the battle map** (0.10.116, `helpers/tw-landed.mjs`, `tests/landed.test.mjs`; Total Warfare pp. 57, 86-91, 249): landing and lifting off with
+      their exhaust, her weapons one by one at ground ranges, line of sight over and around her, loading and unloading through her doors. House decisions: she
+      can't come down on top of units; range and sight are measured from her middle hex, one hex shorter. Not in: craters and burnt woods on the map (a
+      note says so), taxiing, crashes from the air, tilting the nose for a shorter strip, physical attacks at her, units lost with her, landed fighters and
+      small craft, dropping troops from the air (Strategic Operations p. 20).
 - [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.

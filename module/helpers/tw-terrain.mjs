@@ -22,6 +22,7 @@
  *   enters or stands in it is in tw-ground.mjs.
  */
 
+import { landed } from "./tw-ship.mjs";
 import { backwardLegs } from "./tw-facing.mjs";
 import { lameLegs } from "./tw-movement.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
@@ -222,13 +223,26 @@ export function stretchHexes(px, pxPerHex) {
  * @returns {{ lightWoods, heavyWoods, lightSmoke, heavySmoke, points, woodsBlocked,
  *   heightBlocked, blockedBy, blocked, targetCover, attackerCover }}
  */
+/** Landed DropShips on the map, those standing on one of `except` left out: [{ x, y, r, top, name }]. */
+export function shipsStanding(scene = globalThis.canvas?.scene, except = [], regions = null, pxPerHex = pixelsPerMeter() * GROUND_HEX_M) {
+  const out = [];
+  for (const t of scene?.tokens ?? []) {
+    if (!landed(t.actor) || t.hidden) continue;
+    const c = tokenCenter(t), r = 1.5 * pxPerHex;
+    if (!except.some(p => Math.hypot(p.x - c.x, p.y - c.y) <= r)) out.push({ ...c, r, top: num(hexAt(c, regions ?? []).level) + unitHeight(t.actor) + 1, name: t.name || t.actor.name });
+  }
+  return out;
+}
+
 export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = pixelsPerMeter() * GROUND_HEX_M,
   attackerAbs = 1, targetAbs = 1, attackerMech = false, targetMech = false, sameBuilding = null } = {}) {
   const out = { lightWoods: 0, heavyWoods: 0, ultraWoods: 0, lightSmoke: 0, heavySmoke: 0, fields: 0, industrial: 0, points: 0, thickWhy: "", woodsBlocked: false,
     heightBlocked: false, blockedBy: "", blocked: false, targetCover: false, buildingCover: false, attackerCover: false };
   const d = Math.hypot(to.x - from.x, to.y - from.y);
   const start = pxPerHex / 2, end = d - pxPerHex / 2;
-  if (!regions.length || !(pxPerHex > 0) || end <= start) return out;
+  // Landed DropShips block the view (Total Warfare p. 100).
+  const ships = shipsStanding(globalThis.canvas?.scene, [from, to], regions, pxPerHex);
+  if (!(regions.length || ships.length) || !(pxPerHex > 0) || end <= start) return out;
   const step = Math.max(pxPerHex / GROUND_HEX_M, (end - start) / 4000); // ~1 m
   const maxAbs = Math.max(attackerAbs, targetAbs);
   // Stretches: [class, length] per feature.
@@ -251,14 +265,14 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
   };
   for (let t = start + step / 2; t < end; t += step) {
     const f = t / d;
-    const hex = hexAt({ x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }, regions);
+    const spot = { x: from.x + (to.x - from.x) * f, y: from.y + (to.y - from.y) * f }, hex = hexAt(spot, regions), hull = ships.find(s => Math.hypot(s.x - spot.x, s.y - spot.y) <= s.r);
     const seg = Math.min(step, end - (t - step / 2));
     const nextToAttacker = t < pxPerHex * 1.5, nextToTarget = t > d - pxPerHex * 1.5;
     const affects = (el) => el > maxAbs || (nextToAttacker && el > attackerAbs) || (nextToTarget && el > targetAbs);
     // Units inside the same building see each other through it (MegaMek thruBldg).
     const walls = hex.building && !(sameBuilding && hex.buildingRec?.behavior === sameBuilding);
     const top = hex.level + (walls ? hex.buildingHeight : 0);
-    track("wall", affects(top) ? (walls ? "building" : "hill") : null, seg);
+    track("wall", hull && affects(hull.top) ? "landed DropShip" : affects(top) ? (walls ? "building" : "hill") : null, seg);
     track("woods", affects(hex.level + (hex.woods === "ultra" ? 3 : 2)) ? hex.woods : null, seg);
     // Woods and smoke together count 2 points a hex at most.
     track("smoke", affects(hex.level + 2) && !["heavy", "ultra"].includes(hex.woods) ? (hex.woods && hex.smoke ? "light" : hex.smoke) : null, seg);
@@ -283,6 +297,7 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
 
 /** A unit's height above its own ground, in levels (a standing 'Mech is 2 levels tall: 1). */
 export function unitHeight(actor) {
+  if (landed(actor)) return actor.system.shipType === 'dropship_aerodyne' ? 4 : 9;
   return actor?.type === "mech" && !actor.system?.conditions?.prone ? 1 : beastOf(actor)?.height ?? 0;
 }
 
@@ -340,7 +355,7 @@ const WOODS_MOD = { none: 0, light: 1, heavy: 2, ultra: 3 };
 export function mapAttackTerrain(actor, targetActor, from, to, opts = {}) {
   if (!from || !to) return null;
   const regions = opts.regions ?? terrainRegions();
-  if (!regions.length) return null;
+  if (!regions.length && !shipsStanding(globalThis.canvas?.scene, [from, to], regions).length) return null;
   const attackerHex = hexAt(from, regions), targetHex = hexAt(to, regions);
   const mech = (a) => a?.type === "mech";
   const attackerBase = unitBase(actor, attackerHex, num(opts.attackerElevation));

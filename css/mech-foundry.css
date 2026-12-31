@@ -7399,3 +7399,8 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-map .planet .site path { stroke: #ffa62b; stroke-width: 1.5; }
 .mf-air-map .planet .site text { font-size: 12px; font-weight: 700; fill: #ffcf87; }
 .mf-orbital tr.off { opacity: 0.5; }
+.mf-ship-combat .now .ship-land { flex: 0 0 auto; width: auto; font-size: 12px; }
+.mf-ship-combat .down { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; padding: 6px 10px; border-left: 3px solid #59e0d0; background: rgba(89, 224, 208, 0.08); }
+.mf-ship-combat .down span { flex: 1 1 240px; }
+.mf-ship-combat .down button { flex: 0 0 auto; width: auto; font-size: 12px; }
+.mf-landing .odds { margin: 8px 0 4px; }

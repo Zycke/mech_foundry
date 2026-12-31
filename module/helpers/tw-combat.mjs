@@ -8,7 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
-import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
+import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, landed, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
 import { faultHeat, faultyWeapon } from "./tw-faults.mjs";
 import { physicalHeat } from "./tw-melee.mjs";
 import {
@@ -2244,7 +2244,7 @@ export function previewTN(v, row) {
  * target — strafing / striking / bombing) or 'ground'.
  */
 export function attackMode(actor, targetActor) {
-  if (isAero(actor) && flies(targetActor)) return 'aero';
+  if (isAero(actor) && flies(targetActor) && !landed(targetActor)) return 'aero';
   if (isAirToGround(actor, targetActor)) return 'a2g';
   return 'ground';
 }
@@ -3173,6 +3173,16 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
 export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
   const auto = [...autoAttackMods(actor, null, target).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, target)];
   return resolveWeaponShot(actor, weapon, { name: target.name, actor: target }, { mode: 'aero', auto, heat: heatToHitMod(actor), range, direction: side, terrain: {}, other: 0, modes: {}, ew: {} }, rolls);
+}
+
+/** One weapon of a landed DropShip against a target (tw-landed.mjs): what resolveWeaponShot returns. Her bays see to rounds and heat. */
+export function groundShot(actor, weapon, target, { range, side, map = null, auto = [], other = 0 }, rolls = []) {
+  return resolveWeaponShot(actor, weapon, target, { mode: 'ground', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
+    terrain: map ? { lightWoods: map.lightWoods, heavyWoods: map.heavyWoods, targetWoods: map.targetWoods, partialCover: map.partialCover, solidCover: map.solidCover, secondary: 'none', inOpen: map.inOpen, extras: map.extras ?? [], extra: null, targetFortified: !!map.targetFortified } : {} }, rolls);
+}
+/** What it needs: { tn, oor, bracket, chance }; `extra`: what every weapon shares. */
+export function groundNumber(actor, weapon, targetActor, { range, extra = 0 }) {
+  return previewTN({ gunnery: gunneryFor(actor), autoSum: extra, heat: 0, range, other: 0, terrain: 0 }, weaponPreviewRow(actor, weapon, targetActor, 'ground'));
 }
 
 const TANDEM = { mod: -2, label: 'Tandem-charge' };
