@@ -586,6 +586,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Landed fighters and small craft, blows at landed ships, craters** (0.10.118, `tw-landed.mjs`, `tw-physical.mjs`, `tw-ground.mjs` `digCrater`): fighters
       count as vehicles for physical attacks. A ship that comes straight down leaves a crater a level deep, no higher than its middle; an orbital shot digs a
       level for every 200 points and clears woods at 50 or more. Craters are terrain regions with the flag `crater`, so deleting one restores the ground.
+- [x] **Landings drawn on the map** (0.10.119, `helpers/tw-landing-marks.mjs`; the picture is `landingPicture` in `tw-landed.mjs`): while a landing or lift-off
+      window is open, only for whoever has it open. To try live: the marks over a real map, the window beside them, both gone after Land and Cancel.
 - [x] **Fire from the ground at orbit** (0.10.118, `helpers/tw-upfire.mjs`, `tests/upfire.test.mjs`; Strategic Operations pp. 96-97): only with the space map and
       a planet. The once-in-six-ground-turns limit is not counted, as a round there is a space turn. Not in: tele-operated missiles from the ground as pieces
       on the map (they fly like ordinary ones), launches from under water, attacker movement (type it as another modifier).

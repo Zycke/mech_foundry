@@ -7405,3 +7405,9 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-ship-combat .down button { flex: 0 0 auto; width: auto; font-size: 12px; }
 .mf-landing .odds { margin: 8px 0 4px; }
 .mf-orbital .guns { max-height: 320px; overflow: auto; }
+.mf-landing p { margin: 6px 0; }
+.mf-landing .lane { color: #59e0d0; }
+.mf-landing .lane.no, .mf-landing .burn { color: #ff9a8f; }
+.mf-landing .odds .roll { margin: 8px 0 2px; font-size: 1.1em; }
+.mf-landing .odds ul { list-style: none; margin: 0 0 6px; padding: 0; font-size: 0.9em; }
+.mf-landing .odds li { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 2px 0; border-top: 1px solid rgba(128, 128, 128, 0.3); }
