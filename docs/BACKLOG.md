@@ -560,7 +560,6 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **WarShips, JumpShips and stations** (0.10.110, `tests/warship.test.mjs`): capital armor (one attacker's hits on a facing added up, a tenth of it, .5 up;
       flag `capitalScale`), their own hit table (Strategic Operations p. 83), K-F drive, collars, broadsides; point defense (p. 84: `bay.pd`; only for the
       ship itself, not for others in the next hex); screens (Total Warfare p. 251, `air.screens`); JumpShips save 0.2 thrust a turn, stations only turn (p. 50).
-      Tele-operated missiles fire like ordinary ones: they don't fly on the map.
 - [x] **Ships in contact** (0.10.111, `helpers/tw-contact.mjs`, `helpers/tw-boarding.mjs`, `tests/contact.test.mjs`): ramming and out-of-control collisions (Total
       Warfare pp. 93, 241; both maps), docking by minutes (Strategic Operations p. 54), boarding (Tactical Operations: AR pp. 167-174 as in MegaMek, boarding
       for damage from Strategic Operations p. 35). Dockings, rams and boarding rounds are settled by the GM's client. A captured ship changes sides in the
@@ -571,7 +570,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
       ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.
-- [ ] Ships, next: landed DropShips on the battle map (carrying units, fire at the ground), tele-operated missiles as pieces, orbital bombardment.
+- [x] **Tele-operated missiles** (0.10.114, `helpers/tw-missiles.mjs`, `tests/missiles.test.mjs`; Total Warfare p. 251): pieces on the space map, kept in the combat
+      flag `air.missiles`; a bay's missiles fly as one. In quick battles and without the map they are fired like ordinary ones.
+- [ ] Ships, next: orbital bombardment; landed DropShips on the battle map.
 - [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors; orbital bombardment (Strategic Operations p. 91).
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.

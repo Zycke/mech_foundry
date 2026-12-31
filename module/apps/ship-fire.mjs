@@ -3,13 +3,13 @@
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
 import { dockedArcs } from "../helpers/tw-contact.mjs";
-import { airShot, airState, airTarget, airUnits } from "../helpers/tw-air.mjs";
+import { airShot, airState, airBattle, airTarget, airUnits, missileUnits } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
 import { autoAttackMods } from "../helpers/tw-movement.mjs";
 import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
-import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
+import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, isTele, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
@@ -26,7 +26,7 @@ const SIDES = [['front', 'Nose'], ['left', 'Left side'], ['right', 'Right side']
 /** What there is to shoot at: those targeted first, then what flies in this battle and on this scene. */
 export function shipTargets(actor) {
   // On the space map: those there, not her own side.
-  const here = airState(actor) ? airUnits().filter(u => u.state) : null, me = here?.find(u => u.actor === actor);
+  const here = airState(actor) ? [...airUnits().filter(u => u.state), ...missileUnits()] : null, me = here?.find(u => u.actor === actor);
   const seen = new Set([actor?.uuid, ...(here ?? []).filter(u => (u.side < 0) === (me?.side < 0)).map(u => u.actor.uuid)]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
   const add = (a, token = null) => { if (a && !seen.has(a.uuid) && flies(a) && !unitDestroyed(a) && !token?.document?.hidden) { seen.add(a.uuid); out.push({ actor: a, token, name: token?.name ?? token?.document?.name ?? a.name }); } };
   const aim = airTarget(actor);
@@ -50,10 +50,10 @@ export function shipView(actor, target) {
 /** The numbers of all bays: `o` { range, angle ('' or null: any arc), side, atmo, screen, other }. */
 export function bayRows(actor, target, o) {
   const shared = [skillMod(actor, 'gunnery'), ...autoAttackMods(actor, null, target), ...aeroAttackMods(actor, target), aeroAngleMod(target, o.side), { label: `Atmospheric hexes ×${num(o.atmo)}`, value: 2 * num(o.atmo) }, { label: 'Into or out of a screen', value: o.screen ? 2 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m && (m.value || m.key === 'gunnery'));
-  const docked = dockedArcs(actor), barrier = !!airShot(actor, target)?.capitalOnly;
+  const docked = dockedArcs(actor), barrier = !!airShot(actor, target)?.capitalOnly, tele = !!airState(actor) && airBattle().space && airBattle().mode === 'fly';
   return {
     shared,
-    rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b)).map(bay => {
+    rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b) && !(tele && isTele(b))).map(bay => {
       const weapon = asWeapon(bay), rb = aeroRangeBracket(o.range === '' || o.range == null ? null : num(o.range), weapon), bracket = BRACKET[rb.bracket] ?? 'short', own = [...aeroWeaponMods(weapon, target), { label: `Range (${rb.unknown ? 'not set' : rb.bracket})`, value: rb.mod }], tn = sum(shared) + sum(own);
       const { arc } = weaponArc(actor, bay), bears = o.angle === '' || o.angle == null || inArc(arc, num(o.angle)), v = volleyOf(bay), d = volleyDamage(bay, bracket);
       const why = bayBlock(actor, bay) || docked[bay.arc] || (barrier && !bay.capital ? 'only capital weapons reach through the atmosphere\'s edge' : !bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');

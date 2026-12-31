@@ -1,3 +1,4 @@
+import { missilesStrike } from "../helpers/tw-missiles.mjs";
 import { gravityEndPhase } from "../helpers/tw-planet.mjs";
 import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
 import { boardingEndPhase } from "../helpers/tw-boarding.mjs";
@@ -96,7 +97,7 @@ export class MechFoundryCombat extends Combat {
   async _nextPhase() {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
-    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); }
+    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); await missilesStrike(this); }
     await consciousnessChecks(this);
     if (airBattle(this).on) await flakChecks(this);
     if (airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Weapon Attack') await resolveRams(this);

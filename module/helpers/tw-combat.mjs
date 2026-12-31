@@ -1593,6 +1593,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   targetActor = unitNow(targetActor);
   // A squadron of the quick air battle: Destroy Checks at the end of the phase.
   if (wingOf(targetActor)) return wingHit(targetActor, groupSizes);
+  // A tele-operated missile on the space map.
+  if (targetActor?.missile) return (await import("./tw-missiles.mjs")).hitMissile(targetActor, groupSizes);
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
   if (!targetActor && activeBuildingTarget()) return buildingTargetHit(groupSizes);
   const tt = targetActor?.type;

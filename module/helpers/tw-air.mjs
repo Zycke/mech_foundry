@@ -127,7 +127,7 @@ export const FACES = new Set(['immelmann', 'splitS']);
  * right: what a turn would cost now, or null }, error, warn: [text], preset (for aeroManeuver) }.
  */
 export function flightPlan(actor, state, plan = {}, { space = false, field = [{ q: 0, r: 0 }], planet = space ? airBattle().planet : null } = {}) {
-  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : Math.ceil(safe * 1.5);
+  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : sys.missile ? num(sys.thrust.max) : Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
   // In space the change can wait for the end of the flight; then this turn is flown, and turned, at the old velocity.
   const late = space && !!plan.late && velocity !== v0, speed = late ? v0 : velocity, crits = sys.crits ?? {}, heavy = actor.type !== 'aerospace_fighter', rolled = !!state.rolled !== !!(space && plan.roll);
@@ -138,6 +138,8 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (air) thrust += Math.max(0, velocity - v0) + (velocity === 0 && /spheroid/.test(sys.shipType ?? '') ? 2 : 0);
   if (air && plan.roll) error = 'No rolling over in the air.';
   let entry = -1, leaves = false;
+  if (sys.missile && velocity < v0) error = 'A missile can\'t slow down.';
+  if (sys.missile && (plan.evade || plan.roll)) error = 'A missile can\'t do that.';
   let hexes = speed, at = { q: num(state.q), r: num(state.r), head: turned(state.head, 0) };
   if (man) {
     const m = SPECIAL_MANEUVERS[man];
@@ -192,6 +194,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   const left = hexes - moved, warn = [], dive = Math.max(0, a0 - aEnd);
   if (man && slips) error ||= 'One special maneuver a turn: no side-slip with it.';
   if (slips > 1) error ||= 'One side-slip a turn.';
+  if (thrust > max && sys.missile) error ||= `${thrust} thrust, and it has ${max} fuel.`;
   if (thrust > max && spent) error ||= 'Getting out of the way took all its thrust: it can only fly on.';
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
   const fuel = tracksFuel(sys) ? num(sys.fuel) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
@@ -202,7 +205,8 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   const si = num(sys.structuralIntegrity?.value), stalled = !space && vEnd === 0;
   if (space && slips) error ||= 'No side-slip in space.';
   if (thrust > safe) warn.push('Over Safe Thrust: +2 to hit with its weapons, +1 on Control Rolls.');
-  const why = [man && SPECIAL_MANEUVERS[man].label, slips && 'side-slip', thrust > si && 'more thrust than its Structural Integrity', !space && vEnd > 2 * safe && 'faster than twice its Safe Thrust', stalled && 'stalling', !space && dive >= 3 && `a dive of ${dive} altitudes`].filter(Boolean);
+  if (sys.missile) warn.length = 0;
+  const why = sys.missile ? [] : [man && SPECIAL_MANEUVERS[man].label, slips && 'side-slip', thrust > si && 'more thrust than its Structural Integrity', !space && vEnd > 2 * safe && 'faster than twice its Safe Thrust', stalled && 'stalling', !space && dive >= 3 && `a dive of ${dive} altitudes`].filter(Boolean);
   if (why.length) warn.push(`Control Roll: ${why.join(', ')}.`);
   if (entry >= 0) warn.push(drifter(actor) ? 'She breaks up in the atmosphere.' : 'Into the atmosphere: a Control Roll, or damage and a dead stop.');
   if (planet !== null && zoneOf(at, planet) !== 'space' && vEnd > safeSpeed(at, planet)) warn.push(`Too fast for the air there: ${5 * (vEnd - safeSpeed(at, planet))} damage.`);
@@ -301,9 +305,30 @@ export function bestNumber(actor, target, shot, { thrust = null, gunnery, weapon
   return best;
 }
 
+/* ---------------- Tele-operated missiles (tw-missiles.mjs) ---------------- */
+
+export const missilesOf = (combat = globalThis.game?.combat) => { const l = combat?.flags?.['mech-foundry']?.air?.missiles; return Array.isArray(l) && airBattle(combat).space ? l : []; };
+const standIns = new WeakMap();
+/** Stand-ins for them, as airUnits() lists the others: each has what the map and an attack read of an actor. */
+export function missileUnits(combat = globalThis.game?.combat) {
+  const list = missilesOf(combat);
+  if (!list.length) return [];
+  if (!standIns.has(list)) standIns.set(list, list.map(m => {
+    const ship = globalThis.fromUuidSync?.(m.by) ?? airUnits(combat).find(u => u.actor.uuid === m.by)?.actor ?? null, left = Math.max(0, num(m.damage) - num(m.hurt));
+    const actor = {
+      missile: m, id: m.id, uuid: `missile.${m.id}`, name: m.name, type: 'aerospace_fighter', img: '', items: [], effects: [], statuses: new Set(), prototypeToken: { disposition: m.side, texture: { src: '' } },
+      get isOwner() { return !!ship?.isOwner; }, testUserPermission: (...a) => !!ship?.testUserPermission?.(...a), getActiveTokens: () => [], update: async () => actor,
+      flags: { 'mech-foundry': { air: { combat: combat.id, q: m.q, r: m.r, head: m.head, done: m.done, trail: m.trail ?? [] } } },
+      system: { missile: true, tonnage: 50, flight: { velocity: num(m.velocity), altitude: 0, inAtmosphere: false }, thrust: { safe: num(m.fuel), max: num(m.fuel) }, structuralIntegrity: { value: left ? 999 : 0, max: 999 }, armor: { nose: { value: left, max: num(m.damage) } }, crits: {}, conditions: {}, crew: {}, weapons: [], heatSinks: { count: 0, type: 'single' } }
+    };
+    return { combatant: { token: null }, actor, side: m.side, state: actor.flags['mech-foundry'].air, name: m.name, lost: !left, missile: m };
+  }));
+  return standIns.get(list);
+}
+
 // The fighter this user aims at, by the one that aims (this client only).
 const aims = new Map();
-export const airTarget = (actor) => { const t = aims.get(actor?.uuid); return t && airState(actor) && airState(t) && !unitDestroyed(t) ? t : null; };
+export const airTarget = (actor) => { let t = aims.get(actor?.uuid); if (t?.missile) t = missileUnits().find(u => u.actor.uuid === t.uuid)?.actor; return t && airState(actor) && airState(t) && !unitDestroyed(t) ? t : null; };
 export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid, target); else aims.delete(actor?.uuid); };
 
 /* ---------------- Dice and writes ---------------- */

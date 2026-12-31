@@ -76,6 +76,10 @@ const fits = (load, weapon, only) => only || plain(load.name).startsWith(plain(w
 /** Capital missiles: what they do, and their own number for a critical hit (Total Warfare p. 239; the sub-capital ones as in MegaMek, 0: none). */
 const MISSILES = [[/kraken/i, 10, 8], [/killer\s*whale/i, 4, 10], [/white\s*shark/i, 3, 9], [/barracuda/i, 2, 11], [/piranha/i, 3, 0], [/swordfish/i, 4, 11], [/stingray/i, 3.5, 12], [/manta\s*ray/i, 5, 10]];
 const missile = (name) => MISSILES.find(([re]) => re.test(name)) ?? null;
+/** A missile flown by remote control (tw-missiles.mjs). */
+export const isTele = (bay) => /tele-?operated|\b(kraken|white shark|killer whale|barracuda)[ -]?t\b/i.test(bay?.name ?? '') && !!missile(bay?.name ?? '');
+/** What a capital missile is: [name, damage (capital), its critical roll]. */
+export function capitalMissile(name) { const m = missile(name); return m ? [{ 10: 'Kraken', 4: 'Killer Whale', 3: 'White Shark', 2: 'Barracuda' }[m[1]] ?? 'Missile', m[1], m[2]] : null; }
 export const isCapitalMissile = (bay) => !!bay?.capital && /ar10/i.test(bay.name) || !!missile(bay?.name ?? '');
 /** The missiles an AR10 bay fires: the heaviest it still has. */
 const ar10Load = (bay) => loadsOf(bay.ammo).filter(l => l.n > 0 && missile(l.name)).sort((a, b) => missile(b.name)[1] - missile(a.name)[1])[0] ?? null;

@@ -7393,3 +7393,5 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-map .planet .sky-4 { fill-opacity: 0.62; }
 .mf-air-map .planet .zone { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; fill: #cfe6ff; }
 .mf-air-board.deep { background: #05070c url("../assets/space/deep-space.webp") -200px -300px / 1600px 1200px; }
+.mf-air-map .missile { fill: #ffd27a; stroke: #1a1207; stroke-width: 1; }
+.mf-air-map .foe .missile { fill: #ff8d7c; }
