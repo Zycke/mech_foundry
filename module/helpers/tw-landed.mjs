@@ -267,12 +267,23 @@ async function askLanding(ship, marks) {
 
 /* ---------------- Lifting off ---------------- */
 
+/** Why she can't lift off now, or ''. */
+export function liftBlock(ship) {
+  const l = landed(ship);
+  if (safeThrust(ship.system) < 2 || ship.system.conditions?.shutdown) return `${ship.name} hasn't the thrust to lift off.`;
+  return game.combat?.started && l?.mounted && l.mounted === game.combat.round ? 'A unit came aboard this turn and isn\'t secured yet: next turn.' : '';
+}
+/** Why nobody can come or go now, or ''. */
+export function doorsBlock(ship) {
+  const l = landed(ship);
+  return currentTurnKey() && l?.round && l.round === game.combat.round ? `${ship.name} has only just landed: the doors open next turn.` : '';
+}
 /** Off she goes. `o`: { pad, roll (down a strip instead of straight up) }. */
 export async function liftOff(ship, { pad = false, along = false } = {}) {
   const token = landedToken(ship), scene = token?.parent ?? canvas.scene, l = landed(ship);
   if (!token) { ui.notifications.warn('Open the map she stands on first.'); return null; }
-  if (safeThrust(ship.system) < 2 || ship.system.conditions?.shutdown) { ui.notifications.warn(`${ship.name} hasn't the thrust to lift off.`); return null; }
-  if (game.combat?.started && l.mounted && l.mounted === game.combat.round) { ui.notifications.warn('A unit came aboard this turn and isn\'t secured yet: next turn.'); return null; }
+  const no = liftBlock(ship);
+  if (no) { ui.notifications.warn(no); return null; }
   const p = tokenCenter(token), heading = tokenFacing(token), rolls = [], notes = [], frags = [], results = [];
   let up = true;
   beginRecording();
@@ -440,8 +451,8 @@ export async function askDoors(ship) {
   const token = landedToken(ship);
   if (!token) return void ui.notifications.warn('Open the map she stands on first.');
   if (!mayPlace()) return void ui.notifications.warn('Unloading puts tokens on the map: ask the GM to do it, or for the right to create tokens.');
-  const inside = ridersAboard(ship, token.parent), outside = ridersOutside(ship), key = currentTurnKey(), doors = key ? doorsFree(ship) : Infinity, there = landed(ship), early = key && there.round && there.round === game.combat.round;
-  if (early) return void ui.notifications.warn('She has only just landed: her doors open next turn.');
+  const inside = ridersAboard(ship, token.parent), outside = ridersOutside(ship), key = currentTurnKey(), doors = key ? doorsFree(ship) : Infinity, early = doorsBlock(ship);
+  if (early) return void ui.notifications.warn(early);
   if (!inside.length && !outside.length) return void ui.notifications.warn('Nobody is based aboard her, and nobody of her side stands next to her.');
   const line = (name, label, note, off) => `<label class="row"><input type="checkbox" name="${name}" ${off ? 'disabled' : ''} /><span><b>${esc(label)}</b>${note ? ` <small>${esc(note)}</small>` : ''}</span></label>`;
   const r = await askForm({ title: `${ship.name}: in and out`, label: 'Do it', icon: 'fa-solid fa-dolly', content: `<div class="mf-recover mf-deploy">${key ? `<p>${many(doors, 'door')} free this turn, one unit each. Coming or going takes half the Walking MP; infantry needs no door.</p>` : ''}

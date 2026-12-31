@@ -607,6 +607,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       chosen the open windows are away, and the odds with their reasons, the exhaust and the strip follow the pointer. Landing and lifting off belong to
       the Movement Phase and the unit's turn; not from orbit, nor in the turn she came down (Total Warfare p. 87). A step that fails is told on the card and
       doesn't stop the rest. House rule: a DropShip lands from her sheet once she is off the space map, without flying down the ten altitudes.
+- [x] **A DropShip's orders on the space and air map** (0.10.136, `apps/air-map.mjs`): landing and dropping troops while she flies, units in and out and
+      lift-off once she stands, each with the reason when it can't be done. Ships that came down or landed stay in the window's list and end their turn there.
+      Not in: a turn of approach before the landing, with her place shown to everybody; shooting at units that are on their way down.
 - [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
       ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.
