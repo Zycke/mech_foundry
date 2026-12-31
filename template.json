@@ -865,7 +865,7 @@
         "value": 0,
         "overflow": 0
       },
-      "crits": {
+      "crits": { "doors": 0,
         "avionics": 0,
         "fcs": 0,
         "sensors": 0,

@@ -7411,3 +7411,6 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-landing .odds .roll { margin: 8px 0 2px; font-size: 1.1em; }
 .mf-landing .odds ul { list-style: none; margin: 0 0 6px; padding: 0; font-size: 0.9em; }
 .mf-landing .odds li { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 2px 0; border-top: 1px solid rgba(128, 128, 128, 0.3); }
+.mf-drop .form-group { display: flex; align-items: center; gap: 8px; }
+.mf-drop .form-group label { flex: 0 0 110px; }
+.mf-drop .form-group select, .mf-drop .form-group input { flex: 1; min-width: 0; }

@@ -9,7 +9,7 @@
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
 import { isShip, landed, shipTurn } from "./tw-ship.mjs";
-import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
 import { overWater } from "./tw-water.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
@@ -19,7 +19,7 @@ import { actorToken, crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from 
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
-import { flies, isAero } from "./tw-aero.mjs";
+import { flies, isAero, taxiMP } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
@@ -63,6 +63,8 @@ export function movementLimit(actor, mode = movedThisTurn(actor).mode) {
     walk = run = swims ? e.umu : Math.max(e.ground, e.vtol, actorToken(actor).token ? 0 : e.umu);
     jump = swims ? 0 : e.jump;
     walkLabel = runLabel = swims ? 'UMU' : e.vtol > e.ground ? 'VTOL' : 'Ground';
+  } else if (landed(actor)) {
+    walk = run = taxiMP(actor); walkLabel = runLabel = 'Taxiing';
   } else return null;
   if (mode === 'jumped') return { walk, run, jump, limit: jump, limitLabel: 'Jumping' };
   return { walk, run, jump, limit: run, limitLabel: runLabel, walkLabel };
@@ -108,6 +110,8 @@ export function moveBlockReason(doc, user = game.user) {
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
   if (phase && attachment(actor)) return `${actor.name} is on ${attachedCarrier(actor)?.name ?? 'another unit'} and moves with it.`;
   if (phase && actor?.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't move.`;
+  if (phase && justDropped(actor)) return `${actor.name} has only just come down and can't move this turn.`;
+  if (phase && landed(actor) && !taxiMP(actor)) return `${actor.name} can't taxi${isShip(actor) && actor.system.shipType !== 'dropship_aerodyne' ? ': a round ship stays where she landed' : ''}.`;
   if (phase === 'Movement' && actor?.flags?.['mech-foundry']?.found?.key === currentTurnKey()) return `${actor.name} was found in its hiding place this turn and can't move.`;
   if (!phase || mayMoveOutOfPhase(actor)) return null;
   if (phase === 'Movement') return turnBlock(actor);

@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { askDrop, dropPlace, droppable } from "../helpers/tw-drop.mjs";
 import { askUpFire, upSources } from "../helpers/tw-upfire.mjs";
 import { landShip, landingBlock } from "../helpers/tw-landed.mjs";
 import { orbitalBlock, orbitalFire } from "../helpers/tw-orbital.mjs";
@@ -80,6 +81,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       undo_dock: async function () { const a = this.actor; if (a) { await stopDocking(a); this.render(); } },
       party: function (_e, el) { return this.#boardShip(this.#find(el.dataset.uuid)?.actor); },
       recall: async function (_e, el) { const t = this.#find(el.dataset.uuid)?.actor; if (t) { await withdrawBoarders(t); this.render(); } },
+      drop: async function () { const a = this.actor; if (a && await inPhase(a, 'Movement', true)) { await askDrop(a); this.render(); } },
       upfire: async function () { await askUpFire(); this.render(); },
       bombard: async function () { const a = this.actor; if (a && await inPhase(a, 'Weapon Attack')) { await orbitalFire(a, this.#find(a.uuid)?.side); this.render(); } },
       tele: async function (_e, el) { const a = this.actor; if (a && await inPhase(a, 'Weapon Attack') && await launchMissile(a, el.dataset.id)) this.render(); },
@@ -302,6 +304,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       on: true, gm, space: battle.space, ship: actor && isShip(actor), hangar: actor && state && !state.entering && time === 'fly' && battle.space ? this.#hangarContext(actor) : null, now: combat.started ? `Round ${combat.round} · ${key} Phase` : 'Before the battle',
       unit: actor ? { name: me?.name ?? actor.name, state: actor.missile ? '' : loose ? 'out of control' : '' } : null, missile: actor?.missile ? { wild, text: `${num(actor.missile.fuel)} fuel, ${num(actor.missile.damage)} damage${num(actor.missile.hurt) ? `, ${num(actor.missile.damage) - num(actor.missile.hurt)} points left` : ''}` } : null,
       entering: state?.entering ? { velocity: num(actor.system.flight?.velocity), altitude: altitudeOf(actor) } : null,
+      troops: !!actor && !!state && !state.entering && time === 'fly' && (gm || actor.isOwner) && ['naval_ship', 'small_craft'].includes(actor.type) && !dropPlace(actor, combat).why && droppable(actor, combat).length > 0,
       upfire: battle.space && battle.planet !== null && time === 'fire' && (gm || upSources(combat).length > 0),
       place: !plan && state && actor && battle.space ? placeText(actor, state) : '', planets: battle.space ? [['', 'No planet'], ...[6, 10, 15, 20, 30].map(n => [String(n), `A planet, ${n} hexes below the middle`])].map(([value, label]) => ({ value, label, selected: value === String(battle.planet ?? '') })) : null,
       contact: actor && state && !state.entering && battle.space ? this.#contactContext(actor, state, units) : actor && state && time === 'fire' ? { rams: this.#ramContext(actor) } : null,

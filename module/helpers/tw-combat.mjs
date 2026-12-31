@@ -38,7 +38,7 @@ import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
-import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
 import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
 import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
@@ -2127,6 +2127,7 @@ function blockOf(actor, weapon) {
     const why = protoWeaponBlock(actor, weapon, Object.keys(firedThisTurn(actor)));
     if (why) return why;
   }
+  if (justDropped(actor)) return `${actor.name} has only just come down and can't attack this turn.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't attack.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey()) {
     return `${actor.name} made an anti-'Mech attack this turn instead of weapon attacks.`;

@@ -158,6 +158,14 @@ async function addHeat(actor, heat, why) {
   return `${why}: +${heat} heat in its heat phase${after < before + heat ? ' (capped at 15 from outside)' : ''}.`;
 }
 
+/** A unit is lost altogether: with its ship, in a landing, in a crash. */
+export async function loseUnit(actor) {
+  const sys = actor.system, st = sys.structure;
+  if (actor.type === 'mech') await writeDoc(actor, { 'system.structure': { ...st, ct: { ...st.ct, value: 0 } } });
+  else if (actor.type === 'protomech') await writeDoc(actor, { 'system.structure': { ...st, torso: { ...st.torso, value: 0 } } });
+  else if (sys.structuralIntegrity) await writeDoc(actor, { 'system.structuralIntegrity': { ...sys.structuralIntegrity, value: 0 } });
+  else await lose(actor);
+}
 /** The unit is lost (fire, magma). */
 async function lose(actor) {
   const sys = actor.system;

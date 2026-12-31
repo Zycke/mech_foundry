@@ -64,6 +64,8 @@ export function aeroRangeBracket(distance, weapon) {
 export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
+/** MP on the ground (Total Warfare p. 88): half the Safe Thrust, for landed craft with wheels; none for round ships. */
+export const taxiMP = (actor) => landed(actor) && (!isShip(actor) || actor.system.shipType === 'dropship_aerodyne') ? Math.floor(safeThrust(actor.system) / 2) : 0;
 export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1) / 3));
 
 /**

@@ -7,7 +7,7 @@
 import { GROUND_HEX_M, measureMeters, metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
 import { backwardLegs, turnsCostMP } from "./tw-facing.mjs";
 import { pathTerrain, terrainRegions } from "./tw-terrain.mjs";
-import { TRACKED_TYPES, moveCounts, moveRecord, movedThisTurn, standMP } from "./tw-movement.mjs";
+import { tracks, moveCounts, moveRecord, movedThisTurn, standMP } from "./tw-movement.mjs";
 import { movementLimit } from "./tw-phase.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -27,7 +27,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : word.endsWith('x') ? '
  *   backedLevels   it changes levels while backing up.
  */
 export function movePreview(actor, points, { scene = globalThis.canvas?.scene, facing = null } = {}) {
-  if (!TRACKED_TYPES.has(actor?.type) || !(points?.length > 1)) return null;
+  if (!tracks(actor) || !(points?.length > 1)) return null;
   const counts = moveCounts(actor), rec = counts ? moveRecord(actor) : null;
   const set = rec?.modeSet ? rec.mode : '', jumped = set === 'jumped', meters0 = rec?.meters ?? 0;
   const d = measureMeters(points), meters = d.meters ?? num(d.hexes) * GROUND_HEX_M;

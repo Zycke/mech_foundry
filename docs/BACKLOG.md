@@ -34,7 +34,9 @@ Priority things to test in a real v14 world:
 - [ ] **Ships on the ground and from orbit** (0.10.114-0.10.118): the placing circle for a landing and an orbital shot, the size and rotation of her token,
       exhaust on a real map, fire at her and from her, a unit's token gone when it comes aboard, a tele-operated missile over several turns;
       a crater drawn under a ship and by an orbital shot (woods gone, the level lower), a kick and a charge at a ship, a fighter down a strip and off again
-      with its token kept, a player's landing (crater and token through the GM), a missile from the ground at a ship in orbit over several rounds.
+      with its token kept, a player's landing (crater and token through the GM), a missile from the ground at a ship in orbit over several rounds;
+      a lance dropped from the air map and from the sheet (tokens, facing, a player's drop through the GM), a crash on the map, the window for the units aboard
+      a lost ship, a landed fighter dragged across the map (MP, facing).
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -580,9 +582,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       in: fire between the ground and the air (p. 96), hills and buildings that stop the blast, Naval C3.
 - [x] **DropShips on the battle map** (0.10.116, `helpers/tw-landed.mjs`, `tests/landed.test.mjs`; Total Warfare pp. 57, 86-91, 249): landing and lifting off with
       their exhaust, her weapons one by one at ground ranges, line of sight over and around her, loading and unloading through her doors. House decisions: she
-      can't come down on top of units; range and sight are measured from her middle hex, one hex shorter. Not in: taxiing
-      counted by the system (the sheet names the distance), crashes from the air, tilting the nose for a shorter strip, units lost with her, dropping troops
-      from the air (Strategic Operations p. 20).
+      can't come down on top of units; range and sight are measured from her middle hex, one hex shorter. Not in: tilting the nose
+      for a shorter strip.
+- [x] **Dropping troops** (0.10.121, `helpers/tw-drop.mjs`, `tests/drop.test.mjs`; Strategic Operations pp. 20-22): from the ship's or small craft's sheet and the
+      air map; combat flag `drops`. House decisions: the landing hex is chosen at the drop, not at the ground; never on a unit or a building; units knocked off
+      course onto somebody end up beside them, and nobody else is pushed. Not in: attacks at and by falling units, cocoons as targets, infantry from fighters,
+      zero-G operations.
+- [x] **Crashes, units lost with a craft, taxiing** (0.10.121, `helpers/tw-crash.mjs`; Total Warfare pp. 81-82, 88, 90): the GM confirms who is lost. Decided: a ship
+      destroyed on the ground lets each unit out on a 1-2, as after a crash. Not in: units aboard in the casualty list after a battle (the card names them);
+      destroyed landing gear (only damaged is tracked), which would stop taxiing.
 - [x] **Landed fighters and small craft, blows at landed ships, craters** (0.10.118, `tw-landed.mjs`, `tw-physical.mjs`, `tw-ground.mjs` `digCrater`): fighters
       count as vehicles for physical attacks. A ship that comes straight down leaves a crater a level deep, no higher than its middle; an orbital shot digs a
       level for every 200 points and clears woods at 50 or more. Craters are terrain regions with the flag `crater`, so deleting one restores the ground.

@@ -1,3 +1,4 @@
+import { askDrop } from "../helpers/tw-drop.mjs";
 import { askUpFire, upGuns } from "../helpers/tw-upfire.mjs";
 import { askDoors, askLiftOff, landShip, unitDoors } from "../helpers/tw-landed.mjs";
 import { orbitalBlock, orbitalFire } from "../helpers/tw-orbital.mjs";
@@ -304,6 +305,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
     html.on('click', '.ship-up', (ev) => { ev.preventDefault(); askUpFire(this.actor); });
+    html.on('click', '.ship-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
     html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor); });
     html.on('click', '.ship-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
     html.on('click', '.ship-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });

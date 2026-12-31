@@ -124,7 +124,7 @@ async function takeOff(doc, { keep = false } = {}) {
 }
 const mayPlace = () => game.user.isGM || !!game.user.can?.('TOKEN_CREATE');
 /** Put her token there, three hexes across. */
-async function standAt(ship, scene, p, heading, { crater = false, side = null } = {}) {
+export async function standAt(ship, scene, p, heading, { crater = false, side = null } = {}) {
   const px = sceneHexPixels(scene), size = num(scene.grid?.size) || 100, across = 3 * px / size, big = isShip(ship), old = [...(scene.tokens ?? [])].find(t => t.actor === ship || t.actor?.uuid === ship.uuid), wide = num(old?.width) || num(ship.prototypeToken?.width) || 1, tall = num(old?.height) || num(ship.prototypeToken?.height) || 1, data = { ...(big ? { x: Math.round(p.x - 1.5 * px), y: Math.round(p.y - 1.5 * px), width: across, height: across } : { x: Math.round(p.x - wide * size / 2), y: Math.round(p.y - tall * size / 2) }), rotation: facingRotation(heading / 60), elevation: 0 };
   await writeDoc(ship, { 'flags.mech-foundry.landed': { scene: scene.id, round: num(game.combat?.round), crater, mounted: 0 }, 'flags.mech-foundry.air': { combat: '' }, 'system.flight.velocity': 0, 'system.flight.altitude': 0, 'system.flight.inAtmosphere': true, 'system.conditions': { ...ship.system.conditions, outOfControl: false } });
   if (old) { await old.update(data, { mfSystem: true }); return old; }
@@ -311,6 +311,7 @@ export function groundTargets(ship) {
 const RIDERS = ['mech', 'ground_vehicle', 'protomech', 'battle_armor', 'infantry'], TROOPS = ['battle_armor', 'infantry'], DOORS = ['mechCubicle', 'protoCubicle', 'superVeeCubicle', 'heavyVeeCubicle', 'lightVeeCubicle'];
 /** Doors for 'Mechs, vehicles and ProtoMechs that still open. */
 export function unitDoors(ship) {
+  if (!isShip(ship)) return ship.type === 'small_craft' ? Math.max(0, 1 - num(ship.system.crits?.doors)) : 0; // (a small craft has one)
   const list = bayList(ship).filter(b => (b.components ?? []).some(c => DOORS.includes(c.type))), n = list.reduce((t, b) => t + (num(b.doors) || num(/\((\d+) doors?\)/.exec(b.name ?? '')?.[1]) || 1), 0);
   return Math.max(0, n - num(ship.system.crits?.doors));
 }
@@ -334,23 +335,30 @@ export function ridersOutside(ship) {
 }
 const half = (actor) => TROOPS.includes(actor.type) ? 1 : Math.ceil(num(movementLimit(actor)?.walk) / 2);
 /** Pass one through a door: null, or what broke. */
-async function throughDoor(ship, actor, rolls, notes) {
+export async function throughDoor(ship, actor, rolls, notes) {
   if (TROOPS.includes(actor.type)) return;
   const key = currentTurnKey(), used = ship.flags?.['mech-foundry']?.doorsUsed;
   if (key) await writeDoc(ship, { 'flags.mech-foundry.doorsUsed': { key, n: (used?.key === key ? num(used.n) : 0) + 1 } });
   if (!key) return;
   const r = await new Roll("2d6").evaluate();
   rolls.push(r);
-  if (r.total === 2) { await writeDoc(ship, { 'system.crits.doors': num(ship.system.crits?.doors) + 1 }); notes.push(`The door jams behind ${actor.name} (rolled 2): it is out of use for the rest of the battle.`); }
+  if (r.total === 2) { await writeDoc(ship, { 'system.crits': { ...ship.system.crits, doors: num(ship.system.crits?.doors) + 1 } }); notes.push(`The door jams behind ${actor.name} (rolled 2): it is out of use for the rest of the battle.`); }
+}
+/** Put units on the map around her token, those astern first. Returns those there was room for. */
+export async function letOut(token, actors) {
+  const scene = token.parent, px = sceneHexPixels(scene), c = tokenCenter(token), size = num(scene.grid?.size) || 100, heading = 60 * tokenFacing(token), taken = [...scene.tokens].filter(t => t !== token).map(t => tokenCenter(t)), spots = [];
+  for (const ring of isShip(token.actor) ? [2, 3] : [1, 2]) for (let i = 0; i < 6 * ring; i++) { const p = stepPoint(c, heading + 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 60 / ring, ring, px); if (!taken.some(t => Math.hypot(t.x - p.x, t.y - p.y) < px * 0.7) && !hexAt(p, terrainRegions(scene)).building) spots.push(p); }
+  const go = actors.slice(0, spots.length);
+  if (!go.length) return go;
+  const { placeTokens } = await import("../apps/deploy.mjs");
+  await placeTokens(scene, go.map(actor => ({ actor, unit: '' })), { side: num(token.disposition), fight: !!game.combat, spots: go.map((a, i) => { const w = (num(a.prototypeToken?.width) || 1) * size, h = (num(a.prototypeToken?.height) || 1) * size; return { x: Math.round(spots[i].x - w / 2), y: Math.round(spots[i].y - h / 2) }; }), quiet: true });
+  return go;
 }
 /** Let units out next to her. */
 export async function unload(ship, actors) {
-  const token = landedToken(ship), scene = token?.parent;
+  const token = landedToken(ship), rolls = [], notes = [], key = currentTurnKey();
   if (!token) return null;
-  const px = sceneHexPixels(scene), c = tokenCenter(token), size = num(scene.grid?.size) || 100, heading = 60 * tokenFacing(token), rolls = [], notes = [], key = currentTurnKey(), taken = [...scene.tokens].filter(t => t !== token).map(t => tokenCenter(t)), spots = [];
-  for (const ring of [2, 3]) for (let i = 0; i < 6 * ring; i++) { const p = stepPoint(c, heading + 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 60 / ring, ring, px); if (!taken.some(t => Math.hypot(t.x - p.x, t.y - p.y) < px * 0.7) && !hexAt(p, terrainRegions(scene)).building) spots.push(p); }
-  const go = actors.slice(0, spots.length), { placeTokens } = await import("../apps/deploy.mjs");
-  await placeTokens(scene, go.map(actor => ({ actor, unit: '' })), { side: num(token.disposition), fight: !!game.combat, spots: go.map((a, i) => { const w = (num(a.prototypeToken?.width) || 1) * size, h = (num(a.prototypeToken?.height) || 1) * size; return { x: Math.round(spots[i].x - w / 2), y: Math.round(spots[i].y - h / 2) }; }), quiet: true });
+  const go = await letOut(token, actors);
   for (const a of go) {
     await throughDoor(ship, a, rolls, notes);
     if (key && !TROOPS.includes(a.type)) await writeDoc(a, { 'flags.mech-foundry.moved': { ...(a.flags?.['mech-foundry']?.moved?.key === key ? a.flags['mech-foundry'].moved : {}), key, mode: 'walked', modeSet: true, terrain: half(a), terrainParts: { 'Leaving the DropShip': half(a) } } });
