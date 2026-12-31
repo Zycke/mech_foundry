@@ -7416,3 +7416,4 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-drop .form-group select, .mf-drop .form-group input { flex: 1; min-width: 0; }
 .mech-foundry .now .fuel { white-space: nowrap; }
 .mech-foundry .now .fuel.low { color: #ff9a8f; }
+.mf-air-map .line [data-action=pump] { margin-left: auto; margin-right: 6px; }

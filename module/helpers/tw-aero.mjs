@@ -130,8 +130,15 @@ export function targetEvasiveMod(actor) {
   return 0;
 }
 
+/** What holds a craft on a fuel line (tw-refuel.mjs): why it neither thrusts nor fires, or ''. */
+var fuelLines;
+export function setFuelLines(fn) { fuelLines = fn; }
+export const onFuelLine = (actor) => fuelLines?.(actor) || '';
+
 /** Why an aerospace unit can't fire right now, or null. */
 export function aeroFireBlock(actor) {
+  const line = (isShip(actor) || isAero(actor)) && onFuelLine(actor);
+  if (line) return `${line}: no shots until the turn is over.`;
   const ram = actor?.flags?.['mech-foundry']?.ram;
   if (ram?.uuid && ram.key === currentTurnKey()) return `${actor.name} is going to ram: it can't fire.`;
   if (isShip(actor)) return crewOut(actor) ? `${actor.name}'s crew is out of action.` : num(actor.system?.crits?.fcs) >= 3 ? `${actor.name}'s fire control is destroyed: it can't fire weapons.` : actor.system?.conditions?.shutdown ? `${actor.name} is shut down.` : null;

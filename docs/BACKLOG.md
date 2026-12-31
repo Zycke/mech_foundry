@@ -37,7 +37,8 @@ Priority things to test in a real v14 world:
       with its token kept, a player's landing (crater and token through the GM), a missile from the ground at a ship in orbit over several rounds;
       a lance dropped from the air map and from the sheet (tokens, facing, a player's drop through the GM), a crash on the map, the window for the units aboard
       a lost ship, a landed fighter dragged across the map (MP, facing);
-      a ship's fuel going down as she flies, Refuel and Refill from her holds, a journey that burns fuel as the clock goes on, a Cargo hit's window.
+      a ship's fuel going down as she flies, Refuel and Refill from her holds, a journey that burns fuel as the clock goes on, a Cargo hit's window; a fighter on a
+      fuel line over two turns with its player at another screen, and one refueled in a bay.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -599,7 +600,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Fuel and supplies of ships** (0.10.122; Strategic Operations p. 32, `fuelHeld` / `fuelData` in `tw-aero.mjs`): thrust burns points from the ship's tank
       (JumpShips and stations keep station for free), a journey in the calendar her tons a burn day at 1 G; she refuels and re-arms from her own holds, on her
       Combat tab or in the workshop (394 imported ships: every load is found in the compendium). A Cargo hit asks the GM what is lost (`askCargo` in
-      `tw-crash.mjs`). Not in: refueling from another ship in space, journeys at more than 1 G, a small craft's Cargo and Door hits.
+      `tw-crash.mjs`). Not in: journeys at more than 1 G, a small craft's Cargo and Door hits.
+- [x] **Refueling in space** (0.10.123, `helpers/tw-refuel.mjs`, `tests/refuel-space.test.mjs`; Strategic Operations pp. 32-33): fighters and small craft on a
+      ship's fuel line or in her bay, and docked ships from each other. Decided: small craft may use a line too; docked ships pass a ton a turn, as in a bay (the
+      book has no rate), and may fire meanwhile; the fuel comes from the ship's holds or her tank, as chosen; a ship with fewer than six cubicles has one line.
+      Not in: air-to-air refueling in an atmosphere, external fuel tanks.
 - [ ] Space: vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
 - [ ] Ships: a destroyed Gauss rifle's explosion.

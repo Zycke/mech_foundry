@@ -2048,7 +2048,11 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   } else if (tt === 'ground_vehicle') {
     return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isShip(targetActor)) {
-    return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind, ...air });
+    // On a fuel line a hit may strike another of them (tw-refuel.mjs).
+    const other = air.by && !air.crush && game.combat?.flags?.['mech-foundry']?.air?.space ? await (await import("./tw-refuel.mjs")).strayShot(targetActor, rolls) : null;
+    const out = await resolveAeroAttack(other ?? targetActor, direction, groupSizes, rolls, { kind, ...air });
+    if (other) out.warriorLines.unshift(`On a 6 the shot strikes ${other.name} instead of ${targetActor.name}: they are on a fuel line.`);
+    return out;
   }
   return {
     isMech: false, groups: groupSizes.map(g => ({ damage: g })),

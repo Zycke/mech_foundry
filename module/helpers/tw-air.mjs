@@ -27,7 +27,7 @@
  * 'quick': tw-air-quick.mjs), space }.
  */
 import { isShip, landed } from "./tw-ship.mjs";
-import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
+import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -197,6 +197,8 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (thrust > max && sys.missile) error ||= `${thrust} thrust, and it has ${max} fuel.`;
   if (thrust > max && spent) error ||= 'Getting out of the way took all its thrust: it can only fly on.';
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
+  const line = thrust > 0 && !sys.missile ? onFuelLine(actor) : '';
+  if (line) error ||= `${line}: no thrust this turn, or break off first.`;
   const fuel = tracksFuel(sys) ? fuelHeld(sys) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
   if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only coast.';
   if (!space && aEnd < 1) error ||= 'It would fly into the ground.';
