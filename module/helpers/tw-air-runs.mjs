@@ -48,7 +48,7 @@ export const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
 
 export const sceneRect = (scene) => { const d = scene?.dimensions ?? globalThis.canvas?.dimensions ?? {}; return { x: num(d.sceneX ?? d.sceneRect?.x), y: num(d.sceneY ?? d.sceneRect?.y), w: num(d.sceneWidth ?? d.sceneRect?.width), h: num(d.sceneHeight ?? d.sceneRect?.height) }; };
 /** One step of a heading, in the scene's directions. */
-const along = (head) => ({ x: Math.sin(num(head) * Math.PI / 3), y: -Math.cos(num(head) * Math.PI / 3) });
+export const along = (head) => ({ x: Math.sin(num(head) * Math.PI / 3), y: -Math.cos(num(head) * Math.PI / 3) });
 
 /** The line a fighter flies over the scene on this heading, through a point (the middle): { a: where it comes in, b: where it leaves }. */
 export function runLine(scene, head, through = null) {
@@ -210,6 +210,12 @@ async function strafe(actor, scene, doc, head, p, ids) {
   return targets.map(t => t.name);
 }
 
+/** The ground unit at a place (within a hex of it), or null. */
+export function unitAt(scene, p) {
+  const px = sceneHexPixels(scene);
+  return [...(scene?.tokens ?? [])].filter(t => t.actor?.system && GROUND.has(t.actor.type) && !isAero(t.actor) && !unitDestroyed(t.actor) && !attachment(t.actor)).map(t => ({ t, d: Math.hypot(tokenCenter(t).x - p.x, tokenCenter(t).y - p.y) })).filter(x => x.d <= px * 0.75).sort((a, b) => a.d - b.d)[0]?.t ?? null;
+}
+
 async function strike(actor, scene, doc, head, p, ids) {
   const px = sceneHexPixels(scene), near = inStrip(scene, { x: p.x - along(head).x * px / 2, y: p.y - along(head).y * px / 2 }, head, 1).map(t => ({ ...t, d: Math.hypot(tokenCenter(t.doc).x - p.x, tokenCenter(t.doc).y - p.y) })).sort((a, b) => a.d - b.d)[0];
   if (!near) { ui.notifications.warn('Nobody is there.'); return null; }
@@ -221,28 +227,42 @@ async function strike(actor, scene, doc, head, p, ids) {
   return [near.name];
 }
 
+/** Do the bombs that miss fall short (-1) or long (1)? */
+async function missWay(results, { rolls, notes }) {
+  if (!results.some(r => !r.success)) return 1;
+  const r = await new Roll("1d6").evaluate(), way = r.total <= 3 ? -1 : 1;
+  rolls.push(r);
+  notes.push(`Misses fall ${way < 0 ? 'short' : 'long'} (${r.total}).`);
+  return way;
+}
+/** Where these bombs ({ label, tn, total, success }) come down, and what they do there. Returns the buildings that collapse. */
+export async function scatterBombs(scene, p, head, results, { rolls, notes, frags, skip = '', way = null }) {
+  const px = sceneHexPixels(scene), d = along(head), falls = [], { blast } = await import("./tw-artillery.mjs");
+  way ??= await missWay(results, { rolls, notes });
+  for (const r of results) {
+    const off = r.success ? 0 : (r.tn - r.total) * way, q = { x: p.x + d.x * off * px, y: p.y + d.y * off * px };
+    if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${off < 0 ? 'short' : 'long'}.` : `${r.label} misses the map.`);
+    if (!onMap(q, scene)) continue;
+    falls.push(...(await blast(scene, q, { damage: 10, falloff: 10, radius: 0 }, { rolls, notes, frags, skip })).collapses);
+  }
+  return falls;
+}
+
 /** Bombs on a hex: an attack roll for each; a miss falls short or long along its way by its margin of failure. */
 async function dropBombs(actor, scene, head, p, bombs) {
   const n = Math.max(1, Math.min(MOST_BOMBS, num(actor.system.bombs), Math.trunc(num(bombs)) || 1)), px = sceneHexPixels(scene), d = along(head), heat = heatToHitMod(actor), key = currentTurnKey();
   const mods = [skillMod(actor, 'gunnery'), ...crewConditionMods(actor), ...airToGroundMods(actor, 'bomb'), ...aeroAttackMods(actor, null), ...(heat ? [{ label: 'Heat', value: heat }] : [])].filter(m => m.value || m.key === 'gunnery'), tn = sum(mods);
   await settleToken(actor, runLine(scene, head, p));
   beginRecording();
-  const rolls = [], notes = [], frags = [], results = [], { blast } = await import("./tw-artillery.mjs"), { collapseBuilding } = await import("./tw-buildings.mjs"), falls = [];
+  const rolls = [], notes = [], frags = [], results = [], { collapseBuilding } = await import("./tw-buildings.mjs"), falls = [];
   for (let i = 0; i < n; i++) {
     const r = await new Roll("2d6").evaluate();
     rolls.push(r);
     results.push({ label: n > 1 ? `Bomb ${i + 1}` : 'The bomb', mods, tn, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= tn });
   }
-  let way = 1;
-  if (results.some(r => !r.success)) { const r = await new Roll("1d6").evaluate(); rolls.push(r); way = r.total <= 3 ? -1 : 1; notes.push(`Misses fall ${way < 0 ? 'short' : 'long'} (${r.total}).`); }
+  const way = await missWay(results, { rolls, notes });
   await writeDoc(actor, { 'system.bombs': num(actor.system.bombs) - n, 'system.bombLoad': Math.max(num(actor.system.bombLoad), num(actor.system.bombs)), ...(key ? { 'flags.mech-foundry.shots': shotsFlag(actor, key, 'Bomb', n), 'flags.mech-foundry.aeroTurn': { ...(actor.flags?.['mech-foundry']?.aeroTurn ?? {}), airToGround: true, key } } : {}) });
-  for (const r of results) {
-    const off = r.success ? 0 : (r.tn - r.total) * way, q = { x: p.x + d.x * off * px, y: p.y + d.y * off * px };
-    if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${off < 0 ? 'short' : 'long'}.` : `${r.label} misses the map.`);
-    if (!onMap(q, scene)) continue;
-    const { collapses } = await blast(scene, q, { damage: 10, falloff: 10, radius: 0 }, { rolls, notes, frags, skip: actor.uuid });
-    falls.push(...collapses);
-  }
+  falls.push(...await scatterBombs(scene, p, head, results, { rolls, notes, frags, skip: actor.uuid, way }));
   await postCard(actor, `Bombing run (${n} bomb${n === 1 ? '' : 's'})`, { results, notes, frags, icon: 'fa-bomb' }, rolls);
   for (const c of falls) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore });
   return results.map(r => r.success);

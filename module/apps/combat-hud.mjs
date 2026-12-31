@@ -22,7 +22,7 @@ import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-t
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
-import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf, hasFlown } from "../helpers/tw-air.mjs";
+import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf } from "../helpers/tw-air.mjs";
 import { arcLabel, attackValue, bayBlock, isShip, landed, reachOf, shipSinks, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
 import { runBlock } from "../helpers/tw-air-runs.mjs";
 import { bayHits, openShipFire } from "./ship-fire.mjs";

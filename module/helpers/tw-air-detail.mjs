@@ -12,7 +12,7 @@
  *   control). 4 or more ahead: on its tail; ahead: its side; behind: nose to nose; more than 5 behind, it
  *   gets no closer than medium range (10). Escorts, and interceptors against an attack run, have 2 more.
  * - Whoever has an enemy on the tail fires back with what points aft.
- * - Weapons are fired by damage for their heat, up to 4 heat over what the sinks take.
+ * - Weapons are fired by damage for their heat, up to 4 heat over what the sinks take (or all of them: `fire` 'all').
  * - It climbs back to altitude 5 (3 on an attack run) when it can, 1 altitude for 2 points of Safe Thrust.
  * - Who is crippled (structure or heavy system damage, a quarter of the armor left) breaks off when the GM leaves that to
  *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
@@ -51,7 +51,7 @@ export const gunChanges = (from, to) => { const out = {}; (to ?? []).forEach((w,
 /** What a fighter of a squadron needs to remember between rounds. */
 export function packState(x, type) {
   if (!x.copy) return x.state ?? null;
-  const s = x.copy.system, mine = { alt: num(s.flight.altitude), heat: num(s.heat?.value), ooc: !!s.conditions.outOfControl, shut: !!s.conditions.shutdown };
+  const s = x.copy.system, mine = { alt: num(s.flight.altitude), heat: num(s.heat?.value), ...(x.spare === undefined ? {} : { spare: x.spare }), ...(x.state?.bombs ? { bombs: x.state.bombs } : {}), ooc: !!s.conditions.outOfControl, shut: !!s.conditions.shutdown };
   if (x.actor) return mine; // (the rest is on its sheet)
   return { ...mine, armor: Object.fromEntries(Object.entries(s.armor).map(([k, a]) => [k, num(a.value)])), si: num(s.structuralIntegrity.value), crits: s.crits, hits: num(s.crew.hits), out: !!s.crew.unconscious, guns: gunChanges(type.system.weapons, s.weapons) };
 }
@@ -74,7 +74,7 @@ function copyFor(x, e, space) {
   system.crew = { ...(system.crew ?? {}), gunnery: num(gunneryFor(base)) + more, piloting: num(skillSource(base, 'piloting').rating) + more, actorId: '', unconscious: out };
   system.flight = { ...(system.flight ?? {}), inAtmosphere: !space, altitude: e.wing ? st?.alt ?? 5 : num(system.flight?.altitude) || 5 };
   system.conditions = e.wing ? { shutdown: !!st?.shut, outOfControl: !!st?.ooc } : { ...(system.conditions ?? {}) };
-  system.heat = { ...(system.heat ?? {}), value: e.wing ? num(st?.heat) : num(system.heat?.value) };
+  system.heat = { ...(system.heat ?? {}), value: num(e.wing ? st?.heat ?? (x.actor ? base.system.heat?.value : 0) : system.heat?.value) };
   if (isShip(base) && !['jumpship', 'station'].includes(system.shipType)) system.flight.velocity = Math.max(1, num(system.flight.velocity));
   const flags = { 'mech-foundry': { ...clone(base.flags?.['mech-foundry'] ?? {}), air: { combat: game.combat?.id ?? '', q: 0, r: 0 }, aeroTurn: null, fired: null, psr: null, externalHeat: null } };
   delete flags['mech-foundry'].wing;
@@ -99,7 +99,7 @@ const sinksOf = (sys) => num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'd
 
 /** Everything a fighter fires at another from there. Adds to `tally` { hits, shots, damage, crits }. */
 async function openFire(a, x, target, { at, side, rear = false }, tally) {
-  const sys = a.system, room = sinksOf(sys) + 4 - num(sys.heat?.value) - 2 * num(sys.crits?.engine) - (stealthOn(a) ? STEALTH_HEAT : 0);
+  const sys = a.system, room = x.all ? Infinity : sinksOf(sys) + 4 - num(sys.heat?.value) - 2 * num(sys.crits?.engine) - (stealthOn(a) ? STEALTH_HEAT : 0);
   const guns = sys.weapons.filter(w => aft(w) === rear && punch(w) > 0 && aeroRangeBracket(at, w).inRange && !weaponBlock(a, w)).sort((p, q) => punch(q) / (num(q.heat) + 1) - punch(p) / (num(p.heat) + 1));
   for (const w of guns) {
     if (num(w.heat) && x.heatUp + num(w.heat) > room) continue;
@@ -168,6 +168,7 @@ export function prepare(entries, { space = false } = {}) {
     x.copy ??= copyFor(x, e, space);
     x.first ??= clone(x.copy.system);
     x.heatUp = 0;
+    x.all = e.fire === 'all';
     Object.assign(x.copy.flags['mech-foundry'], { fired: null, psr: null, shipTurn: null, capitalScale: null });
   }
 }
@@ -212,8 +213,10 @@ export async function fightDetailed(entries, { space = false, single = false, br
       if (what) add(what, x);
       if (dead(c)) continue;
       if (!single || e.wing) {
+        const made = num(c.system.heat.value) + x.heatUp + 2 * num(c.system.crits?.engine) + (stealthOn(c) ? STEALTH_HEAT : 0);
         if (x.heatUp || num(c.system.heat.value)) await resolveAeroHeat(c, { weapons: x.heatUp, engine: 2 * num(c.system.crits?.engine), external: 0, stealth: stealthOn(c) ? STEALTH_HEAT : 0, sinks: sinksOf(c.system) }, { quiet: true });
         if (dead(c)) { add('blows up', x); continue; }
+        x.spare = Math.max(0, sinksOf(c.system) - (made - num(c.system.heat.value))); // (what its sinks could still take)
         if (c.system.conditions.shutdown) add('shut down', x);
         await regainControl(c, { quiet: true });
       }

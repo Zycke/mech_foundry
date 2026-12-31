@@ -27,7 +27,8 @@ import {
   hexAtPoint, launch, screensOf, missileUnits, setAirTarget, stepsTo, tumbles, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, hitChance, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { FLYERS, JOBS, SHIP_JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, flyAll, flyCompany, flyWing, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
+import { bombsOf, drawRuns, keyOf, planRuns, readyFor, RUNS, runWhy, wingAttacks } from "../helpers/tw-wing-runs.mjs";
+import { FLYERS, JOBS, JOB_HINTS, SHIP_JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, flyAll, flyCompany, flyWing, heatOf, retreatOf, jobTargets, quickEntries, resolveQuick, setFire, setJob, withdraw } from "../helpers/tw-air-quick.mjs";
 import { actorMarks, cripples, detailLine, entryMarks } from "../helpers/tw-air-detail.mjs";
 import { membersOf, placeWing, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { HIGHEST, MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock, strafers } from "../helpers/tw-air-runs.mjs";
@@ -130,7 +131,10 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       detail: function (_e, el) { return this.#battle({ detail: el.dataset.detail === '1' }); },
       sheet: function (_e, el) { return globalThis.fromUuidSync?.(el.dataset.uuid)?.sheet?.render(true); },
       unwing: async function (_e, el) { if (!game.user.isGM) return; await removeWings(game.combat, [el.dataset.id]); await game.combat.update({ [`flags.mech-foundry.air.wings.${el.dataset.id}`]: { ...(game.combat.flags['mech-foundry'].air.wings?.[el.dataset.id] ?? {}), uuid: '' } }); },
-      strike: async function (_e, el) { const e = quickEntries().find(x => x.id === el.dataset.id); if (e) await wingStrike(e, [...(game.user.targets ?? [])][0]); },
+      plan: function (_e, el) { return this.#plan(el.dataset.id, el.dataset.type); },
+      each: function (_e, el) { const id = el.dataset.id; this.#each.set(id, Math.max(1, (this.#each.get(id) ?? 1) + num(el.dataset.by))); this.render(); },
+      unplan: function (_e, el) { const l = this.#runs.get(el.dataset.id) ?? []; if (el.dataset.at === undefined) l.length = 0; else l.splice(num(el.dataset.at), 1); this.#marks(); this.render(); },
+      attack: async function (_e, el) { const id = el.dataset.id, e = quickEntries().find(x => x.id === id), l = this.#runs.get(id) ?? []; if (!e || !l.length) return; this.#runs.delete(id); this.#marks(); await wingAttacks(e, l); this.render(); },
       go: function (_e, el) { this.#uuid = el.dataset.id; return this.#run(el.dataset.type); },
       hold: async function () { await holdFire(this.actor); this.render(); },
       pass: async function () { const a = game.combat?.combatant?.actor; if (a && await endTurn(a)) this.render(); }
@@ -236,6 +240,31 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /* ---- The battle ---- */
+
+  /** A squadron's attacks on the ground, set up one after the other on the map. */
+  #runs = new Map(); #each = new Map();
+  #marks() { drawRuns([...this.#runs.values()].flat()); }
+  async #plan(id, type) {
+    const e = quickEntries().find(x => x.id === id), list = this.#runs.get(id) ?? [];
+    if (!e || !game.user.isGM) return;
+    this.#runs.set(id, list);
+    await planRuns(e, type, { each: this.#each.get(id) ?? 1, planned: [...list], add: (r) => { list.push(r); this.#marks(); } });
+    this.render();
+  }
+  /** What the board shows of it. */
+  #runContext(e) {
+    // (whoever is gone since, or has attacked, is out of the plan)
+    const free = new Set(readyFor(e).map(x => keyOf(e, x))), plan = (this.#runs.get(e.id) ?? []).filter(r => r.keys.every(k => free.has(k)));
+    if (plan.length !== (this.#runs.get(e.id) ?? []).length) { this.#runs.set(e.id, plan); this.#marks(); }
+    const left = readyFor(e, plan), bombs = left.reduce((t, x) => t + bombsOf(e, x), 0), each = Math.min(this.#each.get(e.id) ?? 1, Math.max(1, left.length));
+    return { left: left.length, some: left.length > 0, apiece: each, many: left.length > 1, kinds: Object.entries(RUNS).map(([type, label]) => ({ type, label: type === 'bomb' && bombs ? `${label} (${bombs})` : label, why: runWhy(e, type, plan) })),
+      plan: plan.map((r, at) => ({ at, what: RUNS[r.type], names: r.names, aim: r.what })), n: plan.length };
+  }
+  /** How hot an entry's fighters are: { text, cls, tip }. */
+  #heat(e) {
+    const all = e.list.map(heatOf), a = Math.min(...all), b = Math.max(...all), cards = e.list.map(x => x.card).filter(c => c.base), hot = cards.length ? Math.max(...cards.map(c => c.base.hot)) : 0, sinks = cards.length ? Math.min(...cards.map(c => c.base.sinks)) : 0;
+    return all.length && cards.length ? { text: `Heat ${a === b ? a : `${a}–${b}`} · all guns ${hot}, sinks ${sinks}`, cls: b >= 14 ? 'hot' : b >= 8 ? 'warm' : '', tip: 'Firing adds the heat of the guns, each round takes off what the sinks can. 8 or more: harder to hit with. 14: it may shut down. 19: its ammunition may explode' } : null;
+  }
 
   /** The first of those that have just come up is the one to fly. */
   #take(up) { if (up.length) { this.#uuid = up[0].uuid; this.#view = null; inBar(up[0]); } this.render(); }
@@ -393,7 +422,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
         jobText: !e.planes ? e.away ? 'out of the battle' : 'shot down' : e.home ? 'out of fuel, gone home' : isShip(e.actor) ? SHIP_JOBS[e.job] : JOBS[e.job], jobs: Object.entries(isShip(e.actor) ? SHIP_JOBS : JOBS).filter(([k]) => isShip(e.actor) || k === e.job || (k === 'support' ? !space : k === 'strike' ? space && fleet : true)).map(([value, label]) => ({ value, label, selected: value === e.job })),
         targets: ['intercept', 'escort', 'strike', 'line'].includes(e.job) ? [{ value: '', label: e.job === 'escort' ? 'Any attack run' : e.job === 'strike' ? 'Any enemy ship' : 'Whoever is there', selected: !e.target }, ...aims.map(t => ({ value: t.id, label: t.name, selected: t.id === e.target }))] : null,
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
-        ways: through && own ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === (e.wing ? e.head : airState(e.actor)?.head) })) : null, strikes: through && e.wing && gm && !e.struck
+        ways: through && own ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === (e.wing ? e.head : airState(e.actor)?.head) })) : null, ground: through && e.wing && gm ? this.#runContext(e) : null,
+        heat: there && !isShip(e.actor) ? this.#heat(e) : null, fires: there && own && !isShip(e.actor) ? [['', 'Careful of the heat'], ['all', 'Fire everything']].map(([value, label]) => ({ value, label, selected: value === (e.fire || '') })) : null, jobHint: JOB_HINTS[e.job] ?? ''
       };
     });
     return {
@@ -615,6 +645,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (el.dataset.quick === 'retreat') { await this.#battle({ retreat: el.value }); return; }
     const e = quickEntries().find(x => x.id === el.dataset.id);
     if (!e) return;
+    if (el.dataset.quick === 'fire') { await setFire(e, el.value); return; }
     if (el.dataset.quick === 'way' && e.wing) { if (!game.user.isGM) return; await game.combat.update({ [`flags.mech-foundry.air.wings.${e.id}.head`]: Number(el.value) }); await placeWing(game.combat, e.id); return; }
     if (el.dataset.quick === 'way') { const s = airState(e.actor); if (s) await e.actor.update({ 'flags.mech-foundry.air': { ...s, head: Number(el.value) } }); return; }
     await setJob(e, el.dataset.quick === 'job' ? el.value : e.job, el.dataset.quick === 'target' ? el.value : '');

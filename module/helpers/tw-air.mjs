@@ -471,6 +471,8 @@ export async function airEndPhase(combat) {
     if (state.over) await settle(actor);
     if (left === 0) { home.push(name); await actor.update({ 'flags.mech-foundry.air': { combat: '' } }); }
   }
+  // A round of the quick battle settles the heat; without one they cool off here.
+  const { restStates } = await import("./tw-air-quick.mjs"), rest = (w) => key && air.resolved === key ? {} : { states: restStates(w) };
   const wings = {};
   for (const [id, w] of Object.entries(combat.flags['mech-foundry'].air.wings ?? {})) {
     if (!w?.uuid) continue;
@@ -482,12 +484,12 @@ export async function airEndPhase(combat) {
         dry ||= !left;
         await a.update(fuelData(a.system, left));
       }
-      wings[id] = { ...w, through: false, struck: false, home: !!w.home || dry };
+      wings[id] = { ...w, ...rest(w), through: false, struck: false, home: !!w.home || dry };
       if (dry) home.push(w.name);
       continue;
     }
     const up = num(w.count) > num(w.lost) + num(w.away) && !w.home, fuel = up && rounds && Number.isFinite(w.fuel) ? Math.max(0, w.fuel - rounds) : w.fuel ?? null;
-    wings[id] = { ...w, through: false, struck: false, fuel, home: !!w.home || (up && fuel === 0) };
+    wings[id] = { ...w, ...rest(w), through: false, struck: false, fuel, home: !!w.home || (up && fuel === 0) };
     if (up && fuel === 0) home.push(w.name);
   }
   if (Object.keys(wings).length) await combat.update({ 'flags.mech-foundry.air.wings': wings });

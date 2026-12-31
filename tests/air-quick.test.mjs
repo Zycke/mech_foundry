@@ -4,6 +4,7 @@ import { MockDocument, cards, checks, dice, messages, templateData } from './sup
 const { ok, eq, done } = checks();
 Math.random = () => 0; // the first fighter is the first target
 const Q = await import('../module/helpers/tw-air-quick.mjs');
+const RUN = await import('../module/helpers/tw-wing-runs.mjs');
 const L = (v, max = v) => ({ value: v, max });
 const W = (name, location, damage, heat, aeroRange, clusterSize = 0) => ({ id: name + location, name, location, damage, heat, aeroRange, clusterSize });
 const make = (name, side, tonnage, safe, armor, sinks, weapons, air = {}) => new MockDocument({ type: 'aerospace_fighter', name, statuses: new Set(), prototypeToken: { disposition: side }, flags: { 'mech-foundry': { air: { combat: 'C', q: 0, r: 0, head: 0, ...air } } },
@@ -18,7 +19,7 @@ console.log('The numbers');
 {
   const c = Q.airCard(SPARROW(1)), s = Q.airCard(STUKA(1));
   eq([c.skill, c.thrust, c.damage, c.groups, c.range, c.check, c.threshold], [6, 3, 8, 2, 0, 7, 2], "a Sparrowhawk's come out as the book prints them (p. 166)");
-  eq([s.thrust, s.damage, s.groups, s.threshold, s.rear], [1, 7, 5, 8, true], "a Stuka's five groupings (p. 172 has 8 damage), and its guns astern");
+  eq([s.thrust, s.damage, s.groups, s.threshold, s.rear], [1, 8, 5, 8, true], "a Stuka's five groupings (p. 172 has 8 damage), and its guns astern");
   ok(/8×2 short/.test(Q.cardLine(c)), 'in a line');
 }
 
@@ -68,6 +69,6 @@ console.log('Squadrons');
   const type = STUKA(-1), t = new MockDocument({ type: 'mech', name: 'Atlas', statuses: new Set(), system: Object.assign(templateData('Actor', 'mech'), { tonnage: 100, armor: Object.fromEntries(['head', 'ct', 'ctRear', 'lt', 'ltRear', 'rt', 'rtRear', 'la', 'ra', 'll', 'rl'].map(k => [k, L(40)])), structure: Object.fromEntries(['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl'].map(k => [k, L(20)])) }) });
   globalThis.fromUuidSync = () => type; battle([]); const id = await Q.addWing(type, { count: 1 }); game.combat.flags['mech-foundry'].air.wings[id].through = true;
   dice.push(6, MISS, MISS, MISS, MISS, 7); // Skill 6 at a unit that stands still
-  eq([await Q.wingStrike(entries()[0], { name: 'Atlas', actor: t, document: { x: 0, y: 0, width: 1, height: 1, parent: { grid: { size: 100 }, regions: [] } } }), t.system.armor.ct.value, game.combat.flags['mech-foundry'].air.wings[id].struck], [1, 33, true], 'a squadron that got through strikes a unit on the map, once');
+  eq([await RUN.wingStrike(entries()[0], { name: 'Atlas', actor: t, document: { x: 0, y: 0, width: 1, height: 1, parent: { grid: { size: 100 }, regions: [] } } }), t.system.armor.ct.value, game.combat.flags['mech-foundry'].air.wings[id].struck], [1, 32, ["#0"]], 'a squadron that got through strikes a unit on the map, once');
 }
 done('quick air battle');
