@@ -91,9 +91,10 @@ export class AOEHelper {
    * @param {string} cfg.color Fill color
    * @param {Object} cfg.shape A single Region shape object (in pixel units)
    * @param {Object} [cfg.flags] mech-foundry flags to attach to the region
+   * @param {(p: {x:number, y:number}) => void} [cfg.track] hears where the pointer is, to draw more around it
    * @returns {Promise<{x:number, y:number, rotation:number, region:RegionDocument}|null>}
    */
-  static async _placeRegionInteractive({ name, color, shape, flags = {}, hint = 'Position the blast, click to confirm. Right-click or Escape to cancel.' }) {
+  static async _placeRegionInteractive({ name, color, shape, flags = {}, hint = 'Position the blast, click to confirm. Right-click or Escape to cancel.', track = null }) {
     const regionData = {
       name,
       color,
@@ -108,6 +109,7 @@ export class AOEHelper {
         mode: CONST.GRID_SNAPPING_MODES.CENTER
       });
       Object.assign(event.position, snapped);
+      track?.({ x: event.position.x, y: event.position.y });
     };
 
     ui.notifications.info(hint);

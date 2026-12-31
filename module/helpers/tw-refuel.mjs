@@ -13,7 +13,7 @@
  * Air flag `refuel` { to (uuid), since (round), from: 'holds' | 'tank', way: 'line' | 'dock' | 'drogue', n (turns in step) }; for a craft in a bay, which isn't on the map, the flag
  * `pump` { combat, to, since, from }.
  */
-import { airBattle, airState, airUnits, altitudeOf, hasFlown } from "./tw-air.mjs";
+import { airBattle, airState, airUnits, altitudeOf, hasFlown, inSpace, sameMap } from "./tw-air.mjs";
 import { aboard } from "./tw-space.mjs";
 import { askForm } from "./form-dialog.mjs";
 import { controlRoll, controlRollMods } from "./tw-aero-flight.mjs";
@@ -42,13 +42,13 @@ export const linesOf = (ship) => { const n = bayList(ship).flatMap(b => b.compon
 /** Those on her lines. */
 export const onLines = (ship) => airUnits().filter(u => ['line', 'drogue'].includes(u.state?.refuel?.way) && u.state.refuel.to === ship.uuid && !u.lost);
 const wants = (actor) => tracksFuel(actor.system) && fuelNeed(actor).points > 0;
-const together = (a, b) => { const x = airState(a), y = airState(b); return !!x && !!y && x.q === y.q && x.r === y.r && x.head === y.head && speedOf(a) === speedOf(b) && (airBattle().space || altitudeOf(a) === altitudeOf(b)); };
+const together = (a, b) => { const x = airState(a), y = airState(b); return !!x && !!y && x.q === y.q && x.r === y.r && x.head === y.head && speedOf(a) === speedOf(b) && sameMap(a, b) && (inSpace(a) || altitudeOf(a) === altitudeOf(b)); };
 /** Ships it could take fuel from: [{ ship, name, way, why }]. */
 export function tankers(actor) {
   const me = unitOf(actor), at = me?.state;
   if (!at || airBattle().mode !== 'fly' || at.entering || at.refuel || at.dock || unitDestroyed(actor) || !wants(actor)) return [];
-  const side = airUnits().filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) === (me.side < 0)), kind = fuelType(actor.system).kind;
-  if (!airBattle().space) return !LINES[actor.type] ? [] : side.filter(u => LINES[u.actor.type] && num(u.actor.system.drogues) > 0 && !u.state.refuel && u.state.q === at.q && u.state.r === at.r).map(u => {
+  const side = airUnits().filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) === (me.side < 0) && sameMap(u.actor, actor)), kind = fuelType(actor.system).kind;
+  if (!inSpace(actor)) return !LINES[actor.type] ? [] : side.filter(u => LINES[u.actor.type] && num(u.actor.system.drogues) > 0 && !u.state.refuel && u.state.q === at.q && u.state.r === at.r).map(u => {
     const s = u.actor, loose = [actor, s].find(a => a.system.conditions?.outOfControl);
     return { ship: s, name: u.name, way: 'drogue', why: loose ? `${loose.name} is out of control.` : fuelType(s.system).kind !== kind && !fuelAboard(s).holds ? 'It carries another kind of fuel.' : altitudeOf(actor) !== altitudeOf(s) ? `It has to be at its altitude, ${altitudeOf(s)}.` : at.head !== u.state.head ? 'It has to be on its heading.' : speedOf(actor) !== speedOf(s) ? `It has to have its velocity, ${speedOf(s)}.` : !hasFlown(actor) || !hasFlown(s) ? 'When both have flown.' : onLines(s).length >= num(s.system.drogues) ? 'All its drogues are taken.' : empty(s) };
   });

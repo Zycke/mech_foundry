@@ -21,12 +21,17 @@
  * - Fire: range is the hexes between them and the difference in altitude; no
  *   shot at one as far above or below as it is away, or further.
  *
+ * - A battle in space over a planet has an air map too: whoever came down through the bottom of the space map flies there (`low`), by the rules of the
+ *   air. Shots don't go from one to the other.
+ * - Round DropShips hang on their drive there: 2 thrust to stay at an altitude, 1 to drift a hex, no velocity (Total Warfare p. 84).
+ *
  * Where a fighter is: actor flag `air` = { combat, q, r, head (0-5), done (the turn
- * it has flown), trail: [[q, r] …], run (it attacks the ground this turn), entered }.
+ * it has flown), trail: [[q, r] …], run (it attacks the ground this turn), entered,
+ * low (on the air map of a battle in space), site (where a DropShip comes down: tw-landed.mjs) }.
  * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode ('fly', or
  * 'quick': tw-air-quick.mjs), space }.
  */
-import { isShip, landed } from "./tw-ship.mjs";
+import { isDropShip, isShip, landed, rounded } from "./tw-ship.mjs";
 import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
@@ -93,6 +98,12 @@ export function airState(actor, combat = globalThis.game?.combat) {
   const a = actor?.flags?.['mech-foundry']?.air;
   return combat && flies(actor) && airBattle(combat).on && a?.combat === combat.id && Number.isFinite(a.q) ? a : null;
 }
+/** Is it out in space, rather than in the air around the battle map? */
+export const inSpace = (actor, combat = globalThis.game?.combat) => airBattle(combat).space && !airState(actor, combat)?.low;
+/** Does it hang on its drive in the air: a round ship that isn't in space? */
+export const hovers = (actor) => rounded(actor) && !landed(actor) && !inSpace(actor);
+/** Are two craft on the same map? */
+export const sameMap = (a, b) => inSpace(a) === inSpace(b);
 /** Has it flown this turn? */
 export const hasFlown = (actor) => { const a = airState(actor), key = currentTurnKey(); return !!a && !!key && a.done === key; };
 export const altitudeOf = (actor) => num(actor?.system?.flight?.altitude);
@@ -127,6 +138,9 @@ export const FACES = new Set(['immelmann', 'splitS']);
  * right: what a turn would cost now, or null }, error, warn: [text], preset (for aeroManeuver) }.
  */
 export function flightPlan(actor, state, plan = {}, { space = false, field = [{ q: 0, r: 0 }], planet = space ? airBattle().planet : null } = {}) {
+  // From the air map of a battle in space it can climb back up there.
+  const top = CEILING + (!space && state.low && airBattle().planet !== null ? 1 : 0);
+  if (!space && rounded(actor)) return hoverPlan(actor, state, plan, { field, top });
   const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : sys.missile ? num(sys.thrust.max) : Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
   // In space the change can wait for the end of the flight; then this turn is flown, and turned, at the old velocity.
@@ -202,7 +216,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   const fuel = tracksFuel(sys) ? fuelHeld(sys) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
   if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only coast.';
   if (!space && aEnd < 1) error ||= 'It would fly into the ground.';
-  if (!space && aEnd > CEILING) error ||= `Altitude ${CEILING} is the highest.`;
+  if (!space && aEnd > top) error ||= `Altitude ${CEILING} is the highest.`;
   if (leaves && max < 4) error ||= 'Back into space takes a thrust of 4.';
   const si = num(sys.structuralIntegrity?.value), stalled = !space && vEnd === 0;
   if (space && slips) error ||= 'No side-slip in space.';
@@ -213,10 +227,33 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (entry >= 0) warn.push(drifter(actor) ? 'She breaks up in the atmosphere.' : 'Into the atmosphere: a Control Roll, or damage and a dead stop.');
   if (planet !== null && zoneOf(at, planet) !== 'space' && vEnd > safeSpeed(at, planet)) warn.push(`Too fast for the air there: ${5 * (vEnd - safeSpeed(at, planet))} damage.`);
   if (stalled) warn.push('Standing still it stalls and loses an altitude.');
+  if (!space && aEnd > CEILING) warn.push('Up through the clouds: back onto the space map.');
   return {
     path, end: at, moved, left, hexes, thrust, safe, max, fuel, burn, velocity: vEnd, altitude: aEnd, late, rolled, entry, slow, saved, bank, turns, error, warn, over: !space && path.some(h => inField(h, field)),
     next: { turn: mayTurn() ? turnCost() : null, sides: { L: mayTurn(true) ? turnCost(true) : null, R: mayTurn(false) ? turnCost(false) : null }, slip: !space && !man && !slips && left > 0 },
     preset: { accel: 0, facings: 0, maneuver: man || (slips ? 'sideSlip' : ''), velocity: vEnd, descended: space ? 0 : dive, rolls: 0, stalled, ceiling: false, evading: !!plan.evade, thrust }
+  };
+}
+
+/** The same for a round ship in the air. `plan`: { altitude, moves: ['H0' … 'H5': drift a hex that way], roll (turn its other side), evade }. */
+function hoverPlan(actor, state, plan, { field, top }) {
+  const sys = actor.system ?? {}, a0 = altitudeOf(actor), safe = safeThrust(sys), max = state.dodged && state.dodged === currentTurnKey() ? 0 : Math.ceil(safe * 1.5), altitude = num(plan.altitude ?? a0), way = (plan.moves ?? []).find(m => /^H\d$/.test(m));
+  const from = { q: num(state.q), r: num(state.r), head: turned(state.head, 0) }, head = turned(from.head, plan.roll ? 3 : 0), path = way ? [from, { ...hexAhead(from, Number(way[1])), head }] : [{ ...from, head }], drop = Math.max(0, a0 - altitude), warn = [];
+  // Falling costs nothing; staying up does.
+  const thrust = (altitude > a0 ? 2 * (altitude - a0) : drop ? 0 : 2) + (way ? 1 : 0) + (plan.roll ? 1 : 0) + (plan.evade ? 2 : 0), fuel = tracksFuel(sys) ? fuelHeld(sys) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust), line = thrust ? onFuelLine(actor) : '';
+  let error = '';
+  if (altitude < 1) error = 'It would fly into the ground: land instead.';
+  else if (altitude > top) error = `Altitude ${CEILING} is the highest.`;
+  else if (thrust > max) error = `${thrust} thrust is more than its Maximum Thrust (${max}).${altitude === a0 && !way && !plan.roll && !plan.evade ? ' It can\'t stay up: it has to come down.' : ''}`;
+  else if (line) error = `${line}: no thrust this turn, or break off first.`;
+  else if (fuel !== null && burn > fuel) error = fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only come down.';
+  if (thrust > safe) warn.push('Over Safe Thrust: +2 to hit with its weapons, +1 on Control Rolls.');
+  const why = [thrust > num(sys.structuralIntegrity?.value) && 'more thrust than its Structural Integrity', drop >= 3 && `down ${drop} altitudes, ${drop} harder`].filter(Boolean);
+  if (why.length) warn.push(`Control Roll: ${why.join(', ')}.`);
+  if (altitude > CEILING) warn.push('Up through the clouds: back onto the space map.');
+  return {
+    hover: true, path, end: path.at(-1), moved: way ? 1 : 0, left: 0, hexes: way ? 1 : 0, thrust, safe, max, fuel, burn, velocity: 0, altitude, late: false, rolled: false, entry: -1, slow: '', saved: 0, bank: num(state.bank), turns: [], error, warn, over: path.some(h => inField(h, field)),
+    next: { turn: null, sides: { L: null, R: null }, slip: false }, preset: { accel: 0, facings: 0, maneuver: '', velocity: 0, descended: drop, rolls: 0, stalled: false, ceiling: false, evading: !!plan.evade, thrust }
   };
 }
 
@@ -230,6 +267,7 @@ const lastKey = () => { const c = globalThis.game?.combat; return c?.started ? `
 /** The steps a click on a hex adds to a plan: straight ahead that far, or one turn and on. Null when it can't get there so. */
 export function stepsTo(actor, state, plan, target, opts) {
   const now = flightPlan(actor, state, plan, opts);
+  if (now.hover) { const n = AHEAD.findIndex((_a, i) => { const h = hexAhead(state, i); return h.q === target.q && h.r === target.r; }); return n < 0 ? null : [`H${n}`]; }
   for (const turn of [[], ['L'], ['R']]) for (let n = 1; n <= now.left; n++) for (let k = 0; k <= (turn.length ? now.left - n : 0); k++) {
     const moves = turn.length ? [...Array(k).fill('F'), ...turn, ...Array(n).fill('F')] : Array(n).fill('F'), f = flightPlan(actor, state, { ...plan, moves: [...(plan.moves ?? []), ...moves] }, opts);
     if (!f.error && f.end.q === target.q && f.end.r === target.r) return moves;
@@ -257,14 +295,14 @@ export const siteRange = (at) => airDistance(at, siteOf()) + weigh(hexLine(at, s
 /** From a ship to it: { range, air (hexes of it), angle (from dead ahead) }; null without a planet, or from in the air. */
 export function siteView(ship) {
   const at = airState(ship), site = siteOf();
-  if (!at || !site || aloft(at)) return null;
+  if (!at || at.low || !site || aloft(at)) return null;
   const line = hexLine(at, site), raw = ((bearing(airPoint(at), airPoint(site)) - at.head * 60) % 360 + 360) % 360;
   return { range: siteRange(at), air: line.filter(h => zoneOf(h) === 'air').length, angle: at.rolled ? (360 - raw) % 360 : raw };
 }
 /** What lies between two craft that costs a shot something. */
 function between(actor, target) {
   const a = airState(actor), b = airState(target);
-  if (!a || !b || actor === target || !airBattle().space) return [];
+  if (!a || !b || actor === target || !inSpace(actor) || !inSpace(target)) return [];
   const n = Math.max(screenAt(a), screenAt(b)), thick = airBattle().planet === null ? 0 : weigh(hexLine(a, b), h => Number(aloft(h)));
   return [...(thick ? [{ key: 'air', label: `Through ${thick} hex${thick === 1 ? '' : 'es'} of air`, value: 2 * thick }] : []), ...(n ? [{ key: 'screen', label: 'Into or out of a screen', value: 1 + n, hint: '+1 for each canister after the first' }] : [])];
 }
@@ -285,16 +323,17 @@ export function airShot(actor, target, plan = {}) {
   if (airBattle().mode !== 'fly') return null;
   const at = (x) => airState(x) && (plan[x.uuid]?.state ?? airState(x)), high = (x) => plan[x.uuid]?.altitude ?? altitudeOf(x), a = at(actor), b = at(target);
   if (!a || !b || actor === target) return null;
-  const from = airToken(actor, a), to = airToken(target, b), hexes = airDistance(a, b), up = Math.abs(high(actor) - high(target)), level = airBattle().space ? 0 : up;
+  const space = inSpace(actor), apart = space !== inSpace(target), from = airToken(actor, a), to = airToken(target, b), hexes = airDistance(a, b), up = Math.abs(high(actor) - high(target)), level = space ? 0 : up;
   // In the same hex: from where it came in.
   if (!hexes) { const back = a.trail?.length > 1 ? a.trail.at(-2) : null, p = airPoint(back ? { q: back[0], r: back[1] } : hexAhead(a, turned(a.head, 3))), px = AERO_HEX_M * (pixelsPerMeter() || 1); from.center = { x: p.x * px, y: p.y * px }; }
   // Rolled over, its left side is where its right was, and what bears to the left bears to the right.
   const swap = (x) => b.rolled ? { left: 'right', right: 'left' }[x] ?? x : x, raw = ((bearing(from.center, to.center) - a.head * 60) % 360 + 360) % 360, angle = a.rolled ? (360 - raw) % 360 : raw, side = swap(attackSide(target, b.head, to.center, from.center));
   to.side = side;
   if (a.rolled) { const t = (a.head * 60 + angle - 90) * Math.PI / 180, d = Math.hypot(to.center.x - from.center.x, to.center.y - from.center.y); to.bears = { x: from.center.x + d * Math.cos(t), y: from.center.y + d * Math.sin(t) }; }
-  const cloud = screensOf().length && hexLine(a, b).slice(1, -1).some(screenAt);
+  if (apart) return { from, to, facing: a.head, hexes, range: hexes, angle, side, capitalOnly: false, why: `${target.name} is ${space ? 'down in the air' : 'out in space'}, and ${actor.name} isn't.` };
+  const cloud = space && screensOf().length && hexLine(a, b).slice(1, -1).some(screenAt);
   // Air counts for more hexes, and standard weapons don't reach through the interface.
-  const way = airBattle().planet === null ? [] : hexLine(a, b), thin = weigh(way, h => ({ interface: 2, air: 5, ground: 5 })[zoneOf(h)] ?? 0), capitalOnly = way.slice(1, -1).some(h => zoneOf(h) === 'interface');
+  const way = !space || airBattle().planet === null ? [] : hexLine(a, b), thin = weigh(way, h => ({ interface: 2, air: 5, ground: 5 })[zoneOf(h)] ?? 0), capitalOnly = way.slice(1, -1).some(h => zoneOf(h) === 'interface');
   return { from, to, facing: a.head, hexes, range: hexes + level + thin, angle, side, capitalOnly, why: capitalOnly && !isShip(actor) ? 'Only capital weapons reach through the edge of the atmosphere.' : cloud ? 'A screen is in the way.' : level && level >= hexes ? `${target.name} is too far ${high(target) > high(actor) ? 'above' : 'below'} ${actor.name} for a shot from this close.` : '' };
 }
 /** Which way a target lies from a fighter's nose, in degrees (0 ahead, positive to the right). */
@@ -353,23 +392,23 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
   const wing = wingWith(combat, actor);
   if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
   const deep = airBattle(combat).space;
-  if (isShip(actor) && !deep) { ui.notifications.warn(`${actor.name} flies on the space map: the GM can tick Space.`); return; }
+  if (isShip(actor) && !deep && !isDropShip(actor)) { ui.notifications.warn(`${actor.name} flies on the space map: the GM can tick Space.`); return; }
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = deep ? side < 0 ? { q: 10, r: out - 5 } : { q: -10, r: out + 5 } : side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
-    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '' },
-    ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': drifter(actor) ? 0 : Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),
-    ...(num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
+    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '', low: false, site: null },
+    ...(!space && rounded(actor) ? { 'system.flight.velocity': 0 } : num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': drifter(actor) ? 0 : Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),
+    ...(isShip(actor) ? { 'system.flight.altitude': space ? 0 : CEILING } : num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });
   await settle(actor);
 }
 
 
 /** Its token goes where its flight takes it on the battle map (tw-air-runs.mjs). */
-const settle = (actor) => airBattle().space ? null : import("./tw-air-runs.mjs").then(m => m.settleToken(actor)).catch(e => console.warn('mech-foundry | could not place the fighter on the battle map', e));
+const settle = (actor) => inSpace(actor) ? null : import("./tw-air-runs.mjs").then(m => m.settleToken(actor)).catch(e => console.warn('mech-foundry | could not place the fighter on the battle map', e));
 
 /** Fly a plan: position, altitude, velocity and the Control Rolls. Returns the plan as flown, or null (with a warning). */
-export async function flyPlan(actor, plan, { space = airBattle().space, field = fieldHexes(), run = false } = {}) {
+export async function flyPlan(actor, plan, { space = inSpace(actor), field = fieldHexes(), run = false } = {}) {
   const state = airState(actor);
   if (!state) return null;
   const v0 = num(actor.system.flight?.velocity);
@@ -382,9 +421,17 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
     const { enterAir } = await import("./tw-planet.mjs");
     if (!await enterAir(actor)) { f.path.length = f.entry; f.end = f.path.at(-1); f.velocity = 0; }
   }
+  // Up out of the air map: over the planet again.
+  if (!space && f.altitude > CEILING) {
+    const { planet } = airBattle();
+    await writeDoc(actor, { 'system.flight.altitude': 0, 'system.flight.inAtmosphere': true, 'flags.mech-foundry.air': { ...state, entering: false, low: false, site: null, line: null, q: 0, r: planet + 4, head: 0, done: key, trail: [], run: false, over: false } });
+    await aeroManeuver(actor, { ...f.preset, velocity: Math.max(1, f.velocity) });
+    return f;
+  }
+  const stays = state.site && f.altitude === 1 && f.end.q === state.q && f.end.r === state.r;
   await writeDoc(actor, {
     'system.flight.altitude': f.altitude - (f.preset.stalled ? 1 : 0), 'system.flight.inAtmosphere': !space || ['air', 'ground'].includes(zoneOf(f.end)),
-    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank, dv: { key, n: Math.abs(f.velocity - v0) } }
+    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank, site: stays ? state.site : null, dv: { key, n: Math.abs(f.velocity - v0) } }
   });
   await aeroManeuver(actor, { ...f.preset, velocity: f.velocity });
   if (airBattle().planet !== null && space) await (await import("./tw-planet.mjs")).afterAir(actor);
@@ -402,7 +449,7 @@ const along = async (actor, thrust = 0) => { if (airUnits().some(u => u.state?.d
 export async function flyRandom(actor) {
   const state = airState(actor), key = currentTurnKey(), rolls = [], wild = tumbles(actor), name = foundry.utils.escapeHTML?.(actor?.name) ?? actor?.name;
   if (!state || state.docked || hasFlown(actor)) return null;
-  const { collide } = await import("./tw-contact.mjs"), before = state;
+  const { collide } = await import("./tw-contact.mjs"), before = state, deep = inSpace(actor);
   let at = { q: state.q, r: state.r, head: state.head };
   const trail = [[at.q, at.r]];
   let struck = false;
@@ -412,17 +459,17 @@ export async function flyRandom(actor) {
     const was = zoneOf(at);
     at = { ...hexAhead(at, at.head), head: turned(at.head, turn) };
     trail.push([at.q, at.r]);
-    if (was === 'space' && zoneOf(at) !== 'space' && !await (await import("./tw-planet.mjs")).enterAir(actor, { loose: true })) break;
+    if (deep && was === 'space' && zoneOf(at) !== 'space' && !await (await import("./tw-planet.mjs")).enterAir(actor, { loose: true })) break;
     // Somebody in that hex?
-    if (airUnits().some(u => u.state && !u.lost && u.actor.uuid !== actor.uuid && u.state.q === at.q && u.state.r === at.r)) {
+    if (airUnits().some(u => u.state && !u.lost && u.actor.uuid !== actor.uuid && sameMap(u.actor, actor) && u.state.q === at.q && u.state.r === at.r)) {
       await writeDoc(actor, { 'flags.mech-foundry.air': { ...before, entering: false, ...at, done: key, trail } });
       struck = await collide(actor);
     }
   }
-  const space = airBattle().space, field = space ? [] : fieldHexes(), n = trail.length - 1;
-  await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...at, done: key, trail, run: false, over: trail.some(([q, r]) => inField({ q, r }, field)) } });
+  const field = deep ? [] : fieldHexes(), n = trail.length - 1;
+  await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...at, done: key, trail, run: false, site: null, over: trail.some(([q, r]) => inField({ q, r }, field)) } });
   await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls, content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane"></i> ${name} is out of control and ${wild ? `tumbles ${n} hexes (${rolls.map(r => r.total).join(', ')})` : `goes straight on, ${n} hex${n === 1 ? '' : 'es'}`}.</div>` });
-  if (airBattle().planet !== null) await (await import("./tw-planet.mjs")).afterAir(actor);
+  if (airBattle().planet !== null && deep) await (await import("./tw-planet.mjs")).afterAir(actor);
   await along(actor);
   await settle(actor);
   return at;
@@ -466,9 +513,10 @@ export async function airEndPhase(combat) {
     if (!state || lost) continue;
     const v = num(actor.system.flight?.velocity), sys = actor.system;
     const left = rounds && tracksFuel(sys) && !num(aeroTurnState(actor).burned) ? Math.max(0, fuelHeld(sys) - rounds * roundFuel(sys)) : null;
-    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}),
+    await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, ...(isShip(actor) && !inSpace(actor, combat) ? {} : { over: false, line: null }) }, // (a DropShip stays in sight: the ground moves before her)
+      ...(battle.mode === 'fly' && !inSpace(actor, combat) && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}),
       ...(left === null ? {} : fuelData(sys, left)) });
-    if (state.over) await settle(actor);
+    if (state.over && !isShip(actor)) await settle(actor);
     if (left === 0) { home.push(name); await actor.update({ 'flags.mech-foundry.air': { combat: '' } }); }
   }
   // A round of the quick battle settles the heat; without one they cool off here.

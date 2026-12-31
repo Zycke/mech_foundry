@@ -2192,6 +2192,7 @@ function blockOf(actor, weapon) {
 export function targetBlock(actor, targetActor) {
   if (isAero(actor) && landed(actor) && flies(targetActor) && !landed(targetActor)) return `${actor.name} is on the ground: it can't fire at what flies.`;
   const mine = attachment(actor), theirs = attachment(targetActor);
+  if (['infantry', 'battle_armor'].includes(actor?.type) && flies(targetActor) && !landed(targetActor) && num(targetActor.system?.flight?.altitude) > 0) return 'Infantry can\'t attack what flies.'; // (Total Warfare p. 111)
   if (mine?.mode === 'swarm') {
     return theirs?.mode === 'ride' && theirs.uuid === mine.uuid ? null
       : `${actor.name} is swarming: it attacks its target with Swarm Damage, or may shoot the battle armor riding it.`;
@@ -3199,13 +3200,13 @@ export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
 }
 
 /** One weapon of a landed DropShip against a target (tw-landed.mjs): what resolveWeaponShot returns. Her bays see to rounds and heat. */
-export function groundShot(actor, weapon, target, { range, side, map = null, auto = [], other = 0 }, rolls = []) {
-  return resolveWeaponShot(actor, weapon, target, { mode: 'ground', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
+export function groundShot(actor, weapon, target, { range, side, map = null, auto = [], other = 0, strike = false }, rolls = []) {
+  return resolveWeaponShot(actor, weapon, target, { mode: strike ? 'a2g' : 'ground', a2gType: 'strike', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
     terrain: map ? { lightWoods: map.lightWoods, heavyWoods: map.heavyWoods, targetWoods: map.targetWoods, partialCover: map.partialCover, solidCover: map.solidCover, secondary: 'none', inOpen: map.inOpen, extras: map.extras ?? [], extra: null, targetFortified: !!map.targetFortified } : {} }, rolls);
 }
 /** What it needs: { tn, oor, bracket, chance }; `extra`: what every weapon shares. */
-export function groundNumber(actor, weapon, targetActor, { range, extra = 0 }) {
-  return previewTN({ gunnery: gunneryFor(actor), autoSum: extra, heat: 0, range, other: 0, terrain: 0 }, weaponPreviewRow(actor, weapon, targetActor, 'ground'));
+export function groundNumber(actor, weapon, targetActor, { range, extra = 0, strike = false }) {
+  return previewTN({ gunnery: gunneryFor(actor), autoSum: extra, heat: 0, range, other: 0, terrain: 0 }, weaponPreviewRow(actor, weapon, targetActor, strike ? 'a2g' : 'ground'));
 }
 
 const TANDEM = { mod: -2, label: 'Tandem-charge' };

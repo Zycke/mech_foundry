@@ -603,6 +603,18 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fires what keeps it within 4 heat of its sinks, one told to fire everything takes what the heat scale brings (to-hit, shutdown, ammunition).
       A strafing fighter's heat counts once. Not in: players placing their own company squadron's attacks (GM only), dive bombing.
       Since 0.10.134 squadrons made of a type and a number show each fighter on the board too (armor, or its Destroy Check in simple battles, and heat).
+- [x] **Landings that say what they do** (0.10.135, `helpers/tw-landed.mjs`, `helpers/tw-landing-marks.mjs`, `helpers/clear-view.mjs`): while the place is
+      chosen the open windows are away, and the odds with their reasons, the exhaust and the strip follow the pointer. Landing and lifting off belong to
+      the Movement Phase and the unit's turn; not from orbit, nor in the turn she came down (Total Warfare p. 87). A step that fails is told on the card and
+      doesn't stop the rest.
+- [x] **A DropShip's orders on the space and air map** (0.10.136, `apps/air-map.mjs`): landing and dropping troops while she flies, units in and out and
+      lift-off once she stands, each with the reason when it can't be done. Ships that came down or landed stay in the window's list and end their turn there.
+- [x] **DropShips come down by the book** (0.10.137, `helpers/tw-air.mjs`, `helpers/tw-planet.mjs`, `helpers/tw-landed.mjs`, `tests/descent.test.mjs`; Total Warfare
+      pp. 80-88, 99, 107, 242-249): a battle over a planet has a space map and an air map. From the ground row a craft goes on to the air map at altitude 10 and flies
+      down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
+      over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
+      They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+      Not in: strafing by winged DropShips, their shorter landings nose up, shooting at units that are falling.
 - [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
       ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.

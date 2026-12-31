@@ -6927,6 +6927,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-entry .top span { padding: 0 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); font-weight: 700; }
 .mf-air-entry .top em { font-style: normal; font-weight: 700; color: #ffcf87; }
 .mf-air-entry .top button { min-height: 20px; padding: 0 6px; border-color: transparent; background: none; }
+.mf-air .layers { display: flex; margin: 6px 0 2px; } .mf-air .layers button { flex: 1; } .mf-air-unit.away .who { opacity: 0.65; }
 .mf-air-entry small { color: #b9cac8; }
 .mf-air-entry .job { font-weight: 700; }
 .mf-air-log { font-size: 12px; }

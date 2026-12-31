@@ -238,8 +238,8 @@ export function attackSideFromAngle(fa, mech = true) {
 export function attackSide(targetActor, targetFacing, targetPos, attackerPos) {
   if (!targetActor || ['infantry', 'battle_armor', 'protomech'].includes(targetActor.type)) return 'front';
   const fa = relativeAngle(targetPos, targetFacing, attackerPos);
-  // A round DropShip on the ground is always struck in the side.
-  if (targetActor.type === 'naval_ship' && targetActor.flags?.['mech-foundry']?.landed?.scene && targetActor.system?.shipType !== 'dropship_aerodyne') return ((fa % 360) + 360) % 360 >= 180 ? 'left' : 'right';
+  // A round DropShip on the ground, or hanging in the air over it, is always struck in the side (Total Warfare p. 249).
+  if (targetActor.type === 'naval_ship' && (targetActor.flags?.['mech-foundry']?.landed?.scene || num(targetActor.system?.flight?.altitude) > 0) && targetActor.system?.shipType !== 'dropship_aerodyne') return ((fa % 360) + 360) % 360 >= 180 ? 'left' : 'right';
   return attackSideFromAngle(fa, targetActor.type === 'mech');
 }
 

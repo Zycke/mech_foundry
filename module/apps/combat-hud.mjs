@@ -22,7 +22,7 @@ import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-t
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
-import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf } from "../helpers/tw-air.mjs";
+import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf, inSpace } from "../helpers/tw-air.mjs";
 import { arcLabel, attackValue, bayBlock, isShip, landed, reachOf, shipSinks, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
 import { runBlock } from "../helpers/tw-air-runs.mjs";
 import { bayHits, openShipFire } from "./ship-fire.mjs";
@@ -115,7 +115,7 @@ const states = (actor) => {
 };
 
 /** How it flies. (There is no altitude in space.) */
-const flightOf = (actor) => `${airBattle().on && airBattle().space ? 'Velocity' : `Altitude ${altitudeOf(actor)}, velocity`} ${num(actor.system.flight?.velocity)}`;
+const flightOf = (actor) => `${airBattle().on && inSpace(actor) ? 'Velocity' : `Altitude ${altitudeOf(actor)}, velocity`} ${num(actor.system.flight?.velocity)}`;
 
 /** What a player may see of a token's unit. */
 export function readout(token) {
@@ -232,9 +232,9 @@ class CombatHud {
       foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', token.center && target.center ? `${measureHexes(token, target)} hexes` : ''].filter(Boolean).join(' · ') };
     }
     // Over the battle map in the Weapon Attack Phase: its attacks on the ground.
-    const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack' && !isShip(actor), runs = over ? [['strafe', 'Strafe'], ['strike', 'Strike'], ['bomb', 'Bomb']].map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
+    const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack', runs = over ? (isShip(actor) ? [['strike', 'Strike']] : [['strafe', 'Strafe'], ['strike', 'Strike'], ['bomb', 'Bomb']]).map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
     return {
-      runs, craft: flies(actor) && !landed(actor), space: airBattle().on && airBattle().space,
+      runs, craft: flies(actor) && !landed(actor), space: airBattle().on && inSpace(actor),
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t.document.id === key })),
       move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || (flies(actor) && !landed(actor)),
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.

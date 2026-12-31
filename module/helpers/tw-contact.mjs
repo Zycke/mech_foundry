@@ -8,7 +8,7 @@
  * - Docking: two ships in one hex, on one heading, with one velocity, for as long as it takes (half an hour, or quicker and harder); a Control Roll at the
  *   end. In the air flag: `dock` { to, since, turns, arc } while it lasts, then `docked` { to, arc }: it goes where the other goes.
  */
-import { airBattle, airDistance, airState, airUnits, altitudeOf, drifter, flightRank, hasFlown, hexAhead, turned } from "./tw-air.mjs";
+import { airBattle, airDistance, airState, airUnits, altitudeOf, drifter, flightRank, hasFlown, hexAhead, inSpace, turned } from "./tw-air.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { aeroTurnState, isAero, safeThrust, targetEvasiveMod } from "./tw-aero.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
@@ -24,7 +24,7 @@ const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, m) => t + num(m.val
 const unitOf = (actor) => airUnits().find(u => u.actor === actor || u.actor.uuid === actor?.uuid);
 const speedOf = (actor) => num(actor.system.flight?.velocity);
 const thrustless = (actor) => !!actor.system.conditions?.outOfControl || !!actor.system.conditions?.shutdown || (safeThrust(actor.system) <= 0 && drifter(actor) !== 'jumpship');
-const together = (a, b) => a && b && a.q === b.q && a.r === b.r;
+const together = (a, b) => a && b && a.q === b.q && a.r === b.r && !a.low === !b.low;
 
 /* ---------------- Impact ---------------- */
 
@@ -56,7 +56,7 @@ const KIND = (a) => isAero(a) ? 'fighter' : isDropShip(a) ? 'dropship' : a.syste
 /** What a ram needs: { mods, tn, chance }. */
 export function ramNumber(actor, target) {
   const c = actor.system.crits ?? {}, mods = [{ label: 'Ramming', value: 6 }, { label: `${target.name}'s Piloting`, value: num(skillMod(target, 'piloting').value) }, { label: 'Its own Piloting', value: -num(skillMod(actor, 'piloting').value) }, { label: 'Sensor damage', value: num(c.sensors) ? 1 : 0 }, { label: 'Avionics damage', value: num(c.avionics) },
-    { label: `At a ${KIND(target) === 'fighter' ? 'fighter or small craft' : KIND(target) === 'dropship' ? 'DropShip' : KIND(target)}`, value: AT[KIND(target)] ?? 0 }, { label: 'It can\'t dodge', value: thrustless(target) ? -2 : 0 }, { label: 'Target evading', value: aeroTurnState(target).evading ? targetEvasiveMod(target) : 0 }, { label: `By a ${KIND(actor)}`, value: BY[KIND(actor)] ?? 0 }, { label: 'In the air', value: airBattle().space ? 0 : 2 }].filter(m => m.value);
+    { label: `At a ${KIND(target) === 'fighter' ? 'fighter or small craft' : KIND(target) === 'dropship' ? 'DropShip' : KIND(target)}`, value: AT[KIND(target)] ?? 0 }, { label: 'It can\'t dodge', value: thrustless(target) ? -2 : 0 }, { label: 'Target evading', value: aeroTurnState(target).evading ? targetEvasiveMod(target) : 0 }, { label: `By a ${KIND(actor)}`, value: BY[KIND(actor)] ?? 0 }, { label: 'In the air', value: inSpace(actor) ? 0 : 2 }].filter(m => m.value);
   const tn = sum(mods);
   return { mods, tn, chance: hitChance(tn) };
 }
@@ -150,7 +150,7 @@ export function dockMods(actor, target, turns) {
 /** Whom she could dock with: [{ actor, name, foe, why }]. (Small craft only grapple the enemy.) */
 export function dockTargets(actor) {
   const me = unitOf(actor), at = me?.state;
-  if (!at || !airBattle().space || at.docked || at.dock || at.entering || (!isShip(actor) && actor.type !== 'small_craft') || drifter(actor) === 'station') return [];
+  if (!at || !inSpace(actor) || at.docked || at.dock || at.entering || (!isShip(actor) && actor.type !== 'small_craft') || drifter(actor) === 'station') return [];
   return airUnits().filter(u => u.state && !u.lost && u.actor !== actor && isShip(u.actor) && !u.state.docked && together(u.state, at) && (isShip(actor) || (u.side < 0) !== (me.side < 0))).map(u => {
     const foe = (u.side < 0) !== (me.side < 0), b = u.actor;
     return { actor: b, name: u.name, foe, why: actor.system.conditions?.outOfControl ? 'Not while she is out of control.' : b.system.conditions?.outOfControl ? `${u.name} is out of control.` : foe && !thrustless(b) ? `${u.name} is an enemy that can still use its drive.` : u.state.head !== at.head ? 'They have to be on the same heading.' : speedOf(b) !== speedOf(actor) ? `They need the same velocity: hers is ${speedOf(b)}.` : '' };

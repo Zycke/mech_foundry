@@ -2,11 +2,11 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
-import { groundRows, groundTargets, landedToken, shootGround } from "../helpers/tw-landed.mjs";
+import { groundRows, groundTargets, landedArc, landedToken, shootGround } from "../helpers/tw-landed.mjs";
 import { dockedArcs } from "../helpers/tw-contact.mjs";
-import { airShot, airState, airBattle, airTarget, airUnits, missileUnits } from "../helpers/tw-air.mjs";
+import { airShot, airState, airBattle, airTarget, airUnits, altitudeOf, hovers, inSpace, missileUnits, sameMap } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
-import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
+import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurnState, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
 import { autoAttackMods } from "../helpers/tw-movement.mjs";
 import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
@@ -15,6 +15,7 @@ import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
 import { beginUnsaved, endUnsaved, writeUnit } from "../helpers/tw-shield.mjs";
+import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "../helpers/tw-cards.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 
@@ -27,7 +28,7 @@ const SIDES = [['front', 'Nose'], ['left', 'Left side'], ['right', 'Right side']
 /** What there is to shoot at: those targeted first, then what flies in this battle and on this scene. */
 export function shipTargets(actor) {
   // On the space map: those there, not her own side.
-  const here = airState(actor) ? [...airUnits().filter(u => u.state), ...missileUnits()] : null, me = here?.find(u => u.actor === actor);
+  const here = airState(actor) ? [...airUnits().filter(u => u.state && sameMap(u.actor, actor)), ...(inSpace(actor) ? missileUnits() : [])] : null, me = here?.find(u => u.actor === actor);
   const seen = new Set([actor?.uuid, ...(here ?? []).filter(u => (u.side < 0) === (me?.side < 0)).map(u => u.actor.uuid)]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
   const add = (a, token = null) => { if (a && !seen.has(a.uuid) && flies(a) && !unitDestroyed(a) && !token?.document?.hidden) { seen.add(a.uuid); out.push({ actor: a, token, name: token?.name ?? token?.document?.name ?? a.name }); } };
   const aim = airTarget(actor);
@@ -51,12 +52,13 @@ export function shipView(actor, target) {
 /** The numbers of all bays: `o` { range, angle ('' or null: any arc), side, atmo, screen, other }. */
 export function bayRows(actor, target, o) {
   const shared = [skillMod(actor, 'gunnery'), ...autoAttackMods(actor, null, target), ...aeroAttackMods(actor, target), aeroAngleMod(target, o.side), { label: `Atmospheric hexes ×${num(o.atmo)}`, value: 2 * num(o.atmo) }, { label: 'Into or out of a screen', value: o.screen ? 2 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m && (m.value || m.key === 'gunnery'));
-  const docked = dockedArcs(actor), barrier = !!airShot(actor, target)?.capitalOnly, tele = !!airState(actor) && airBattle().space && airBattle().mode === 'fly';
+  const docked = dockedArcs(actor), barrier = !!airShot(actor, target)?.capitalOnly, tele = !!airState(actor) && inSpace(actor) && airBattle().mode === 'fly', hang = hovers(actor) && altitudeOf(actor) > 0;
   return {
     shared,
     rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b) && !(tele && isTele(b))).map(bay => {
       const weapon = asWeapon(bay), rb = aeroRangeBracket(o.range === '' || o.range == null ? null : num(o.range), weapon), bracket = BRACKET[rb.bracket] ?? 'short', own = [...aeroWeaponMods(weapon, target), { label: `Range (${rb.unknown ? 'not set' : rb.bracket})`, value: rb.mod }], tn = sum(shared) + sum(own);
-      const { arc } = weaponArc(actor, bay), bears = o.angle === '' || o.angle == null || inArc(arc, num(o.angle)), v = volleyOf(bay), d = volleyDamage(bay, bracket);
+      // Hanging in the air a round ship points her nose up at whatever flies, and her sides to the sides (Total Warfare p. 249).
+      const { arc } = hang ? { arc: landedArc(actor, bay) } : weaponArc(actor, bay), bears = arc === 'up' || (arc !== 'under' && (o.angle === '' || o.angle == null || inArc(arc, num(o.angle)))), v = volleyOf(bay), d = volleyDamage(bay, bracket);
       const why = bayBlock(actor, bay) || docked[bay.arc] || (barrier && !bay.capital ? 'only capital weapons reach through the atmosphere\'s edge' : !bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
       return { id: bay.id, bay, arc: bay.arc, name: bay.name, heat: num(bay.heat), tn, chance: hitChance(tn), damage: d.damage, volleys: v.volleys, short: v.share < 1, own, bracket, why };
     })
@@ -154,6 +156,7 @@ function listHTML(actor, rows, on) {
 
 /** From the ground: fire these bays, every weapon by itself. Returns the shots. */
 export async function fireLanded(actor, target, ids, { other = 0 } = {}) {
+  const strike = !landed(actor);
   const g = groundRows(actor, target, { other }), picked = g.rows.filter(r => ids.includes(r.id) && !r.why), turn = shipTurn(actor), heat = picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
   if (!picked.length) return [];
   if (heat > room) { ui.notifications.warn(`${actor.name} can take ${Math.max(0, room)} more heat this turn, and these bays make ${heat}.`); return []; }
@@ -161,17 +164,25 @@ export async function fireLanded(actor, target, ids, { other = 0 } = {}) {
   let shots = [], recorded = {};
   beginUnsaved(beginRecording());
   try { await spendBays(actor, picked); shots = await shootGround(actor, target, picked, g, rolls); } finally { endUnsaved(); recorded = endRecording(); }
-  const card = volleyCard({ title: 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [`Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
+  const card = volleyCard({ title: strike ? 'Strike' : 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [strike ? `From altitude ${altitudeOf(actor)}` : `Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
   await ChatMessage.create({
     flags: { 'mech-foundry': withSummary(recorded, volleySummary(card, { ...summaryContext(), kind: 'fire', attacker: actor, target: target.actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: card.title,
     content: await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card), rolls
   });
   return shots;
 }
-/** The window of a landed DropShip: whom, and with which bays. */
-async function openLandedFire(actor, ids = []) {
-  if (!landedToken(actor)) return ui.notifications.warn('Open the map she stands on first.');
-  const targets = groundTargets(actor);
+/** From the air at one unit on the ground: she comes down an altitude doing it, and is an easier target for fighters. */
+export async function openStrike(actor, target) {
+  if (shipTurn(actor).fired.size) return void ui.notifications.warn(`${actor.name} has fired this turn: a strike is all she does in a turn.`);
+  const shots = await openLandedFire(actor, [], [target]);
+  if (!shots?.length) return null;
+  await writeUnit(actor, { 'system.flight.altitude': Math.max(1, altitudeOf(actor) - 1), 'flags.mech-foundry.aeroTurn': { ...aeroTurnState(actor), airToGround: true, key: currentTurnKey() } });
+  return shots;
+}
+/** The window of a DropShip against the ground: whom, and with which bays. */
+async function openLandedFire(actor, ids = [], at = null) {
+  if (!at && !landedToken(actor)) return ui.notifications.warn('Open the map she stands on first.');
+  const targets = at ?? groundTargets(actor);
   if (!targets.length) return ui.notifications.warn('Target a unit on the map first (T).');
   const on = new Set(ids), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat), read = (f) => ({ target: num(f.target.value), other: num(f.other.value) });
   const rowsOf = (o) => groundRows(actor, targets[o.target], o), html = (rows) => listHTML(actor, rows.map(r => ({ ...r, own: [], tip: r.guns.map(g => `${g.count > 1 ? `${g.count}× ` : ''}${g.weapon.name} ${g.oor ? 'out of range' : `(${g.bracket.toLowerCase()}) ${Math.max(2, g.tn)}+`}`).join(', '), damage: Math.round(r.damage), tn: r.worst > r.tn ? `${r.tn}–${r.worst}` : r.tn })), on);
@@ -186,7 +197,7 @@ async function openLandedFire(actor, ids = []) {
       const { view, shared, rows } = rowsOf(read(form.elements)), ready = new Set(rows.filter(r => !r.why).map(r => r.id));
       for (const id of on) if (!ready.has(id)) on.delete(id);
       form.querySelector('.bays').innerHTML = html(rows);
-      form.querySelector('.base').innerHTML = `<b>${view.range} hexes</b>${view.why ? ` <span class="why">${esc(view.why)}</span>` : ''} · every weapon rolls by itself · before range <b>${num(skillMod(actor, 'gunnery').value) + sum(shared)}+</b> <small>${[skillMod(actor, 'gunnery'), ...shared].map(m => `${esc(m.label)} ${m.key === 'gunnery' ? m.value : sign(m.value)}`).join(' · ')}</small>`;
+      form.querySelector('.base').innerHTML = `<b>${view.strike ? `Strike from altitude ${altitudeOf(actor)}` : `${view.range} hexes`}</b>${view.why ? ` <span class="why">${esc(view.why)}</span>` : ''} · every weapon rolls by itself · before range <b>${num(skillMod(actor, 'gunnery').value) + sum(shared)}+</b> <small>${[skillMod(actor, 'gunnery'), ...shared].map(m => `${esc(m.label)} ${m.key === 'gunnery' ? m.value : sign(m.value)}`).join(' · ')}</small>`;
       const heat = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.heat, 0), hits = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.damage * r.chance / 100, 0), bar = form.querySelector('.sum');
       bar.classList.toggle('over', heat > room);
       bar.querySelector('.add').style.width = `${sinks ? Math.min(100 - turn.heat / sinks * 100, heat / sinks * 100) : 0}%`;

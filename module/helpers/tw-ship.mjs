@@ -23,6 +23,8 @@ import { currentTurnKey } from "./tw-turn.mjs";
 const num = (v) => Number(v) || 0;
 export const isShip = (actor) => actor?.type === 'naval_ship';
 /** DropShips have standard armor; WarShips, JumpShips and stations capital armor, ten times as thick. */
+/** Does it stand on its drive: a round DropShip or small craft? */
+export const rounded = (actor) => /spheroid/.test(actor?.system?.shipType ?? (isShip(actor) ? 'dropship_spheroid' : '')) || !!actor?.system?.spheroid;
 export const isDropShip = (actor) => isShip(actor) && /^dropship/.test(actor.system?.shipType || 'dropship');
 
 /** Where a DropShip, small craft or fighter has landed (tw-landed.mjs): { scene, … }, or null. */
