@@ -66,7 +66,7 @@ export function measureHexes(a, b, hexMeters = GROUND_HEX_M) {
   const r = measureMeters([a.center, b.center]);
   if (!r) return null;
   // A landed DropShip covers the hexes around hers: measured from the nearest.
-  const near = hexMeters === GROUND_HEX_M ? [a, b].filter(t => t.actor?.flags?.['mech-foundry']?.landed?.scene).length : 0, hexes = r.meters === undefined ? r.hexes : metersToHexes(r.meters, hexMeters);
+  const near = hexMeters === GROUND_HEX_M ? [a, b].filter(t => t.actor?.type === 'naval_ship' && t.actor.flags?.['mech-foundry']?.landed?.scene).length : 0, hexes = r.meters === undefined ? r.hexes : metersToHexes(r.meters, hexMeters);
   return near && hexes > 0 ? Math.max(1, hexes - near) : hexes;
 }
 

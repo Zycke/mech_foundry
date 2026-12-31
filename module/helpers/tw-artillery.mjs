@@ -25,7 +25,7 @@
  *   IV missiles set their hex and the six around it on fire: 10 heat to whoever
  *   is there.
  */
-import { landed } from "./tw-ship.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { actorToken, facingContext, firedThisTurn, gunneryFor, heatToHitMod, resolveDamageAgainst, unitWeapons, weaponBlock } from "./tw-combat.mjs";
 import { MUNITIONS, ammoField, isArtillery, isArtilleryCannon, narcPods, shotsLeft, taggedThisTurn } from "./tw-weapons.mjs";
@@ -153,7 +153,7 @@ export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) 
     const actor = doc.actor;
     if (!actor || !BLASTED.has(actor.type) || actor.uuid === skip || attachment(actor) || airborne(actor, doc) || hit.some(h => h.actor === actor)) continue;
     // (A landed DropShip is struck wherever one of her hexes is.)
-    const c = tokenCenter(doc), d = Math.max(0, Math.hypot(c.x - p.x, c.y - p.y) - (landed(actor) ? px : 0));
+    const c = tokenCenter(doc), d = Math.max(0, Math.hypot(c.x - p.x, c.y - p.y) - (isShip(actor) && landed(actor) ? px : 0));
     if (kind.only && !kind.only(c)) continue;
     let dmg = at(d);
     if (!dmg) continue;
@@ -197,6 +197,27 @@ export function artillerySpotter(scene, side, p) {
     if (!best || gunnery < best.gunnery) best = { name: doc.name || a.name, gunnery };
   }
   return best;
+}
+
+const CRATER_POINTS = 200, WOODS_POINTS = 50;
+/**
+ * What an orbital shot does to the ground (Strategic Operations pp. 93-96): a level lower for every 200 points, and no woods where it does 50 or more.
+ * Standing 'Mechs fall with it. Returns the falls.
+ */
+async function crater(scene, p, kind, { notes, rolls }) {
+  const { digCrater, grownOver } = await import("./tw-ground.mjs"), px = sceneHexPixels(scene), dmg = (ring) => Math.max(0, Math.round(kind.damage - kind.falloff * ring)), drop = (ring) => ring > kind.radius ? 0 : Math.floor(dmg(ring) / CRATER_POINTS), falls = [];
+  const burnt = [...Array(kind.radius + 1).keys()].filter(r => dmg(r) >= WOODS_POINTS).at(-1) ?? -1, trees = burnt >= 0 && grownOver(scene, p, burnt);
+  if (trees) await digCrater(scene, p, { radius: burnt, rough: false });
+  for (let r = kind.radius; r >= 0; r--) if (drop(r) > drop(r + 1)) await digCrater(scene, p, { radius: r, sink: drop(r) - drop(r + 1) });
+  if (trees) notes.push('The woods are gone where it did 50 points or more.');
+  if (!drop(0)) return falls;
+  notes.push(`It digs a crater ${drop(0)} level${drop(0) === 1 ? '' : 's'} deep.`);
+  const { resolveFall } = await import("./tw-falls.mjs");
+  for (const doc of [...(scene.tokens ?? [])]) {
+    const a = doc.actor, c = tokenCenter(doc), sink = a?.type === 'mech' && !a.system.conditions?.prone && !unitDestroyed(a) ? drop(Math.max(0, Math.ceil(Math.hypot(c.x - p.x, c.y - p.y) / px - 0.5))) : 0;
+    if (sink) falls.push({ actor: a, fall: await resolveFall(a, { levels: sink, rolls }) });
+  }
+  return falls;
 }
 
 /** Resolve a fire mission: roll, scatter, and what the round does. Posts the card. */
@@ -253,8 +274,10 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
       if (res.success) { const { sweepFields } = await import("./tw-mines.mjs"); notes.push(...await sweepFields(scene, at.p, 5, rolls)); }
     }
   }
+  const falls = at.onMap && m.orbital ? await crater(scene, at.p, m.kind, { notes, rolls }) : [];
   await postCard(actor, `${m.weapon}: ${{ fascam: 'Mines Away', smoke: 'Smoke', inferno4: 'Firestorm' }[m.munition] ?? 'Impact'}`, { results: [res], notes, frags, icon: 'fa-burst' }, rolls);
   for (const c of collapses) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore, scene });
+  if (falls.length) { const { displacementCards } = await import("./tw-displace.mjs"); await displacementCards({ falls }); }
   return { res, at, frags };
 }
 

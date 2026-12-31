@@ -7404,3 +7404,4 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-ship-combat .down span { flex: 1 1 240px; }
 .mf-ship-combat .down button { flex: 0 0 auto; width: auto; font-size: 12px; }
 .mf-landing .odds { margin: 8px 0 4px; }
+.mf-orbital .guns { max-height: 320px; overflow: auto; }

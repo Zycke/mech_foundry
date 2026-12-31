@@ -1,3 +1,4 @@
+import { askUpFire, upGuns } from "../helpers/tw-upfire.mjs";
 import { askDoors, askLiftOff, landShip, unitDoors } from "../helpers/tw-landed.mjs";
 import { orbitalBlock, orbitalFire } from "../helpers/tw-orbital.mjs";
 import { openAirMap } from "../apps/air-map.mjs";
@@ -288,7 +289,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     const armor = (dropship ? ARC_FIELDS : BIG_SHIP_ARC_FIELDS).map(f => ({ label: f.label, path: `system.armor.${f.key}.value`, slot: s.armor?.[f.key], threshold: shipThreshold(s.armor?.[f.key]) })).concat({ label: 'Structural Integrity', path: 'system.structuralIntegrity.value', slot: s.structuralIntegrity, threshold: '' });
     return {
       gunnery: shipSkill(actor, 'gunnery'), piloting: shipSkill(actor, 'piloting'), heat: turn.heat, sinks, heatPct: sinks ? Math.min(100, Math.round(turn.heat / sinks * 100)) : 0, safe, max: Math.ceil(safe * 1.5), thrustWhy: n(crits.engine) ? `Engine hits: ${n(crits.engine)}` : '',
-      block: aeroFireBlock(actor) ?? '', bigGuns: bays.some(w => w.capital && !isDefensive(w)), orbitalWhy: orbitalBlock(actor), dropship, landed: landed(actor) ? { where: game.scenes?.get?.(landed(actor).scene)?.name ?? 'a map', doors: unitDoors(actor) } : null, destroyed: unitDestroyed(actor), pending: pendingPSR(actor)?.reasons.map(r => r.label).join(', ') ?? '', velocity: n(s.flight?.velocity), inAtmosphere: !!s.flight?.inAtmosphere, inCombat: !!turn.key, thrust: t.thrust, evading: t.evading, conditions: s.conditions ?? {},
+      block: aeroFireBlock(actor) ?? '', bigGuns: bays.some(w => w.capital && !isDefensive(w)), orbitalWhy: orbitalBlock(actor), dropship, landed: landed(actor) ? { where: game.scenes?.get?.(landed(actor).scene)?.name ?? 'a map', doors: unitDoors(actor), up: upGuns(actor).length > 0 } : null, destroyed: unitDestroyed(actor), pending: pendingPSR(actor)?.reasons.map(r => r.label).join(', ') ?? '', velocity: n(s.flight?.velocity), inAtmosphere: !!s.flight?.inAtmosphere, inCombat: !!turn.key, thrust: t.thrust, evading: t.evading, conditions: s.conditions ?? {},
       armor: armor.map(({ slot, ...a }) => ({ ...a, value: n(slot?.value), max: n(slot?.max), pct: n(slot?.max) ? Math.round(n(slot.value) / n(slot.max) * 100) : 0, tone: tone(n(slot?.value), n(slot?.max)) })),
       crits: [...SHIP_CRITS.map(c => ({ ...c, path: `crits.${c.key}`, hits: n(crits[c.key]) })), { label: 'Crew', max: CREW_BOXES, does: '+1 to hit and on Control Rolls each; at 6 they are out of action', path: 'crew.hits', hits: n(s.crew?.hits) }].map(c => ({ ...c, hurt: c.hits > 0, pips: Array.from({ length: c.max }, (_x, i) => i < c.hits) })),
       flags: SHIP_FLAGS.map(f => ({ ...f, on: !!crits[f.key] })), lostSinks: n(crits.heatSinks), doors: n(crits.doors), refill: bays.some(w => w.ammoMax && w.ammoMax !== w.ammo),
@@ -302,6 +303,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('click', '.ship-map', (ev) => { ev.preventDefault(); openAirMap(this.actor); });
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
+    html.on('click', '.ship-up', (ev) => { ev.preventDefault(); askUpFire(this.actor); });
     html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor); });
     html.on('click', '.ship-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
     html.on('click', '.ship-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });

@@ -2169,6 +2169,7 @@ function blockOf(actor, weapon) {
  * carrier (both ignoring target movement and terrain). Returns a reason or null.
  */
 export function targetBlock(actor, targetActor) {
+  if (isAero(actor) && landed(actor) && flies(targetActor) && !landed(targetActor)) return `${actor.name} is on the ground: it can't fire at what flies.`;
   const mine = attachment(actor), theirs = attachment(targetActor);
   if (mine?.mode === 'swarm') {
     return theirs?.mode === 'ride' && theirs.uuid === mine.uuid ? null
@@ -2244,7 +2245,7 @@ export function previewTN(v, row) {
  * target — strafing / striking / bombing) or 'ground'.
  */
 export function attackMode(actor, targetActor) {
-  if (isAero(actor) && flies(targetActor) && !landed(targetActor)) return 'aero';
+  if (isAero(actor) && !landed(actor) && flies(targetActor) && !landed(targetActor)) return 'aero';
   if (isAirToGround(actor, targetActor)) return 'a2g';
   return 'ground';
 }

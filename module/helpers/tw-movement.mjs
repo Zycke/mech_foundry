@@ -14,7 +14,7 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
-import { landed } from "./tw-ship.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultEffects, stabilizerFault } from "./tw-faults.mjs";
 import { faultMods } from "./tw-workshop.mjs";
@@ -845,7 +845,7 @@ export function pilotUnconscious(actor) {
 export function isImmobile(actor) {
   if (taserDown(actor)) return true;
   if (!actor) return false;
-  if (landed(actor)) return true;
+  if (isShip(actor) && landed(actor)) return true;
   const c = actor.system?.conditions || {};
   // Damage that immobilizes a vehicle in an attack phase counts once the phase is over (TW p. 193).
   if (c.shutdown || (c.immobile && !(c.immobileFrom && c.immobileFrom === currentPhaseKey()))) return true;

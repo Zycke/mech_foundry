@@ -157,8 +157,11 @@ export function aeroAttackMods(attacker, targetActor) {
     if (isShip(attacker) && t.evading) add('aeroEvading', 'Evading itself', 2);
     if (t.thrust > safeThrust(sys) && num(sys.thrust?.safe ?? sys.movement?.safeThrust) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
     if (sys.conditions?.outOfControl) add('aeroOOC', 'Attacker out of control', 2);
-    if (num(sys.flight?.altitude) === 1 && flies(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
+    // A fighter or small craft on the ground is no gun platform (p. 249).
+    if (isAero(attacker) && landed(attacker)) add('aeroGround', 'Firing from the ground', 2);
+    else if (num(sys.flight?.altitude) === 1 && flies(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
   }
+  if (targetActor?.type === 'small_craft' && landed(targetActor)) add('largeTarget', 'Landed small craft', -1);
   if (flies(targetActor) && !landed(targetActor)) {
     const tsys = targetActor.system || {};
     if (num(tsys.flight?.velocity) === 0) add('targetVel0', 'Target at 0 velocity', -2);
@@ -212,5 +215,5 @@ export function airToGroundMods(attacker, attackType) {
 
 /** Is this an air-to-ground attack (aerospace attacker, ground target)? */
 export function isAirToGround(attacker, targetActor) {
-  return isAero(attacker) && !!targetActor && (!flies(targetActor) || !!landed(targetActor));
+  return isAero(attacker) && !landed(attacker) && !!targetActor && (!flies(targetActor) || !!landed(targetActor));
 }

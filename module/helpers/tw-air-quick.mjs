@@ -42,7 +42,7 @@
  * detailed rounds } }, a fighter's job in its own
  * flag `air` { job, target, worn, spent }.
  */
-import { isShip } from "./tw-ship.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
 import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
@@ -155,6 +155,7 @@ export async function addWing(actor, { count = 6, side = -1, name = '', fuel = n
 /** Why a company's fighter can't go up with its squadron, or ''. */
 export function grounded(actor, combat = game.combat) {
   if (unitDestroyed(actor)) return 'destroyed';
+  if (landed(actor)) return 'on the ground';
   if (pilotUnconscious(actor)) return 'its pilot is out';
   if (tracksFuel(actor.system) && !num(actor.system.fuel)) return 'no fuel';
   return airState(actor, combat) || wingWith(combat, actor) ? 'already in the battle' : '';

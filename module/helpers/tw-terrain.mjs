@@ -22,7 +22,7 @@
  *   enters or stands in it is in tw-ground.mjs.
  */
 
-import { landed } from "./tw-ship.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
 import { backwardLegs } from "./tw-facing.mjs";
 import { lameLegs } from "./tw-movement.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
@@ -168,6 +168,16 @@ export function hexAt(p, regions = terrainRegions()) {
   }
   // Ground level: the highest hill level here, else the deepest hollow (0 when none is set).
   if (levels.length) hex.level = levels.some(l => l > 0) ? Math.max(...levels) : Math.min(...levels);
+  // Craters (tw-ground.mjs digCrater): what grew there is gone, and the ground is lower.
+  const pits = here.map(r => r.region.flags?.['mech-foundry']?.crater).filter(Boolean);
+  if (pits.length) {
+    if (pits.some(c => c.clears)) {
+      if (hex.woods && !hex.terrains.includes("rough")) hex.terrains.push("rough");
+      hex.woods = null; hex.jungle = false;
+      hex.terrains = hex.terrains.filter(t => !WOODS[t] && t !== "fields");
+    }
+    hex.level = Math.min(hex.level - pits.reduce((t, c) => t + num(c.sink), 0), ...pits.filter(c => Number.isFinite(c.to)).map(c => c.to));
+  }
   const has = (t) => hex.terrains.includes(t);
   for (const k of ["building", "mud", "sand", "tundra", "fields", "fortified", "fire", "quicksand", "ultraRough", "ultraRubble"]) hex[k] = has(k);
   if (hex.fire && !hex.smoke) hex.smoke = "light"; // a fire smokes (core rulebook p. 124)
@@ -227,7 +237,7 @@ export function stretchHexes(px, pxPerHex) {
 export function shipsStanding(scene = globalThis.canvas?.scene, except = [], regions = null, pxPerHex = pixelsPerMeter() * GROUND_HEX_M) {
   const out = [];
   for (const t of scene?.tokens ?? []) {
-    if (!landed(t.actor) || t.hidden) continue;
+    if (!isShip(t.actor) || !landed(t.actor) || t.hidden) continue;
     const c = tokenCenter(t), r = 1.5 * pxPerHex;
     if (!except.some(p => Math.hypot(p.x - c.x, p.y - c.y) <= r)) out.push({ ...c, r, top: num(hexAt(c, regions ?? []).level) + unitHeight(t.actor) + 1, name: t.name || t.actor.name });
   }
@@ -297,7 +307,7 @@ export function lineTerrain(from, to, { regions = terrainRegions(), pxPerHex = p
 
 /** A unit's height above its own ground, in levels (a standing 'Mech is 2 levels tall: 1). */
 export function unitHeight(actor) {
-  if (landed(actor)) return actor.system.shipType === 'dropship_aerodyne' ? 4 : 9;
+  if (landed(actor)) return isShip(actor) ? actor.system.shipType === 'dropship_aerodyne' ? 4 : 9 : actor.type === 'small_craft' ? 1 : 0;
   return actor?.type === "mech" && !actor.system?.conditions?.prone ? 1 : beastOf(actor)?.height ?? 0;
 }
 

@@ -24,8 +24,8 @@ export const isShip = (actor) => actor?.type === 'naval_ship';
 /** DropShips have standard armor; WarShips, JumpShips and stations capital armor, ten times as thick. */
 export const isDropShip = (actor) => isShip(actor) && /^dropship/.test(actor.system?.shipType || 'dropship');
 
-/** Where a DropShip has landed (tw-landed.mjs): { scene, … }, or null. */
-export const landed = (actor) => { const l = isShip(actor) ? actor.flags?.['mech-foundry']?.landed : null; return l?.scene ? l : null; };
+/** Where a DropShip, small craft or fighter has landed (tw-landed.mjs): { scene, … }, or null. */
+export const landed = (actor) => { const l = isShip(actor) || ['aerospace_fighter', 'small_craft'].includes(actor?.type) ? actor.flags?.['mech-foundry']?.landed : null; return l?.scene ? l : null; };
 
 /* ---------------- Crew ---------------- */
 

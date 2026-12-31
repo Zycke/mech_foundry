@@ -250,12 +250,14 @@ const weigh = (line, of) => line.slice(1, -1).reduce((t, h) => t + of(h), 0) + (
 const aloft = (h) => ['air', 'ground'].includes(zoneOf(h));
 /** Where the battle on the ground lies: under the middle of the space map. */
 export const siteOf = () => { const { planet } = airBattle(); return planet === null ? null : { q: 0, r: planet + 5 }; };
+/** How far a hex of the map is from there, air counting for more. */
+export const siteRange = (at) => airDistance(at, siteOf()) + weigh(hexLine(at, siteOf()), h => ({ interface: 2, air: 5, ground: 5 })[zoneOf(h)] ?? 0);
 /** From a ship to it: { range, air (hexes of it), angle (from dead ahead) }; null without a planet, or from in the air. */
 export function siteView(ship) {
   const at = airState(ship), site = siteOf();
   if (!at || !site || aloft(at)) return null;
   const line = hexLine(at, site), raw = ((bearing(airPoint(at), airPoint(site)) - at.head * 60) % 360 + 360) % 360;
-  return { range: airDistance(at, site) + weigh(line, h => ({ interface: 2, air: 5, ground: 5 })[zoneOf(h)] ?? 0), air: line.filter(h => zoneOf(h) === 'air').length, angle: at.rolled ? (360 - raw) % 360 : raw };
+  return { range: siteRange(at), air: line.filter(h => zoneOf(h) === 'air').length, angle: at.rolled ? (360 - raw) % 360 : raw };
 }
 /** What lies between two craft that costs a shot something. */
 function between(actor, target) {
@@ -345,6 +347,7 @@ export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid
 /** A fighter joins the air map: its side's edge, nose to the battle map, until it is placed somewhere else (`entering`). */
 export async function launch(actor, { side = 0, index = 0, combat = game.combat } = {}) {
   if (tracksFuel(actor.system) && !num(actor.system.fuel)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
+  if (landed(actor)) { ui.notifications.warn(`${actor.name} is on the ground: it takes off from its sheet.`); return; }
   const wing = wingWith(combat, actor);
   if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
   const deep = airBattle(combat).space;
@@ -373,6 +376,7 @@ export async function airCrash(actor, why = '') {
 export async function flyPlan(actor, plan, { space = airBattle().space, field = fieldHexes(), run = false } = {}) {
   const state = airState(actor);
   if (!state) return null;
+  const v0 = num(actor.system.flight?.velocity);
   if (state.docked) { ui.notifications.warn(`${actor.name} is docked: it goes where the other ship goes.`); return null; }
   const f = flightPlan(actor, state, plan, { space, field }), key = currentTurnKey();
   const why = f.error || (f.left ? `${f.left} hex${f.left === 1 ? '' : 'es'} still to fly: it flies as many hexes as its velocity.` : hasFlown(actor) ? `${actor.name} has flown this turn.` : '');
@@ -384,7 +388,7 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
   }
   await writeDoc(actor, {
     'system.flight.altitude': f.altitude - (f.preset.stalled ? 1 : 0), 'system.flight.inAtmosphere': !space || ['air', 'ground'].includes(zoneOf(f.end)),
-    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank }
+    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank, dv: { key, n: Math.abs(f.velocity - v0) } }
   });
   await aeroManeuver(actor, { ...f.preset, velocity: f.velocity });
   if (airBattle().planet !== null && space) await (await import("./tw-planet.mjs")).afterAir(actor);

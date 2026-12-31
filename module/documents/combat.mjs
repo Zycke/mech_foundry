@@ -1,3 +1,4 @@
+import { landUpshots } from "../helpers/tw-upfire.mjs";
 import { missilesStrike } from "../helpers/tw-missiles.mjs";
 import { gravityEndPhase } from "../helpers/tw-planet.mjs";
 import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
@@ -113,7 +114,7 @@ export class MechFoundryCombat extends Combat {
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
     if (this.phaseName === 'Movement') await tryUnstick(this);
     // Artillery: shells land as the Weapon Attack Phase starts, homing rounds once TAG has had its turn.
-    if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); }
+    if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); await landUpshots(this); }
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.

@@ -107,6 +107,35 @@ export async function changeGround(scene, p, terrain, radius = 0) {
   try { return game.user.isGM ? await createPatch(scene, at) : await relayRequest('terrainPatch', { sceneId: scene.id, ...at }); }
   catch (e) { console.warn("mech-foundry | could not change the terrain", e); return false; }
 }
+const CRATER_RADIUS = 7;
+async function createCrater(scene, { x, y, radius, sink = 0, to = null, rough = true }) {
+  const made = await scene.createEmbeddedDocuments("Region", [{
+    name: sink || to !== null ? "Crater" : "Burnt ground", color: "#4a3a2c", visibility: CONST.REGION_VISIBILITY?.ALWAYS ?? 2, flags: { 'mech-foundry': { patch: 'crater', crater: { clears: true, sink, ...(to === null ? {} : { to }) } } },
+    shapes: [{ type: "circle", x: Math.round(x), y: Math.round(y), radius: Math.round((radius + 0.5) * sceneHexPixels(scene)), hole: false }],
+    behaviors: [{ type: TERRAIN_BEHAVIOR, name: rough ? "Rough" : "Clear", system: { terrain: rough ? 'rough' : 'clear' } }]
+  }]);
+  return !!made?.length;
+}
+/**
+ * Change the map for good: the woods in this circle are gone (rough ground instead), and it lies `sink` levels lower, or no higher than `to`. `rough`: the
+ * clear ground there is rough now too.
+ */
+export async function digCrater(scene, p, { radius = 0, sink = 0, to = null, rough = true } = {}) {
+  const at = { x: p.x, y: p.y, radius, sink, to, rough };
+  try { return game.user.isGM ? await createCrater(scene, at) : await relayRequest('crater', { sceneId: scene.id, ...at }); }
+  catch (e) { console.warn("mech-foundry | could not change the terrain", e); return false; }
+}
+registerRelayHandler('crater', async ({ sceneId, x, y, radius, sink = 0, to = null, rough = true } = {}) => {
+  const scene = game.scenes?.get(sceneId);
+  if (!scene || !Number.isFinite(x) || !Number.isFinite(y) || !onMap({ x, y }, scene) || !(Number.isInteger(radius) && radius >= 0 && radius <= CRATER_RADIUS) || !(Number.isInteger(sink) && sink >= 0 && sink <= 20) || (to !== null && !Number.isInteger(to))) throw new Error("Not a crater");
+  return createCrater(scene, { x, y, radius, sink, to, rough: !!rough });
+});
+/** Do woods or fields grow within so many hexes of a point? */
+export function grownOver(scene, p, radius, regions = terrainRegions(scene)) {
+  const px = sceneHexPixels(scene);
+  for (let k = 0; k <= radius; k++) for (let deg = 0; deg < 360; deg += k ? 60 / k : 360) { const h = hexAt(k ? stepPoint(p, deg, k, px) : p, regions); if (h.woods || h.fields) return true; }
+  return false;
+}
 registerRelayHandler('terrainPatch', async ({ sceneId, x, y, terrain, round, radius = 0 } = {}) => {
   const scene = game.scenes?.get(sceneId);
   if (!scene || !PATCHES.has(terrain) || !Number.isFinite(x) || !Number.isFinite(y) || !onMap({ x, y }, scene) || ![0, 1].includes(radius) || (radius && terrain !== 'fire')) throw new Error("Not a terrain change the system makes");
