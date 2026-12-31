@@ -2,6 +2,7 @@
  * Rolling Piloting Skill Rolls, falls, standing up and waking up
  * (core rulebook pp. 51, 110–117).
  */
+import { shake } from "./tw-faults.mjs";
 import {
   applyCrewDamage, CREW_DAMAGE
 } from "./atow-conversion.mjs";
@@ -103,6 +104,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   // an infantry attack; they can't move or fire for the rest of the turn.
   const attached = [...swarmersOf(actor), ...ridersOf(actor)];
   const infantryLines = attached.length ? await knockOff(attached, { dice: '2d6', why: 'falls off' }, rolls) : [];
+  await shake(actor);
 
   return {
     damage, levels, wet, sideRoll: fr.total, dir,

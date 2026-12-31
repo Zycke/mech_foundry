@@ -12,7 +12,7 @@ import { patientsAt, upkeepDue, upkeepMinutes, wrecked } from "../helpers/tw-upk
 import { placeState } from "../helpers/tw-workshop.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
-const KINDS = { work: ['fa-screwdriver-wrench', 'Repairs'], maintain: ['fa-oil-can', 'Maintenance'], strip: ['fa-recycle', 'Salvage'], rearm: ['fa-box-open', 'Rearming'], due: ['fa-calendar-check', 'Maintenance due'], well: ['fa-user-doctor', 'Well again'], refit: ['fa-gears', 'Refit'], note: ['fa-note-sticky', 'Note'], travel: ['fa-rocket', 'Journey'], pay: ['fa-coins', 'Pay day'] };
+const KINDS = { work: ['fa-screwdriver-wrench', 'Repairs'], maintain: ['fa-oil-can', 'Maintenance'], strip: ['fa-recycle', 'Salvage'], rearm: ['fa-box-open', 'Rearming'], due: ['fa-calendar-check', 'Maintenance due'], well: ['fa-user-doctor', 'Well again'], refit: ['fa-gears', 'Refit'], refurbish: ['fa-gears', 'Refurbishing'], note: ['fa-note-sticky', 'Note'], travel: ['fa-rocket', 'Journey'], pay: ['fa-coins', 'Pay day'] };
 
 /** What will happen at the places somebody has a say in: [{ t, kind, text, place, id }], in order. */
 export function agenda(places = workplaces().filter(l => l.isOwner)) {

@@ -8,6 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
+import { faultHeat, faultyWeapon } from "./tw-faults.mjs";
 import { physicalHeat } from "./tw-melee.mjs";
 import {
   actorSkillRating, applyCrewDamage, CREW_DAMAGE, VEHICLE_DRIVING_SKILLS
@@ -1326,7 +1327,7 @@ export async function resolveMechHeat(actor, preset = null) {
   // Fusion engine shielding: +5 heat after one hit, +10 after two. ICE and fuel
   // cell engines add no heat (their hits roll for an explosion instead).
   const iceEngine = /\bice\b|internal combustion|fuel[\s-]?cell/i.test(sys.engineType || '');
-  const engineHeat = iceEngine ? 0 : engineHits >= 2 ? 10 : engineHits === 1 ? 5 : 0;
+  const engineHeat = (iceEngine ? 0 : engineHits >= 2 ? 10 : engineHits === 1 ? 5 : 0) + faultHeat(actor, movedThisTurn(actor).mode === 'jumped');
   // Only weapons actually fired this turn (via their Attack buttons) generate heat.
   const fired = firedThisTurn(actor);
   const firedCount = Object.keys(fired).length;
@@ -1347,7 +1348,7 @@ export async function resolveMechHeat(actor, preset = null) {
       <div class="form-group"><label>Movement</label><select name="move">${moveOpts}</select></div>
       <div class="form-group"><label>Jump hexes</label><input type="number" name="hexes" value="${moved.mode === 'jumped' ? moved.hexes : 0}" /></div>
       <div class="form-group"><label>Weapons heat <span class="tw-hint">${firedCount} fired this turn${vibro ? `, vibroblade ${vibro}` : ''}${capHeat ? `, capacitors ${capHeat}` : ''}</span></label><input type="number" name="weapons" value="${weaponsHeatTotal}" /></div>
-      <div class="form-group"><label>Engine-hit heat</label><input type="number" name="engine" value="${engineHeat}" /></div>
+      <div class="form-group"><label>Engine hits and faulty repairs</label><input type="number" name="engine" value="${engineHeat}" /></div>
       <div class="form-group"><label>Heat from enemy weapons <span class="tw-hint">flamers, infernos, plasma …, at most 15</span></label><input type="number" name="external" value="${extHeat}" /></div>
       ${stealthHeat ? `<div class="form-group"><label>Stealth armor</label><input type="number" name="stealth" value="${stealthHeat}" /></div>` : ''}
       <div class="form-group"><label>Heat-sink dissipation</label><input type="number" name="sinks" value="${dissipation}" /></div>
@@ -2098,7 +2099,7 @@ const CLOSE_QUARTERS_TERRAIN = { lightWoods: 0, heavyWoods: 0, targetWoods: 'non
 
 /** The weapons a unit attacks with (a conventional platoon has a single platoon attack). */
 export function unitWeapons(actor) {
-  return actor?.type === 'infantry' ? [platoonWeapon(actor), ...(actor.system?.weapons ?? []).map(w => ({ ...w, fieldGun: true }))] : isProto(actor) ? protoWeapons(actor) : (actor?.system?.weapons || []).map(w => fittedWeapon(actor, w, currentTurnKey() ? firedThisTurn(actor) : {}));
+  return actor?.type === 'infantry' ? [platoonWeapon(actor), ...(actor.system?.weapons ?? []).map(w => ({ ...w, fieldGun: true }))] : isProto(actor) ? protoWeapons(actor).map(w => faultyWeapon(actor, w)) : (actor?.system?.weapons || []).map(w => faultyWeapon(actor, fittedWeapon(actor, w, currentTurnKey() ? firedThisTurn(actor) : {})));
 }
 
 /** Does firing this weapon spend ammunition? (Battle armor: missile launchers only.) */
@@ -2777,13 +2778,16 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   rolls.push(roll);
   const dice = roll.dice[0]?.results?.map(r => r.result) ?? [];
   // Rotary autocannons jam on a low natural roll, after the shots fired; a failing caseless feed (`dud`) fires nothing.
-  const jammed = rb.inRange && jams(weapon, fmode, roll.total), dud = jammed && kind !== 'rotary';
+  let balks = false;
+  if (weapon.faultFail && rb.inRange && !result.repeat) { const fr = await new Roll("2d6").evaluate(); rolls.push(fr); balks = fr.total >= 9; }
+  const jammed = !balks && rb.inRange && (jams(weapon, fmode, roll.total) || (!!weapon.faultJam && roll.total <= 3)), dud = balks || (jammed && (kind !== 'rotary' || (!!weapon.faultJam && !jams(weapon, fmode, roll.total))));
   const autoHit = !!result.building?.autoHit;
   const hit = rb.inRange && !dud && (autoHit || roll.total >= tn);
   const margin = roll.total - tn;
   const notes = [];
   if (result.aim && !aim) notes.push(`${weapon.name || 'This weapon'} can't make an aimed shot: fired normally.`);
   if (autoHit && rb.inRange && !jammed) notes.push(`${result.building.name}: automatic hit${num(weapon.clusterSize) > 0 ? ', every missile hits' : ''}.`);
+  if (balks) notes.push(`${weapon.name} fails to fire: it is worn (9+ on 2D6).`);
   let wrecked = false;
   if (jammed && munition === 'caseless') {
     const br = await new Roll("2d6").evaluate();
@@ -2796,7 +2800,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   // count): spend its shots of ammunition and record the heat for the heat phase.
   let ammoLine = null, ammoLeft = null;
   // A Streak launcher that misses never fires: no ammunition, no heat.
-  let shots = weapon.streak && !hit ? 0 : shotsFor(weapon, fmode);
+  let shots = balks || (weapon.streak && !hit) ? 0 : shotsFor(weapon, fmode);
   if (rb.inRange && !swarm && !result.repeat) {
     const upd = {};
     const weapons = foundry.utils.deepClone(actor.system.weapons || []);
@@ -2989,6 +2993,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       const lost = blind ? `${/^artemis/.test(weapon.guidance) ? 'Artemis' : 'A Narc pod'} gives no bonus to indirect fire.` : guidanceLost(weapon, targetActor, result.ew, munition);
       if (lost) notes.push(lost);
       if (weapon.array) cMods.push({ label: 'Machine gun array', value: 2 });
+      if (weapon.faultCluster) cMods.push({ label: 'Jury-rigged', value: weapon.faultCluster });
       if (munition === 'acid') cMods.push({ label: 'Acid missiles', value: -1 });
       let ams = null;
       // A lone missile is shot down or it isn't.

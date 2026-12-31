@@ -2,7 +2,7 @@ import {
   SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies, cargoCapacity, cargoLimit, cargoUsed, spaceLacking
 } from "../helpers/cargo.mjs";
 import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, isLocation, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
-import { UNIT_STATUSES, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
+import { UNIT_STATUSES, readiness, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn, stowItem } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { openWorkshop } from "../apps/workshop.mjs";
@@ -86,7 +86,7 @@ export const LocationSheetMixin = (Base) => class extends Base {
           done.add(box.id);
           const row = {
             companyId: company.id, company: company.name, name: box.name || 'Unit', callsign: box.callsign || '', type: blockType(box).label,
-            strength: blockSummary(company, box).text, veterancy: veterancy(unitXP(all, box)).label, status: box.status || UNIT_STATUSES[0].key, depth
+            strength: blockSummary(company, box).text, veterancy: veterancy(unitXP(all, box)).label, status: UNIT_STATUSES[readiness(box)].key, depth
           };
           const key = JSON.stringify(row);
           if (!lines.has(key)) lines.set(key, { ...row, id: box.id, ids: new Set() });

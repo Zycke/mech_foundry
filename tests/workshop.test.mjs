@@ -31,7 +31,7 @@ console.log('What there is to do');
   ok(/replaced first/.test(W.jobBlock(job(atlas, 'armor:la'), 'replace', VET, W.recordOf(atlas), 1, W.jobsOf(atlas))), 'no armor on an arm that is gone');
   atlas.system.structure.ct.value = 0; eq([W.jobsOf(atlas), W.beyond(atlas)], [[], 'its center torso is gone'], 'truly destroyed');
   const f = jet('Lancer', { structuralIntegrity: L(3, 8), crits: { avionics: 2, fcs: 0, sensors: 1, engine: 1, landingGear: true, lifeSupport: false } }); f.system.armor.nose.value = 30; f.system.weapons[0].destroyed = true;
-  eq(W.jobsOf(f).map(j => [j.key, j.count, Object.keys(j.ways).join('/')]), [['armor:nose', 1, 'replace'], ['si:new', 3, 'replace'], ['si', 2, 'repair'], ['avionics', 2, 'repair/replace'], ['sensors', 1, 'repair/replace'], ['engine', 1, 'repair/replace'], ['landingGear', 1, 'repair/replace'], ['w:l', 1, 'repair/replace']], 'a fighter: only a quarter of the Structural Integrity can be repaired');
+  eq(W.jobsOf(f).map(j => [j.key, j.count, Object.keys(j.ways).join('/')]), [['armor:nose', 1, 'replace'], ['si:new', 3, 'replace'], ['si', 2, 'repair'], ['avionics', 2, 'repair/replace/jury'], ['sensors', 1, 'repair/replace/jury'], ['engine', 1, 'repair/replace/jury'], ['landingGear', 1, 'repair/replace/jury'], ['w:l', 1, 'repair/replace/jury']], 'a fighter: only a quarter of the Structural Integrity can be repaired');
   const tank = add('Tank', 'ground_vehicle', { tonnage: 60, structure: L(20, 30), armor: { front: L(10, 40) }, crits: { ...templateData('Actor', 'ground_vehicle').crits, motiveHits: 2, turretLocked: true } });
   eq(brief(tank), [['armor:front', 90], ['structure', 60], ['motive', 120], ['turret', 90]], 'a vehicle, at 3 minutes a point');
 }

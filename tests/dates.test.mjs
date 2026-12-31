@@ -26,7 +26,7 @@ console.log('Journeys');
 
 console.log('As time passes');
 {
-  docs.clear(); const base = new Doc({ id: 'Base', type: 'installation', name: 'Base', system: { ...templateData('Actor', 'installation'), personnel: { bayTechs: 7 } } }), co = new Doc({ id: 'Co', type: 'company', name: 'Kestrels', system: { ...templateData('Actor', 'company'), cbills: 12000, locations: [{ actorId: 'Base' }], mtoe: [] }, flags: { 'mech-foundry': { payday: { on: true, day: 1 } } } });
+  docs.clear(); const base = new Doc({ id: 'Base', type: 'installation', name: 'Base', system: { ...templateData('Actor', 'installation'), personnel: { bayTechs: 7 } } }), co = new Doc({ id: 'Co', type: 'company', name: 'Kestrels', system: { ...templateData('Actor', 'company'), cbills: 12000, locations: [{ actorId: 'Base' }], mtoe: [] }, flags: { 'mech-foundry': { payday: { on: true, day: 1 }, spirit: { on: false } } } });
   eq([L.payroll(co), D.payDays(co, 0, 95 * T.DAY).map(text)], [5600, ['3052-02-01', '3052-03-01', '3052-04-01', '3052-05-01']], 'seven technicians, paid on the first');
   settings.calendarNotes = [note('3052-02-10', '', { time: '14:00', title: 'Contract ends' }), note('3052-02-11', '', { title: 'The ambush', secret: true })];
   await T.advance(12 * T.DAY); eq([co.system.cbills, co.system.financialLedger.length, co.system.financialLedger[0].reason], [6400, 1, 'Salaries, Feb 1, 3052'], 'the salaries are paid, and in the ledger');

@@ -57,8 +57,8 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them. */
-export const safeThrust = (sys) => Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5));
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them, and what faulty repairs take (derived.faultThrust, documents/actor.mjs). */
+export const safeThrust = (sys) => Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
 export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1) / 3));

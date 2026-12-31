@@ -1,3 +1,4 @@
+import { spiritRolls } from "../helpers/spirit.mjs";
 import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
 import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
 import { movementPSRReasons } from "../helpers/tw-movement.mjs";
@@ -243,7 +244,8 @@ function byInitiative(a, b) {
 export class MechFoundryCombatant extends Combatant {
   /** @override */
   _getInitiativeFormula() {
-    return hasCombatSense(this.actor) ? "3d6kh2" : super._getInitiativeFormula();
+    const base = hasCombatSense(this.actor) ? "3d6kh2" : super._getInitiativeFormula(), spirit = -(spiritRolls(this.actor)[0]?.value ?? 0);
+    return spirit ? `${base} ${spirit < 0 ? '-' : '+'} ${Math.abs(spirit)}` : base;
   }
 }
 

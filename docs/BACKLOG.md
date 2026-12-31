@@ -31,6 +31,7 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **After a battle** (0.10.103): the window when an encounter ends, the company's Status page, helpers and jury-rigs in the workshop.
 - [ ] **Workshop overview, notes, pay days, journeys and the running clock** (0.10.101, 0.10.102).
 - [ ] **Calendar and items in the stores** (0.10.97, 0.10.98): the calendar button in the token controls; a repair done as time passes;
       items dragged from a compendium onto a ship and onto the company's Logistics tab, and out onto a character.
@@ -433,12 +434,17 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Refits: splitting a weapon over two locations.
 - [ ] Salvaging naval ships.
 - [ ] The special faults of salvage-quality parts (Campaign Operations p. 215).
-- [ ] Refits: refurbishment (p. 213); a DropShip's bays with AR10 launchers.
+- [ ] Refits: a DropShip's bays with AR10 launchers.
 - [ ] Items in the stores: weights of A Time of War ammunition, prosthetics and vehicles (entered by hand).
-- [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
-- [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps,
-      morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
-      bin, weapons that fail on a 9+).
+- [x] **Technicians, faults, morale and fatigue** (0.10.103, `helpers/spirit.mjs`, `helpers/tw-faults.mjs`, `apps/debrief.mjs`, `tests/spirit.test.mjs`):
+      up to three teams on a job (-1 each, no faster); jury-rigs (a third way to do a repair) with what 1D6 says is wrong with them (p. 215),
+      which may give out in a fall, a skid or out of control; faults and wear do in play what they say (heat, MP, thrust, weapons that balk or jam, half a bin);
+      refurbishing (class E: nine times its one or two weeks, in a factory); readiness by losses (below 80% lowered, below half ineffective; it can
+      only be set lower); battle armor from the MTOE in the two common suits. After an encounter the GM says how it ended: morale, fatigue, XP, and
+      experience for technicians and doctors (5 / 10 / 20 battles to the next grade). Each week: rest, tired troops, desertion, mutiny. Decided:
+      a company actor counts as one company; whoever wants to leave is listed, and the GM decides; modifiers to dice change the number to roll.
+- [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
+      breakthrough battle against mutineers; morale checks during a battle (Tactical Operations).
 - [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line

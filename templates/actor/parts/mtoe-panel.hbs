@@ -37,7 +37,7 @@
         {{#each locations}}<option value="{{this.actorId}}" {{#if (eq this.actorId ../d.locationId)}}selected{{/if}}>{{this.name}}</option>{{/each}}</select></label>
     {{/unless}}
     <label>Readiness
-      <select class="mtoe-box-status" data-box-id="{{d.id}}" {{#unless editable}}disabled{{/unless}}>{{#each statuses}}<option value="{{this.key}}" {{#if (eq this.key ../d.status)}}selected{{/if}}>{{this.key}}</option>{{/each}}</select></label>
+      <select class="mtoe-box-status" data-box-id="{{d.id}}" {{#unless editable}}disabled{{/unless}}>{{#each statuses}}<option value="{{this.key}}" {{#if (eq this.key ../d.status)}}selected{{/if}}>{{this.key}}</option>{{/each}}</select>{{#if d.byLosses}}<small class="by-losses" title="Less than 80% of it can fight, or less than half. It can be set lower here, not higher.">{{d.ready}}, by its losses</small>{{/if}}</label>
     <label>XP · {{d.vet.label}} ({{#if (gte d.vet.mod 0)}}+{{/if}}{{d.vet.mod}})
       {{#if d.command}}<input type="number" value="{{d.vet.xp}}" title="The average of all its sub-units" disabled />
       {{else}}<input type="number" class="mtoe-xp" min="0" data-box-id="{{d.id}}" value="{{d.vet.xp}}" {{#unless editable}}disabled{{/unless}} />{{/if}}</label>

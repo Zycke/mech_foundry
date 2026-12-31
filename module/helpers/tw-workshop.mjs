@@ -18,11 +18,12 @@
  *
  * On the unit: flag `workshop` { quality, diag: [[key, 'repair' | 'replace']], tried: [[key, { rank, cycle, how }]], sought: [[key, cycle]],
  * rushed: [key], pending: rolls of rushed work with what to undo, kept (day of the last maintenance), lost: { wounded, dead, who, named: [ids of the wounded, the dead who are named in the MTOE] },
- * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
+ * faults: [{ key, label, effect, kind, weaponId, rank (who did it), ways, tech, tons, rig (jury-rigged: what to undo when it gives out) }] }. On the place: flag `workshop` { cycle, used: [[team, minutes]], place, rank, yard,
  * overtime: [team], garrison, medics: { n, rank }, seen: [[medical team, patients]], treated: [patient], sick: [[patient, { since, hits }]], wrecks: [uuid],
  * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }], queue: orders (tw-clock.mjs),
  * auto: maintenance is ordered by itself when due, skip: [patients the doctors leave alone] }.
  */
+import { spiritAt } from "./spirit.mjs";
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
 import { companiesOf, companyLocations, departmentType } from "./locations.mjs";
@@ -99,6 +100,21 @@ const internal = (lost, max) => { const f = lost / max; return f <= 0.25 ? way(-
 const forGood = (w) => num(/(\d+) point/.exec(w.effect)?.[1]);
 export const equip = (hits) => hits <= 1 ? way(-3, 100) : hits === 2 ? way(-2, 150) : hits === 3 ? way(0, 200) : way(2, 250);
 
+/** Can a team rig something up for a while (Campaign Operations p. 211)? Not armor, structure or a whole location. */
+const riggable = (j) => !!j.ways.repair && !j.auto && !j.armor && !/^(is:|si|structure|loc:|kf|breach|jam:|motive$)/.test(j.key) && !j.key.startsWith('fault:');
+/** What is wrong with something of salvage quality, by 1D6 (p. 215): what it is, and what its effect does (tw-faults.mjs reads it). */
+export function rigEffect(job, name, d6) {
+  const n = String(name ?? ''), pick = (list) => list[d6 <= 2 ? 0 : d6 <= 4 ? 1 : d6 === 5 ? 2 : 3], toHit = ['+1 to hit with it', 'weapon'];
+  if (job.weaponId) return /LRM|SRM|MRM|MML|ATM|rocket|streak|narc|thunderbolt/i.test(n) ? pick([toHit, ['2 less on the Cluster Hits Table', ''], ['jams on a 2 or 3', ''], ['holds half its ammunition', '']])
+    : /\bAC\b|AC\/|autocannon|gauss|machine gun|rifle|cannon|long tom|sniper|thumper|arrow/i.test(n) ? pick([toHit, ['1 less damage', ''], ['jams on a 2 or 3', ''], ['holds half its ammunition', '']]) : pick([toHit, ['1 less damage', ''], ['jams on a 2 or 3', ''], ['2 heat more a shot', '']]);
+  if (job.key === 'engine') return d6 <= 2 ? ['3 heat more a turn', ''] : d6 <= 4 ? ['1 MP lower', ''] : ['+1 on Piloting Skill Rolls', 'piloting'];
+  if (['gyro', 'avionics'].includes(job.key)) return d6 <= 3 ? ['1 MP lower', ''] : [job.key === 'gyro' ? '+2 on Piloting Skill Rolls' : '+2 on Control Rolls', job.key === 'gyro' ? 'piloting2' : 'control2'];
+  if (/jumpJet|jump jet/i.test(job.key + n)) return d6 <= 3 ? ['Jumping MP 2 lower', ''] : d6 <= 5 ? ['+2 on Piloting Skill Rolls when it jumps', ''] : ['3 heat more when jumping', ''];
+  if (/heatSink/.test(job.key)) return ['works at half capacity', ''];
+  if (['sensors', 'fcs'].includes(job.key)) return ['+1 to hit', 'toHit'];
+  return d6 <= 4 ? ['works at half effect', ''] : ['+1 to hit', 'toHit'];
+}
+
 /**
  * The jobs a unit needs: [{ key, name, ways: { repair, replace } (each { mod, min (for one), partial, effect, kind }), count (rolls: one for each hit or
  * point), units (minutes are for each: points of armor), tech, tons (parts for one roll), diagnose, auto (no roll), armor, weaponId, fix(system, { partial }) }].
@@ -137,7 +153,8 @@ export function jobsOf(actor) {
   const slotsHit = Object.values(s.critSlots ?? {}).flat().some(x => x?.hit && x.type === 'equipment');
   if (!slotsHit) for (const [k, v] of Object.entries(s.gear?.destroyed ?? {})) if (v) add(`gear:${k}`, `Equipment: ${words(k)}`, { repair: aero ? way(-1, 180) : equip(1), replace: way(0, 120) }, (d) => { d.gear.destroyed[k] = false; }, { diagnose: true, tons: 1, tech: techOf('targeting', clan) });
   // A repair that wasn't quite right: better technicians can put it right, or it is replaced.
-  for (const f of actor.flags?.['mech-foundry']?.workshop?.faults ?? []) if (f.ways && !out.some(j => j.key === f.key)) add(`fault:${f.key}`, `${f.label}: put the faulty repair right`, f.ways, (d) => { if (f.sinks) d.heatSinks.count = num(d.heatSinks.count) + f.sinks; }, { tech: f.tech ?? 'C', tons: f.tons ?? TONS.system, fault: f.rank, weaponId: f.weaponId });
+  for (const f of actor.flags?.['mech-foundry']?.workshop?.faults ?? []) if (f.ways && !out.some(j => j.key === f.key)) add(`fault:${f.key}`, `${f.label}: ${f.rig ? 'do away with the jury-rig' : 'put the faulty repair right'}`, f.ways, (d) => { if (f.sinks) d.heatSinks.count = num(d.heatSinks.count) + f.sinks; }, { tech: f.tech ?? 'C', tons: f.tons ?? TONS.system, fault: f.rank, weaponId: f.weaponId });
+  for (const j of out) if (riggable(j)) j.ways.jury = way(0, j.ways.repair.min);
   return out;
 }
 
@@ -277,7 +294,7 @@ export const sites = (location) => [...new Set([location, ...(location?.id ? com
 /** What a place remembers (see the top). `cycle`: the day, the same everywhere in a company. */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], queue: [...(f.queue ?? [])], auto: !!f.auto, skip: [...(f.skip ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { spirit: spiritAt(location), cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], queue: [...(f.queue ?? [])], auto: !!f.auto, skip: [...(f.skip ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
 /** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
@@ -316,12 +333,12 @@ const stamp = (job) => `${job.key}#${job.count}x${job.units}`;
 /** The modifiers of the circumstances: `team` { short, late }, `o` { place or yard, clan, extra, other }. */
 export function siteMods(team, o = {}) {
   const p = PLACES.find(x => x.key === o.place), y = YARDS.find(x => x.key === o.yard);
-  return [{ label: (y ?? p)?.label ?? '', value: num((y ?? p)?.mod) }, { label: 'Team below strength', value: num(team.short) }, { label: 'Clan technology', value: o.clan ? 2 : 0 }, { label: 'Overtime', value: team.late ? 3 : 0 }, { label: 'Extra time', value: -num(o.extra) }, { label: 'Other', value: num(o.other) }].filter(m => m.value);
+  return [{ label: (y ?? p)?.label ?? '', value: num((y ?? p)?.mod) }, { label: 'Team below strength', value: num(team.short) }, { label: `${num(team.help)} more team${num(team.help) === 1 ? '' : 's'}`, value: -num(team.help) }, { label: 'Clan technology', value: o.clan ? 2 : 0 }, { label: 'Overtime', value: team.late ? 3 : 0 }, { label: 'Extra time', value: -num(o.extra) }, { label: num(o.spirit) > 0 ? 'Rested, in good spirits' : 'Morale and fatigue', value: -num(o.spirit) }, { label: 'Other', value: num(o.other) }].filter(m => m.value);
 }
 /** The modifiers of a job: [{ label, value }]; their sum is what 2D6 have to reach. `team` { rank, short, late }, `o` { place, yard, quality, extra (0-3), rush (0-3), other, clan, rushed: [keys] }. */
 export function jobMods(job, how, team, o = {}) {
   const w = job.ways[how], rank = RANKS[Math.max(0, team.rank - num(o.rush))], q = QUALITY.find(x => x.key === o.quality);
-  return [{ key: 'skill', label: `${RANKS[team.rank].label} team${o.rush ? `, rushed (as ${rank.label})` : ''}`, value: rank.tn }, { label: how === 'replace' ? 'Replacing it' : 'Repairing it', value: w.mod }, { label: `Technology ${job.tech}`, value: TECH[job.tech] }, { label: `Quality ${o.quality}`, value: num(q?.mod) },
+  return [{ key: 'skill', label: `${RANKS[team.rank].label} team${o.rush ? `, rushed (as ${rank.label})` : ''}`, value: rank.tn }, { label: how === 'replace' ? 'Replacing it' : how === 'jury' ? 'Rigging it up' : 'Repairing it', value: w.mod }, { label: `Technology ${job.tech}`, value: TECH[job.tech] }, { label: `Quality ${o.quality}`, value: num(q?.mod) },
     ...siteMods(team, o.rush ? { ...o, extra: 0 } : o), { label: 'Rushed before', value: o.rushed?.includes(job.key) ? 1 : 0 }, { label: 'Salvaged part', value: o.salvaged ? 1 : 0 }].filter(m => m.value || m.key === 'skill');
 }
 export const jobNumber = (job, how, team, o) => jobMods(job, how, team, o).reduce((t, m) => t + m.value, 0);
@@ -331,12 +348,12 @@ export const jobMinutes = (job, how, o = {}) => job.count * timeOf(job.ways[how]
 export const hours = (min) => min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 /** Why this can't be tried now, or ''. */
 export function jobBlock(job, how, team, record, cycle, jobs = []) {
-  if (!job.ways[how]) return how === 'repair' ? 'It can only be replaced.' : 'It can only be repaired.';
-  if (how === 'repair' && record.diag.get(job.key) === 'replace') return 'Beyond repair: it has to be replaced.';
+  if (!job.ways[how]) return how === 'jury' ? 'It can\'t be rigged up.' : how === 'repair' ? 'It can only be replaced.' : 'It can only be repaired.';
+  if (how !== 'replace' && record.diag.get(job.key) === 'replace') return 'Beyond repair: it has to be replaced.';
   if (how === 'repair' && Number.isInteger(job.fault) && job.fault >= team.rank) return job.fault < 3 ? `It takes better technicians than the ${RANKS[job.fault].label} ones who did it.` : 'An Elite team did it: only a new one will be right.';
   if (job.after && jobs.some(j => j.key === job.after)) return 'The location has to be replaced first.';
   const t = record.tried.get(stamp(job));
-  if (t && t.how === how && t.rank >= team.rank && (how === 'repair' || t.cycle === cycle)) return how === 'repair' ? `${RANKS[t.rank].label} technicians have failed at it: ${t.rank < 3 ? 'only better ones can try, or replace it' : 'it has to be replaced'}.` : 'Failed today: try again tomorrow, or with better technicians.';
+  if (t && t.how === how && t.rank >= team.rank && (how !== 'replace' || t.cycle === cycle)) return how !== 'replace' ? `${RANKS[t.rank].label} technicians have failed at it: ${t.rank < 3 ? 'only better ones can try, or replace it' : 'it has to be replaced'}.` : 'Failed today: try again tomorrow, or with better technicians.';
   return '';
 }
 
@@ -368,7 +385,7 @@ export async function prepareWork(actor, list, team, o = {}, { cycle = 1 } = {},
     if (!job) continue;
     const why = (o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush${o.rush > 1 && team.rank ? ' that much' : ''}.` : '') || jobBlock(job, how, team, record, cycle, jobs) || (job.auto ? '' : hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed })));
     if (why) { out.notes.push(`${job.name}: ${why}`); continue; }
-    if (job.diagnose && how === 'repair' && !record.diag.has(job.key) && !await diagnose(job, record, d2, out.results, out.notes)) continue;
+    if (job.diagnose && how !== 'replace' && !record.diag.has(job.key) && !await diagnose(job, record, d2, out.results, out.notes)) continue;
     let ready = { key: item.key, how, from, ...(from === 'item' ? { item: item.item, worn: !!item.worn } : {}) };
     if (how === 'replace' && from === 'search') { const found = await findPart(job, avail, team, record, cycle, d2, out.results, out.notes); if (!found) continue; ready = { ...ready, from: 'found', found }; }
     out.list.push(ready); out.jobs.push(job);
@@ -391,6 +408,12 @@ export function refitMods(actor, r, team, o = {}) {
 }
 /** Why a refit can't be done here, or ''. */
 export const refitPlace = (r, o) => r.where === 'facility' && o.place === 'field' ? `A class ${r.class} refit takes a transport bay, a field workshop or better.` : r.where === 'yard' && !['yard', 'dock'].includes(o.yard) ? 'A ship can only be refitted in a repair yard.' : '';
+/** Refurbishing a unit (Campaign Operations p. 213): a class E refit, a level of quality better. { days (of work, before the class's multiplier), minutes, mods, cost, to (its new quality), why (not possible) }. */
+export function refurbish(actor, team, o = {}) {
+  const q = recordOf(actor).quality, days = ({ ground_vehicle: 7, battle_armor: 7, protomech: 7, mech: 14, aerospace_fighter: 14, small_craft: 14 })[actor.type] ?? (/warship|station/.test(actor.system?.shipType ?? '') ? 90 : 30), ship = actor.type === 'naval_ship';
+  const mods = [{ key: 'skill', label: `${RANKS[team.rank].label} team`, value: RANKS[team.rank].tn }, { label: 'Class E', value: 4 }, { label: `Quality ${q}`, value: num(QUALITY.find(x => x.key === q)?.mod) }, ...siteMods(team, o)].filter(m => m.value || m.key === 'skill');
+  return { days, minutes: timeOf(days * CYCLE * 9, o), mods, cost: Math.round(num(actor.system?.cost) * 0.1), to: q === 'F' ? 'F' : String.fromCharCode(q.charCodeAt(0) + 1), why: q === 'F' ? 'It is as good as new.' : ship ? ['yard', 'dock'].includes(o.yard) ? '' : 'A ship is refurbished in a repair yard.' : o.place === 'factory' ? '' : 'It takes a factory: see the conditions.' };
+}
 export const worseQuality = (q) => q === 'A' ? 'A' : String.fromCharCode(q.charCodeAt(0) - 1);
 
 /** Why a number can't be rolled at all, or ''. */
@@ -408,6 +431,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0, i
   for (const { key, how, from = 'stock', avail = 'D', found = null, item = '', worn = false } of list) {
     const jobs = jobsOf(view), job = jobs.find(j => j.key === key);
     if (!job) continue;
+    if (o.rush && how === 'jury') { notes.push(`${job.name}: rigging something up can't be rushed.`); continue; }
     if (o.rush && team.rank < 1) { notes.push('Green technicians can\'t rush.'); break; }
     if (o.rush && team.rank < o.rush) { notes.push(`${RANKS[team.rank].label} technicians can't rush that much.`); break; }
     const why = jobBlock(job, how, team, record, cycle, jobs);
@@ -417,7 +441,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0, i
     if (job.auto) { job.fix(system, {}); done++; time(); notes.push(`${job.name}: done.`); continue; }
     const never = hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed }));
     if (never) { notes.push(`${job.name}: ${never}`); continue; }
-    if (job.diagnose && how === 'repair' && !record.diag.has(key) && !await diagnose(job, record, d2, results, notes)) continue;
+    if (job.diagnose && how !== 'replace' && !record.diag.has(key) && !await diagnose(job, record, d2, results, notes)) continue;
     let salvaged = !!found?.salvaged || (how === 'replace' && from === 'item' && worn);
     if (how === 'replace' && from === 'search') {
       const part = await findPart(job, avail, team, record, cycle, d2, results, notes);
@@ -452,15 +476,24 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0, i
       if (how === 'replace' && from === 'stock' && (ok || faulty || job.armor || team.rank === 3)) parts += job.tons;
       if (how === 'replace' && from === 'item' && (ok || faulty || team.rank === 3)) used.set(item, num(used.get(item)) + 1);
       if (!ok && !faulty) { record.tried.set(stamp(job), { rank: team.rank, cycle, how }); continue; }
+      const before = how === 'jury' ? clone(system) : null;
       job.fix(system, { partial: !!faulty, w });
       good++;
       settle();
+      if (how === 'jury') { // it works, badly, until somebody does it right or it gives out
+        const r6 = await new Roll("1d6").evaluate(); rolls.push(r6);
+        const [effect, kind] = rigEffect(job, job.name, r6.total);
+        record.faults.push({ key: of, ways: Object.fromEntries(Object.entries(job.ways).filter(([k]) => k !== 'jury')), tech: job.tech, tons: job.tons, label: was?.label ?? job.name, effect, kind, weaponId: job.weaponId ?? '', rank: -1, rig: differences(before, system) });
+        notes.push(`${job.name}: rigged up, ${effect}. It may give out in a fall, a skid or out of control.`);
+        break;
+      }
       if (faulty) { record.faults.push({ key: of, ways: job.ways, tech: job.tech, tons: job.tons, label: was?.label ?? job.name, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', rank: team.rank }); notes.push(`${job.name}: not quite right, ${w.effect}.`); }
     }
     if (good) done++;
-    if (o.rush && good) notes.push(`${job.name}: rushed, ${mods.reduce((t, m) => t + m.value, 0)}+ to be rolled when its next battle begins.`);
+    if (how === 'jury') { if (good) done += 0; }
+    else if (o.rush && good) notes.push(`${job.name}: rushed, ${mods.reduce((t, m) => t + m.value, 0)}+ to be rolled when its next battle begins.`);
     else if (good) record.rushed = record.rushed.filter(k => k !== key);
-    if (good === job.count) { record.diag.delete(key); record.sought.delete(key); for (const k of [...record.tried.keys()]) if (k.startsWith(`${key}#`)) record.tried.delete(k); }
+    if (good === job.count && how !== 'jury') { record.diag.delete(key); record.sought.delete(key); for (const k of [...record.tried.keys()]) if (k.startsWith(`${key}#`)) record.tried.delete(k); }
   }
   const dried = system.dried ?? [], data = { 'flags.mech-foundry.workshop': storeRecord(record) };
   if (done) {
@@ -506,6 +539,26 @@ export async function rushedRolls(actor, rolls = []) {
   const data = { 'flags.mech-foundry.workshop': storeRecord(record) };
   for (const k of Object.keys(system)) if (JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
   return { data, results, notes };
+}
+
+/* ---------------- Jury-rigs ---------------- */
+
+/** A fall, a skid or being out of control shakes what is rigged up: 7+ on 2D6 and it gives out. { data, results, notes }, or null without any. */
+export async function shakeRigs(actor, rolls = []) {
+  const record = recordOf(actor), rigs = record.faults.filter(f => f.rig), system = clone(actor.system), results = [], notes = [];
+  if (!rigs.length) return null;
+  for (const f of rigs) {
+    const r = await new Roll("2d6").evaluate(), gone = r.total >= 7;
+    rolls.push(r);
+    results.push({ label: `${f.label}: does the jury-rig hold?`, mods: [], tn: 7, total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [], success: !gone, compare: 'under 7', out: gone ? 'gives out' : 'holds' });
+    if (!gone) continue;
+    putBack(system, f.rig);
+    record.faults = record.faults.filter(x => x !== f);
+    notes.push(`${f.label}: the jury-rig gives out.`);
+  }
+  const data = { 'flags.mech-foundry.workshop': storeRecord(record) };
+  for (const k of Object.keys(system)) if (JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
+  return { data, results, notes: notes.length ? notes : ['It all holds.'] };
 }
 
 /* ---------------- Faults ---------------- */

@@ -46,12 +46,13 @@ export function casualtiesOf(combat) {
     const company = companies.find(c => (box = (c.system.mtoe ?? []).find(b => (b.units ?? []).some(u => u.actorId === actor.id)) ?? null) || (c.system.locations ?? []).some(l => l.actorId === actor.id));
     const own = !!company && !actor.isToken;
     if (hidden && !own) continue;
-    const key = own ? company.id : `side${Math.sign(side)}`, group = sides.get(key) ?? { name: own ? company.name : side < 0 ? 'Enemy' : side > 0 ? 'Allies' : 'Neutral', own, order: own ? 0 : 2 - Math.sign(side), units: [], people: [], troops: [] };
+    const key = own ? company.id : `side${Math.sign(side)}`, group = sides.get(key) ?? { name: own ? company.name : side < 0 ? 'Enemy' : side > 0 ? 'Allies' : 'Neutral', own, order: own ? 0 : 2 - Math.sign(side), units: [], people: [], troops: [], ...(own ? { company, fought: new Map() } : {}) };
     const had = { units: group.units.length, people: group.people.length, troops: group.troops.length };
     if (PEOPLE.includes(actor.type)) {
       if (now.crew === 'dying' && was.crew !== 'dying') group.people.push({ name: actor.name, job: '', unit: '', status: 'Dying', kia: true });
       else if (now.hits > was.hits && (own || side > 0)) group.people.push({ name: actor.name, job: '', unit: '', status: 'Wounded', note: `${now.hits - was.hits} damage` });
     } else {
+      if (own) { const full = Number.isFinite(was.up) && was.up > 0 ? was.up : 1; group.fought.set(actor.uuid, { box: box?.id ?? '', gone: (now.lost && !was.lost) || (now.crew === 'KIA' && was.crew !== 'KIA') ? 1 : TROOPS.includes(actor.type) ? Math.min(1, Math.max(0, (full - now.up) / full)) : 0 }); }
       if (now.lost && !was.lost) group.units.push(actor.name);
       const crew = crewState(actor);
       if (crew && now.crew === 'KIA' && was.crew !== 'KIA') group.people.push({ name: crew.name || (actor.type === 'ground_vehicle' ? 'The crew' : 'The pilot'), job: fallenJob(box, actor), unit: actor.name, ...(own && actor.type === 'ground_vehicle' && crewsSurvive() ? { status: 'Down', open: true } : { status: 'KIA' }), kia: true });
@@ -71,6 +72,9 @@ export async function tellCasualties(combat) {
   const sides = casualtiesOf(combat), search = sides.some(s => s.own && (s.troops.length || s.people.some(p => p.open)));
   const content = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/casualties.hbs", { sides, none: !sides.some(s => !s.none), search, rounds: some(num(combat.round), 'round') });
   await ChatMessage.create({ speaker: { alias: 'After the battle' }, content });
+  // How it ended for the companies that fought.
+  const { debrief } = await import("../apps/debrief.mjs");
+  for (const s of sides.filter(x => x.company && x.fought.size)) { const list = [...s.fought.values()]; await debrief(s.company, { losses: list.reduce((t, x) => t + x.gone, 0) / list.length, boxes: [...new Set(list.map(x => x.box).filter(Boolean))], rounds: num(combat.round) }); }
   return sides;
 }
 

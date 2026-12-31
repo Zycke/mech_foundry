@@ -7147,7 +7147,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-cal .k-note > i, .mf-cal small.k-note { color: #ffd98f; }
 .mf-cal .k-travel > i, .mf-cal small.k-travel { color: #c9b3f5; }
 .mf-cal .k-pay > i, .mf-cal small.k-pay { color: #9fd8a8; }
-.mf-cal .ev:is(.k-work, .k-maintain, .k-strip, .k-rearm, .k-refit) > i, .mf-cal em.k-refit { color: #ffcf87; }
+.mf-cal .ev:is(.k-work, .k-maintain, .k-strip, .k-rearm, .k-refit, .k-refurbish) > i, .mf-cal em:is(.k-refit, .k-refurbish) { color: #ffcf87; }
 .mf-cal-list { min-height: 0; overflow-y: auto; padding: 10px 14px 12px; border-left: 1px solid rgba(255, 255, 255, 0.15); background: rgba(0, 0, 0, 0.18); }
 .mf-cal-list h4 { margin: 0 0 8px; font-size: 16px; color: #ffcf87; border: none; }
 .mf-cal-list .add { display: flex; gap: 6px; margin-bottom: 8px; }
@@ -7259,3 +7259,37 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.company-sheet .payday { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mech-foundry.company-sheet .payday input[type="number"] { width: 52px; }
 .mech-foundry.company-sheet .payday span { color: var(--mf-amber-2); }
+.mf-spirit { margin: 14px 0; }
+.mf-spirit h3 { display: flex; align-items: center; gap: 10px; }
+.mf-spirit h3 label { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.mf-spirit h3 button { flex: 0 0 auto; width: auto; margin-left: auto; font-size: 12px; }
+.mf-spirit .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mf-spirit .gauges > div { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; background: var(--mf-panel); border: 1px solid var(--mf-line); border-radius: 3px; }
+.mf-spirit .gauges b { font-size: 17px; color: var(--mf-ink); }
+.mf-spirit .lbl { font-size: 12px; color: var(--mf-ink-dim); }
+.mf-spirit .scale, .mf-spirit .dots { display: flex; grid-column: 1 / -1; grid-row: 2; gap: 3px; }
+.mf-spirit .scale button { flex: 1; height: 12px; min-height: 0; margin: 0; padding: 0; border: none; border-radius: 2px; background: rgba(255, 255, 255, 0.12); }
+.mf-spirit .scale button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
+.mf-spirit .scale .on.good { background: #7ed490; } .mf-spirit .scale .on.ok { background: #ffcf87; } .mf-spirit .scale .on.bad { background: #f0857a; }
+.mf-spirit .dots { grid-column: 1 / 3; align-self: center; }
+.mf-spirit .dots i { flex: 1; height: 12px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); }
+.mf-spirit .dots .on.ok { background: #7ed490; } .mf-spirit .dots .on.warn { background: #ffcf87; } .mf-spirit .dots .on.bad { background: #f0857a; }
+.mf-spirit .gauges input { width: 54px; grid-row: 2; }
+.mf-spirit .effects { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 8px 0; font-size: 13px; }
+.mf-spirit .effects small { color: var(--mf-ink-dim); }
+.mf-spirit b.good { color: #8edb9c; } .mf-spirit b.bad { color: #f79d92; }
+.mf-spirit details { font-size: 13px; }
+.mf-spirit summary { padding: 4px 0; cursor: pointer; color: var(--mf-ink-dim); }
+.mf-spirit .kind { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 4px 0 8px; }
+.mf-spirit .kind label { display: flex; align-items: center; gap: 6px; }
+.mf-spirit .kind select { width: auto; }
+.mf-spirit .ev { margin: 2px 0; } .mf-spirit .ev span { display: inline-block; min-width: 110px; color: var(--mf-ink-dim); }
+.mf-spirit .leaving { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; padding: 7px 10px; background: rgba(240, 133, 122, 0.12); border-left: 3px solid #f0857a; }
+.mf-spirit .leaving span { flex: 1; } .mf-spirit .leaving button { flex: 0 0 auto; width: auto; }
+.mf-debrief fieldset { display: flex; gap: 18px; margin: 0 0 8px; padding: 6px 10px 8px; border: 1px solid rgba(128, 128, 128, 0.4); border-radius: 3px; }
+.mf-debrief fieldset label { display: flex; align-items: center; gap: 6px; }
+.mf-debrief .form-group { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 8px; align-items: center; margin: 5px 0; }
+.mf-debrief .chk { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
+.mtoe-panel .by-losses { display: block; color: #ffb070; font-size: 11px; }
+.wk-row .what a { color: #ffcf87; }
+.mf-spirit .ends { display: flex; grid-column: 1 / -1; grid-row: 3; justify-content: space-between; font-size: 11px; color: var(--mf-ink-dim); }

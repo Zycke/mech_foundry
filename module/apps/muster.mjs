@@ -1,7 +1,8 @@
 /**
  * Make the actors infantry on the MTOE needs to be deployed: platoons with the number of its people and what is in its loadout, or
- * copies of a platoon or battle armor squad that is there already (battle armor has too much on its sheet to make up).
+ * copies of a platoon or battle armor squad that is there already, or squads in one of the two common suits.
  */
+import { catalogWeapons, weaponEntry } from "../helpers/megamek-import.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
 import { blockTree, blockType, boxBase, living } from "../helpers/locations.mjs";
 import { SKILLS, levelOf } from "../helpers/veterans.mjs";
@@ -12,6 +13,16 @@ import { genericPlatoon, squadSize } from "../helpers/tw-infantry.mjs";
 
 const esc = (t) => foundry.utils.escapeHTML(String(t ?? ''));
 const MOVES = [['foot', 'On foot'], ['motorized', 'Motorized'], ['jump', 'Jump packs'], ['mechanized', 'Mechanized']];
+/** The suits everybody knows (Total Warfare record sheets): the Inner Sphere's Standard and the Clans' Elemental, each with its small laser and SRMs. */
+const SUITS = { is: { label: 'Inner Sphere Standard suit, squads of 4', size: 4, clan: false }, clan: { label: 'Elemental suit, Points of 5', size: 5, clan: true } };
+function suitOf(key) {
+  const s = SUITS[key], arms = [['Small Laser', 'arm', {}], ['SRM 2', 'body', { ammo: 2, shotsPerTon: 0 }]].map(([name, location, more]) => {
+    const w = catalogWeapons().find(x => x.ba && x.clan === s.clan && x.name === name && !x.oneShot) ?? catalogWeapons().find(x => x.ba && x.name === name && !x.oneShot);
+    return w ? { ...weaponEntry(w, location), ...more, ...(more.ammo ? { ammoType: name, load: { ammo: more.ammo } } : {}) } : null;
+  }).filter(Boolean);
+  const system = { squadSize: s.size, techBase: s.clan ? 'clan' : 'is', weightClass: 'medium', chassis: 'humanoid', armorType: 'standard', armorValue: 10, movement: { ground: 1, jump: 3, vtol: 0, umu: 0 }, manipulators: { left: 'battleClaw', right: 'none' }, equipment: { stealth: 'none', mimetic: false, camo: false, fireResistant: false, magneticClamps: false, bodyMissiles: !s.clan, missilesJettisoned: false }, weapons: arms };
+  return { type: 'battle_armor', name: s.label, system, toObject: () => ({ type: 'battle_armor', system: foundry.utils.deepClone(system) }) };
+}
 export const mayMuster = () => game.user.isGM || !!game.user.can?.('ACTOR_CREATE');
 
 /** The units under a unit (itself too) whose people have no actor: [{ box, people }]. */
@@ -55,16 +66,17 @@ export async function musterUnit(company, boxId) {
     title: `Make actors: ${unit(top)}`, label: 'Make them', icon: 'fa-solid fa-people-group',
     content: `<div class="mf-recover mf-deploy mf-muster"><p>${total} ${total === 1 ? 'person has' : 'people have'} no actor, so they can't go on a map. Afterwards the MTOE and the actors follow each other.</p>
       ${one ? `<div class="form-group"><label>Make</label><select name="how"><option value="one" ${total <= 30 ? 'selected' : ''}>One platoon or squad of all ${total} people</option><option value="each" ${total <= 30 ? '' : 'selected'}>One for each of the ${list.length} units below</option></select></div>` : ''}
-      <div class="form-group"><label>Like</label><select name="like"><option value="">Their equipment on the MTOE</option>${models.map(a => `<option value="${esc(a.id)}">A copy of ${esc(a.name)} (${a.type === 'infantry' ? 'platoon' : 'battle armor'})</option>`).join('')}</select></div>
+      <div class="form-group"><label>Like</label><select name="like"><option value="">Their equipment on the MTOE</option>${Object.entries(SUITS).map(([k, x]) => `<option value="suit:${k}">${x.label}</option>`).join('')}${models.map(a => `<option value="${esc(a.id)}">A copy of ${esc(a.name)} (${a.type === 'infantry' ? 'platoon' : 'battle armor'})</option>`).join('')}</select></div>
       <div class="form-group"><label>They move</label><select name="moves">${MOVES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
       <div class="list">${list.map((x, i) => `<label class="row"><input type="checkbox" name="u_${i}" checked /><span><b>${esc(unit(x.box))}</b><small>${esc(gearText(x.box.loadout))}</small></span><span>${x.people} ${x.people === 1 ? 'person' : 'people'}</span></label>`).join('')}</div>
-      <p class="hint">Battle armor can only be copied: bring in one squad of that suit first, with the importer or by hand.</p></div>`,
-    read: (f) => ({ how: f.how?.value ?? 'each', like: game.actors.get(f.like.value) ?? null, moves: f.moves.value, list: list.filter((_x, i) => f[`u_${i}`].checked) })
+      <p class="hint">For another battle armor suit, bring in one squad of it first, with the importer or by hand: it can be copied then.</p></div>`,
+    read: (f) => ({ how: f.how?.value ?? 'each', like: f.like.value.startsWith('suit:') ? suitOf(f.like.value.slice(5)) : game.actors.get(f.like.value) ?? null, moves: f.moves.value, list: list.filter((_x, i) => f[`u_${i}`].checked) })
   });
   if (!pick?.list.length) return 0;
   return makeTroops(company, top, pick);
 }
 
+export { suitOf };
 /** Make the actors and put them in their units. */
 export async function makeTroops(company, top, { how = 'each', like = null, moves = 'foot', list }) {
   const all = company.system.mtoe || [], jobs = how === 'one' ? [{ box: top, people: list.reduce((t, x) => t + x.people, 0), whole: true, loadout: together(list.map(x => x.box)) }] : list, made = [];

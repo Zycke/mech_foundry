@@ -3,6 +3,7 @@
  * structure, movement, and how critical hits hamper movement and gunnery.
  * Plain rules without Foundry calls; damage is in tw-proto-damage.mjs.
  */
+import { faultEffects } from "./tw-faults.mjs";
 const num = (v) => Number(v) || 0;
 
 /**
@@ -80,7 +81,9 @@ export function protoEffectiveMP(actor) {
     walk = slowed(base, legs);
     if (legs) notes.push(legs >= 3 ? 'legs destroyed' : 'leg criticals');
   }
-  const jump = slowed(jumpBase, torso);
+  const faults = faultEffects(actor);
+  if (faults.mp) { walk = Math.max(Math.min(1, walk), walk - faults.mp); notes.push(`faults −${faults.mp}`); }
+  const jump = Math.max(0, slowed(jumpBase, torso) - faults.jump);
   if (torso && jumpBase) notes.push('jump jets damaged');
   const booster = !!sys.gear?.booster && !sys.gear?.destroyed?.booster;
   return { walk, run: booster ? walk * 2 : Math.ceil(walk * 1.5), jump, notes, reduced: walk !== base || jump !== jumpBase };

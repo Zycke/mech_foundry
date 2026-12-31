@@ -23,6 +23,7 @@
     {{#if crews}}<div class="wk-set">
       {{#if crews}}<label>Technicians <select data-wk="team">{{#each crews.teams}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
       {{#if crews.other}}<label>Their experience <select data-wk="as">{{#each crews.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
+      {{#if crews.helpers}}<label title="Up to two more teams, as experienced or a grade less, make it 1 easier each. It doesn't get faster.">Helped by <select data-wk="help">{{#each crews.helpers}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       {{#if paces}}<label>Time <select data-wk="pace">{{#each paces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       {{#if crews.overtime}}<label class="chk" title="4 hours more a day; what is begun after the first 8 is 3 harder"><input type="checkbox" data-wk="overtime" data-team="{{crews.overtime.id}}" {{checked crews.overtime.on}} /> Overtime (+4 h a day, +3)</label>{{/if}}
     </div>{{/if}}
@@ -118,7 +119,7 @@
       {{#if upkeep.rows.length}}<div class="wk-head row"><span></span><span>Unit</span><span>Due</span><span>Time</span><span>Roll</span></div>{{/if}}
       {{#each upkeep.rows}}
       <div class="wk-row keep{{#if off}} off{{/if}}"><input type="checkbox" data-off="{{uuid}}" aria-label="{{name}}" {{checked on}} {{#if off}}disabled{{/if}} />
-        <div class="what"><b>{{name}}</b><small>Quality {{quality}} · technology {{tech}}{{#if faults}}<br>{{faults}}{{/if}}</small></div>
+        <div class="what"><b>{{name}}</b><small>Quality {{quality}} · technology {{tech}}{{#if better}} · <a data-action="refurbish" data-id="{{id}}" title="A level of quality better: a long job for a factory">{{better}}</a>{{/if}}{{#if faults}}<br>{{faults}}{{/if}}</small></div>
         <span class="{{#if late}}warn{{/if}}">{{due}}</span><span class="time">{{#if alone}}unattended{{else}}{{time}}{{/if}}</span>{{#if roll}}{{{roll}}}{{else}}<strong class="roll none">no roll</strong>{{/if}}</div>
       {{else}}<p class="hint">No units here that need maintenance.</p>{{/each}}
     </div>

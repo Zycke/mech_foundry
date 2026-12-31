@@ -11,6 +11,7 @@
  * the map, higher ground, a drop, water, a building, terrain it can't enter or
  * another unit, which it may strike as if charging.
  */
+import { shake } from "./tw-faults.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { autoAttackMods, lastHeading, movedThisTurn, pilotUnconscious, setMovement, vehicleDrivingMods } from "./tw-movement.mjs";
@@ -271,6 +272,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
     await onFail?.();
     let skid = Math.ceil(hexes / 2);
     await writeDoc(actor, { 'flags.mech-foundry.skid': { key: currentTurnKey() } });
+    await shake(actor);
     ctx.notes = ['Its movement ends. This turn: +1 to its attacks, +2 to attacks against it.'];
     const token = mover(actor), way = heading ?? lastHeading(actor) ?? (token ? tokenFacing(token.doc) * HEXSIDE : 0);
     if (token) {

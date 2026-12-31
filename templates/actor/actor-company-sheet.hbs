@@ -292,6 +292,25 @@
             <div class="status-item"><label>Monthly Salaries</label><span>{{numberFormat monthlyExpenses}} C-Bills</span></div>
           </div>
 
+          {{!-- Morale and fatigue (helpers/spirit.mjs) --}}
+          <div class="mf-spirit">
+            <h3><i class="fas fa-people-group"></i> Morale and fatigue{{#if spirit.gm}} <label class="on"><input type="checkbox" class="spirit-field" data-field="on" {{checked spirit.on}} /> in use</label><button type="button" class="spirit-debrief"><i class="fas fa-flag-checkered"></i> After a battle…</button>{{/if}}</h3>
+            {{#if spirit.on}}
+            {{#each spirit.leaving}}<p class="leaving"><i class="fas fa-person-walking-arrow-right"></i><span><b>{{name}}</b> {{text}}</span>{{#if ../spirit.gm}}<button type="button" class="spirit-settle" data-id="{{id}}" data-go="0" data-name="{{name}}">They stay</button><button type="button" class="spirit-settle" data-id="{{id}}" data-go="1" data-name="{{name}}">Let them go</button>{{/if}}</p>{{/each}}
+            <div class="gauges">
+              <div><span class="lbl">Morale</span><b>{{spirit.moraleText}}</b><div class="scale" role="group" aria-label="Morale">{{#each spirit.scale}}<button type="button" class="spirit-morale {{tone}}{{#if on}} on{{/if}}" data-value="{{value}}" title="{{label}}" aria-label="{{label}}" {{#if on}}aria-pressed="true"{{/if}} {{#unless ../spirit.gm}}disabled{{/unless}}></button>{{/each}}</div><small class="ends"><span>Unbreakable</span><span>Broken</span></small></div>
+              <div><span class="lbl">Fatigue</span><b>{{spirit.fatigueText}}</b><div class="dots" aria-hidden="true">{{#each spirit.dots}}<i class="{{tone}}{{#if on}} on{{/if}}"></i>{{/each}}</div>{{#if spirit.gm}}<input type="number" min="0" max="40" class="spirit-field" data-field="fatigue" value="{{spirit.fatigue}}" aria-label="Fatigue points" />{{else}}<span>{{spirit.fatigue}}</span>{{/if}}<small class="ends"><span>Rested</span><span>Spent</span></small></div>
+            </div>
+            <div class="effects"><span>In battle <b class="{{spirit.combatTone}}">{{spirit.combat}}</b> <small>to hit, Piloting, initiative</small></span><span>At work <b class="{{spirit.workTone}}">{{spirit.work}}</b> <small>repairs, maintenance, salvage</small></span>{{#if spirit.fought}}<span>Last battle <b>{{spirit.fought}}</b></span>{{/if}}{{#if spirit.next}}<span>Next check <b>{{spirit.next}}</b></span>{{/if}}</div>
+            <details><summary>What kind of force it is: {{spirit.quality}}</summary><div class="kind">
+              <label>Allegiance <select class="spirit-field" data-field="allegiance" {{#unless spirit.gm}}disabled{{/unless}}>{{#each spirit.allegiances}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+              <label>Loyalty <select class="spirit-field" data-field="loyalty" {{#unless spirit.gm}}disabled{{/unless}}>{{#each spirit.loyalties}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+              <label class="chk"><input type="checkbox" class="spirit-field" data-field="police" {{checked spirit.police}} {{#unless spirit.gm}}disabled{{/unless}} /> Military police</label>
+              <label class="chk" title="1 fatigue less every week"><input type="checkbox" class="spirit-field" data-field="kitchen" {{checked spirit.kitchen}} {{#unless spirit.gm}}disabled{{/unless}} /> Field kitchens</label></div></details>
+            {{#if spirit.history.length}}<details><summary>What happened</summary>{{#each spirit.history}}<p class="ev"><span>{{when}}</span> {{text}}</p>{{/each}}</details>{{/if}}
+            {{/if}}
+          </div>
+
           {{!-- Medical status framework --}}
           <div class="medical-section">
             <h3><i class="fas fa-kit-medical"></i> Medical</h3>

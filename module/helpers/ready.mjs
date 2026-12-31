@@ -13,7 +13,7 @@ import { upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
 
 const num = (v) => Number(v) || 0;
 /** How work is done when nobody says otherwise. */
-export const usual = (location, actor) => { const st = placeState(location); return { extra: 0, rush: 0, other: 0, ...(actor === location ? { yard: st.yard } : { place: st.place }), quality: recordOf(actor).quality, clan: /clan/i.test(actor.system?.techBase ?? '') }; };
+export const usual = (location, actor) => { const st = placeState(location); return { spirit: st.spirit, extra: 0, rush: 0, other: 0, ...(actor === location ? { yard: st.yard } : { place: st.place }), quality: recordOf(actor).quality, clan: /clan/i.test(actor.system?.techBase ?? '') }; };
 
 /** What a unit needs that can be done here now: { jobs (as an order takes them), minutes, team, blocked: [why] }. `taken`: components promised already. */
 export function repairPlan(location, actor, taken = promised(location).items) {

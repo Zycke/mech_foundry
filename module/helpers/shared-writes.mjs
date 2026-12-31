@@ -15,7 +15,7 @@ import { putIn, takeOut } from "./stores.mjs";
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, payroll, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
-import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, hopeless, jobMinutes, prepareWork, recordOf, refitMods, refitPlace, timeOf, worseQuality, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
+import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, hopeless, jobMinutes, prepareWork, refurbish, recordOf, refitMods, refitPlace, timeOf, worseQuality, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, salvageMinutes, salvageOf, searchField, strip, upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
 import { cargoCapacity, cargoLimit, cargoUsed } from "./cargo.mjs";
 import { randomName } from "../data/names.mjs";
@@ -112,7 +112,7 @@ export const setWorkshop = (location, set) => perform('workshop', { uuid: locati
 /**
  * Order work at a location, to be done as the clock goes on (tw-clock.mjs): `what` { do: 'work', unit, list, team, rank, options } |
  * { do: 'maintain', units, options } | { do: 'strip', wreck, keys, team, rank, options } | { do: 'rearm', units: [{ uuid, lines }] } |
- * { do: 'refit', unit, plan (tw-components.mjs refit, `add` of { stock, loc, rear }), team, rank, options } | { do: 'cancel', ids }.
+ * { do: 'refit', unit, plan (tw-components.mjs refit, `add` of { stock, loc, rear }), team, rank, options } | { do: 'refurbish', unit, team, rank, options } | { do: 'cancel', ids }.
  */
 export const order = (location, what) => perform('order', { uuid: location.uuid, ...what });
 /** Days go by at a location: its teams have a day's work in them again, and the wounded heal. */
@@ -261,7 +261,7 @@ function bookTime(location, team = '', minutes = 0) {
   if (team) st.used.set(team, (st.used.get(team) ?? 0) + minutes);
   return stored(st);
 }
-const stored = (st) => ({ ...st, used: [...st.used], seen: [...st.seen], sick: [...st.sick] });
+const stored = ({ spirit: _spirit, ...st }) => ({ ...st, used: [...st.used], seen: [...st.seen], sick: [...st.sick] });
 
 async function applyWorkshop({ uuid, set = null, next = 0 }, user) {
   const location = await ownedActor(uuid, user);
@@ -322,12 +322,12 @@ async function writeHealing(healed) {
 }
 
 /** What the user set, made safe. */
-const settings = (o, state, own = false) => ({ ...(own ? { yard: state.yard } : { place: state.place }), quality: o.quality, extra: Math.min(3, Math.max(0, Math.trunc(Number(o.extra) || 0))), rush: Math.min(3, Math.max(0, Math.trunc(Number(o.rush) || 0))), other: Math.trunc(Number(o.other) || 0), clan: !!o.clan, arm: !!o.arm, mech: !!o.mech, base: !!o.base });
+const settings = (o, state, own = false) => ({ spirit: state.spirit, ...(own ? { yard: state.yard } : { place: state.place }), quality: o.quality, extra: Math.min(3, Math.max(0, Math.trunc(Number(o.extra) || 0))), rush: Math.min(3, Math.max(0, Math.trunc(Number(o.rush) || 0))), other: Math.trunc(Number(o.other) || 0), clan: !!o.clan, arm: !!o.arm, mech: !!o.mech, base: !!o.base });
 /** The team asked for: one of the place's own, or others of that experience. */
 function crewOf(location, actor, team, rank, clock = null) {
   const crew = team ? teamsFor(location, actor).find(t => t.id === team) : RANKS[rank] ? { id: '', name: 'Others', rank, size: 7, short: 0, left: Infinity } : null;
   if (!crew) throw new Error("That technical team isn't there any more.");
-  if (clock) return { ...crew, left: Infinity, late: clock.late };
+  if (clock) return { ...crew, left: Infinity, late: clock.late, help: clock.help ?? 0 };
   if (crew.left <= 0) throw new Error("That team has no time left today.");
   return crew;
 }
@@ -507,6 +507,28 @@ export function withItems(location, plan) {
   return { out: [...(plan?.out ?? [])], move: [...(plan?.move ?? [])], bins: foundry.utils.deepClone(plan?.bins ?? []), add };
 }
 
+/** Refurbishing is through: failed, it takes as long again and costs a level; then the unit is a level better. */
+async function applyRefurbish({ uuid, unit, order: o0, team, rank }, user, clock) {
+  const location = await ownedActor(uuid, user), actor = await ownedActor(unit, user), { options, failed } = o0.payload;
+  return afterEdits([actor], async () => {
+    const r = refurbish(actor, crewOf(location, actor, team, rank, clock), options), rolls = [], results = [], was = recordOf(actor).quality;
+    if (!failed) {
+      const tn = r.mods.reduce((t, m) => t + m.value, 0), roll = await new Roll("2d6").evaluate(), ok = roll.total >= tn && !(num(options.extra) && roll.total === 2);
+      rolls.push(roll); results.push({ label: 'Refurbishing, class E', mods: r.mods, tn, total: roll.total, dice: roll.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok });
+      if (!ok) {
+        const q = worseQuality(was);
+        await actor.update({ 'flags.mech-foundry.workshop.quality': q });
+        clock.tell(actor, 'Refurbishing', { results, notes: [`Quality ${was} → ${q}. It takes as long again.`], icon: 'fa-gears' }, rolls);
+        return { left: o0.minutes, payload: { ...o0.payload, failed: true } };
+      }
+    }
+    const q = refurbish(actor, { rank: 1 }, options).to;
+    await actor.update({ 'flags.mech-foundry.workshop.quality': q });
+    clock.tell(actor, 'Refurbishing', { results, notes: [`Quality ${was} → ${q}.`], icon: 'fa-gears' }, rolls);
+    return null;
+  });
+}
+
 /** A refit is through: its one roll. Failed, it takes as long again and costs a level of quality; then, or if it succeeds, the unit is changed. Returns what is left to do, or nothing. */
 async function applyRefit({ uuid, unit, order: o0, team, rank }, user, clock) {
   const location = await ownedActor(uuid, user), actor = await ownedActor(unit, user), own = actor === location, { plan, options, failed } = o0.payload;
@@ -545,12 +567,14 @@ async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], lis
   const save = (queue) => inTurn(location, () => location.update({ 'flags.mech-foundry.workshop.queue': queue }));
   if (what === 'cancel') return save(state.queue.filter(o => !ids.includes(o.id)));
   // Whoever is picked, or for upkeep and rearming the team that has time first.
-  const make = (o) => add.push({ id: id(), left: o.minutes, begun: false, late: false, ...o }), short = [];
+  const make = (o) => add.push({ id: id(), left: o.minutes, begun: false, late: false, ...(o.team && help.length ? { help } : {}), ...o }), short = [];
+  let help = [];
   if (what === 'work') {
     const actor = await ownedActor(unit, user), own = actor === location && actor.type === 'naval_ship';
     if (!STORES[actor.type] || !(own || fuelStores(actor).places.includes(location))) throw new Error("It can only be repaired where it is based.");
     const crew = crewOf(location, actor, team, rank, { late: false }), o = settings(options, state, own), rolls = [], fresh = (Array.isArray(list) ? list : []).filter(x => !busy(actor.uuid, x.key));
     if (!fresh.length) throw new Error("Pick what to repair.");
+    help = helping(location, crew, options.help, actor); crew.help = help.length;
     const { path, tons } = partsFor(location, actor.type), r = await inTurn(actor, async () => { const got = await prepareWork(actor, fresh, crew, o, { cycle: state.cycle }, rolls); if (got.results.length) await actor.update(got.data); return got; });
     let held = tons - (promised(location).parts.get(path) ?? 0);
     const taken = promised(location).items;
@@ -568,11 +592,22 @@ async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], lis
     if (busy(actor.uuid, 'refit')) throw new Error(`A refit of ${actor.name} is ordered already.`);
     const crew = crewOf(location, actor, team, rank, { late: false }), o = { ...settings(options, state, own), kit: !!options.kit }, full = withItems(location, plan), r = refit(actor, full, { kit: o.kit, arcs: own ? shipArcs(actor.system.shipType) : [] });
     if (!r.steps.length) throw new Error("Pick what to change.");
+    help = helping(location, crew, options.help, actor); crew.help = help.length;
     const why = r.problems[0] || refitPlace(r, o) || (o.rush && team && crew.rank < o.rush ? `${RANKS[crew.rank].label} technicians can't rush that much.` : '') || hopeless(refitMods(actor, r, crew, o).reduce((t, m) => t + m.value, 0));
     if (why) throw new Error(why);
     const items = new Map(); for (const a of full.add) items.set(a.stock, num(items.get(a.stock)) + 1);
     for (const [k, n] of items) if (num(location.system.cargoSupplies?.items?.find(e => e.id === k)?.qty) - num(promised(location).items.get(k)) < n) throw new Error("Some of it is promised to other work.");
     make({ kind: 'refit', team: crew.id, rank: crew.rank, unit: actor.uuid, what: actor.name, label: `Refit, ${r.class === 'P' ? 'OmniPods' : `class ${r.class}`}: ${r.steps.map(x => x.text).join('; ')}`, minutes: timeOf(r.minutes, o), items: [...items], payload: { key: 'refit', plan: full, options: o } });
+  } else if (what === 'refurbish') {
+    const actor = await ownedActor(unit, user), own = actor === location && actor.type === 'naval_ship';
+    if (!STORES[actor.type] || !(own || fuelStores(actor).places.includes(location))) throw new Error("It can only be refurbished where it is based.");
+    if (busy(actor.uuid, 'refurbish')) throw new Error(`${actor.name} is being refurbished already.`);
+    const crew = crewOf(location, actor, team, rank, { late: false }), o = settings(options, state, own);
+    help = helping(location, crew, options.help, actor); crew.help = help.length;
+    const r = refurbish(actor, crew, o), why = r.why || hopeless(r.mods.reduce((t, m) => t + m.value, 0)), payer = companiesOf(location)[0];
+    if (why) throw new Error(why);
+    if (r.cost && payer) await applyCBills({ uuid: payer.uuid, amount: -r.cost, reason: `Refurbishing ${actor.name}` }, user);
+    make({ kind: 'refurbish', team: crew.id, rank: crew.rank, unit: actor.uuid, what: actor.name, label: 'Refurbishing', minutes: r.minutes, payload: { key: 'refurbish', options: o } });
   } else if (what === 'maintain') {
     const { unitsHere } = await import("./refuel.mjs"), here = [...unitsHere(location, { all: true }), ...(location.type === 'naval_ship' ? [location] : [])], alone = [];
     for (const a of here.filter(x => units.includes(x.uuid))) {
@@ -587,6 +622,7 @@ async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], lis
     if (!add.length) { if (!alone.length) throw new Error("Pick what to maintain."); return; }
   } else if (what === 'strip') {
     const w = await ownedActor(wreck, user), crew = crewOf(location, null, team, rank, { late: false }), items = salvageOf(w), o = settings({ ...options, extra: 0, rush: 0 }, state);
+    help = helping(location, crew, options.help, null);
     for (const key of keys) { const it = items.find(x => x.key === key); if (it && !busy(w.uuid, key)) make({ kind: 'strip', team: crew.id, rank: crew.rank, unit: w.uuid, what: w.name, label: `Take out: ${it.name}`, minutes: salvageMinutes(it, crew), payload: { key, options: o } }); }
     if (!add.length) throw new Error("Pick what to take out.");
   } else if (what === 'rearm') {
@@ -614,6 +650,9 @@ async function applyOrder({ uuid, do: what, ids = [], unit = '', units = [], lis
   if (!quiet) ui.notifications?.info(`${location.name}: ${add.length} order${add.length === 1 ? '' : 's'} given, done ${doneText(last)}.`);
 }
 
+/** How many of the teams meant to help with something still can. */
+const helping = (location, crew, ids, actor) => { const may = teamsFor(location, actor).filter(t => t.id !== crew.id && !t.short && t.rank <= crew.rank && t.rank >= crew.rank - 1).map(t => t.id); return !crew.id || crew.id === 'crew' ? [] : [...new Set(ids ?? [])].filter(id => may.includes(id)).slice(0, 2); };
+
 /** The clock went from one time to another (tw-clock.mjs): do what was finished meanwhile, and tell it in one go. In turn with everybody's changes. */
 export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
   const { DAY, runClock, whenText } = await import("./tw-clock.mjs"), { fighting, unitsHere } = await import("./refuel.mjs"), { postCard } = await import("./tw-falls.mjs"), gm = game.user, cards = new Map();
@@ -623,8 +662,9 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
     fighting,
     busy: (group) => group.some(l => { const st = placeState(l); return st.queue.length || st.auto || (medTeams(l).length && patientsAt(l, everyone(l)).some(p => !p.linked && !st.skip.includes(p.id))); }),
     finish: async (location, o, { late, at }) => {
-      const clock = { late, ...told(at) }, base = { uuid: location.uuid, team: o.team, rank: o.rank, options: o.payload.options ?? {} };
+      const clock = { late, help: (o.help ?? []).length, ...told(at) }, base = { uuid: location.uuid, team: o.team, rank: o.rank, options: o.payload.options ?? {} };
       try {
+        if (o.kind === 'refurbish') return await applyRefurbish({ uuid: location.uuid, unit: o.unit, order: o, team: o.team, rank: o.rank }, gm, clock);
         if (o.kind === 'work') await applyWork({ ...base, unit: o.unit, list: [o.payload.item] }, gm, clock);
         else if (o.kind === 'maintain') await applyUpkeep({ ...base, do: 'maintain', units: [o.unit] }, gm, clock);
         else if (o.kind === 'strip') await applyUpkeep({ ...base, do: 'strip', wreck: o.unit, keys: [o.payload.key] }, gm, clock);
@@ -654,6 +694,17 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
     let text = `Salaries paid: ${due.toLocaleString()} C-bills.`;
     try { await applyCBills({ uuid: company.uuid, amount: -due, reason: `Salaries, ${whenText(t, { time: false })}` }, gm); } catch { text = `Salaries of ${due.toLocaleString()} C-bills are due, but there are only ${(Number(company.system.cbills) || 0).toLocaleString()}. Nobody has been paid.`; }
     await postCard(company, 'Pay Day', { results: [], notes: [text, `${whenText(t, { time: false })}.`], icon: 'fa-coins' }, []);
+  }
+  // Once a week: rest, and who loses heart.
+  const { weekly, weeksDue } = await import("./spirit.mjs");
+  for (const company of [...game.actors].filter(a => a.type === 'company')) {
+    const { list, next } = weeksDue(company, from, to);
+    for (const t of list) {
+      const dice = [], r = await weekly(company, t, dice);
+      await company.update({ 'flags.mech-foundry.spirit': { ...r.spirit, next } });
+      if (r.told) await postCard(company, 'Morale and Fatigue', { results: r.results, notes: [...r.notes, `${whenText(t, { time: false })}.`], icon: 'fa-people-group' }, dice);
+    }
+    if (!list.length && next !== null && company.flags?.['mech-foundry']?.spirit?.next !== next) await company.update({ 'flags.mech-foundry.spirit.next': next });
   }
   const notes = notesBetween(from, to), card = (list) => `<div class="mech-foundry chat-card"><h3><i class="fas fa-calendar-days"></i> Calendar</h3><div class="roll-details">${list.map(({ t, note }) => `<div><strong>${esc(whenText(t, { time: !!note.time }))}</strong> ${esc(note.title)}${note.text ? `<br><em>${esc(note.text)}</em>` : ''}</div>`).join('')}</div></div>`;
   const open = notes.filter(n => !n.note.secret), secret = notes.filter(n => n.note.secret);
