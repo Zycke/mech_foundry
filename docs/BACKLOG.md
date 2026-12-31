@@ -70,6 +70,8 @@ Priority things to test in a real v14 world:
       structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well.
       Since 0.10.53: pin and unit list at the top left; edges to drag (double-click: usual size); weapons in one column,
       more columns or a scroll bar when the bar is too low for them. Seen working in Foundry (0.10.53).
+      Since 0.10.132 it knows craft without a token on the scene (whoever is flown on the air or space map comes up in it), with Strafe, Strike and Bomb for a
+      fighter over the battle map; and naval ships: weapon bays, those that can hit first, and heat against what the sinks take.
       Since 0.10.54 its header moves it (double-click: back to its place); the hotbar shows again while it is elsewhere. Checked in Chromium with imported units, not in Foundry itself: its place
       among Foundry's own panels needs a live look.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and

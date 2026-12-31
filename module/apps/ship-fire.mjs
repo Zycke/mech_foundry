@@ -169,11 +169,11 @@ export async function fireLanded(actor, target, ids, { other = 0 } = {}) {
   return shots;
 }
 /** The window of a landed DropShip: whom, and with which bays. */
-async function openLandedFire(actor) {
+async function openLandedFire(actor, ids = []) {
   if (!landedToken(actor)) return ui.notifications.warn('Open the map she stands on first.');
   const targets = groundTargets(actor);
   if (!targets.length) return ui.notifications.warn('Target a unit on the map first (T).');
-  const on = new Set(), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat), read = (f) => ({ target: num(f.target.value), other: num(f.other.value) });
+  const on = new Set(ids), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat), read = (f) => ({ target: num(f.target.value), other: num(f.other.value) });
   const rowsOf = (o) => groundRows(actor, targets[o.target], o), html = (rows) => listHTML(actor, rows.map(r => ({ ...r, own: [], tip: r.guns.map(g => `${g.count > 1 ? `${g.count}× ` : ''}${g.weapon.name} ${g.oor ? 'out of range' : `(${g.bracket.toLowerCase()}) ${Math.max(2, g.tn)}+`}`).join(', '), damage: Math.round(r.damage), tn: r.worst > r.tn ? `${r.tn}–${r.worst}` : r.tn })), on);
   const content = `<div class="tw-attack-dialog mf-ship-fire">
     <div class="top"><label>Target <select name="target">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select></label><label>Other modifier <input type="number" name="other" value="0" /></label></div>
@@ -214,14 +214,22 @@ async function openLandedFire(actor) {
   return pick && pick !== 'cancel' && pick.ids?.length ? fireLanded(actor, targets[pick.target], pick.ids, pick) : undefined;
 }
 
-/** Open it. */
-export async function openShipFire(actor) {
+/** What each bay needs to hit whoever the user is aiming at: { id: { text, title, oor } } (for the command bar). */
+export function bayHits(actor) {
+  const down = landed(actor), target = down ? landedToken(actor) ? groundTargets(actor)[0] : null : shipTargets(actor).find(t => t.actor === airTarget(actor) || [...(game.user?.targets ?? [])].some(x => x.actor === t.actor));
+  if (!target) return {};
+  const view = down ? null : shipView(actor, target), rows = down ? groundRows(actor, target).rows : bayRows(actor, target.actor, { range: view?.range ?? '', angle: view?.angle ?? '', side: view?.side ?? 'left', atmo: 0, screen: false, other: 0 }).rows;
+  return Object.fromEntries(rows.map(r => [r.id, r.why ? { text: 'N/A', oor: true, title: r.why } : { text: `${Math.max(2, r.tn)}+`, title: `${r.chance}%, about ${r.damage} damage` }]));
+}
+
+/** Open it, with these bays picked. */
+export async function openShipFire(actor, ids = []) {
   const block = aeroFireBlock(actor);
   if (block) return ui.notifications.warn(block);
-  if (landed(actor)) return openLandedFire(actor);
+  if (landed(actor)) return openLandedFire(actor, ids);
   const targets = shipTargets(actor);
   if (!targets.length) return ui.notifications.warn('There is nothing here for a ship to fire at: target a fighter, small craft or DropShip, or add one to the encounter.');
-  const on = new Set(), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat);
+  const on = new Set(ids), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat);
   const read = (f) => ({ target: num(f.target.value), range: f.range.value, angle: f.angle.value, side: f.side.value, atmo: Math.max(0, num(f.atmo.value)), screen: f.screen.checked, other: num(f.other.value) });
   const options = (list, now) => list.map(([v, label]) => `<option value="${v}"${String(v) === String(now) ? ' selected' : ''}>${label}</option>`).join('');
   const start = shipView(actor, targets[0]), angles = (view) => options([...(view ? [[Math.round(view.angle), `From the map: ${arcZone(view.angle)}`]] : []), ...BEARINGS], view ? Math.round(view.angle) : '');

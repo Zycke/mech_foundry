@@ -66,7 +66,7 @@ const runText = (actor, altitude) => {
   return `At altitude ${altitude} it can ${can.length ? can.join(' or ') : 'do nothing to the ground'}. Strafing takes altitude ${HIGHEST.strafe} or lower, a strike 2 to ${HIGHEST.strike}.`;
 };
 /** How many weapons it has fired this turn. */
-const shots = (actor) => Object.keys(firedThisTurn(actor)).length;
+export const shots = (actor) => Object.keys(firedThisTurn(actor)).length;
 const fresh = (actor) => ({ velocity: num(actor.system.flight?.velocity), altitude: altitudeOf(actor), moves: [], maneuver: '', face: null, evade: false, run: null, late: false, roll: false });
 
 export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -155,10 +155,10 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const runs = this.#time === 'fire' ? (u) => u.state.run && !Object.keys(firedThisTurn(u.actor)).length : () => false;
     return (own.find(u => u.actor === up || u.actor.uuid === up?.uuid) ?? own.find(runs) ?? own.find(u => !hasFlown(u.actor) && !u.state.docked) ?? own[0])?.actor ?? null;
   }
-  pick(actor) { if (actor?.isOwner && airState(actor)) this.#uuid = actor.uuid; else if (actor && game.combat?.phaseName === 'Weapon Attack') return this.#aim(actor); this.render(); }
+  pick(actor) { if (actor?.isOwner && airState(actor)) { this.#uuid = actor.uuid; inBar(actor); } else if (actor && game.combat?.phaseName === 'Weapon Attack') return this.#aim(actor); this.render(); }
 
   /** The turn has come to this one: show it. */
-  follow(actor) { this.#uuid = actor?.uuid ?? null; if (this.rendered) this.refresh(); }
+  follow(actor) { this.#uuid = actor?.uuid ?? null; if (actor) inBar(actor); if (this.rendered) this.refresh(); }
   /** Another phase: whoever has something to do in it comes first again. */
   forget() { this.#uuid = null; }
   /** Done with what it can do in this phase: the turn passes on. A ship's missiles are flown in her turn. */
@@ -172,6 +172,10 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     await endTurn(ship);
   }
+  /** It has fired from the command bar: on with the turn if there is nothing left to fire at. `before`: how many weapons it had fired. */
+  async fired(actor, before) { this.#chosen.delete(actor.uuid); this.refresh(); if (airState(actor) && !isShip(actor) && shots(actor) > before && !this.#canFire(actor)) await this.#done(actor); }
+  /** An attack run ordered from the command bar, with these weapons. */
+  async attack(actor, type, ids = []) { this.#uuid = actor.uuid; if (ids.length) this.#chosen.set(actor.uuid, new Set(ids)); await this.#run(type); }
   /** Can it still hit anybody in the air this turn? */
   #canFire(actor) { return this.#fireContext(actor)?.targets.some(t => t.number !== '—') ?? false; }
 
@@ -200,7 +204,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   async #tumble() { const a = this.actor; if (a?.missile) { if (await inPhase(a, 'Movement', true)) { await flyMissile(a); this.#next(a); await this.#done(a); } return; } if (a && await inPhase(a, 'Movement')) { await flyRandom(a); this.#next(a); await this.#done(a); } }
   /** On to the user's next fighter that hasn't flown. */
-  #next(a) { this.#plans.delete(a.uuid); const n = everyone().find(u => u.actor.isOwner && u.state && !u.state.docked && !u.lost && !hasFlown(u.actor)); if (n) this.#uuid = n.actor.uuid; this.render(); }
+  #next(a) { this.#plans.delete(a.uuid); const n = everyone().find(u => u.actor.isOwner && u.state && !u.state.docked && !u.lost && !hasFlown(u.actor)); if (n) { this.#uuid = n.actor.uuid; inBar(n.actor); } this.render(); }
   async #begin(field, by) {
     const a = this.actor, now = num(a?.system.flight?.[field]);
     if (a && airState(a)?.entering) await a.update({ [`system.flight.${field}`]: Math.max(field === 'altitude' ? 1 : 0, Math.min(field === 'altitude' ? 10 : Math.max(2 * safeThrust(a.system), airBattle().space ? 30 : 0), now + by)) });
@@ -234,7 +238,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /* ---- The battle ---- */
 
   /** The first of those that have just come up is the one to fly. */
-  #take(up) { if (up.length) { this.#uuid = up[0].uuid; this.#view = null; } this.render(); }
+  #take(up) { if (up.length) { this.#uuid = up[0].uuid; this.#view = null; inBar(up[0]); } this.render(); }
   /** GM: bring a company's unit, a ship, fighter or small craft into the encounter; they need no tokens. */
   async #join() {
     if (!game.user.isGM || !game.combat) return;
@@ -635,6 +639,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
 
 /** The command bar shows the fighter's target too. */
 const refreshHud = () => import("./combat-hud.mjs").then(m => m.hud.refresh());
+/** Whoever is flown here is in the command bar as well. */
+const inBar = (actor) => actor.missile ? null : import("./combat-hud.mjs").then(m => m.hud.show(actor)).catch(() => {});
 
 /** Open the air map, on this fighter if it is the user's. */
 export function openAirMap(actor = null) {

@@ -1,7 +1,7 @@
 {{!-- The command bar (apps/combat-hud.mjs). --}}
 <header class="mf-hud-top" title="Drag to move; double-click to put it back">
   <button type="button" data-hud="pin" class="{{#if pinned}}on{{/if}}" aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" title="{{#if pinned}}Pinned to this unit: selecting others doesn't change the bar{{else}}Keep this unit in the bar, whatever is selected{{/if}}"><i class="fas fa-thumbtack"></i></button>
-  <select data-hud="unit" aria-label="Your unit" title="The unit in the bar: any of yours on this scene">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>
+  <select data-hud="unit" aria-label="Your unit" title="The unit in the bar: any of yours on this scene or on the air map">{{#each units}}<option value="{{id}}" {{#if on}}selected{{/if}}>{{name}}</option>{{/each}}</select>
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
   {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{#unless move.unit}}Thrust {{/unless}}{{move.mp}} / {{move.max}} {{move.unit}}</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
   <span class="mf-hud-gap"></span>
@@ -27,14 +27,15 @@
   <div class="mf-hud-actions">
     <button type="button" data-hud="fire" class="fire {{#if fireWhy}}late{{/if}}" {{#if fireWhy}}title="{{fireWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-crosshairs"></i> Fire{{#if picked}} {{picked}}{{else}}…{{/if}}</button>
     {{#if physical}}<button type="button" data-hud="physical" class="{{#if hitWhy}}late{{/if}}" {{#if hitWhy}}title="{{hitWhy}}" {{#if held}}disabled{{/if}}{{/if}}><i class="fas fa-hand-fist"></i> Physical</button>{{/if}}
-    {{#if air}}<button type="button" data-hud="air" title="Fly it, and pick its targets"><i class="fas fa-map"></i> Air map</button>{{/if}}
+    {{#if runs}}<div class="mf-hud-runs">{{#each runs}}<button type="button" data-hud="run" data-type="{{type}}" {{#if why}}disabled title="{{why}}"{{else}}{{#if @root.fireWhy}}title="{{@root.fireWhy}}" {{#if @root.held}}disabled{{/if}}{{else}}title="Attack the ground: pick where on the battle map"{{/if}}{{/if}}>{{label}}</button>{{/each}}</div>{{/if}}
+    {{#if air}}<button type="button" data-hud="air" title="Fly it, and pick its targets"><i class="fas {{#if space}}fa-shuttle-space{{else}}fa-map{{/if}}"></i> {{#if space}}Space map{{else}}Air map{{/if}}</button>{{/if}}
     <button type="button" data-hud="all" class="plain">Pick all / none</button>
   </div>
   <div class="mf-hud-foe {{#unless foe}}none{{/unless}}">
     {{#if foe}}
     <div class="mf-hud-foe-text"><small>Target{{#if more}} (+{{more}} more){{/if}}</small><strong>{{foe.name}}</strong><span>{{foe.far}}</span>{{#if foe.moved}}<span>{{foe.moved}}</span>{{/if}}{{#if foe.ground}}<span>{{foe.ground}}</span>{{/if}}{{#each foe.states}}<span class="bad">{{this}}</span>{{/each}}{{#each foe.worst}}<span class="bad">{{this}}</span>{{/each}}</div>
     {{#if foe.unread}}<p>No sensor data</p>{{else}}{{{foe.front}}}{{#if foe.rear}}<div class="mf-hud-rear">{{{foe.rear}}}<small>rear</small></div>{{/if}}{{/if}}
-    {{else}}<p>No target.<br />Point at a unit and press T.</p>{{/if}}
+    {{else}}<p>No target.<br />{{#if craft}}Pick one on the {{#if space}}space{{else}}air{{/if}} map.{{else}}Point at a unit and press T.{{/if}}</p>{{/if}}
   </div>
 </div>
 {{/unless}}
