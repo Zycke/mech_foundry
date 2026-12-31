@@ -9,11 +9,12 @@ const { DialogV2 } = foundry.applications.api;
  * @param {string} [o.icon]    its icon, a Font Awesome class ("fa-solid fa-dice")
  * @param {(fields: HTMLFormControlsCollection) => any} o.read  the answer, from the form's fields
  * @param {(root: HTMLElement) => void} [o.wire]  sets up controls that show or hide others
+ * @param {{left: number, top: number}} [o.position]  where the window opens (in the middle without it)
  * @returns {Promise<any>}  what `read` returned, or null when cancelled or closed
  */
-export async function askForm({ title, content, label, icon, read, wire }) {
+export async function askForm({ title, content, label, icon, read, wire, position = null }) {
   const answer = await DialogV2.wait({
-    window: { title }, content, rejectClose: false,
+    window: { title }, content, rejectClose: false, ...(position ? { position } : {}),
     ...(wire ? { render: (event, dialog) => { const root = dialog?.element ?? event?.target?.element; if (root) wire(root); } } : {}),
     buttons: [
       { action: 'ok', label, icon, default: true, callback: (event, button) => read(button.form.elements) },
