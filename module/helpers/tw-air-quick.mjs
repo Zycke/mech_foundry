@@ -42,6 +42,7 @@
  * detailed rounds } }, a fighter's job in its own
  * flag `air` { job, target, worn, spent }.
  */
+import { isShip } from "./tw-ship.mjs";
 import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
@@ -60,7 +61,10 @@ import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
 const sum = (list) => list.reduce((t, x) => t + num(x), 0);
-export const JOBS = { intercept: 'Intercept', support: 'Attack run', escort: 'Escort', station: 'On station' };
+export const JOBS = { intercept: 'Intercept', support: 'Attack run', strike: 'Attack a ship', escort: 'Escort', station: 'On station' };
+/** What ships do. */
+export const SHIP_JOBS = { line: 'Fight', station: 'Hold back' };
+const SHIP_CARD = { skill: 0, thrust: 0, damage: 0, groups: 0, range: 0, check: 12, threshold: 9999, size: 'H', rear: false };
 const RANGES = ['short', 'medium', 'long', 'extreme'];
 
 /* ---------------- The numbers ---------------- */
@@ -109,10 +113,10 @@ const leastFuel = (list) => { const f = list.map(x => fuelRounds(x.actor.system)
  * away (how many broke off), seen }].
  */
 export function quickEntries(combat = game.combat) {
-  const one = (actor, name, worn, spent, state = null) => ({ actor, name, state, card: airCard(actor, { spent }), worn: num(worn), spent: num(spent), took: 0 });
-  const out = airUnits(combat).filter(u => u.state && isAero(u.actor)).map(u => {
+  const one = (actor, name, worn, spent, state = null) => ({ actor, name, state, card: isShip(actor) ? SHIP_CARD : airCard(actor, { spent }), worn: num(worn), spent: num(spent), took: 0 });
+  const out = airUnits(combat).filter(u => u.state).map(u => {
     const list = u.lost ? [] : [one(u.actor, u.name, u.state.worn, u.state.spent)];
-    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', away: 0, seen: num(u.state.seen), reach: u.state.reach ?? '', advice: u.state.advice ?? '', wing: false, through: !!u.state.over };
+    return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? (isShip(u.actor) ? SHIP_CARD : airCard(u.actor)), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: isShip(u.actor) ? u.state.job === 'station' ? 'station' : 'line' : JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', away: 0, seen: num(u.state.seen), reach: u.state.reach ?? '', advice: u.state.advice ?? '', wing: false, through: !!u.state.over };
   });
   for (const [id, w] of Object.entries(wings(combat))) {
     const actor = w && w.uuid && actorOf(w.uuid);
@@ -132,7 +136,7 @@ export function quickEntries(combat = game.combat) {
 }
 const foes = (a, b) => (a.side < 0) !== (b.side < 0);
 /** What an entry's job can be aimed at. */
-export const jobTargets = (e, all, entries = all.filter(x => !x.home)) => e.job === 'escort' ? entries.filter(x => x !== e && !foes(e, x) && x.job === 'support' && x.planes) : e.job === 'intercept' ? entries.filter(x => foes(e, x) && x.planes && x.job !== 'station') : [];
+export const jobTargets = (e, all, entries = all.filter(x => !x.home)) => e.job === 'escort' ? entries.filter(x => x !== e && !foes(e, x) && ['support', 'strike'].includes(x.job) && x.planes) : e.job === 'intercept' ? entries.filter(x => foes(e, x) && x.planes && x.job !== 'station' && !isShip(x.actor)) : ['strike', 'line'].includes(e.job) ? entries.filter(x => foes(e, x) && x.planes && isShip(x.actor)) : [];
 
 /** Give an entry a job (a player their own fighters, the GM anyone). */
 export async function setJob(entry, job, target = '') {
@@ -361,9 +365,10 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   await flakChecks(combat);
   await removeWings(combat);
   const entries = quickEntries(combat), up = () => entries.filter(e => e.planes && !e.home), before = new Map(entries.map(e => [e, [...e.list]])), rolls = [], notes = [], sides = () => [up().some(e => e.side < 0), up().some(e => e.side >= 0)];
-  const detail = !!combat.flags['mech-foundry'].air.detail;
+  // Ships are always fought bay by bay.
+  const detail = !!combat.flags['mech-foundry'].air.detail || entries.some(e => isShip(e.actor));
   let n = 0, quiet = 0;
-  if (sides().includes(false) && !up().some(e => e.job === 'support')) { ui.notifications.info('There is nobody left to fight in the air.'); return null; }
+  if (sides().includes(false) && !up().some(e => e.job === 'support')) { ui.notifications.info('There is nobody left to fight.'); return null; }
   const present = () => entries.filter(e => !e.home);
   const policy = retreatOf(combat);
   const spent = newSpent();
@@ -395,7 +400,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   const gone = entries.filter(e => e.planes < before.get(e).length);
   if (!notes.length) notes.push('Nobody engages this round.');
   const left = (s) => sum(up().filter(e => (e.side < 0) === s).map(e => e.planes));
-  if (rounds > 1) notes.push(`After ${n} round${n === 1 ? '' : 's'}: ${left(false)} friendly and ${left(true)} hostile fighters still in the fight.`);
+  if (rounds > 1) notes.push(`After ${n} round${n === 1 ? '' : 's'}: ${left(false)} friendly and ${left(true)} hostile ${entries.some(e => isShip(e.actor)) ? 'craft' : 'fighters'} still in the fight.`);
   const hit = entries.filter(e => e.real).flatMap(e => [...e.list, ...(e.gone ?? [])]).map(x => x.copy ? harm(x) : x.took > 0 ? `${x.name} (${x.took})` : '').filter(Boolean);
   if (hit.length) notes.push(`Damaged: ${hit.join(', ')}.`);
   if (detail) for (const e of entries) for (const x of before.get(e)) if (x.copy) usedUp(x.first.weapons, x.copy.system.weapons, sideOf(spent, e.side).ammo);
@@ -421,7 +426,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   }
   await combat.update({ 'flags.mech-foundry.air': { ...air, wings: list, fought: key && air.resolved === key ? num(air.fought) + 1 : 1, ...(rounds > 1 ? { burned: key ?? '' } : {}), resolved: key ?? '', last: notes.slice(0, 40) } });
   const { settleToken } = await import("./tw-air-runs.mjs");
-  for (const e of entries) if (!e.wing) await settleToken(e.actor);
+  for (const e of entries) if (!e.wing && !isShip(e.actor)) await settleToken(e.actor);
   for (const e of entries) if (e.wing && e.through && !e.home && e.planes) await placeWing(combat, e.id);
   await postCard(entries.find(e => !e.wing)?.actor ?? entries[0].actor, 'Air Battle', { who: rounds > 1 ? paused ? `Fought for ${n} round${n === 1 ? '' : 's'}` : 'Fought to the end' : detail ? 'Weapon by weapon' : 'Quick', results: [], notes, icon: 'fa-jet-fighter' }, rolls);
   return { entries, notes, gone, rounds: n };

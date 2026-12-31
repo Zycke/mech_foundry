@@ -46,7 +46,7 @@ console.log('Firing');
   s.system.crits.fcs = 1; s.system.crits.sensors = 3; s.system.crew.hits = 2; eq(row().n.tn, 6 + 2 + 5 + 2, 'fire control +2, no sensors +5, crew +1 each'); Object.assign(s.system.crits, { fcs: 3, sensors: 0 }); s.system.crew.hits = 0; ok(/fire control/.test(A.aeroFireBlock(s)), 'without fire control she can\'t'); s.system.crits.fcs = 0;
   const nac = { ...bay('c', 'nose', 'NAC/10', 10, 30), capital: true }; s.system.weapons.push(nac); const f = jet(); eq([row({}, f).c.tn - row({}, f).n.tn, row().c.tn - row().n.tn], [5, 0], 'a capital weapon at a fighter: 5 harder'); s.system.weapons.pop();
   {
-    let k = 5, off = 0; const next = (n) => (k = (k * 1103515245 + 12345) % 2147483648) % n;
+    let k = 5, off = 0; const next = (n) => Math.floor((k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff) / 2147483648 * n);
     for (let i = 0; i < 60; i++) { const rows = Array.from({ length: 9 }, (_x, id) => ({ id, heat: next(20), damage: next(40), chance: next(100), why: next(6) ? '' : 'no' })), room = next(70), worth = (ids) => rows.reduce((t, r) => ids(r) ? t + r.damage * r.chance : t, 0); let top = 0; for (let m = 0; m < 512; m++) { const has = (r) => !!(m >> r.id & 1); if (rows.every(r => !has(r) || !r.why) && rows.reduce((t, r) => has(r) ? t + r.heat : t, 0) <= room) top = Math.max(top, worth(has)); } const got = F.bestBays(rows, room); if (worth(r => got.has(r.id)) !== top || rows.reduce((t, r) => got.has(r.id) ? t + r.heat : t, 0) > room) off++; }
     eq(off, 0, 'the best for the heat: never beaten by trying every choice');
   }
@@ -81,7 +81,7 @@ console.log('Putting her right');
 
 console.log(`${BATTLES} battles of two DropShips`);
 {
-  let seed = Number(process.argv[3]) || 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, Was = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((x, y) => x + y, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
+  let seed = Number(process.argv[3]) || 11; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648, Was = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((x, y) => x + y, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
   const rounds = [], bad = []; let over = 0, crits = 0;
   for (let n = 0; n < BATTLES; n++) {
     reset(); battle(); const a = ship('A'), b = ship('B'); let k = 1;

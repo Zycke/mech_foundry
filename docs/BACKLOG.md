@@ -31,6 +31,8 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
+      planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
 - [ ] **DropShips in combat** (0.10.107): the Combat tab, the Fire window with and without tokens, a fighter firing at a ship.
 - [ ] **After a battle** (0.10.103): the window when an encounter ends, the company's Status page, helpers and jury-rigs in the workshop.
@@ -566,7 +568,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **A planet on the space map** (0.10.112, `helpers/tw-planet.mjs`, `tests/planet.test.mjs`): the high-altitude map (Total Warfare pp. 78-80), always at the
       bottom: gravity, re-entry, air, the ground row leads off the map; ranges and to-hit numbers through air (p. 236). Stations stay in orbit. Not in: hovering
       sideways, coming up from the air map by itself, Fixed-Wing and Airship limits, atmospheres of other pressures.
-- [ ] Ships, next: quick battles with ships; landed DropShips.
+- [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
+      ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
+      Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.
+- [ ] Ships, next: landed DropShips on the battle map (carrying units, fire at the ground), tele-operated missiles as pieces, orbital bombardment.
 - [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors; orbital bombardment (Strategic Operations p. 91).
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.

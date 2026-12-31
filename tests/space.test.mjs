@@ -67,7 +67,7 @@ console.log('Out of the bays, and back');
 
 console.log(`${PLANS} flights`);
 {
-  reset(); let k = Number(process.argv[3]) || 3, bad = '', found = 0; const next = (n) => (k = (k * 1103515245 + 12345) % 2147483648) % n;
+  reset(); let k = Number(process.argv[3]) || 3, bad = '', found = 0; const next = (n) => Math.floor((k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff) / 2147483648 * n);
   for (let i = 0; i < PLANS; i++) {
     const a = next(2) ? ship('S', 1, { q: next(9) - 4, r: next(9) - 4, head: next(6) }) : jet('F', 1, { q: next(9) - 4, r: next(9) - 4, head: next(6) }); a.system.flight.velocity = next(9); battle([a]);
     const p = { velocity: Math.max(0, a.system.flight.velocity + next(7) - 3), late: !next(3), roll: !next(4), evade: !next(4), moves: [] }, target = { q: next(21) - 10, r: next(21) - 10 }, steps = A.stepsTo(a, A.airState(a), p, target, { space: true });

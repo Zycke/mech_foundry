@@ -55,7 +55,7 @@ console.log('JumpShips and stations');
 
 console.log(`${BATTLES} battles of two WarShips`);
 {
-  let seed = Number(process.argv[3]) || 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, Was = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((a, b) => a + b, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
+  let seed = Number(process.argv[3]) || 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648, Was = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((a, b) => a + b, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
   const rounds = [], bad = []; let over = 0, broke = 0;
   for (let n = 0; n < BATTLES; n++) {
     reset(); const a = ship('A', 1), b = ship('B', -1); battle([a, b]); let k = 1;

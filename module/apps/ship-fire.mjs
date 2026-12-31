@@ -70,8 +70,8 @@ export function shipNumber(actor, target, shot, { more = 0 } = {}) {
 }
 
 /** What a target's point defense does to a bay's missiles: { pd, more (to hit), gone (all shot down), cut (points off) }. */
-function defended(target, row, shot) {
-  const angle = shot ? airShot(target, shot)?.angle ?? '' : '', capital = isCapitalMissile(row.bay), pd = firesMissiles(row.bay) ? pointDefense(target, angle, { capital }) : { points: 0, bays: [] };
+function defended(target, row, shot, from = '') {
+  const angle = airShot(target, shot)?.angle ?? from, capital = isCapitalMissile(row.bay), pd = firesMissiles(row.bay) ? pointDefense(target, angle, { capital }) : { points: 0, bays: [] };
   if (!pd.bays.length) return { pd, more: 0, gone: false, cut: 0 };
   if (!capital) return { pd, more: 0, gone: pd.points >= row.damage, cut: pd.points };
   const points = Math.round(pd.points / 10);
@@ -88,6 +88,28 @@ export function bestBays(rows, room) {
   return on;
 }
 
+/** A volley from each of these bays: their rounds and the heat are gone, whatever happens to the target. Returns the volleys left, by bay. */
+export async function spendBays(actor, picked) {
+  const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), left = new Map(), turn = shipTurn(actor);
+  for (const w of weapons) if (picked.some(r => r.id === w.id)) { const v = volleyOf(w); if (v.volleys !== Infinity) { w.ammoMax ??= w.ammo; if (!w.ammoMax) w.ammoMax = w.ammo; w.ammo = v.ammo; left.set(w.id, volleyOf(w).volleys); } }
+  await writeUnit(actor, { ...(left.size ? { 'system.weapons': weapons } : {}), ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + picked.reduce((t, r) => t + r.heat, 0), fired: [...turn.fired, ...picked.map(r => r.id)], pd: turn.pd } } : {}) });
+  return left;
+}
+/** One bay (a row of `bayRows`) at a target { actor, name }: point defense, the roll, the damage. `o.from`: where the target sees her, off the map. */
+export async function shootBay(actor, target, r, o, rolls) {
+    const d = volleyDamage(r.bay, r.bracket), notes = [], shield = defended(target.actor, r, actor, o.from), used = pointDefenseUpdate(target.actor, shield.pd);
+    if (used) await writeUnit(target.actor, used);
+    if (shield.more) { r.own.push({ label: 'Point defense', value: shield.more }); r.tn += shield.more; }
+    if (shield.cut) { d.damage = Math.max(0, d.damage - shield.cut); d.groups = [...Array(Math.floor(d.damage / 5)).fill(5), ...(d.damage % 5 ? [d.damage % 5] : [])]; }
+    if (used) notes.push(`Point defense (${shield.pd.bays.map(b => b.name).join(', ')}) ${shield.gone ? 'shoots all of it down' : shield.cut ? `stops ${shield.cut} points` : `makes it ${shield.more} harder`}.`);
+    const roll = await new Roll("2d6").evaluate(), hit = !shield.gone && roll.total >= r.tn;
+    rolls.push(roll);
+    let hitResult = null;
+    if (r.short) notes.push('Not all of its weapons had rounds left.');
+    if (hit && d.damage) hitResult = { total: d.damage, ...await resolveDamageAgainst(target.actor, o.side, d.groups, rolls, target.name, { kind: d.missile || d.groups.length > 1 ? 'missile' : '', air: { lucky: roll.total === 12, capital: d.capital, missileCrit: d.missile?.tn ?? 0, by: actor.uuid } }) };
+  return { d, roll, hit, hitResult, notes };
+}
+
 /** Fire these bays. Returns the shots. */
 export async function fireBays(actor, target, ids, o) {
   const { shared, rows } = bayRows(actor, target.actor, o), picked = rows.filter(r => ids.includes(r.id) && !r.why), turn = shipTurn(actor), heat = picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
@@ -97,21 +119,9 @@ export async function fireBays(actor, target, ids, o) {
   let recorded = {};
   beginUnsaved(beginRecording());
   try {
-    // The rounds and the heat first: whatever happens to the target, they are gone.
-    const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), left = new Map();
-    for (const w of weapons) if (picked.some(r => r.id === w.id)) { const v = volleyOf(w); if (v.volleys !== Infinity) { w.ammoMax ??= w.ammo; if (!w.ammoMax) w.ammoMax = w.ammo; w.ammo = v.ammo; left.set(w.id, volleyOf(w).volleys); } }
-    await writeUnit(actor, { ...(left.size ? { 'system.weapons': weapons } : {}), ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + heat, fired: [...turn.fired, ...picked.map(r => r.id)] } } : {}) });
+    const left = await spendBays(actor, picked);
     for (const r of picked) {
-      const d = volleyDamage(r.bay, r.bracket), notes = [], shield = defended(target.actor, r, actor), used = pointDefenseUpdate(target.actor, shield.pd);
-      if (used) await writeUnit(target.actor, used);
-      if (shield.more) { r.own.push({ label: 'Point defense', value: shield.more }); r.tn += shield.more; }
-      if (shield.cut) { d.damage = Math.max(0, d.damage - shield.cut); d.groups = [...Array(Math.floor(d.damage / 5)).fill(5), ...(d.damage % 5 ? [d.damage % 5] : [])]; }
-      if (used) notes.push(`Point defense (${shield.pd.bays.map(b => b.name).join(', ')}) ${shield.gone ? 'shoots all of it down' : shield.cut ? `stops ${shield.cut} points` : `makes it ${shield.more} harder`}.`);
-      const roll = await new Roll("2d6").evaluate(), hit = !shield.gone && roll.total >= r.tn;
-      rolls.push(roll);
-      let hitResult = null;
-      if (r.short) notes.push('Not all of its weapons had rounds left.');
-      if (hit && d.damage) hitResult = { total: d.damage, ...await resolveDamageAgainst(target.actor, o.side, d.groups, rolls, target.name, { kind: d.missile || d.groups.length > 1 ? 'missile' : '', air: { lucky: roll.total === 12, capital: d.capital, missileCrit: d.missile?.tn ?? 0, by: actor.uuid } }) };
+      const { d, roll, hit, hitResult, notes } = await shootBay(actor, target, r, o, rolls);
       shots.push({
         weaponName: r.name, location: arcLabel(actor, r.arc), targetName: target.name, mods: [...shared, ...r.own].filter(m => m.value || m.key === 'gunnery'), baseMods: shared, weaponMods: r.own, baseTN: sum(shared), tn: r.tn,
         dice: roll.dice[0]?.results?.map(x => x.result) ?? [], rollTotal: roll.total, hit, margin: Math.abs(roll.total - r.tn), outOfRange: false, damage: d.damage, heat: r.heat,

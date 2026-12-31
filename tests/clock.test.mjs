@@ -79,7 +79,7 @@ console.log('The rest of the base');
 
 console.log(`Any clock, ${ROUNDS} times`);
 {
-  let seed = Number(process.argv[3]) || 5; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, upTo = (n) => 1 + Math.floor(rnd() * n), faults = [];
+  let seed = Number(process.argv[3]) || 5; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648, upTo = (n) => 1 + Math.floor(rnd() * n), faults = [];
   globalThis.Roll = class { constructor(f) { this.f = f; } async evaluate() { const n = /^2d/.test(this.f) ? 2 : 1, l = Array.from({ length: n }, () => upTo(6)); this.total = l.reduce((x, y) => x + y, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
   for (let r = 0; r < ROUNDS; r++) {
     game.time.worldTime = upTo(5) * 40000; settings.clockDone = game.time.worldTime; const names = ['A', 'B', 'C', 'D'], b = world(7 * upTo(3), names), say = (c, m) => { if (!c) faults.push(`round ${r}: ${m}`); };

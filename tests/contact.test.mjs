@@ -63,7 +63,7 @@ console.log('Boarding');
 
 console.log(`${ACTIONS} boarding actions`);
 {
-  let k = Number(process.argv[3]) || 5, bad = ''; const next = (n) => (k = (k * 1103515245 + 12345) % 2147483648) % n, wins = { attackers: 0, defenders: 0, back: 0 }; let rounds = 0;
+  let k = Number(process.argv[3]) || 5, bad = ''; const next = (n) => Math.floor((k = (Math.imul(k, 1103515245) + 12345) & 0x7fffffff) / 2147483648 * n), wins = { attackers: 0, defenders: 0, back: 0 }; let rounds = 0;
   for (let i = 0; i < ACTIONS; i++) { let s = { a: 5 + next(200), d: 5 + next(200), mod: 1 + next(8) / 10, aim: next(4) ? '' : 'wreck' }, n = 0; for (;;) { const r = B.boardingRound(s, 2 + next(6) + next(6)); n++; if (![r.lostA, r.lostD].every(x => Number.isFinite(x) && x >= 0) || r.lostA > s.a || r.lostD > s.d || (r.crits && !s.aim)) bad ||= JSON.stringify([s, r]); s = { ...s, a: s.a - r.lostA, d: s.d - r.lostD, hold: r.hold }; if (r.over || r.back || n > 60) { if (r.over) wins[r.over]++; else wins.back++; if (n > 60) bad ||= 'endless'; break; } } rounds += n; }
   ok(!bad, `boarders wiped out ${wins.attackers}, thrown back ${wins.back}, ships taken ${wins.defenders}; ${(rounds / ACTIONS).toFixed(1)} rounds each`, bad);
 }
