@@ -443,6 +443,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       only be set lower); battle armor from the MTOE in the two common suits. After an encounter the GM says how it ended: morale, fatigue, XP, and
       experience for technicians and doctors (5 / 10 / 20 battles to the next grade). Each week: rest, tired troops, desertion, mutiny. Decided:
       a company actor counts as one company; whoever wants to leave is listed, and the GM decides; modifiers to dice change the number to roll.
+- [x] **Force quality** (0.10.104, `qualityOf` in `helpers/spirit.mjs`): at the top of the company sheet, and for the weekly morale checks. Decided:
+      by the Force Experience Rating Table (p. 34, .5 rounds down), which fits the MTOE's grades, not the morale rules' own (p. 216); linked
+      characters count with their own skills.
+- [ ] Technicians: a team that lost people and is brought up to strength starts its count of battles again (p. 211).
 - [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
       breakthrough battle against mutineers; morale checks during a battle (Tactical Operations).
 - [ ] Ramming damage (to-hit table supplied, damage not).

@@ -7293,3 +7293,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mtoe-panel .by-losses { display: block; color: #ffb070; font-size: 11px; }
 .wk-row .what a { color: #ffcf87; }
 .mf-spirit .ends { display: flex; grid-column: 1 / -1; grid-row: 3; justify-content: space-between; font-size: 11px; color: var(--mf-ink-dim); }
+.mech-foundry .company-summary .force-quality small { font-weight: 400; color: var(--mf-ink-dim); }
+.mech-foundry .company-summary .force-quality.green { color: #8edb9c; }
+.mech-foundry .company-summary .force-quality.regular { color: var(--mf-ink); }
+.mech-foundry .company-summary .force-quality.elite { color: #8ecbff; }

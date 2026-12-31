@@ -17,7 +17,7 @@ import { roomAt } from '../helpers/stores.mjs';
 import { askForm } from '../helpers/form-dialog.mjs';
 import { DAY, clockNow, whenText } from '../helpers/tw-clock.mjs';
 import { payDays } from '../helpers/tw-dates.mjs';
-import { ALLEGIANCE, LOYALTY, MORALE, QUALITIES, fatigueOf, forceQuality, settle, spiritMods, spiritOf } from '../helpers/spirit.mjs';
+import { ALLEGIANCE, LOYALTY, MORALE, QUALITIES, fatigueOf, qualityOf, settle, spiritMods, spiritOf } from '../helpers/spirit.mjs';
 import { debrief } from '../apps/debrief.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
 import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
@@ -176,10 +176,14 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    * else is in the reserves.
    */
   _prepareSpirit(context) {
-    const s = spiritOf(this.actor), m = spiritMods(this.actor), f = fatigueOf(s.fatigue), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'no change', q = forceQuality(this.actor), opts = (o, on) => Object.entries(o).map(([value, [label]]) => ({ value, label, selected: value === on }));
+    const s = spiritOf(this.actor), m = spiritMods(this.actor), f = fatigueOf(s.fatigue), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'no change', q = qualityOf(this.actor), opts = (o, on) => Object.entries(o).map(([value, [label]]) => ({ value, label, selected: value === on }));
+    context.quality = {
+      ...q, tone: ['green', 'regular', 'veteran', 'elite'][q.index], shown: q.average.toFixed(1),
+      title: q.count ? `The average Gunnery and Piloting of its ${q.count} unit${q.count === 1 ? '' : 's'} is ${q.average.toFixed(1)} (lower is better): ${q.grades.map((n, i) => n ? `${n} ${QUALITIES[i]}` : '').filter(Boolean).reverse().join(', ')}` : 'No units on the MTOE yet'
+    };
     context.spirit = {
       ...s, gm: game.user.isGM && this.isEditable, scale: MORALE.slice(1).map((r, i) => ({ value: i + 1, label: r.label, on: i + 1 === s.morale, tone: i < 3 ? 'good' : i === 3 ? 'ok' : 'bad' })), moraleText: MORALE[s.morale].label, fatigueText: f.label, dots: Array.from({ length: 17 }, (_x, i) => ({ on: i < s.fatigue, tone: i < 4 ? 'ok' : i < 8 ? 'warn' : 'bad' })),
-      combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: QUALITIES[q], allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
+      combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: q.label, allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
       leaving: s.leaving.map(l => ({ id: l.id, name: l.name, text: `${l.why === 'mutiny' ? 'has mutinied' : 'wants to desert'}${l.gear ? ', with their equipment' : ''}` })), history: s.log.slice(0, 6).map(l => ({ when: whenText(l.t, { time: false }), text: l.text })), fought: s.fought === null ? '' : whenText(s.fought, { time: false }), next: s.next === null ? '' : whenText(s.next, { time: false })
     };
   }

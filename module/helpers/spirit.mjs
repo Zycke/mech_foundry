@@ -8,6 +8,7 @@
  * A company actor counts as one company. The modifiers go to dice in the book; here they change the number to roll the other way.
  * Whoever wants to leave is only listed: the GM lets them go, or has them stay.
  */
+import { skillSource } from "./tw-skills.mjs";
 import { STAFF_TYPES, blockType, companiesOf, companyLocations, departmentType, living } from "./locations.mjs";
 
 const num = (v) => Number(v) || 0, WEEK = 7 * 86400;
@@ -37,12 +38,19 @@ export function spiritRolls(actor) {
 /** What work at a place gets from the company it belongs to (to the dice). */
 export const spiritAt = (location) => { const c = location ? companiesOf(location)[0] : null; return c ? spiritMods(c).work : 0; };
 
-/** Force Quality (p. 216): 0 Green … 3 Elite, by the average skills of those who fight. */
-export function forceQuality(company) {
-  const list = (company.system.mtoe ?? []).flatMap(b => b.units ?? []).map(u => game.actors.get(u.actorId)).filter(a => a && a.type in TYPE).map(a => { const c = a.system.pilot ?? a.system.crew ?? {}; return (num(c.gunnery) + num(c.piloting ?? c.driving ?? c.antiMech)) / 2; });
-  const avg = list.length ? Math.round(list.reduce((t, n) => t + n, 0) / list.length) : 4;
-  return avg >= 6 ? 0 : avg >= 4 ? 1 : avg >= 2 ? 2 : 3;
+/**
+ * How good a company is: { index (0 Green … 3 Elite), label, average, count (units it counts), grades: how many units of each }. The average of all
+ * Gunnery and Piloting (Driving, Anti-'Mech) skills on the Force Experience Rating Table (p. 34; .5 rounds down), as a character has them if one is
+ * linked. That table fits the MTOE's grades; the one of the morale rules (p. 216) would call a force of Veterans Regular. Below Green counts as
+ * Green, above Elite as Elite. Without units: Regular, count 0.
+ */
+export function qualityOf(company) {
+  const list = (company.system.mtoe ?? []).flatMap(b => b.units ?? []).map(u => game.actors.get(u.actorId)).filter(a => a && a.type in TYPE).map(a => (skillSource(a, 'gunnery').rating + skillSource(a, FOOT.includes(a.type) ? 'antiMech' : 'piloting').rating) / 2);
+  const gradeOf = (avg) => Math.min(3, Math.max(0, 5 - Math.ceil(avg - 0.5))), average = list.length ? list.reduce((t, n) => t + n, 0) / list.length : 4, index = gradeOf(average);
+  return { index, label: QUALITIES[index], average, count: list.length, grades: QUALITIES.map((_q, i) => list.filter(n => gradeOf(n) === i).length) };
 }
+const FOOT = ['infantry', 'battle_armor'];
+export const forceQuality = (company) => qualityOf(company).index;
 /** What counts for everybody when it is asked who stays. */
 export function standing(company, now) {
   const s = spiritOf(company), q = forceQuality(company), since = (t) => t !== null && now - t <= [4, 3, 2, 1][q] * WEEK;

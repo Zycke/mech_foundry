@@ -8,6 +8,10 @@
         <input name="name" type="text" value="{{actor.name}}" placeholder="Company Name" />
       </h1>
       <div class="company-summary">
+        <div class="summary-field" title="{{quality.title}}">
+          <label>Force quality</label>
+          {{#if quality.count}}<span class="computed-value force-quality {{quality.tone}}">{{quality.label}} <small>{{quality.shown}}</small></span>{{else}}<span class="computed-value">No units</span>{{/if}}
+        </div>
         <div class="summary-field cbills-field">
           <label>C-Bills</label>
           <div class="cbills-display">

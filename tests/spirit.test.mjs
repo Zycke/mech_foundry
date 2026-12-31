@@ -59,6 +59,16 @@ console.log('Morale and fatigue');
   await P.settle(co, r.spirit.leaving[0].id, true); eq([co.system.mtoe[0].personnel.length, co.system.mtoe[0].units.length, P.spiritOf(co).leaving.length], [3, 4, 0], 'let go: the pilot is gone, the \'Mech is not');
 }
 
+console.log('Force quality');
+{
+  const { co, units } = world(), all = (...l) => { units.forEach((u, i) => { [u.system.pilot.gunnery, u.system.pilot.piloting] = l[i % l.length]; }); const q = P.qualityOf(co); return [q.label, q.average, q.count]; };
+  eq([[5, 6], [4, 5], [3, 4], [2, 3], [0, 1], [7, 8]].map(x => all(x)[0]), ['Green', 'Regular', 'Veteran', 'Elite', 'Elite', 'Green'], 'a company of one grade has that grade');
+  eq([all([5, 6], [4, 5]), all([4, 5], [3, 4]), all([3, 4], [2, 3])], [['Green', 5, 4], ['Regular', 4, 4], ['Veteran', 3, 4]], 'half of each'); eq(P.qualityOf(co).grades, [0, 0, 2, 2], 'and how many of which');
+  all([5, 6]); const pc = make('PC', 'character'); pc.items = [['Gunnery/\'Mech', 380], ['Piloting/\'Mech', 230]].map(([name, xp]) => ({ type: 'skill', name, system: { xp } })); for (const u of units) u.system.pilot.actorId = 'PC';
+  eq(P.qualityOf(co).average, (0 + 2) / 2, 'a character\'s own skills, not what is on the sheet'); const inf = make('I', 'infantry'), v = make('V', 'ground_vehicle'); Object.assign(inf.system.crew, { gunnery: 3, antiMech: 4 }); Object.assign(v.system.crew, { gunnery: 2, driving: 3 });
+  co.system.mtoe[0].units = [{ actorId: 'I' }]; eq(P.qualityOf(co).average, 3.5, 'infantry by Anti-\'Mech'); co.system.mtoe[0].units = [{ actorId: 'V' }]; eq(P.qualityOf(co).average, 2.5, 'vehicles by Driving'); co.system.mtoe[0].units = []; eq([P.qualityOf(co).count, P.forceQuality(co)], [0, 1], 'nobody yet: Regular');
+}
+
 console.log('After the battle');
 {
   const { b, co } = world(14); b.system.departments = undefined; b.flags = { 'mech-foundry': { workshop: { rank: 1, techXP: 90, medics: { n: 1, rank: 0 } } } }; dice.push(6);
