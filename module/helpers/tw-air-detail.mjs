@@ -291,6 +291,11 @@ export function marksOf({ sys, ooc = false, shut = false, out = false }) {
 }
 /** The marks of a fighter by its own sheet; in a squadron `state` knows if it is out of control. */
 export const actorMarks = (actor, state = null) => marksOf({ sys: actor.system, out: pilotUnconscious(actor), ooc: state ? state.ooc : !!actor.system.conditions?.outOfControl, shut: state ? state.shut : !!actor.system.conditions?.shutdown });
+/** A squadron's fighters that have no sheet of their own, one by one: [{ name, pct (armor), heat, check (its Destroy Check now), marks }]. */
+export const standIns = (e) => e.list.map((x, i) => {
+  const sys = standInSystem(e.actor, x.state);
+  return { name: `#${i + 1}`, pct: Math.round(armorOf(sys) / Math.max(1, fullOf(sys)) * 100), heat: num(x.state?.heat), check: Math.max(2, num(x.card.check) - num(x.worn)), marks: marksOf({ sys, ooc: x.state?.ooc, shut: x.state?.shut, out: x.state?.out }) };
+});
 /** Those of an entry's fighters, counted: [{ key, label, icon, bad, n }]. */
 export function entryMarks(e) {
   const all = new Map();

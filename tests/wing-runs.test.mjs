@@ -74,6 +74,13 @@ console.log('Heat');
   wing('w').states['Hawk 1'] = { heat: 22, shut: true }; eq(Q.restStates(wing('w'))['Hawk 1'], { heat: 12, shut: false, spare: 10 }, 'a round without a fight cools it');
 }
 
+console.log('One by one on the board');
+{
+  world.length = 0; const type = jet('Type'); battle(); game.combat.flags['mech-foundry'].air.wings.s = { name: 'Types', uuid: type.uuid, side: 1, count: 3, lost: 0, job: 'intercept', target: '', fuel: null, wear: [2], states: [{ heat: 9 }, { armor: { nose: 0, leftWing: 44, rightWing: 44, aft: 36 }, si: 6, ooc: true }, null] };
+  const list = D.standIns(entry('s')), whole = list[2].check;
+  eq(list.map(m => [m.name, m.pct, m.heat, whole - m.check, m.marks.map(k => k.key).includes('ooc')]), [['#1', 100, 9, 2, false], ['#2', 67, 0, 1, true], ['#3', 100, 0, 0, false]], 'fighters without a sheet: armor, heat, checks survived and marks for each');
+}
+
 console.log('Escorts');
 {
   world.length = 0; const g = jet('Guard'), h = jet('Hunter'); battle(); game.combat.flags['mech-foundry'].air.wings = { g: { name: 'Guards', uuid: g.uuid, side: 1, count: 2, lost: 0, job: 'escort', target: '', fuel: null }, h: { name: 'Hunters', uuid: h.uuid, side: -1, count: 2, lost: 0, job: 'intercept', target: '', fuel: null } };

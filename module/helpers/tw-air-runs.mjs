@@ -250,7 +250,7 @@ export async function scatterBombs(scene, p, head, results, { rolls, notes, frag
 
 /** Bombs on a hex: an attack roll for each; a miss falls short or long along its way by its margin of failure. */
 async function dropBombs(actor, scene, head, p, bombs) {
-  const n = Math.max(1, Math.min(MOST_BOMBS, num(actor.system.bombs), Math.trunc(num(bombs)) || 1)), px = sceneHexPixels(scene), d = along(head), heat = heatToHitMod(actor), key = currentTurnKey();
+  const n = Math.max(1, Math.min(MOST_BOMBS, num(actor.system.bombs), Math.trunc(num(bombs)) || 1)), heat = heatToHitMod(actor), key = currentTurnKey();
   const mods = [skillMod(actor, 'gunnery'), ...crewConditionMods(actor), ...airToGroundMods(actor, 'bomb'), ...aeroAttackMods(actor, null), ...(heat ? [{ label: 'Heat', value: heat }] : [])].filter(m => m.value || m.key === 'gunnery'), tn = sum(mods);
   await settleToken(actor, runLine(scene, head, p));
   beginRecording();
