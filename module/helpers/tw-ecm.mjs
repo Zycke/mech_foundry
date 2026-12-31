@@ -48,7 +48,7 @@ export function sideOf(token) {
 export const opposed = (a, b) => sideOf(a) !== sideOf(b);
 
 const centerOf = (t) => t?.center ?? null;
-const sceneTokens = () => globalThis.canvas?.tokens?.placeables ?? [];
+const sceneTokens = () => (globalThis.canvas?.tokens?.placeables ?? []).filter(t => t.actor?.system?.attached?.mode !== 'inside'); // (nothing works from inside a vehicle)
 const pxHex = () => pixelsPerMeter() * GROUND_HEX_M;
 
 /** Can this unit's electronics work now (not shut down or destroyed)? */

@@ -66,7 +66,7 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
 
     // Swarming / riding, and anti-'Mech capability.
     const att = attachment(this.actor);
-    if (att) {
+    if (att && att.mode !== 'inside') {
       const carrier = attachedCarrier(this.actor);
       context.attached = {
         swarm: att.mode === 'swarm', ride: att.mode === 'ride', carrierName: carrier?.name ?? '(unit not found)',

@@ -638,7 +638,7 @@ function parseVehicle(b, warnings) {
       techBase: clan ? 'Clan' : 'Inner Sphere', omni: first(b, 'omni') === '1' || /omni/i.test(first(b, 'UnitType')), era: first(b, 'year'),
       movementType, movement: { cruise: num(first(b, 'cruiseMP')), flank: Math.ceil(num(first(b, 'cruiseMP')) * 1.5) },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '', hasTurret, armor,
-      structure: { value: structure, max: structure },
+      structure: { value: structure, max: structure }, ...troopSpace(b),
       hasCASE: other.some(n => /case/i.test(n)), weapons, gear, support: readSupport(equipmentLines(b)), biography: blkBio(b)
   };
   // Support vehicles have armor by its Barrier Armor Rating and tech rating (A–F).
@@ -692,6 +692,11 @@ function parseAero(b, warnings, type) {
   return { type, name: blkName(b), warnings, system };
 }
 
+/** Room for infantry, and whether there is any cargo space at all: "troopspace:6", "cargobay:4.5:1:1". */
+function troopSpace(b) {
+  const list = (b.transporters ?? []).map(l => l.toLowerCase().split(':')), sum = (...kinds) => list.reduce((t, [kind, size]) => t + (kinds.includes(kind.trim()) ? num(size) : 0), 0), tons = Math.round(sum('troopspace', 'cargobay', 'infantrybay') * 100) / 100;
+  return { troopSpace: tons, hasCargo: tons > 0 };
+}
 /** Tons of cargo space in the <transporters> block (whole tons: supplies are counted in them). */
 const cargoBays = (b) => Math.floor((b.transporters ?? []).map(l => l.toLowerCase().split(':')).reduce((t, [kind, size]) => t + (kind === 'cargobay' ? num(size) : 0), 0));
 

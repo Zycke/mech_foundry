@@ -36,7 +36,7 @@ const WEAPON_EFFECT_FLAGS = ['flags.mech-foundry.narc', 'flags.mech-foundry.tase
 const UPDATE_WHITELIST = {
   mech: ['system.armor', 'system.structure', 'system.shields', 'flags.mech-foundry.shaken', 'system.critSlots', 'system.systemHits', 'system.heatSinks', 'system.weapons', 'system.pilot',
     'system.conditions', 'flags.mech-foundry.psr', 'flags.mech-foundry.breached', 'flags.mech-foundry.phaseDamage', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  ground_vehicle: ['system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
+  ground_vehicle: ['flags.mech-foundry.moved', 'system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
     ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   aerospace_fighter: ['flags.mech-foundry.landed', 'flags.mech-foundry.pump', 'flags.mech-foundry.wreck', 'system.flight.altitude', 'system.flight.velocity', 'system.flight.inAtmosphere', 'system.bombs', 'system.bombLoad', 'system.tanks', 'system.tankFuel', 'system.tankLoad', 'system.giveFuel', 'flags.mech-foundry.dump', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],

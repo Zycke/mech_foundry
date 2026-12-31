@@ -315,7 +315,7 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   const barbs = spikes ? torsoSpikes(actor) : 0, arm = kind === 'charge' ? raisedShield(actor) : '';
   const damage = physicalDamage(actor, 'charge', { hexes }) + 2 * barbs, tt = targetActor?.type;
   const standing = tt === 'mech' && !targetActor.system?.conditions?.prone;
-  const opts = { kind: 'physical' };
+  const opts = { kind: 'physical', jolt: true };
   if (actor.type === 'ground_vehicle' && standing) opts.locationRoller = rollKickLocation;
   if (tt === 'mech') opts.extraPSR = [{ key: 'charged', label: kind === 'charge' ? 'Successfully charged' : 'Struck by a skidding unit', mod: 2 }];
   if (tt === 'ground_vehicle') opts.forceMotive = true;
@@ -326,7 +326,7 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   // Against a DropShip its own weight counts, as against a hill (Total Warfare p. 148).
   const back = Math.ceil(num((tt === 'naval_ship' ? actor : targetActor)?.system?.tonnage) / 10);
   const selfResult = back > 0 ? await resolveDamageAgainst(actor, 'front', fiveGroups(back), rolls, actor.name, {
-    noIntercept: true, kind: 'physical', spikesOut: barbs > 0,
+    noIntercept: true, kind: 'physical', jolt: true, spikesOut: barbs > 0,
     ...(arm ? { locationRoller: fixedSpot(arm) } : {}), // it takes the blow on its raised shield
     extraPSR: actor.type === 'mech' && kind === 'charge' ? [{ key: 'charging', label: 'Made a successful charge', mod: 2 }] : [],
     forceMotive: actor.type === 'ground_vehicle' && kind === 'charge'

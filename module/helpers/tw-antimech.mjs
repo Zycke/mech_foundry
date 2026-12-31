@@ -608,7 +608,7 @@ export function mountBlock(actor, carrier, distance = null) {
   const cap = mountCapability(actor);
   if (cap) return cap;
   if (liveTroopers(actor) <= 0) return `${actor.name} has no troopers left.`;
-  if (attachment(actor)) return `${actor.name} is already ${attachment(actor).mode === 'ride' ? 'riding' : 'swarming'} a unit.`;
+  if (attachment(actor)) return `${actor.name} is already ${{ ride: 'riding a unit', swarm: 'swarming a unit', inside: 'inside a vehicle' }[attachment(actor).mode]}.`;
   if (!carrier) return 'Target the friendly unit to mount (same hex).';
   if (distance != null && distance > 0) return 'The carrier must be in the same hex.';
   if (!['mech', 'ground_vehicle'].includes(carrier.type)) return "Mechanized battle armor rides 'Mechs and vehicles only.";

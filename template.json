@@ -684,6 +684,7 @@
       "weapons": [],
       "hasCASE": false,
       "hasCargo": false,
+      "troopSpace": 0,
       "gear": {
         "masc": false,
         "supercharger": false,

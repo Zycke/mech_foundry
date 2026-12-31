@@ -47,6 +47,7 @@ export function spotterMoveMod(actor) {
  * [{ id, name, actor, map (terrain as it sees it), mods, total }].
  */
 export function spottersFor(attackerToken, target, tokens = globalThis.canvas?.tokens?.placeables ?? []) {
+  tokens = tokens.filter(t => t.actor?.system?.attached?.mode !== 'inside');
   const to = target?.center, out = [];
   if (!attackerToken?.center || !to) return out;
   for (const t of tokens) {

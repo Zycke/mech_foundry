@@ -158,6 +158,7 @@ export function checklistRows(combat) {
     seen.add(c.id);
     const row = { id: c.id, name: c.name || a.name, status: '', done: false, warn: '', pending: '' };
     if (unitDestroyed(a)) { rows.push({ ...row, status: 'destroyed', done: true }); continue; }
+    if (attachment(a)?.mode === 'inside') { rows.push({ ...row, status: `inside ${attachedCarrier(a)?.name ?? 'a vehicle'}`, done: true }); continue; }
     const psr = pendingPSR(a);
     if (psr?.reasons?.length) row.pending = `${psrPurpose(flies(a))}: ${psr.reasons.map(r => r.label).join(', ')}`;
     if (phase === 'Initiative') {

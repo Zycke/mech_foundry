@@ -149,7 +149,7 @@ export function roundSummary(combat, records = turnRecords()) {
     const swarmers = swarmersOf(a);
     if (swarmers.length) unit.chips.push({ text: `Swarmed by ${swarmers.map(s => s.name).join(', ')}`, warn: true });
     const att = attachment(a);
-    if (att) unit.chips.push({ text: `${att.mode === 'swarm' ? 'Swarming' : 'Riding'} ${attachedCarrier(a)?.name || 'a unit'}`, warn: true });
+    if (att) unit.chips.push({ text: `${{ swarm: 'Swarming', ride: 'Riding', inside: 'Inside' }[att.mode]} ${attachedCarrier(a)?.name || 'a unit'}`, warn: true });
     if (narcPods(a).length) unit.chips.push({ text: 'Narc pod', warn: true });
     // Rolls still owed.
     const psr = pendingPSR(a);

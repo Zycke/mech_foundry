@@ -36,6 +36,12 @@
     {{!-- ===================== STATUS ===================== --}}
     <div class="tab" data-tab="status">
       {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
+    {{#if inside}}
+    <div class="mf-panel mf-infantry-on">
+      <h4>Inside {{inside}} <span class="hint">it can't be targeted, nor fire</span></h4>
+      {{#if editable}}<div class="mf-actions"><button type="button" class="get-out" title="Movement Phase, when the vehicle has moved: it can't move or attack this turn"><i class="fas fa-person-walking-arrow-right"></i> Get out</button></div>{{/if}}
+    </div>
+    {{/if}}
       {{#if attached}}
       <div class="mf-panel mf-infantry-on">
         {{#if attached.swarm}}
@@ -81,7 +87,7 @@
           </div>
           {{/if}}
           {{#each mpNotes}}<div class="penalty-line">▸ {{this}}</div>{{/each}}
-          {{#if editable}}{{#unless attached}}<div class="mf-actions">{{#if canJettison}}<button type="button" class="jettison" title="Drop the detachable weapon packs and body-mounted launchers"><i class="fas fa-arrow-down"></i> Jettison</button> {{/if}}<button type="button" class="mount-carrier" {{#if mountBlock}}disabled title="{{mountBlock}}"{{else}}title="Ride the targeted friendly 'Mech or vehicle in the same hex (Omni, or any with magnetic clamps)"{{/if}}><i class="fas fa-person-walking-luggage"></i> Mount…</button></div>{{/unless}}{{/if}}
+          {{#if editable}}{{#unless inside}}{{#unless attached}}<div class="mf-actions"><button type="button" class="get-in" title="Into a vehicle of its side within a hex, when that has moved: takes all its MP"><i class="fas fa-truck-field"></i> Get in…</button> {{#if canJettison}}<button type="button" class="jettison" title="Drop the detachable weapon packs and body-mounted launchers"><i class="fas fa-arrow-down"></i> Jettison</button> {{/if}}<button type="button" class="mount-carrier" {{#if mountBlock}}disabled title="{{mountBlock}}"{{else}}title="Ride the targeted friendly 'Mech or vehicle in the same hex (Omni, or any with magnetic clamps)"{{/if}}><i class="fas fa-person-walking-luggage"></i> Mount…</button></div>{{/unless}}{{/unless}}{{/if}}
         </div>
 
         <div class="mf-panel">
