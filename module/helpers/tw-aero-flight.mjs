@@ -16,7 +16,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, burnFuel, flies, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
+import { aeroTurnState, burnFuel, flies, fuelFor, isAero, safeThrust, conventional, vstol } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -188,6 +188,8 @@ const ammoCarried = (w) => ammoPools(w).filter(p => p.shots > 0).map(({ field, k
  */
 export async function resolveAeroHeat(actor, preset = null, { quiet = false } = {}) {
   if (!isAero(actor)) return null;
+  // A conventional fighter sheds all of it.
+  if (conventional(actor)) { if (num(actor.system.heat?.value)) await writeDoc(actor, { 'system.heat.value': 0 }); return null; }
   const sys = actor.system;
   const current = num(sys.heat?.value);
   const sinks = sys.heatSinks || { count: 0, type: 'single' };
@@ -342,10 +344,10 @@ export function straightMinimum(actor, velocity, groundMap = false) {
     if (v < 1) return 0;
     return (small ? t.small : t.fighter)[Math.min(12, v) - 1];
   }
-  const rows = [[3, 1, 1], [6, 1, 2], [9, 2, 3], [12, 3, 4], [15, 4, 5], [Infinity, 5, 6]];
+  const rows = [[3, 1, 1, 1], [6, 1, 2, 1], [9, 2, 3, 1], [12, 3, 4, 2], [15, 4, 5, 3], [Infinity, 5, 6, 4]];
   if (v < 1) return 0;
   const row = rows.find(([max]) => v <= max);
-  return small ? row[2] : row[1];
+  return conventional(actor) ? row[3] : small ? row[2] : row[1];
 }
 
 /** Special Maneuvers Table (TW p. 85). `thrust` may depend on velocity. */
@@ -412,7 +414,8 @@ export async function aeroManeuver(actor, preset = null) {
 
   // Movement situations requiring a Control Roll.
   const reasons = [];
-  if (m) reasons.push({ key: 'maneuver', label: m.label, mod: m.control });
+  if (m) reasons.push({ key: 'maneuver', label: m.label, mod: m.control - (r.maneuver === 'sideSlip' && conventional(actor) && vstol(actor) ? 1 : 0) });
+  if (r.hover && thrust > safe) reasons.push({ key: 'hover', label: 'Hanging in the air beyond Safe Thrust', mod: 0 });
   if (num(r.rolls) > 1) reasons.push({ key: 'rolls', label: 'Rolled more than once', mod: 0 });
   if (thrust > num(sys.structuralIntegrity?.value)) reasons.push({ key: 'thrustSI', label: 'Thrust above current SI', mod: 0 });
   if (sys.flight?.inAtmosphere && num(r.velocity) > 2 * safe) reasons.push({ key: 'fastAtmo', label: 'Velocity over 2× Safe Thrust in atmosphere', mod: 0 });

@@ -89,6 +89,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
 
     // Flight.
     const safe = Number(sys.thrust?.safe) || 0;
+    context.fighter = this.actor.type === 'aerospace_fighter';
     context.landed = landed(this.actor) ? { where: game.scenes?.get?.(landed(this.actor).scene)?.name ?? 'a map', taxi: taxiMP(this.actor), doors: this.actor.type === 'small_craft' } : null;
     context.carries = this.actor.type === 'small_craft';
     context.flight = {

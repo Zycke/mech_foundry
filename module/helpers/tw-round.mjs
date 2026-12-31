@@ -14,7 +14,7 @@ import { currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, pilotUnconscious } from "./tw-movement.mjs";
 import { heatResolvedThisTurn } from "./tw-combat.mjs";
 import { pendingPSR, psrLine } from "./tw-psr.mjs";
-import { flies, isAero } from "./tw-aero.mjs";
+import { flies, isAero, buildsHeat } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { attachedCarrier, attachment, isInfantry, liveTroopers, squadSize, swarmersOf } from "./tw-infantry.mjs";
 import { narcPods } from "./tw-weapons.mjs";
@@ -128,7 +128,7 @@ export function roundSummary(combat, records = turnRecords()) {
     const effects = [...new Set([...struck.flatMap(r => r.effects), ...self.flatMap(r => r.selfEffects), ...own.flatMap(r => r.effects)])].slice(0, 3);
     if (took || effects.length) unit.lines.push({ k: 'Took', v: `${took}${effects.length ? ` · ${effects.join(', ')}` : ''}` });
     // Heat.
-    if (a.type === 'mech' || isAero(a)) {
+    if (buildsHeat(a)) {
       unit.heat = num(a.system?.heat?.value);
       unit.heatHot = unit.heat >= 14;
       unit.chips.push(...heatChips(a));

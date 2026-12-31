@@ -99,7 +99,7 @@ const sinksOf = (sys) => num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'd
 
 /** Everything a fighter fires at another from there. Adds to `tally` { hits, shots, damage, crits }. */
 async function openFire(a, x, target, { at, side, rear = false }, tally) {
-  const sys = a.system, room = x.all ? Infinity : sinksOf(sys) + 4 - num(sys.heat?.value) - 2 * num(sys.crits?.engine) - (stealthOn(a) ? STEALTH_HEAT : 0);
+  const sys = a.system, room = x.all || sys.conventional ? Infinity : sinksOf(sys) + 4 - num(sys.heat?.value) - 2 * num(sys.crits?.engine) - (stealthOn(a) ? STEALTH_HEAT : 0);
   const guns = sys.weapons.filter(w => aft(w) === rear && punch(w) > 0 && aeroRangeBracket(at, w).inRange && !weaponBlock(a, w)).sort((p, q) => punch(q) / (num(q.heat) + 1) - punch(p) / (num(p.heat) + 1));
   for (const w of guns) {
     if (num(w.heat) && x.heatUp + num(w.heat) > room) continue;

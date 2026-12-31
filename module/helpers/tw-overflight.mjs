@@ -12,6 +12,7 @@ import { battleScene, ghostOf, overSpot } from "./tw-air-runs.mjs";
 import { facingRotation } from "./tw-facing.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
+import { fallingSigns, registerFalling } from "./tw-falling.mjs";
 import { landingMarks } from "./tw-landing-marks.mjs";
 import { sitePicture } from "./tw-landed.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
@@ -84,10 +85,12 @@ export function drawOverflights() {
   root = null;
   const layer = globalThis.canvas?.ready ? canvas.interface ?? canvas.stage : null, list = layer && globalThis.PIXI?.Container ? overflights() : [];
   drawSites(layer);
-  if (!list.length) return;
+  const signs = layer && globalThis.PIXI?.Container ? fallingSigns() : [];
+  if (!list.length && !signs.length) return;
   const px = sceneHexPixels(canvas.scene), thin = px / 26;
   root = new PIXI.Container();
   root.eventMode = "none"; root.interactiveChildren = false; root.zIndex = 5000;
+  for (const s of signs) { const t = root.addChild(new PIXI.Text(s.text, { fontFamily: "Signika, Roboto, sans-serif", fontSize: px * 0.32, fontWeight: "700", fill: s.foe ? FOE : FRIEND, stroke: DARK, strokeThickness: px * 0.08, lineJoin: "round" })); t.anchor.set(0.5, 1); t.position.set(s.x, s.y); }
   for (const { line: { a, b }, color, text, site } of list) {
     const g = root.addChild(new PIXI.Graphics()), L = Math.hypot(b.x - a.x, b.y - a.y);
     if (L < 1 && site) continue; // (the sign at the place she lands says it)
@@ -112,6 +115,7 @@ export function drawOverflights() {
 }
 
 export function registerOverflights() {
+  registerFalling();
   let timer = 0;
   const redraw = () => { clearTimeout(timer); timer = setTimeout(() => { try { drawOverflights(); } catch (e) { console.warn("mech-foundry | could not draw the flights over the map", e); } }, 80); };
   const mine = () => !!globalThis.game.users?.activeGM?.isSelf;

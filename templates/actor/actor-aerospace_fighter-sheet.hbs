@@ -104,6 +104,8 @@
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked conditions.shutdown}} {{#unless editable}}disabled{{/unless}}> Shutdown</label>
             <label class="chk"><input type="checkbox" name="system.conditions.outOfControl" {{checked conditions.outOfControl}} {{#unless editable}}disabled{{/unless}}> Out of Control</label>
+            {{#if fighter}}<label class="chk" title="It only flies in an atmosphere, turns sooner, needs a strip to land and take off, and builds up no heat"><input type="checkbox" name="system.conventional" {{checked system.conventional}} {{#unless editable}}disabled{{/unless}}> Conventional</label>
+            <label class="chk" title="VSTOL gear: it can stand still in the air, land and take off straight up and down, and fly the VIFF"><input type="checkbox" name="system.vstol" {{checked system.vstol}} {{#unless editable}}disabled{{/unless}}> VSTOL</label>{{/if}}
             <label class="chk" title="Operating in an atmosphere (control rolls +2; damage forces control rolls)"><input type="checkbox" name="system.flight.inAtmosphere" {{checked system.flight.inAtmosphere}} {{#unless editable}}disabled{{/unless}}> In atmosphere</label>
             {{#if aeroTurn.inCombat}}<label class="chk" title="Evasive action this turn: attacks against it +3 (fighter) / +2 (small craft); it can't attack"><input type="checkbox" class="aero-evading" {{checked aeroTurn.evading}} {{#unless editable}}disabled{{/unless}}> Evading</label>{{/if}}
             {{#if conditions.outOfControl}}{{#if editable}}<button type="button" class="random-move" title="Out of control: roll on the Random Movement Table"><i class="fas fa-shuffle"></i> Random move</button>{{/if}}{{/if}}

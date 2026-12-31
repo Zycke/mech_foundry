@@ -11,6 +11,9 @@
  * - Strafing (altitude 3 or lower): energy weapons at everyone, friend or foe, in five hexes in
  *   a row along its way, one attack roll each; the heat counts once.
  * - Striking (altitude 5 or lower): one target, any weapon; it comes down an altitude.
+ * - Dive bombing (altitude 3 to 5): as many bombs as it likes on one hex, no harder for its altitude; it comes down two altitudes doing it, and a miss lands its
+ *   margin of failure off in any direction (Total Warfare p. 246).
+ * - Winged DropShips strafe and strike with what points ahead, round ones only strike, with their aft and aft side bays (p. 243).
  * - Bombing: up to 4 bombs on a hex, 10 damage each to all in it. A miss falls short
  *   (1-3) or long by its margin of failure. Bombs under the wings cost a point of
  *   thrust for every 5.
@@ -29,11 +32,11 @@ import { oneAtATime, phaseRuleOn } from "./tw-phase-lock.mjs";
 import { beginRecording, writeDoc, writeToken } from "./gm-relay.mjs";
 import { hexAt, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { firedThisTurn, fireWeapons, gunneryFor, heatToHitMod, unitWeapons, weaponBlock } from "./tw-combat.mjs";
-import { isShip, landed } from "./tw-ship.mjs";
+import { bayBlock, isShip, landed, rounded, weaponsOf } from "./tw-ship.mjs";
 import { AERO_HEX_M, metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
 import { onMap } from "./tw-displace.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
-import { currentTurnKey } from "./tw-turn.mjs";
+import { currentTurnKey, fallingOf } from "./tw-turn.mjs";
 import { wingOf } from "./tw-wings.mjs";
 import { shotsFlag } from "./tw-supplies.mjs";
 import { postCard } from "./tw-falls.mjs";
@@ -45,7 +48,7 @@ const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
 export const STRIP = 5, MOST_BOMBS = 4;
 /** Units on the ground see what flies up to this altitude (Total Warfare p. 99). */
 export const HIGHEST_SEEN = 8;
-export const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
+export const HIGHEST = { strafe: 3, strike: 5, bomb: 10, dive: 5 };
 
 /* ---------------- Over the battle map ---------------- */
 
@@ -107,7 +110,13 @@ export async function settleToken(actor, line = null) {
  * range, side }; null when the target isn't one.
  */
 export function skyShot(attackerToken, target) {
-  const actor = target?.actor;
+  const actor = target?.actor, falls = fallingOf(actor), mine = fallingOf(attackerToken?.actor);
+  // At a unit that is falling, or from one: as far as the ground between them, and 2 hexes for each altitude (Strategic Operations p. 20).
+  if ((falls || mine) && attackerToken?.center && target?.center && !(flies(attackerToken.actor) && !landed(attackerToken.actor))) {
+    const low = mine?.altitude ?? 0, up = falls?.altitude ?? (flies(actor) && !landed(actor) ? altitudeOf(actor) : 0), scene = target.document?.parent ?? globalThis.canvas?.scene, d = Math.hypot(target.center.x - attackerToken.center.x, target.center.y - attackerToken.center.y);
+    const why = !mine && up > HIGHEST_SEEN ? `${target.name || actor?.name} is at altitude ${up}: the ground sees no higher than ${HIGHEST_SEEN}.` : '';
+    return { why, at: target.center, range: why ? null : metersToHexes(d / sceneHexPixels(scene) * 30) + 2 * Math.abs(up - low), side: attackSide(actor, tokenFacing(target.document ?? target), target.center, attackerToken.center) };
+  }
   if (!flies(actor) || landed(actor) || isAero(attackerToken?.actor) || (isShip(attackerToken?.actor) && !landed(attackerToken.actor)) || altitudeOf(actor) <= 0 || !attackerToken?.center || !target.center) return null;
   const state = airState(actor), line = state?.over ? state.line : null, from = attackerToken.center;
   if (state && !state.over) return { why: `${target.name || actor.name} isn't over the battle map this turn.`, at: target.center, range: null, side: 'front' };
@@ -139,13 +148,19 @@ export function runBlock(actor, type) {
   if (state && !state.over) return `${actor.name} isn't over the battle map this turn.`;
   if (aeroFireBlock(actor)) return aeroFireBlock(actor);
   if (actor.system.conditions?.outOfControl) return `${actor.name} is out of control.`;
-  if (isShip(actor) && type !== 'strike') return 'DropShips only strike.';
-  if (alt > HIGHEST[type]) return `${{ strafe: 'Strafing', strike: 'A strike' }[type]} needs altitude ${HIGHEST[type]} or lower (it is at ${alt}).`;
+  if (rounded(actor) && type !== 'strike') return 'Round DropShips and small craft only strike.';
+  if (isShip(actor) && ['bomb', 'dive'].includes(type)) return 'DropShips carry no bombs.';
+  if (alt > HIGHEST[type]) return `${{ strafe: 'Strafing', strike: 'A strike', dive: 'Dive bombing' }[type]} needs altitude ${HIGHEST[type]} or lower (it is at ${alt}).`;
   if (type === 'strike' && alt === 1) return 'A strike takes it down an altitude: at 1 it would hit the ground.';
-  if (type === 'bomb' && !(num(actor.system.bombs) > 0)) return `${actor.name} carries no bombs (set them on its sheet).`;
-  if (type === 'strafe' && !strafers(actor).length) return `${actor.name} has no energy weapon to strafe with.`;
+  if (type === 'dive' && alt < 3) return 'Dive bombing takes it down two altitudes: it needs altitude 3 or more.';
+  if (['bomb', 'dive'].includes(type) && !(num(actor.system.bombs) > 0)) return `${actor.name} carries no bombs (set them on its sheet).`;
+  if (type === 'strafe' && !(isShip(actor) ? strafingBays(actor) : strafers(actor)).length) return `${actor.name} has no energy weapon to strafe with.`;
   return '';
 }
+/** A winged DropShip's bays that point ahead and hold energy weapons. */
+export const strafingBays = (ship) => (ship.system.weapons ?? []).filter(b => ['nose', 'lwFront', 'rwFront'].includes(b.arc) && !b.capital && !bayBlock(ship, b) && weaponsOf(b).some(energyGun));
+/** Can this weapon strafe: direct-fire energy that needs no ammunition? */
+export const energyGun = (w) => ['energy', 'reengineered', 'flame', 'plasma'].includes(damageKind(w)) && !/plasma/i.test(w.name ?? '');
 /** The weapons it can strafe with: energy weapons and flamers that don't face aft. */
 export const strafers = (actor) => unitWeapons(actor).filter(w => !weaponBlock(actor, w) && ['energy', 'reengineered', 'flame', 'plasma'].includes(damageKind(w)) && !/aft|rear/i.test(w.location ?? '') && num(w.damage) > 0);
 
@@ -194,12 +209,13 @@ export async function attackRun(actor, type, { ids = null, at = null, bombs = 1 
   }
   if (type === 'strafe') {
     const p = at ?? await place(scene, { type: 'line', x: 0, y: 0, length: STRIP * px, width: px, rotation: ((head * 60 - 90) % 360 + 360) % 360 }, `Place the strip ${actor.name} strafes: it runs the way it flies, 5 hexes from where you click. It can't be turned: only the fighter's own heading counts. Right-click or Escape to cancel.`);
+    if (p && isShip(actor)) { const met = inStrip(scene, { x: p.x, y: p.y }, head); if (!met.length) { ui.notifications.warn('Nobody is in that strip.'); return null; } return (await import("../apps/ship-fire.mjs")).openStrafe(actor, met.map(t => tokenOf(t.doc))); }
     return p ? strafe(actor, scene, doc, head, { x: p.x, y: p.y }, ids) : null;
   }
-  const p = at ?? await place(scene, { type: 'circle', x: 0, y: 0, radius: px / 2 }, type === 'bomb' ? `Place the hex ${actor.name} bombs. Right-click or Escape to cancel.` : `Click the unit ${actor.name} attacks. Right-click or Escape to cancel.`);
+  const p = at ?? await place(scene, { type: 'circle', x: 0, y: 0, radius: px / 2 }, ['bomb', 'dive'].includes(type) ? `Place the hex ${actor.name} bombs. Right-click or Escape to cancel.` : `Click the unit ${actor.name} attacks. Right-click or Escape to cancel.`);
   if (!p) return null;
   if (isShip(actor)) { const t = unitAt(scene, { x: p.x, y: p.y }); if (!t) { ui.notifications.warn('Nobody is there.'); return null; } return (await import("../apps/ship-fire.mjs")).openStrike(actor, tokenOf(t)); }
-  return type === 'bomb' ? dropBombs(actor, scene, head, { x: p.x, y: p.y }, bombs) : strike(actor, scene, doc, head, { x: p.x, y: p.y }, ids);
+  return ['bomb', 'dive'].includes(type) ? dropBombs(actor, scene, head, { x: p.x, y: p.y }, bombs, type === 'dive') : strike(actor, scene, doc, head, { x: p.x, y: p.y }, ids);
 }
 
 async function strafe(actor, scene, doc, head, p, ids) {
@@ -247,12 +263,15 @@ async function missWay(results, { rolls, notes }) {
   return way;
 }
 /** Where these bombs ({ label, tn, total, success }) come down, and what they do there. Returns the buildings that collapse. */
-export async function scatterBombs(scene, p, head, results, { rolls, notes, frags, skip = '', way = null }) {
+export async function scatterBombs(scene, p, head, results, { rolls, notes, frags, skip = '', way = null, dive = false }) {
   const px = sceneHexPixels(scene), d = along(head), falls = [], { blast } = await import("./tw-artillery.mjs");
-  way ??= await missWay(results, { rolls, notes });
+  if (!dive) way ??= await missWay(results, { rolls, notes });
   for (const r of results) {
-    const off = r.success ? 0 : (r.tn - r.total) * way, q = { x: p.x + d.x * off * px, y: p.y + d.y * off * px };
-    if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${off < 0 ? 'short' : 'long'}.` : `${r.label} misses the map.`);
+    // From a dive each goes its own way; from a level run they fall short or long.
+    let to = d, where = '';
+    if (dive && !r.success) { const x = await new Roll("1d6").evaluate(); rolls.push(x); to = along(x.total - 1); where = `off to the ${['north', 'northeast', 'southeast', 'south', 'southwest', 'northwest'][x.total - 1]}`; }
+    const off = r.success ? 0 : (r.tn - r.total) * (dive ? 1 : way), q = { x: p.x + to.x * off * px, y: p.y + to.y * off * px };
+    if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${where || (off < 0 ? 'short' : 'long')}.` : `${r.label} misses the map.`);
     if (!onMap(q, scene)) continue;
     falls.push(...(await blast(scene, q, { damage: 10, falloff: 10, radius: 0 }, { rolls, notes, frags, skip })).collapses);
   }
@@ -260,9 +279,9 @@ export async function scatterBombs(scene, p, head, results, { rolls, notes, frag
 }
 
 /** Bombs on a hex: an attack roll for each; a miss falls short or long along its way by its margin of failure. */
-async function dropBombs(actor, scene, head, p, bombs) {
-  const n = Math.max(1, Math.min(MOST_BOMBS, num(actor.system.bombs), Math.trunc(num(bombs)) || 1)), heat = heatToHitMod(actor), key = currentTurnKey();
-  const mods = [skillMod(actor, 'gunnery'), ...crewConditionMods(actor), ...airToGroundMods(actor, 'bomb'), ...aeroAttackMods(actor, null), ...(heat ? [{ label: 'Heat', value: heat }] : [])].filter(m => m.value || m.key === 'gunnery'), tn = sum(mods);
+async function dropBombs(actor, scene, head, p, bombs, dive = false) {
+  const n = Math.max(1, Math.min(dive ? Infinity : MOST_BOMBS, num(actor.system.bombs), Math.trunc(num(bombs)) || 1)), heat = heatToHitMod(actor), key = currentTurnKey();
+  const mods = [skillMod(actor, 'gunnery'), ...crewConditionMods(actor), ...airToGroundMods(actor, dive ? 'dive' : 'bomb'), ...aeroAttackMods(actor, null), ...(heat ? [{ label: 'Heat', value: heat }] : [])].filter(m => m.value || m.key === 'gunnery'), tn = sum(mods);
   await settleToken(actor, runLine(scene, head, p));
   beginRecording();
   const rolls = [], notes = [], frags = [], results = [], { collapseBuilding } = await import("./tw-buildings.mjs"), falls = [];
@@ -271,10 +290,11 @@ async function dropBombs(actor, scene, head, p, bombs) {
     rolls.push(r);
     results.push({ label: n > 1 ? `Bomb ${i + 1}` : 'The bomb', mods, tn, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= tn });
   }
-  const way = await missWay(results, { rolls, notes });
-  await writeDoc(actor, { 'system.bombs': num(actor.system.bombs) - n, 'system.bombLoad': Math.max(num(actor.system.bombLoad), num(actor.system.bombs)), ...(key ? { 'flags.mech-foundry.shots': shotsFlag(actor, key, 'Bomb', n), 'flags.mech-foundry.aeroTurn': { ...(actor.flags?.['mech-foundry']?.aeroTurn ?? {}), airToGround: true, key } } : {}) });
-  falls.push(...await scatterBombs(scene, p, head, results, { rolls, notes, frags, skip: actor.uuid, way }));
-  await postCard(actor, `Bombing run (${n} bomb${n === 1 ? '' : 's'})`, { results, notes, frags, icon: 'fa-bomb' }, rolls);
+  const way = dive ? 1 : await missWay(results, { rolls, notes });
+  if (dive) notes.push(`${actor.name} dives to altitude ${Math.max(1, altitudeOf(actor) - 2)}.`);
+  await writeDoc(actor, { ...(dive ? { 'system.flight.altitude': Math.max(1, altitudeOf(actor) - 2) } : {}), 'system.bombs': num(actor.system.bombs) - n, 'system.bombLoad': Math.max(num(actor.system.bombLoad), num(actor.system.bombs)), ...(key ? { 'flags.mech-foundry.shots': shotsFlag(actor, key, 'Bomb', n), 'flags.mech-foundry.aeroTurn': { ...(actor.flags?.['mech-foundry']?.aeroTurn ?? {}), airToGround: true, key } } : {}) });
+  falls.push(...await scatterBombs(scene, p, head, results, { rolls, notes, frags, skip: actor.uuid, way, dive }));
+  await postCard(actor, `${dive ? 'Dive bombing' : 'Bombing run'} (${n} bomb${n === 1 ? '' : 's'})`, { results, notes, frags, icon: 'fa-bomb' }, rolls);
   for (const c of falls) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore });
   return results.map(r => r.success);
 }

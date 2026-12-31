@@ -503,7 +503,6 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
       + 2 hexes an altitude). Not in: dive bombing, bombs other than high explosive, dropping troops from fighters.
-- [ ] Conventional fighters by their own rules; VSTOL gating for VIFF / vertical landings.
 
 **Other units & setup**
 - [~] Conventional infantry details. Done (0.10.40): platoons with their own primary / secondary
@@ -614,7 +613,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
-      Not in: strafing by winged DropShips, their shorter landings nose up, shooting at units that are falling.
+- [x] **The rest of the air combat** (0.10.138, `tests/air-finish.test.mjs`; Total Warfare pp. 84-88, 142, 158, 242-247, Strategic Operations p. 20): dive bombing, for
+      squadrons too (they are at altitude 1 then); DropShips attack the ground only with the bays that point there, and winged ones strafe; their landing nose up; they
+      need 20 hexes to take off. Conventional fighters (`system.conventional`, `system.vstol`, set by the importer): no space, no heat, sooner turns, a strip unless they
+      have VSTOL gear, which the VIFF takes. Other fighters hang in the air for 2 thrust instead of stalling. Falling troops can be shot at and shoot back
+      (`helpers/tw-falling.mjs`; house rule: everybody sees where they are headed). A player whose fighters make up a company squadron gives it its orders and places its
+      attacks. Not in: cocoons as targets, cluster and laser-guided bombs, altitude bombing along ten hexes (ours: up to 4 on one), dumping bombs by a Control Roll.
 - [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
       ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.

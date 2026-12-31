@@ -32,7 +32,7 @@
  * 'quick': tw-air-quick.mjs), space }.
  */
 import { isDropShip, isShip, landed, rounded } from "./tw-ship.mjs";
-import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
+import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel, conventional, hangs, vstol } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -139,7 +139,7 @@ export const FACES = new Set(['immelmann', 'splitS']);
  */
 export function flightPlan(actor, state, plan = {}, { space = false, field = [{ q: 0, r: 0 }], planet = space ? airBattle().planet : null } = {}) {
   // From the air map of a battle in space it can climb back up there.
-  const top = CEILING + (!space && state.low && airBattle().planet !== null ? 1 : 0);
+  const top = CEILING + (!space && !conventional(actor) && state.low && airBattle().planet !== null ? 1 : 0);
   if (!space && rounded(actor)) return hoverPlan(actor, state, plan, { field, top });
   const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : sys.missile ? num(sys.thrust.max) : Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
@@ -206,6 +206,10 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (slow && (plan.evade || plan.roll)) error ||= `A ${slow === 'station' ? 'station' : 'JumpShip'} can't do that.`;
   const bank = !slow ? 0 : slow === 'station' ? sys.civilian ? turns.length ? 0 : Math.min(1, saved) : 0 : turns.length ? num(state.bank) : tenth(saved - Math.abs(velocity - v0));
   const left = hexes - moved, warn = [], dive = Math.max(0, a0 - aEnd);
+  // Standing still: VSTOL gear holds it up, others hang on their drive for 2 thrust; a conventional fighter stalls (Total Warfare p. 84).
+  const still = !space && vEnd === 0, onJets = still && vstol(actor) && safe > 0, onDrive = still && !onJets && !conventional(actor) && thrust + 2 <= max;
+  if (onDrive) thrust += 2;
+  if (man === 'viff' && !vstol(actor)) error ||= 'It takes VSTOL gear for that.';
   if (man && slips) error ||= 'One special maneuver a turn: no side-slip with it.';
   if (slips > 1) error ||= 'One side-slip a turn.';
   if (thrust > max && sys.missile) error ||= `${thrust} thrust, and it has ${max} fuel.`;
@@ -218,7 +222,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (!space && aEnd < 1) error ||= 'It would fly into the ground.';
   if (!space && aEnd > top) error ||= `Altitude ${CEILING} is the highest.`;
   if (leaves && max < 4) error ||= 'Back into space takes a thrust of 4.';
-  const si = num(sys.structuralIntegrity?.value), stalled = !space && vEnd === 0;
+  const si = num(sys.structuralIntegrity?.value), stalled = still && !onJets && !onDrive;
   if (space && slips) error ||= 'No side-slip in space.';
   if (thrust > safe) warn.push('Over Safe Thrust: +2 to hit with its weapons, +1 on Control Rolls.');
   if (sys.missile) warn.length = 0;
@@ -227,11 +231,12 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (entry >= 0) warn.push(drifter(actor) ? 'She breaks up in the atmosphere.' : 'Into the atmosphere: a Control Roll, or damage and a dead stop.');
   if (planet !== null && zoneOf(at, planet) !== 'space' && vEnd > safeSpeed(at, planet)) warn.push(`Too fast for the air there: ${5 * (vEnd - safeSpeed(at, planet))} damage.`);
   if (stalled) warn.push('Standing still it stalls and loses an altitude.');
+  if (onDrive) warn.push(`It hangs on its drive for 2 thrust${thrust > safe ? ': beyond Safe Thrust that takes a Control Roll' : ''}.`);
   if (!space && aEnd > CEILING) warn.push('Up through the clouds: back onto the space map.');
   return {
     path, end: at, moved, left, hexes, thrust, safe, max, fuel, burn, velocity: vEnd, altitude: aEnd, late, rolled, entry, slow, saved, bank, turns, error, warn, over: !space && path.some(h => inField(h, field)),
     next: { turn: mayTurn() ? turnCost() : null, sides: { L: mayTurn(true) ? turnCost(true) : null, R: mayTurn(false) ? turnCost(false) : null }, slip: !space && !man && !slips && left > 0 },
-    preset: { accel: 0, facings: 0, maneuver: man || (slips ? 'sideSlip' : ''), velocity: vEnd, descended: space ? 0 : dive, rolls: 0, stalled, ceiling: false, evading: !!plan.evade, thrust }
+    preset: { accel: 0, facings: 0, maneuver: man || (slips ? 'sideSlip' : ''), velocity: vEnd, descended: space ? 0 : dive, rolls: 0, stalled, hover: onDrive, ceiling: false, evading: !!plan.evade, thrust }
   };
 }
 
@@ -391,12 +396,13 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
   if (landed(actor)) { ui.notifications.warn(`${actor.name} is on the ground: it takes off from its sheet.`); return; }
   const wing = wingWith(combat, actor);
   if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
-  const deep = airBattle(combat).space;
+  const deep = airBattle(combat).space && !conventional(actor);
+  if (conventional(actor) && airBattle(combat).space && airBattle(combat).planet === null) { ui.notifications.warn(`${actor.name} is a conventional fighter: it can't fly in space.`); return; }
   if (isShip(actor) && !deep && !isDropShip(actor)) { ui.notifications.warn(`${actor.name} flies on the space map: the GM can tick Space.`); return; }
   const out = (index % 2 ? -1 : 1) * Math.ceil(index / 2) * 2, at = deep ? side < 0 ? { q: 10, r: out - 5 } : { q: -10, r: out + 5 } : side < 0 ? { q: 8, r: out - 4 } : { q: -8, r: out + 4 };
-  const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
+  const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = deep;
   await writeDoc(actor, {
-    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '', low: false, site: null },
+    'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '', low: !deep && airBattle(combat).space, site: null },
     ...(!space && rounded(actor) ? { 'system.flight.velocity': 0 } : num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': drifter(actor) ? 0 : Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),
     ...(isShip(actor) ? { 'system.flight.altitude': space ? 0 : CEILING } : num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });

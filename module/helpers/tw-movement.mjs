@@ -21,7 +21,7 @@ import { faultEffects, stabilizerFault } from "./tw-faults.mjs";
 import { faultMods } from "./tw-workshop.mjs";
 import { armorAt } from "./tw-armor.mjs";
 import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
-import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
 import { beastOf, concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
@@ -874,7 +874,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     const mv = movedThisTurn(attacker);
     const m = MOVE_MODES.find(x => x.key === mv.mode);
     const lbl = attacker.type === 'ground_vehicle' ? m.vlabel : m.label;
-    add('attackerMove', `Attacker ${lbl.toLowerCase()}`, MODE_MOD[mv.mode], `${mv.hexes ? `${hexText(mv)}, ` : ''}${lbl}${mv.modeSet ? '' : currentTurnKey() ? ' (auto)' : ''}`);
+    if (fallingOf(attacker)) add('attackerMove', 'Attacker falling', 5, 'a jump, and 2 for the drop'); else add('attackerMove', `Attacker ${lbl.toLowerCase()}`, MODE_MOD[mv.mode], `${mv.hexes ? `${hexText(mv)}, ` : ''}${lbl}${mv.modeSet ? '' : currentTurnKey() ? ' (auto)' : ''}`);
   }
   // The linked warrior's A Time of War injury / fatigue (see tw-skills.mjs).
   for (const m of crewConditionMods(attacker)) add(m.key, m.label, m.value, m.hint);
@@ -928,7 +928,8 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     if (tracks(targetActor)) {
       const mv = movedThisTurn(targetActor);
       const v = targetMoveMod(mv.hexes) + (mv.mode === 'jumped' ? 1 : 0);
-      if (justDropped(targetActor)) add('targetMove', 'Has only just come down', 3, '');
+      if (fallingOf(targetActor)) add('targetMove', 'Falling', 1, '');
+      else if (justDropped(targetActor)) add('targetMove', 'Has only just come down', 3, '');
       else if (ambushTarget(attacker) === targetActor.uuid) add('targetMove', 'Point-blank from ambush: its movement doesn\'t count', 0, '');
       else if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }

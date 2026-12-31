@@ -8,7 +8,8 @@
  * - At the end of the Movement Phase in which one gets there: a Piloting roll (5+ for those without). Failed, it is off by 1D6 hexes a point and takes the
  *   damage of a fall of as many levels; by more than 7 it is lost. It can't move or attack that turn, and is 3 harder to hit.
  *
- * On their way: combat flag `drops` [{ id, uuid, name, from, scene, x, y, side, lands, enters (round, 0: not from space), harm }]. Flag `dropped` { key } on the unit.
+ * On their way: combat flag `drops` [{ id, uuid, name, from, scene, x, y, side, lands, enters (round, 0: not from space), harm, alt (the altitude it left at, 0: from
+ * further up), since (the round) }]; tw-falling.mjs has their tokens. Flag `dropped` { key } on the unit.
  */
 import { AOEHelper } from "./aoe-helper.mjs";
 import { placeTokens } from "../apps/deploy.mjs";
@@ -32,6 +33,7 @@ import { isShip, landed } from "./tw-ship.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
+import { dropGhost } from "./tw-falling.mjs";
 
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, m) => t + num(m.value), 0), esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t), many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const TROOPS = ['infantry', 'battle_armor'], FALL = 3, PILOTED = ['mech', 'ground_vehicle'];
@@ -46,7 +48,7 @@ export function dropPlace(carrier, combat = game.combat) {
   if (landed(carrier)) return { why: `${carrier.name} has landed: units come out through its doors.` };
   const at = airState(carrier, combat), b = airBattle(combat);
   if (!at || !b.on) return { ask: true, turns: 1, enters: 0, space: false, text: '' };
-  if (!inSpace(carrier, combat)) return { turns: turnsDown(altitudeOf(carrier)), enters: 0, space: false, text: `From altitude ${altitudeOf(carrier)}` };
+  if (!inSpace(carrier, combat)) return { alt: altitudeOf(carrier), turns: turnsDown(altitudeOf(carrier)), enters: 0, space: false, text: `From altitude ${altitudeOf(carrier)}` };
   if (b.planet === null) return { why: 'There is no planet on the space map to drop them on.' };
   const zone = zoneOf(at), away = b.planet - rowOf(at), turns = Math.max(1, b.planet + 5 - rowOf(at));
   if (zone === 'space' && away > 10) return { why: `${carrier.name} is ${away} hexes from the atmosphere: units fall from 10 or less.` };
@@ -61,7 +63,7 @@ export function dropWay(actor, place = {}) {
 }
 export const droppable = (carrier, combat = game.combat) => { const falling = new Set(dropsOf(combat).map(d => d.uuid)); return ridersAboard(carrier).filter(a => !falling.has(a.uuid) && !attachment(a)); };
 /** The ground unit standing at a point, except these. */
-const standing = (scene, p, except = [], reach = 0.7) => [...(scene.tokens ?? [])].find(t => t.actor && !except.includes(t.actor) && !['character', 'npc', 'company', 'installation'].includes(t.actor.type) && !unitDestroyed(t.actor) && !(num(t.actor.system.flight?.altitude) > 0) && !(flies(t.actor) && unitElevation(t.actor, t) > 0) && !attachment(t.actor)
+const standing = (scene, p, except = [], reach = 0.7) => [...(scene.tokens ?? [])].find(t => t.actor && !except.includes(t.actor) && !t.flags?.['mech-foundry']?.falling && !['character', 'npc', 'company', 'installation'].includes(t.actor.type) && !unitDestroyed(t.actor) && !(num(t.actor.system.flight?.altitude) > 0) && !(flies(t.actor) && unitElevation(t.actor, t) > 0) && !attachment(t.actor)
   && (isShip(t.actor) ? landed(t.actor) && footprint(tokenCenter(t), sceneHexPixels(scene)) : [tokenCenter(t)] || []).some?.(c => Math.hypot(c.x - p.x, c.y - p.y) < reach * sceneHexPixels(scene)));
 /** Why a unit can't come down at a point, or ''. */
 export function spotBlock(scene, actor, p, taken = []) {
@@ -90,7 +92,7 @@ export async function drop(carrier, picks, { place = dropPlace(carrier), scene =
   beginRecording();
   for (const { actor, x, y } of picks) {
     if (!TROOPS.includes(actor.type)) await throughDoor(carrier, actor, rolls, notes);
-    list.push({ id: foundry.utils.randomID(), uuid: actor.uuid, name: actor.name, from: carrier.name, scene: scene.id, x: Math.round(x), y: Math.round(y), side, lands: now + place.turns, enters: place.enters ? now + place.enters : 0, harm: 0 });
+    list.push({ id: foundry.utils.randomID(), uuid: actor.uuid, name: actor.name, from: carrier.name, scene: scene.id, x: Math.round(x), y: Math.round(y), side, lands: now + place.turns, enters: place.enters ? now + place.enters : 0, harm: 0, alt: combat ? num(place.alt) : 0, since: now });
   }
   if (combat) { if (game.user.isGM) await combat.update({ 'flags.mech-foundry.drops': [...dropsOf(combat), ...list] }); else await relayRequest('drops', { combat: combat.id, uuid: carrier.uuid, drops: list }); }
   await postCard(carrier, 'Combat drop', { results: [], notes: [`${carrier.name} drops ${picks.map(p => p.actor.name).join(', ')}.${combat ? ` They come down at the end of the Movement Phase of round ${now + place.turns}.` : ''}`, ...notes], icon: 'fa-parachute-box' }, rolls);
@@ -102,7 +104,7 @@ registerRelayHandler('drops', async ({ combat: id, uuid, drops } = {}, userId) =
   if (!combat || combat.id !== id || !carrier || (user && !carrier.testUserPermission(user, 'OWNER')) || !Array.isArray(drops) || !drops.length || drops.length > 60) throw new Error('Not a drop');
   const aboard = new Set(droppable(carrier, combat).map(a => a.uuid));
   if (drops.some(d => !d?.id || !aboard.has(d.uuid) || !game.scenes.get(d.scene) || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !(num(d.lands) > combat.round && num(d.lands) <= combat.round + 20))) throw new Error('Not a drop');
-  await combat.update({ 'flags.mech-foundry.drops': [...dropsOf(combat), ...drops.map(d => ({ ...d, harm: 0, side: Math.sign(num(d.side)) }))] });
+  await combat.update({ 'flags.mech-foundry.drops': [...dropsOf(combat), ...drops.map(d => ({ ...d, harm: 0, alt: Math.max(0, Math.min(10, num(d.alt))), since: num(combat.round), side: Math.sign(num(d.side)) }))] });
   return true;
 });
 
@@ -145,6 +147,7 @@ async function hardLanding(actor, levels, rolls, notes) {
 /** A unit reaches the ground. Returns { ok, lost, token }. */
 export async function comeDown(d) {
   const actor = await fromUuid(d.uuid), scene = game.scenes.get(d.scene);
+  if (scene && d.id) await dropGhost(scene, d.id);
   if (!actor || !scene || unitDestroyed(actor)) return null;
   beginRecording();
   const px = sceneHexPixels(scene), rolls = [], notes = [], frags = [], r = await rollFor('Landing', landingRoll(actor, d.harm), rolls), done = async (o) => { await postCard(actor, 'Combat drop', { results: [r], notes, frags, fall: o.fall ?? null, icon: 'fa-parachute-box' }, rolls); return o; };
@@ -199,7 +202,7 @@ export async function askDrop(carrier) {
       <h4>Who</h4>${riders.map((x, i) => { const tn = sum(landingRoll(x.a)); return `<label class="row"><input type="checkbox" name="u_${i}" ${x.why ? 'disabled' : ''} /><span><b>${esc(x.a.name)}</b> <small>${x.why ? esc(x.why) : `lands on ${Math.max(2, tn)}+ (${hitChance(tn)}%)${x.pack ? `, needs ${x.a.type === 'mech' || x.a.type === 'protomech' ? 'a drop pack' : x.a.type === 'infantry' ? 'paratrooper training' : 'a chute'}` : ''}`}</small></span></label>`; }).join('')}
       ${riders.some(x => x.pack && !x.why) ? '<label class="row"><input type="checkbox" name="packs" checked /><span>They have the packs, chutes and training they need</span></label>' : ''}
       <h4>Where</h4><div class="form-group"><label>Landing spots</label><select name="how"><option value="one">Close together, around one hex</option><option value="each">A hex for each</option></select></div>
-      <p class="tw-hint">They can't move or attack in the turn they land. A bad landing puts them off course and hurts.</p></div>`,
+      <p class="tw-hint">On their way down everybody sees where they are headed, and can shoot at them. They can't move or attack in the turn they land. A bad landing puts them off course and hurts.</p></div>`,
     wire: (root) => { const form = root.querySelector('form') ?? root, el = root.querySelector('.when'); if (place.ask) form.addEventListener('input', () => { if (el) el.innerHTML = down(turnsDown(form.elements.altitude.value)); }); },
     read: (f) => ({ who: riders.filter((_x, i) => f[`u_${i}`]?.checked), packs: f.packs ? f.packs.checked : true, each: f.how.value === 'each', altitude: num(f.altitude?.value) }) });
   if (!r?.who.length) return null;
@@ -218,5 +221,5 @@ export async function askDrop(carrier) {
     r.who.forEach((x, i) => picks.push({ actor: x.a, ...spots[i] }));
   }
   const token = [...(combat?.combatants ?? [])].find(c => c.actor?.uuid === carrier.uuid);
-  return drop(carrier, picks, { scene, place: place.ask ? { ...place, turns: turnsDown(r.altitude) } : place, side: num(token?.token?.disposition ?? token?.flags?.['mech-foundry']?.side ?? carrier.prototypeToken?.disposition ?? 1) });
+  return drop(carrier, picks, { scene, place: place.ask ? { ...place, alt: r.altitude, turns: turnsDown(r.altitude) } : place, side: num(token?.token?.disposition ?? token?.flags?.['mech-foundry']?.side ?? carrier.prototypeToken?.disposition ?? 1) });
 }

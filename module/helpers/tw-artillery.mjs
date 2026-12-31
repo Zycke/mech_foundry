@@ -126,7 +126,7 @@ const BLASTED = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 
 const FROM_ABOVE = [['la', 'Left Arm'], ['lt', 'Left Torso'], ['ct', 'Center Torso'], ['rt', 'Right Torso'], ['ra', 'Right Arm'], ['head', 'Head']];
 const aboveRoller = async () => { const roll = await new Roll("1d6").evaluate(), [loc, label] = FROM_ABOVE[roll.total - 1]; return { roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label, crit: false, rear: false }; };
 /** Is it in the air, out of reach of a blast on the ground? */
-const airborne = (actor, doc) => !landed(actor) && (actor.type === 'naval_ship' || num(actor.system?.flight?.altitude) > 0) || (flies(actor) && unitElevation(actor, doc) > 0);
+const airborne = (actor, doc) => !!doc?.flags?.['mech-foundry']?.falling || !landed(actor) && (actor.type === 'naval_ship' || num(actor.system?.flight?.altitude) > 0) || (flies(actor) && unitElevation(actor, doc) > 0);
 
 /**
  * A shell goes off at `p`: everyone within its radius is hit, and buildings.

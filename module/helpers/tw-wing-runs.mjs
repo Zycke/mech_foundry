@@ -3,7 +3,7 @@
  *
  * - Every fighter that got through makes one attack a round: it strafes (energy weapons at everyone, friend or foe, in five hexes in a row; 2 harder
  *   than a strike; its heat counts once), strikes (all its forward guns at one unit) or drops up to four bombs on a hex (10 damage each to all in it, as hard as its
- *   altitude is high; a miss falls short or long).
+ *   altitude is high; a miss falls short or long), or dives with as many as it has (no harder for the altitude, but the squadron is at altitude 1 then).
  * - They are set up first, one fighter after the other or several at a time (`planRuns`: { type, keys, p, head, uuid }), and then made together
  *   (`wingAttacks`): what hits one unit from one side is resolved in one go.
  * - Shots are the damage groupings of the quick battle, on Skill, the target's movement and terrain. Heat: tw-air-quick.mjs.
@@ -12,7 +12,7 @@ import { damageKind } from "./tw-armor.mjs";
 import { attackSide, tokenFacing } from "./tw-facing.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
-import { beginRecording, writeDoc } from "./gm-relay.mjs";
+import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { hexAt, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
 import { postCard } from "./tw-falls.mjs";
@@ -21,12 +21,13 @@ import { placeWing, wingHead } from "./tw-wings.mjs";
 import { standInSystem } from "./tw-air-detail.mjs";
 import { spentText } from "./tw-supplies.mjs";
 import { MOST_BOMBS, STRIP, along, battleScene, inStrip, scatterBombs, unitAt } from "./tw-air-runs.mjs";
-import { addHeat, ammoWrite, d6s, forward, heatOf, punch, quickEntries, spendShots, volleyAt, wingRecord, wings } from "./tw-air-quick.mjs";
+import { addHeat, ammoWrite, d6s, forward, heatOf, ledWing, mayLead, punch, quickEntries, spendShots, volleyAt, wingRecord, wings } from "./tw-air-quick.mjs";
 
 const num = (v) => Number(v) || 0, sum = (list) => list.reduce((t, x) => t + num(x), 0), signed = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
 /** How high they come in, and what strafing and bombs from there add to a strike's number. */
-const ALTITUDE = 3, HARDER = { strike: 0, strafe: 2, bomb: ALTITUDE };
-export const RUNS = { strafe: 'Strafe', strike: 'Strike', bomb: 'Bomb' };
+const ALTITUDE = 3, HARDER = { strike: 0, strafe: 2, bomb: ALTITUDE, dive: 0 };
+export const RUNS = { strafe: 'Strafe', strike: 'Strike', bomb: 'Bomb', dive: 'Dive bomb' };
+const BOMBS = ['bomb', 'dive'], most = (type) => type === 'dive' ? Infinity : MOST_BOMBS;
 
 /* ---------------- Who, and with what ---------------- */
 
@@ -45,13 +46,13 @@ const strafes = (w) => ['energy', 'reengineered', 'flame', 'plasma'].includes(da
 export function gunsFor(e, x, type) {
   if (type === 'strike') return { groups: x.card.groups, damage: x.card.damage, heat: num(x.card.heat) };
   const sys = systemOf(e, x), guns = (sys.weapons ?? []).filter(w => !w.destroyed && punch(w) > 0 && forward(w) && strafes(w)), sinks = x.card.base?.sinks ?? 0;
-  return volleyAt(sum(guns.map(punch)), sum(guns.map(w => w.heat)), sinks, heatOf(x), e.fire === 'all');
+  return volleyAt(sum(guns.map(punch)), sys.conventional ? 0 : sum(guns.map(w => w.heat)), sinks, heatOf(x), e.fire === 'all');
 }
 /** Why nobody left can make this attack, or ''. */
 export function runWhy(e, type, planned = []) {
   const list = readyFor(e, planned);
   if (!list.length) return planned.length ? 'Everybody has an attack planned.' : 'Everybody has attacked this round, or is shut down.';
-  if (type === 'bomb') return list.some(x => bombsOf(e, x) > 0) ? '' : 'They carry no bombs (set them on the sheet).';
+  if (BOMBS.includes(type)) return list.some(x => bombsOf(e, x) > 0) ? '' : 'They carry no bombs (set them on the sheet).';
   return list.some(x => gunsFor(e, x, type).groups > 0) ? '' : type === 'strafe' ? 'No energy weapon to strafe with, or too hot to fire it.' : 'No gun left, or too hot to fire.';
 }
 
@@ -63,7 +64,7 @@ export function runWhy(e, type, planned = []) {
  */
 export async function planRuns(e, type, { each = 1, planned = [], add = null, placeAt = null } = {}) {
   const scene = battleScene(), px = sceneHexPixels(scene), { AOEHelper } = placeAt ? {} : await import("./aoe-helper.mjs"), { AirMap } = placeAt ? {} : await import("../apps/air-map.mjs"), app = AirMap?.open ? AirMap.instance : null, out = [];
-  const place = placeAt ?? ((shape, hint) => AOEHelper._placeRegionInteractive({ name: 'Attack run', color: '#ffa62b', shape, hint })), can = (x) => type === 'bomb' ? bombsOf(e, x) > 0 : gunsFor(e, x, type).groups > 0;
+  const place = placeAt ?? ((shape, hint) => AOEHelper._placeRegionInteractive({ name: 'Attack run', color: '#ffa62b', shape, hint })), can = (x) => BOMBS.includes(type) ? bombsOf(e, x) > 0 : gunsFor(e, x, type).groups > 0;
   let head = wingHead(wings()[e.id]);
   await app?.minimize?.();
   try {
@@ -72,14 +73,14 @@ export async function planRuns(e, type, { each = 1, planned = [], add = null, pl
       if (!who.length) break;
       const names = e.real ? who.map(x => x.name).join(', ') : `${who.length} of ${e.name}`, more = left.length - who.length, stop = `${more ? ` ${more} more to place.` : ''} Right-click or Escape to stop.`;
       const p = type === 'strafe' ? await place({ type: 'line', x: 0, y: 0, length: STRIP * px, width: px, rotation: ((head * 60 - 90) % 360 + 360) % 360 }, `${names}: place the strip to strafe, 5 hexes from where you click, the way the squadron flies.${stop}`)
-        : await place({ type: 'circle', x: 0, y: 0, radius: px / 2 }, `${names}: ${type === 'bomb' ? 'place the hex to bomb' : 'click the unit to strike'}.${stop}`);
+        : await place({ type: 'circle', x: 0, y: 0, radius: px / 2 }, `${names}: ${BOMBS.includes(type) ? 'place the hex to bomb' : 'click the unit to strike'}.${stop}`);
       if (!p) break;
       // A strip that was turned while it was placed stays that way for those after it.
       if (type === 'strafe' && Number.isFinite(p.rotation)) head = (((p.rotation + 90) / 60) % 6 + 6) % 6;
       const at = { x: p.x, y: p.y }, doc = type === 'strike' ? unitAt(scene, at) : null, met = type === 'strafe' ? inStrip(scene, at, head) : [];
       if (type === 'strike' && !doc) { ui.notifications.warn('Nobody is there.'); continue; }
       if (type === 'strafe' && !met.length) { ui.notifications.warn('Nobody is in that strip.'); continue; }
-      const run = { type, keys: who.map(x => keyOf(e, x)), names, p: doc ? tokenCenter(doc) : at, head, ...(doc ? { uuid: doc.uuid } : {}), what: type === 'bomb' ? `up to ${sum(who.map(x => Math.min(MOST_BOMBS, bombsOf(e, x))))} bombs` : doc ? doc.name : met.map(t => t.name).join(', ') };
+      const run = { type, keys: who.map(x => keyOf(e, x)), names, p: doc ? tokenCenter(doc) : at, head, ...(doc ? { uuid: doc.uuid } : {}), what: BOMBS.includes(type) ? `up to ${sum(who.map(x => Math.min(most(type), bombsOf(e, x))))} bombs` : doc ? doc.name : met.map(t => t.name).join(', ') };
       out.push(run);
       add?.(run);
     }
@@ -97,9 +98,10 @@ function against(e, doc) {
 }
 
 /**
- * Make the attacks that were set up (GM). A `strike` may give its target as `doc`. Returns { hits, notes }, or null.
+ * Make the attacks that were set up (the GM's client does it for a player who leads the squadron). A `strike` may give its target as `doc`. Returns { hits, notes }, or null.
  */
 export async function wingAttacks(entry, attacks) {
+  if (!game.user.isGM) return mayLead(entry) && await relayRequest('wingRuns', { combat: game.combat?.id, id: entry.id, attacks: attacks.map(({ type, keys, p, head, uuid = '' }) => ({ type, keys, p, head, uuid })) }) ? { hits: null, notes: [] } : null;
   const e = quickEntries().find(x => x.id === entry?.id), ready = e?.wing ? new Map(readyFor(e).map(x => [keyOf(e, x), x])) : new Map(), scene = attacks.find(a => a.doc)?.doc.parent ?? battleScene(), px = sceneHexPixels(scene);
   if (!game.user.isGM || !ready.size) { ui.notifications.warn(e?.through ? `${e.name} has made its attacks this round.` : 'It didn\'t get through this round.'); return null; }
   const rolls = [], notes = [], frags = [], falls = [], used = new Map(), tally = new Map(), done = [], lost = [];
@@ -109,19 +111,19 @@ export async function wingAttacks(entry, attacks) {
     const list = a.keys.map(k => ready.get(k)).filter(Boolean), docs = a.type === 'strafe' ? inStrip(scene, a.p, a.head).map(t => t.doc) : a.type === 'strike' ? [a.doc ?? [...(scene?.tokens ?? [])].find(t => t.uuid === a.uuid)].filter(Boolean) : [];
     if (!list.length) continue;
     const who = e.real ? list.map(x => x.name).join(', ') : `${list.length} fighter${list.length === 1 ? '' : 's'}`, span = (v) => { const l = Math.min(...v), h = Math.max(...v); return l === h ? `${l}` : `${l}–${h}`; };
-    if (a.type === 'bomb') {
+    if (BOMBS.includes(a.type)) {
       const results = [];
       for (const x of list) {
-        const n = Math.min(MOST_BOMBS, bombsOf(e, x));
+        const n = Math.min(most(a.type), bombsOf(e, x));
         if (!n) continue;
-        for (let i = 0; i < n; i++) { const total = await d6s(2, rolls), tn = Math.max(2, x.card.skill + HARDER.bomb); results.push({ label: `${e.real ? x.name : 'A fighter'}'s bomb${n > 1 ? ` ${i + 1}` : ''}`, tn, total, success: total >= tn }); }
+        for (let i = 0; i < n; i++) { const total = await d6s(2, rolls), tn = Math.max(2, x.card.skill + HARDER[a.type]); results.push({ label: `${e.real ? x.name : 'A fighter'}'s bomb${n > 1 ? ` ${i + 1}` : ''}`, tn, total, success: total >= tn }); }
         x.bombed = n;
         if (!x.actor) x.state = { ...(x.state ?? {}), bombs: num(x.state?.bombs) + n };
       }
       const good = results.filter(r => r.success).length;
       hits += good;
-      if (results.length) notes.push(`${who} bomb${list.length === 1 && e.real ? 's' : ''}: ${good} of ${results.length} on the hex, on ${span(results.map(r => r.tn))}+.`);
-      falls.push(...await scatterBombs(scene, a.p, a.head, results, { rolls, notes, frags }));
+      if (results.length) notes.push(`${who} ${a.type === 'dive' ? 'dive' : 'bomb'}${list.length === 1 && e.real ? 's' : ''}: ${good} of ${results.length} on the hex, on ${span(results.map(r => r.tn))}+.`);
+      falls.push(...await scatterBombs(scene, a.p, a.head, results, { rolls, notes, frags, dive: a.type === 'dive' }));
     } else {
       if (!docs.length) notes.push(`${who}: nobody is there any more.`);
       const guns = new Map(list.map(x => [x, gunsFor(e, x, a.type)]));
@@ -146,13 +148,20 @@ export async function wingAttacks(entry, attacks) {
   for (const x of e.list) if (x.actor) { const data = { ...ammoWrite(x), ...(x.bombed ? { 'system.bombs': Math.max(0, num(x.actor.system.bombs) - x.bombed), 'system.bombLoad': Math.max(num(x.actor.system.bombLoad), num(x.actor.system.bombs)) } : {}), ...(lost.includes(x) ? { 'system.structuralIntegrity': { ...x.actor.system.structuralIntegrity, value: 0 } } : {}) }; if (Object.keys(data).length) await writeDoc(x.actor, data); }
   e.list = keep; e.planes = keep.length;
   await game.combat.update({ [`flags.mech-foundry.air.wings.${e.id}`]: { ...wingRecord(e, wings()[e.id]), struck: marks, ...(e.planes ? {} : { through: false }) } });
-  if (e.planes) await placeWing(game.combat, e.id, attacks[0].p ?? tokenCenter(attacks[0].doc));
+  if (e.planes) await placeWing(game.combat, e.id, attacks[0].p ?? tokenCenter(attacks[0].doc), attacks.some(a => a.type === 'dive') ? { altitude: 1 } : {});
   if (used.size) notes.push(`Spent: ${spentText({ fuel: 0, ammo: used })}.`);
   await postCard(e.actor, `${e.name}: ground attack`, { results: [], notes, frags, icon: 'fa-jet-fighter' }, rolls);
   const { collapseBuilding } = falls.length ? await import("./tw-buildings.mjs") : {};
   for (const c of falls) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore });
   return { hits, notes };
 }
+
+registerRelayHandler('wingRuns', async (payload, userId) => {
+  const e = ledWing(payload, userId), at = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.y), list = payload.attacks;
+  if (!Array.isArray(list) || !list.length || list.length > 60 || (game.combat.started && game.combat.phaseName !== 'Weapon Attack')) throw new Error('Not attacks they can make now');
+  if (list.some(a => !(a.type in RUNS) || !Array.isArray(a.keys) || !at(a.p) || !Number.isFinite(a.head))) throw new Error('Not an attack');
+  return !!await wingAttacks(e, list.map(a => ({ type: a.type, keys: a.keys.map(String), p: { x: a.p.x, y: a.p.y }, head: a.head, uuid: String(a.uuid ?? '') })));
+});
 
 /** The whole squadron, or what is left of it, at one unit. Returns the hits, or null. */
 export async function wingStrike(entry, target) {
@@ -182,7 +191,7 @@ export function drawRuns(runs = []) {
       g.drawPolygon([...at(0, -0.5), ...at(STRIP, -0.5), ...at(STRIP, 0.5), ...at(0, 0.5)]).endFill();
       g.lineStyle(thin * 0.6, DARK, 0.8).beginFill(AMBER, 0.95).drawPolygon([...at(STRIP + 0.5), ...at(STRIP + 0.05, -0.25), ...at(STRIP + 0.05, 0.25)]).endFill();
     } else {
-      g.drawCircle(r.p.x, r.p.y, px * (r.type === 'bomb' ? 0.5 : 0.62)).endFill();
+      g.drawCircle(r.p.x, r.p.y, px * (BOMBS.includes(r.type) ? 0.5 : 0.62)).endFill();
       if (r.type === 'strike') for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.lineStyle(thin * 1.6, AMBER, 1).moveTo(r.p.x + x * px * 0.45, r.p.y + y * px * 0.45).lineTo(r.p.x + x * px * 0.8, r.p.y + y * px * 0.8);
       else g.lineStyle(0).beginFill(AMBER, 1).drawCircle(r.p.x, r.p.y, px * 0.13).endFill();
     }
