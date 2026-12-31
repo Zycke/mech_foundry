@@ -42,6 +42,7 @@ Priority things to test in a real v14 world:
       a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported;
       a platoon into an APC and out (its token goes and comes back, also for players), the APC shot to pieces with it inside, Undo of that, the APC taken
       aboard a DropShip.
+- [ ] **Ready-made characters**: the compendium fills itself on the first load, a character dragged out keeps its loaded weapon, Rebuild opens its choices.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -178,6 +179,14 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
       Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
+- [x] **Ready-made characters** (0.10.126, `helpers/premade-characters.mjs`, `data/premade-characters.mjs`, `tools/premade-recipes.mjs`,
+      `tests/premade-characters.test.mjs`): two MechWarriors, aerospace pilots, battle armor troopers and infantry in a compendium of Actors, played through the
+      wizard with the strict rules on (`node tools/build-premade.mjs` after a change of the recipes). Gear by p. 100: issued up to E/D/D (F/D/D Clan), the rest
+      bought within the Equipped rating; electronics, field gear, medical items and ammunition have no rating in our catalogue and aren't checked. Clan
+      warriors pay off the crèche's Slow Learner with Fast Learner.
+- [ ] Gaps in the wizard found on the way: an Attribute may end at 0 (p. 95: it becomes 1, and is paid for); Slow and Fast Learner don't change what Skills
+      cost, in the wizard or on the sheet (p. 95: 20% more or less); Optimize keeps XP in a Trait short of its lowest level (100 XP in Toughness, which
+      needs 300; p. 97 gives it back).
 - [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---

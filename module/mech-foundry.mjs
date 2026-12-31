@@ -46,6 +46,7 @@ import { ELECTRONICS_SEED } from "./data/electronics.mjs";
 import { FIELD_GEAR_SEED } from "./data/field-gear.mjs";
 import { MEDICAL_SEED } from "./data/medical.mjs";
 import { VEHICLE_SEED } from "./data/vehicles.mjs";
+import { seedCharacters } from "./helpers/premade-characters.mjs";
 
 const seedElectronics = makeFolderedSeeder("mech-foundry.electronics", () => ELECTRONICS_SEED, "Electronics");
 const seedFieldGear = makeFolderedSeeder("mech-foundry.gear", () => FIELD_GEAR_SEED, "Field Gear");
@@ -154,6 +155,8 @@ Hooks.once('init', function() {
     /** Manually (re)seed the Vehicles compendium, adding any missing entries. */
     reseedVehicles: () => seedVehicles({ force: true }),
     refreshVehicles: () => seedVehicles({ refresh: true }),
+    /** Bring back ready-made characters deleted from their compendium. */
+    reseedCharacters: () => seedCharacters({ force: true }),
     config: MECHFOUNDRY
   };
 

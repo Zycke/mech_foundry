@@ -30,7 +30,7 @@ function traitMeta(baseName) {
 }
 
 /** Build the Item creation data for a granted skill. */
-function buildSkillItem(key, xp) {
+export function buildSkillItem(key, xp) {
   const root = key.split('/')[0].trim();
   const meta = skillMeta(root);
   const [linkedAttribute1, linkedAttribute2] = parseSkillLinks(meta?.links);
@@ -44,7 +44,7 @@ function buildSkillItem(key, xp) {
 }
 
 /** Build the Item creation data for a granted trait. */
-function buildTraitItem(name, xp) {
+export function buildTraitItem(name, xp) {
   const base = name.split('/')[0].trim();
   const meta = traitMeta(base);
   // Flexible traits (Wealth, Reputation) take their sign from the awarded XP.
@@ -61,7 +61,7 @@ function buildTraitItem(name, xp) {
 
 /** Items for the phenotype's own Traits, which cost no XP. One the build already
  * paid for is not repeated. */
-function buildPhenotypeTraits(phenotype, traits, traitLevel) {
+export function buildPhenotypeTraits(phenotype, traits, traitLevel) {
   const held = new Set(Object.entries(traits).filter(([, xp]) => xp).map(([name]) => name.toLowerCase()));
   return (phenotype?.bonusTraits || []).filter(name => !held.has(name.toLowerCase())).map(name => {
     const item = buildTraitItem(name, 0);

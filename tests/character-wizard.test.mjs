@@ -1,140 +1,13 @@
 /** The character-creation wizard driven step by step, and what Finish writes. Run: node tests/character-wizard.test.mjs */
-import { MockDocument, checks, warnings } from './support/foundry-mock.mjs';
-
-/* ---- Foundry pieces only the wizard needs ------------------------------- */
-let answer = true;                       // what every confirmation dialog returns
-const asked = [];
-/** v14's operator that stops an update from merging into the stored object. */
-class ForcedReplacement { constructor(v) { this.v = v; } static create(v) { return new this(v); } }
-foundry.data = { operators: { ForcedReplacement } };
-foundry.applications.instances = new Map();
-foundry.applications.api.DialogV2.confirm = async (o) => { asked.push(o.content); return answer; };
-foundry.applications.api.HandlebarsApplicationMixin = (B) => class extends B {};
-foundry.applications.api.ApplicationV2 = class {
-  constructor(options) { this.options = this._initializeApplicationOptions({ ...this.constructor.DEFAULT_OPTIONS, ...options }); }
-  _initializeApplicationOptions(o) { return o; }
-  get id() { return this.options.id.replace('{id}', this.options.uniqueId); }
-  get rendered() { return !!this.shown; }
-  bringToFront() { this.front = true; }
-  async render() { this.shown = true; foundry.applications.instances.set(this.id, this); return this; }
-  async close() { this.closed = true; this.shown = false; foundry.applications.instances.delete(this.id); return this; }
-};
-const values = (o) => JSON.parse(JSON.stringify(o, (k, v) => v instanceof ForcedReplacement ? v.v : v));
-class TestActor extends MockDocument {
-  constructor(d = {}) { super({ type: 'character', name: 'New Actor', system: { languages: {}, personalData: {}, attributes: {}, xp: {}, cbills: 0 }, sheet: { render() {} }, ...d }); }
-  getFlag(s, k) { return this.flags[s]?.[k]; }
-  async setFlag(s, k, v) { return this.update({ [`flags.${s}.${k}`]: v }); }
-  async update(data) {
-    // Whatever is force-replaced goes first, so the merge below starts from nothing.
-    if (data.system?.languages instanceof ForcedReplacement) this.system.languages = {};
-    if (data['flags.mech-foundry.creation'] instanceof ForcedReplacement) delete this.flags['mech-foundry']?.creation;
-    this.flags['mech-foundry'] ??= {};
-    return super.update(values(data));
-  }
-  add(...items) {
-    for (const d of items) this.items.push({ ...values(d), id: foundry.utils.randomID(), getFlag(s, k) { return this.flags?.[s]?.[k]; } });
-  }
-  async createEmbeddedDocuments(_t, list) { (this.log ??= []).push('create'); this.add(...list); }
-  async deleteEmbeddedDocuments(_t, ids) { (this.log ??= []).push('delete'); this.items = this.items.filter(i => !ids.includes(i.id)); }
-}
-globalThis.Actor = TestActor;
-TestActor.create = async (d) => new TestActor(d);
-
-const { LIFE_MODULE_SEED } = await import('../module/data/life-modules.mjs');
-const lists = await import('../module/data/atow-lists.mjs');
-const settings = { creationStartingXP: 5000, creationStrictness: 'permissive' };
-game.settings.get = (_scope, key) => settings[key];
-/** The Life Modules compendium; `prefix` makes a reseeded one with other ids. */
-const seedPack = (prefix) => LIFE_MODULE_SEED.map((m, i) => ({ id: `${prefix}${String(i).padStart(12, '0')}`, uuid: 'x', name: m.name, type: m.type, img: m.img, system: JSON.parse(JSON.stringify(m.system)) }));
-let pack = seedPack('mod-');
-game.packs = { get: () => ({ getDocuments: async () => pack }) };
-const zero = { str: 0, bod: 0, dex: 0, rfl: 0, int: 0, wil: 0, cha: 0, edg: 0 };
-game.mechfoundry = { config: { skillsList: lists.ATOW_SKILLS, traitsList: lists.ATOW_TRAITS, traitDescriptions: lists.ATOW_TRAIT_DESCRIPTIONS, phenotypes: {
-  normal: { label: 'Normal Human', modifiers: zero, maxValues: { str: 8, bod: 8, dex: 8, rfl: 8, int: 8, wil: 8, cha: 9, edg: 9 }, bonusTraits: [] },
-  elemental: { label: 'Elemental', clanOnly: true, modifiers: { ...zero, str: 2, bod: 1, dex: -1, int: 1 }, maxValues: { str: 9, bod: 9, dex: 7, rfl: 8, int: 9, wil: 8, cha: 9, edg: 8 }, bonusTraits: ['Toughness', 'Field Aptitude: Elemental'] },
-  mechwarrior: { label: 'MechWarrior', clanOnly: true, modifiers: { ...zero, dex: 1, rfl: 1 }, maxValues: { str: 8, bod: 8, dex: 9, rfl: 9, int: 8, wil: 8, cha: 9, edg: 8 }, bonusTraits: ['Field Aptitude: Clan MechWarrior'] }
-} } };
+import { checks, warnings } from './support/foundry-mock.mjs';
+import { asked, env, idOf, lists, Player, seedPack, settings, start, TestActor, values } from './support/wizard.mjs';
 
 const { CharacterWizard } = await import('../module/apps/character-wizard.mjs');
 const { grantCharacter } = await import('../module/helpers/character-grant.mjs');
 const { CharacterBuilder: CB } = await import('../module/helpers/character-builder.mjs');
 const { ok, eq, done } = checks();
-const { actions, form } = CharacterWizard.DEFAULT_OPTIONS;
-const idOf = (name, stage) => {
-  const d = pack.find(m => m.name === name && (stage == null || m.system.stage === stage));
-  if (!d) throw new Error(`No module ${name}`);
-  return d.id;
-};
-
-/** One open wizard, operated the way the template's buttons and inputs do. */
-class Player {
-  constructor(actor) { this.actor = actor; this.app = new CharacterWizard({ actor }); }
-  async open() { await this.app.render(true); await this.ctx(); return this; }
-  ctx() { return this.app._prepareContext({}); }
-  click(name, dataset = {}) { const h = actions[name]; return (h.handler ?? h).call(this.app, { type: 'click', preventDefault() {} }, { dataset }); }
-  type(object) { return form.handler.call(this.app, {}, {}, { object }); }
-  async go(step) {
-    for (let i = 0; i < 10; i++) await this.click('back');
-    for (let i = 0; i < 10; i++) {
-      const c = await this.ctx();
-      if (c.stepId === step) return c;
-      await this.click('next');
-    }
-    const c = await this.ctx();
-    if (c.stepId !== step) throw new Error(`stuck on ${c.stepId}: ${c.advanceHint}`);
-    return c;
-  }
-  async origin(name, sub, caste) {
-    await this.click('selectAffiliation', { id: idOf(name, 0) });
-    if (sub) await this.click('selectSubAffiliation', { key: sub });
-    if (caste) await this.click('selectVariant', { module: idOf(name, 0), key: caste });
-  }
-  async stage(n, name, variant) {
-    await this.click('selectStageModule', { stage: n, id: idOf(name, n) });
-    if (variant) await this.click('selectVariant', { module: idOf(name, n), key: variant });
-  }
-  async school(name, basic, ...advanced) {
-    const module = idOf(name, 3);
-    await this.click('toggleStageModule', { stage: 3, id: module });
-    if (basic) await this.click('selectFieldBasic', { module, field: basic });
-    for (const field of advanced) await this.click('toggleFieldAdvanced', { module, field, kind: 'advanced' });
-  }
-  /** Fill every open choice with the first thing on offer (`prefer`: by Skill name). */
-  async fill(prefer = {}) {
-    for (let round = 0; round < 60; round++) {
-      const c = await this.go('flexible');
-      if (c.canAdvance) return c;
-      const o = {};
-      for (const s of c.subskills) o[`subskill::${s.sourceKey}`] = s.value || prefer[s.name] || (s.hasOptions ? s.options[0] : 'Something');
-      // One new slot at a time: the options depend on what the others took.
-      const open = c.pools.flatMap(p => p.slots.filter(s => !s.key).map(s => [p, s]))[0];
-      if (open) {
-        const [p, s] = open;
-        for (const x of p.slots) o[`flex::${p.sourceKey}::${x.idx}::key`] = x === s ? s.options.find(q => !/any/i.test(q.value)).value : x.key;
-        if (s.isAny) for (const x of p.slots) o[`flex::${p.sourceKey}::${x.idx}::kind`] = x.kind;
-      }
-      for (const p of c.lumpPools) if (p.remaining) {
-        Object.assign(o, { [`lump::${p.sourceKey}::0::key`]: p.rows[0].options.find(q => !/any/i.test(q.value)).value, [`lump::${p.sourceKey}::0::amount`]: p.amount });
-        if (p.rows[0].isAny) o[`lump::${p.sourceKey}::0::kind`] = p.rows[0].kind;
-      }
-      await this.type(o);
-    }
-    throw new Error('could not fill the flexible step');
-  }
-  /** The issues Review lists, by code. */
-  async issues() { return (await this.go('review')).issues.map(i => i.code); }
-  async review() { return this.go('review'); }
-}
-const start = async (affiliation, sub, { caste, s1 = 'Blue Collar', s2 = 'High School', v1, v2, phenotype = 'normal', actor } = {}) => {
-  const p = await new Player(actor).open();
-  await p.origin(affiliation, sub, caste);
-  if (phenotype) await p.click('selectPhenotype', { key: phenotype });
-  await p.stage(1, s1, v1);
-  await p.stage(2, s2, v2);
-  return p;
-};
-const KURITA = 'Draconis Combine (House Kurita)', kuritaSub = pack.find(m => m.name === KURITA).system.subAffiliations[0].key;
-const DAVION = 'Federated Suns (House Davion)', davionSub = pack.find(m => m.name === DAVION)?.system.subAffiliations?.[0]?.key;
+const KURITA = 'Draconis Combine (House Kurita)', kuritaSub = env.pack.find(m => m.name === KURITA).system.subAffiliations[0].key;
+const DAVION = 'Federated Suns (House Davion)', davionSub = env.pack.find(m => m.name === DAVION)?.system.subAffiliations?.[0]?.key;
 const skill = (c, key) => c.preview.skillRows.find(s => s.key === key)?.xp;
 const test = async (title, fn) => {
   console.log(title);
@@ -171,7 +44,7 @@ await test('ComStar', async () => {
   const p = await new Player().open();
   await p.origin('ComStar / Word of Blake', 'comstar');
   await p.click('selectBirthAffiliation', { id: idOf('Lyran Alliance (House Steiner)', 0) });
-  await p.click('selectBirthSubAffiliation', { key: pack.find(m => /Steiner/.test(m.name)).system.subAffiliations[0].key });
+  await p.click('selectBirthSubAffiliation', { key: env.pack.find(m => /Steiner/.test(m.name)).system.subAffiliations[0].key });
   await p.click('selectPhenotype', { key: 'normal' });
   await p.stage(1, 'White Collar'); await p.stage(2, 'High School');
   let c = await p.go('stage4');
@@ -337,16 +210,16 @@ await test('Finish writes the character', async () => {
   eq(actor.system.xp, { value: xp0.value + 50, spent: xp0.spent + 50 }, 'XP earned in play stays, and XP spent on the kept Skill stays spent');
 
   // The compendium was reseeded: other ids, same modules.
-  pack = seedPack('new-');
+  env.pack = seedPack('new-');
   const third = await new Player(actor).open();
   eq((await third.ctx()).choices.modules[1], idOf('Blue Collar', 1), 'saved choices survive a reseeded compendium');
   ok((await third.go('review')).errorCount === 0, 'with every flexible choice intact');
-  pack = pack.filter(m => m.name !== 'Blue Collar');
+  env.pack = env.pack.filter(m => m.name !== 'Blue Collar');
   warnings.length = 0;
   const fourth = await new Player(actor).open();
   eq((await fourth.ctx()).choices.modules[1], '', 'a module that is gone is left open');
   ok(warnings.some(w => /no longer in the Life Modules/.test(w)), 'with a warning');
-  pack = seedPack('mod-');
+  env.pack = seedPack('mod-');
 });
 
 await test('A rebuild after fewer purchases', async () => {
@@ -538,13 +411,13 @@ await test('The window', async () => {
   const shown = await b.render(true);
   ok(shown === a.app && a.app.front, 'opening the wizard again for a character brings its window back');
   ok(new CharacterWizard({ actor: new TestActor() }).id !== a.app.id, 'another character has a window of its own');
-  answer = false;
+  env.answer = false;
   await a.app.close();
   ok(a.app.closed, 'an untouched wizard just closes');
   const p = await start(DAVION, davionSub, { actor });
   await p.app.close();
   ok(!p.app.closed, 'one with choices made asks first');
-  answer = true;
+  env.answer = true;
   await p.app.close();
   ok(p.app.closed, 'and closes on yes');
 });
