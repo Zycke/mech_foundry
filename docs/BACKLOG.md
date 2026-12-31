@@ -42,6 +42,7 @@ Priority things to test in a real v14 world:
       a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported;
       a platoon into an APC and out (its token goes and comes back, also for players), the APC shot to pieces with it inside, Undo of that, the APC taken
       aboard a DropShip.
+- [ ] **Turns on the air map** (0.10.128): the turn passing on for a player and at the end of a phase, the window coming up for whoever's turn it is.
 - [ ] **Ready-made characters**: the compendium fills itself on the first load, a character dragged out keeps its loaded weapon, Rebuild opens its choices.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
@@ -289,7 +290,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
       checklist, End Phase round summary; facing changes count against MP. Units can be held to
-      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase", off by default).
+      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase"). Since 0.10.128 on by default, and a house decision:
+      the lowest initiative moves first, the highest attacks first (the rulebooks have the loser of the initiative declare attacks first too, but count all
+      damage at the end of the phase; here it counts at once). Physical attacks likewise. What flies moves after the ground, the heaviest class first.
 - [~] Terrain from the map (Scene Region "Mech Foundry Terrain" behaviour). Done: terrain
       lookup, woods / smoke between and target terrain, woods / smoke line of sight, water cover
       and submerged units, infantry in the open, sheet to-hit preview; movement terrain and
@@ -392,6 +395,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
       survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
       their company's squadron its job (GM only).
+      Since 0.10.128 the air map goes by the combat tracker: a craft flies and fires on its turn, which passes on by itself when it has flown, made its attack
+      run, or has nothing left to fire at (else "End turn"); the window shows whose turn it is. What flies has no turn in the Physical Attack Phase. With
+      units acting one at a time an attack run no longer waits for the dogfights: the turn order decides.
       Since 0.10.127 "Fly it" offers a company's units too (each craft flown by itself), and a company squadron of the quick battle can come over to the map.
 - [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,

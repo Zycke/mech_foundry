@@ -7,7 +7,7 @@
  *   way it is heading. Its token stands where it comes in; one that isn't over the
  *   map waits beside it.
  * - Dogfights come first: it makes its run once the enemy fighters that could stop
- *   it have fired or let it go.
+ *   it have fired or let it go. (Not when units act one at a time: then the turn order decides.)
  * - Strafing (altitude 3 or lower): energy weapons at everyone, friend or foe, in five hexes in
  *   a row along its way, one attack roll each; the heat counts once.
  * - Striking (altitude 5 or lower): one target, any weapon; it comes down an altitude.
@@ -25,6 +25,7 @@ import { crewConditionMods, skillMod } from "./tw-skills.mjs";
 import { damageKind } from "./tw-armor.mjs";
 import { facingRotation, attackSide, tokenFacing } from "./tw-facing.mjs";
 import { attachment } from "./tw-infantry.mjs";
+import { oneAtATime, phaseRuleOn } from "./tw-phase-lock.mjs";
 import { beginRecording, writeDoc, writeToken } from "./gm-relay.mjs";
 import { hexAt, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { firedThisTurn, fireWeapons, gunneryFor, heatToHitMod, unitWeapons, weaponBlock } from "./tw-combat.mjs";
@@ -41,7 +42,7 @@ const num = (v) => Number(v) || 0;
 const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
 const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
 export const STRIP = 5, MOST_BOMBS = 4;
-const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
+export const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
 
 /* ---------------- Over the battle map ---------------- */
 
@@ -107,7 +108,8 @@ export function skyShot(attackerToken, target) {
 /** The enemy fighters that can still shoot at this one before it attacks the ground: those that see it, and have neither fired nor held their fire. */
 export function dogfightsLeft(actor) {
   const key = currentTurnKey(), units = airUnits(), me = units.find(u => u.actor === actor || u.actor.uuid === actor.uuid);
-  if (!me || airBattle().mode !== 'fly') return [];
+  // When units act one at a time, whoever comes first in the turn order has had their chance.
+  if (!me || airBattle().mode !== 'fly' || (oneAtATime() && phaseRuleOn())) return [];
   return units.filter(u => u.state && !u.lost && (u.side < 0) !== (me.side < 0) && u.state.held !== key && !u.state.run && !Object.keys(firedThisTurn(u.actor)).length && !aeroFireBlock(u.actor)
     && bestNumber(u.actor, actor, airShot(u.actor, actor), { gunnery: gunneryFor(u.actor), weapons: unitWeapons(u.actor), ready: (w) => !weaponBlock(u.actor, w) }) !== null);
 }
@@ -172,7 +174,7 @@ export async function attackRun(actor, type, { ids = null, at = null, bombs = 1 
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'Before the dogfights?' }, content: `<p>${esc(text)}</p><p>Make the run anyway?</p>`, rejectClose: false })) return null;
   }
   if (type === 'strafe') {
-    const p = at ?? await place(scene, { type: 'line', x: 0, y: 0, length: STRIP * px, width: px, rotation: ((head * 60 - 90) % 360 + 360) % 360 }, `Place the strip ${actor.name} strafes: it runs the way it flies, 5 hexes from where you click. Right-click or Escape to cancel.`);
+    const p = at ?? await place(scene, { type: 'line', x: 0, y: 0, length: STRIP * px, width: px, rotation: ((head * 60 - 90) % 360 + 360) % 360 }, `Place the strip ${actor.name} strafes: it runs the way it flies, 5 hexes from where you click. It can't be turned: only the fighter's own heading counts. Right-click or Escape to cancel.`);
     return p ? strafe(actor, scene, doc, head, { x: p.x, y: p.y }, ids) : null;
   }
   const p = at ?? await place(scene, { type: 'circle', x: 0, y: 0, radius: px / 2 }, type === 'bomb' ? `Place the hex ${actor.name} bombs. Right-click or Escape to cancel.` : `Click the unit ${actor.name} attacks. Right-click or Escape to cancel.`);

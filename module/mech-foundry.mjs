@@ -563,8 +563,8 @@ function _registerSystemSettings() {
     scope: "world",
     config: true,
     type: String,
-    choices: { off: "MECHFOUNDRY.TurnOrderOff", low: "MECHFOUNDRY.TurnOrderLow", high: "MECHFOUNDRY.TurnOrderHigh" },
-    default: "off",
+    choices: { low: "MECHFOUNDRY.TurnOrderLow", off: "MECHFOUNDRY.TurnOrderOff" },
+    default: "low",
     onChange: () => { for (const c of game.combats ?? []) c.setupTurns?.(); ui.combat?.render?.(); }
   });
   game.settings.register("mech-foundry", "noSidewaysMoves", {
