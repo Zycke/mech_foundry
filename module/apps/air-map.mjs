@@ -27,7 +27,7 @@ import {
   hexAtPoint, launch, screensOf, missileUnits, setAirTarget, stepsTo, tumbles, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, hitChance, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { JOBS, SHIP_JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
+import { FLYERS, JOBS, SHIP_JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, flyAll, flyCompany, flyWing, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
 import { actorMarks, cripples, detailLine, entryMarks } from "../helpers/tw-air-detail.mjs";
 import { membersOf, placeWing, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { MOST_BOMBS, attackRun, dogfightsLeft, holdFire, runBlock } from "../helpers/tw-air-runs.mjs";
@@ -75,6 +75,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     actions: {
       start: function (_e, el) { return this.#battle({ on: true, mode: 'fly', space: el.dataset.space === '1', screens: [], missiles: [], upshots: [], planet: null }); },
       join: function () { return this.#join(); },
+      flywing: async function (_e, el) { this.#take(await flyWing(el.dataset.id)); },
       sortie: async function (_e, el) { const s = this.actor, f = globalThis.fromUuidSync?.(el.dataset.uuid); if (s && f && await inPhase(s, 'Movement', true)) { await launchFrom(s, f); this.render(); } },
       board: async function () { const a = this.actor; if (a && await inPhase(a, 'Movement', true)) { await landIn(a); this.render(); } },
       ram: async function (_e, el) { const a = this.actor, t = this.#find(el.dataset.uuid)?.actor; if (a && t && await inPhase(a, 'Weapon Attack') && await foundry.applications.api.DialogV2.confirm({ window: { title: 'Ram' }, content: `<p>${esc(el.title)}</p><p>First they need the nerve: 11+ on 2D6. Then ${esc(a.name)} can't fire, and rams as the phase ends.</p>`, rejectClose: false })) { await declareRam(a, t); this.render(); } },
@@ -202,19 +203,24 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /* ---- The battle ---- */
 
-  /** GM: bring a ship, fighter or small craft into the encounter; it needs no token. */
+  /** The first of those that have just come up is the one to fly. */
+  #take(up) { if (up.length) { this.#uuid = up[0].uuid; this.#view = null; } this.render(); }
+  /** GM: bring a company's unit, a ship, fighter or small craft into the encounter; they need no tokens. */
   async #join() {
     if (!game.user.isGM || !game.combat) return;
     const there = new Set(airUnits().map(u => u.actor.uuid)), space = airBattle().space, kinds = [['Ships', (a) => isShip(a)], ['Small craft', (a) => a.type === 'small_craft'], ['Fighters', (a) => a.type === 'aerospace_fighter']].slice(space ? 0 : 1);
-    const list = [...game.actors].filter(a => flies(a) && !there.has(a.uuid) && !unitDestroyed(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name)), group = ([label, is]) => { const l = list.filter(is); return l.length ? `<optgroup label="${label}">${l.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</optgroup>` : ''; };
-    if (!list.length) { ui.notifications.warn('Everything that flies is in this encounter already: import or make another one first.'); return; }
-    const r = await askForm({ title: 'Add to the battle', label: 'Add', icon: 'fa-solid fa-plus', content: `<div class="tw-attack-dialog"><div class="form-group"><label>Craft</label><select name="id">${kinds.map(group).join('')}</select></div><div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div></div>`, read: (f) => ({ id: f.id.value, side: num(f.side.value) }),
-      wire: (root) => { const id = root.querySelector('[name=id]'), side = root.querySelector('[name=side]'), sync = () => { side.value = num(game.actors.get(id.value)?.prototypeToken?.disposition) > 0 ? '1' : '-1'; }; id?.addEventListener('change', sync); sync(); } });
-    const a = r && game.actors.get(r.id);
-    if (!a) return;
-    await game.combat.createEmbeddedDocuments('Combatant', [{ actorId: a.id, name: a.name, img: a.img, flags: { 'mech-foundry': { side: r.side } } }]);
-    const u = airUnits().find(x => x.actor === a);
-    if (u) await this.#launch(u);
+    const list = [...game.actors].filter(a => flies(a) && !there.has(a.uuid) && !unitDestroyed(a) && !wingOf(a) && !wingWith(game.combat, a)).sort((a, b) => a.name.localeCompare(b.name)), units = companySquadrons(game.combat, FLYERS).filter(u => u.ready.length);
+    const group = (label, l) => l.length ? `<optgroup label="${esc(label)}">${l.join('')}</optgroup>` : '', ours = (v) => units.find(u => `${u.company.id}:${u.box.id}` === v), few = (n) => `${n} craft`;
+    if (!list.length && !units.length) { ui.notifications.warn('Everything that flies is in this encounter already: import or make another one first.'); return; }
+    const r = await askForm({ title: 'Add to the battle', label: 'Add', icon: 'fa-solid fa-plus', content: `<div class="tw-attack-dialog"><div class="form-group"><label>Unit or craft</label><select name="id">
+        ${[...new Set(units.map(u => u.company))].map(c => group(c.name, units.filter(u => u.company === c).map(u => `<option value="${esc(`${c.id}:${u.box.id}`)}">${esc(u.box.name || 'Unit')} (${u.ready.length === u.all.length ? few(u.all.length) : `${u.ready.length} of ${u.all.length} ready`})</option>`))).join('')}
+        ${kinds.map(([label, is]) => group(label, list.filter(is).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`))).join('')}</select></div>
+        <p class="tw-hint company">Each of them goes on the map by itself, at its side's edge, and is flown by itself.</p>
+        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div></div>`, read: (f) => ({ id: f.id.value, side: num(f.side.value) }),
+      wire: (root) => { const id = root.querySelector('[name=id]'), side = root.querySelector('[name=side]'), sync = () => { const u = ours(id.value); side.value = u ? num(u.all[0].prototypeToken?.disposition) < 0 ? '-1' : '1' : num(game.actors.get(id.value)?.prototypeToken?.disposition) > 0 ? '1' : '-1'; showIf(root, '.company', !!u); }; id?.addEventListener('change', sync); sync(); } });
+    if (!r) return;
+    const u = ours(r.id), a = game.actors.get(r.id);
+    this.#take(u ? await flyCompany(u.company, u.box.id, r) : a ? await flyAll([a], r.side) : []);
   }
 
   /** How to dock with a ship. The GM can set ships up docked. */
@@ -320,10 +326,12 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       random: !!state && !state.docked && !state.entering && loose && !flown && time === 'fly' && !!combat.started, wild: !!actor && tumbles(actor), plan, fire,
       quiet: state?.docked ? '' : !actor ? 'None of your fighters is on the air map.' : state?.entering || plan || fire || (loose && !flown) ? '' : time === 'fly' ? 'It has flown this turn.' : 'Nothing to do on the map in this phase.',
       svg: this.#svg(units, actor, plan?.flight ?? null),
+      // Squadrons of the quick battle: a company's can come over, those that are only a number can't.
+      flocks: quickEntries(combat).filter(e => e.wing && e.planes && !e.home).map(e => ({ id: e.id, name: e.name, side: e.side < 0 ? 'foe' : 'friend', fly: gm && e.real, text: `${e.planes} in Quick${e.real ? '' : ' only'}`, tip: e.real ? 'A squadron of the quick battle' : 'Made of numbers, not of actors: it only fights in Quick' })),
       roster: units.map(u => ({
         uuid: u.actor.uuid, name: u.name, own: u.actor.isOwner, on: u.actor === actor, side: u.side < 0 ? 'foe' : u.side > 0 ? 'friend' : 'other',
-        text: u.lost ? 'lost' : !u.state ? 'not on the air map' : `${battle.space ? '' : `alt ${altitudeOf(u.actor)} · `}vel ${num(u.actor.system.flight?.velocity)}${combat.started ? u.state.docked ? ' · docked' : hasFlown(u.actor) ? ' · flown' : ' · to fly' : ''}`,
-        launch: !u.missile && !u.state && !u.lost && u.actor.isOwner && (battle.space || !isShip(u.actor)), land: !!u.state && gm && !u.missile, marks: u.state && !u.lost ? this.#seen(u) : []
+        text: u.lost ? 'lost' : !u.state ? wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not on the air map' : `${battle.space ? '' : `alt ${altitudeOf(u.actor)} · `}vel ${num(u.actor.system.flight?.velocity)}${combat.started ? u.state.docked ? ' · docked' : hasFlown(u.actor) ? ' · flown' : ' · to fly' : ''}`,
+        launch: !u.missile && !u.state && !u.lost && u.actor.isOwner && !wingWith(combat, u.actor) && (battle.space || !isShip(u.actor)), land: !!u.state && gm && !u.missile, marks: u.state && !u.lost ? this.#seen(u) : []
       }))
     };
   }

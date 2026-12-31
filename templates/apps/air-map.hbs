@@ -150,6 +150,7 @@
     {{#if upfire}}<button type="button" class="thin" data-action="upfire" title="Landed DropShips, ground units with capital weapons{{#if gm}}, and batteries of the planet{{/if}}"><i class="fas fa-arrow-up"></i> From the ground at a ship…</button>{{/if}}
     <h5>{{#if space}}In space{{else}}In the air{{/if}}</h5>
     <div>{{#each roster}}<div class="mf-air-unit {{side}} {{#if on}}on{{/if}}"><button type="button" class="who" data-action="pick" data-uuid="{{uuid}}" title="{{#if own}}Fly this one{{else}}Show it{{/if}}"><span>{{name}}{{#each marks}}<i class="fas {{icon}} mf-air-mark{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</span><small>{{text}}</small></button>{{#if launch}}<button type="button" data-action="launch" data-uuid="{{uuid}}" title="Put it on the air map"><i class="fas fa-plane-departure"></i></button>{{/if}}{{#if land}}<button type="button" data-action="leave" data-uuid="{{uuid}}" title="Take it off the air map"><i class="fas fa-plane-arrival"></i></button>{{/if}}</div>{{/each}}</div>
+    {{#each flocks}}<div class="mf-air-unit flock {{side}}"><div class="who" title="{{tip}}"><span>{{name}}</span><small>{{text}}</small></div>{{#if fly}}<button type="button" data-action="flywing" data-id="{{id}}" title="Fly them here: its fighters leave the squadron and go on the map one by one"><i class="fas fa-plane-departure"></i></button>{{/if}}</div>{{/each}}
     {{#if gm}}
     <div class="mf-air-gm">
       <div class="mf-air-mode"><button type="button" class="on" disabled>Fly it</button><button type="button" data-action="mode" data-mode="quick" title="Jobs and a few rolls a round, whole squadrons too: for large battles, or those nobody is playing">Quick</button></div>
@@ -157,7 +158,7 @@
       <button type="button" class="thin" data-action="stop" title="Take everybody off the map">End</button>
     </div>
     {{#if planets}}<div class="row"><select data-air="planet" aria-label="Planet" title="Gravity, the edge of its atmosphere, and air below it">{{#each planets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
-    <button type="button" class="thin" data-action="join" title="A ship, fighter or small craft; it needs no token"><i class="fas fa-plus"></i> Add to the battle…</button>
+    <button type="button" class="thin" data-action="join" title="A unit of the company, a ship, fighter or small craft; they need no tokens"><i class="fas fa-plus"></i> Add to the battle…</button>
     {{/if}}
   </aside>
 {{/if}}{{/unless}}

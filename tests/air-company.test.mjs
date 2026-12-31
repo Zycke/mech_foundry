@@ -120,4 +120,31 @@ console.log('To the end');
   eq([alive.length, entry(x).planes], [entry(x).planes, alive.length], `after ${r.rounds} rounds the sheets show who is left (${alive.length} of 2)`);
   eq(v1.system.fuel, f1 - 10 * r.rounds, 'and the fuel of every round'); ok(!!wing(y), '');
 }
+
+console.log('One by one, on the map');
+{
+  const [a, b, c, gone, craft] = [jet('Egret 1'), jet('Egret 2'), jet('Egret 3', 120, { fuel: 0 }), jet('Egret 4'), jet('Egret Lifter')]; craft.type = 'small_craft';
+  const egrets = new MockDocument({ id: 'eg', type: 'company', name: 'Egrets', system: { locations: [], mtoe: [{ id: 'hq', name: 'Egret Squadron', type: 'command' }, { id: 'h1', name: 'Egret Flight', type: 'aerospace', parentId: 'hq', units: [a, b, c].map(x => ({ actorId: x.id })) }, { id: 'h2', name: 'Egret Lift', type: 'aerospace', parentId: 'hq', units: [craft, gone].map(x => ({ actorId: x.id })) }] } });
+  world.push(egrets);
+  const sky = (list = []) => { battle(list, { mode: 'fly' }); game.combat.createEmbeddedDocuments = async (_t, l) => { for (const d of l) game.combat.combatants.push(new MockDocument({ ...d, actor: world.find(x => x.id === d.actorId) })); }; };
+  sky([b]); game.combat.combatants[0].update ??= async () => {};
+  eq(Q.companySquadrons(game.combat, Q.FLYERS).filter(u => u.company === egrets).map(u => [u.box.name, u.ready.length, u.all.length]), [['Egret Squadron', 4, 5], ['Egret Flight', 2, 3], ['Egret Lift', 2, 2]], 'the company\'s units are offered, small craft too');
+  const up = await Q.flyCompany(egrets, 'hq', { side: 1 }), at = up.map(x => A.airState(x));
+  eq([up.map(x => x.name).sort(), game.combat.combatants.length], [['Egret 1', 'Egret 2', 'Egret 4', 'Egret Lifter'], 4], 'those that can go are on the map, each in the encounter once');
+  ok(/Staying behind: Egret 3 \(no fuel\)/.test(warnings.at(-1)), 'and who stays is said');
+  eq([new Set(at.map(s => `${s.q},${s.r}`)).size, at.every(s => s.entering)], [4, true], 'each at a place of its own, still to be set');
+  eq([await Q.addCompanyWing(egrets, 'h1'), (await Q.flyCompany(egrets, 'hq')).length], [null, 0], 'nobody goes up twice');
+
+  game.combat.combatants = game.combat.combatants.filter(x => x.actor !== a); eq([Q.grounded(a), Q.grounded(b)], ['', 'already in the battle'], 'one deleted from the combat tracker can go up again');
+  eq([(await Q.flyCompany(egrets, 'h1', { side: 1 })).map(x => x.name), game.combat.combatants.length], [['Egret 1'], 4], 'and does');
+  for (const x of [a, b, gone, craft]) x.flags = {}; sky();
+  const id = await Q.addCompanyWing(egrets, 'h1', { side: -1 }), rec = game.combat.flags['mech-foundry'].air.wings[id];
+  Object.assign(rec, { worns: { [a.id]: 2 }, spents: { [a.id]: 30 } });
+  a.system.armor.nose.value = 1;
+  const over = await Q.flyWing(id);
+  eq([over.map(x => x.name), A.airUnits().map(u => u.side), !!W.wingWith(game.combat, a), entry(id)], [['Egret 1', 'Egret 2'], [-1, -1], false, undefined], 'a squadron of the quick battle comes over to its side of the map, and is gone from there');
+  eq([A.airState(a).worn, A.airState(a).spent, A.airState(b).worn, a.system.armor.nose.value], [2, 30, 0, 1], 'as worn and damaged as it was');
+  const numbers = await Q.addWing(foe, { count: 3 }); eq((await Q.flyWing(numbers)).length, 0, 'one made of numbers has nobody to fly');
+  const lost = await Q.addCompanyWing(egrets, 'h2'); game.user.isGM = false; eq([(await Q.flyWing(lost)).length, (await Q.flyCompany(egrets, 'hq')).length], [0, 0], 'only the GM does either'); game.user.isGM = true;
+}
 done('company squadron');

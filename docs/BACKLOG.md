@@ -392,6 +392,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
       survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
       their company's squadron its job (GM only).
+      Since 0.10.127 "Fly it" offers a company's units too (each craft flown by itself), and a company squadron of the quick battle can come over to the map.
 - [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,
       crashes, heat and ammunition. Sides meet at long range and close by the Safe Thrust of both each round; who gets the
