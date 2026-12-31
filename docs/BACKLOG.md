@@ -400,7 +400,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       run, or has nothing left to fire at (else "End turn"); the window shows whose turn it is. What flies has no turn in the Physical Attack Phase. With
       units acting one at a time an attack run no longer waits for the dogfights: the turn order decides.
       Since 0.10.129 (`helpers/tw-overflight.mjs`, `tests/overflight.test.mjs`) a fighter without a token has a see-through one on the battle map while it is over
-      it and low enough for some ground unit's weapon there (2 hexes an altitude, Total Warfare p. 110), and the line it flies is drawn for everybody.
+      it, at any altitude (0.10.130), and the line it flies is drawn for everybody.
       Since 0.10.127 "Fly it" offers a company's units too (each craft flown by itself), and a company squadron of the quick battle can come over to the map.
 - [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,

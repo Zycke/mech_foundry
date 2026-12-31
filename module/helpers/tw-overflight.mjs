@@ -1,14 +1,12 @@
 /**
  * Fighters over the battle map, as the ground sees them (Total Warfare pp. 106, 242-246: ground units can fire at them, tw-air-runs.mjs skyShot).
  *
- * - One that is only on the air map gets a token for as long as it is over the battle map and low enough to be shot at: a see-through "ghost"
+ * - One that is only on the air map gets a token for as long as it is over the battle map, however high: a see-through "ghost"
  *   (token flag `overflight`: its actor's uuid), to be targeted like any unit. What hits it is on its sheet. Made and removed on the GM's client.
- * - Low enough: every altitude counts as 2 hexes of range (p. 110), so it takes a ground unit on the map with a weapon that reaches that far.
  * - If it comes down there in one piece the ghost becomes its token; shot down, it lies there until the encounter is over.
  * - Its way over the map is drawn, for everybody: fire from the ground is reckoned to the nearest point of that line, not to the token.
  */
 import { flies } from "./tw-aero.mjs";
-import { unitWeapons } from "./tw-combat.mjs";
 import { airBattle, airState, airUnits, altitudeOf } from "./tw-air.mjs";
 import { battleScene, ghostOf, overSpot } from "./tw-air-runs.mjs";
 import { facingRotation } from "./tw-facing.mjs";
@@ -21,13 +19,6 @@ import { wingOf } from "./tw-wings.mjs";
 const num = (v) => Number(v) || 0;
 /** Is it over the battle map this turn, and on which line? */
 const lineOf = (actor) => { const s = airState(actor); return s?.over && s.line && !airBattle().space && altitudeOf(actor) > 0 ? s.line : null; };
-
-/** Can any ground unit on this map reach that high? */
-export function inReach(scene, altitude) {
-  return [...(scene?.tokens ?? [])].some(t => t.actor?.system && !flies(t.actor) && GROUND.includes(t.actor.type) && !unitDestroyed(t.actor)
-    && unitWeapons(t.actor).some(w => !w.destroyed && num(w.rangeL ?? w.long) >= 2 * altitude));
-}
-const GROUND = ['mech', 'protomech', 'ground_vehicle', 'infantry', 'battle_armor'];
 
 /* ---------------- The ghost ---------------- */
 
@@ -45,7 +36,7 @@ async function sync(actor) {
     if (landed(actor)) return void await ghost.update({ alpha: 1, 'flags.mech-foundry.overflight': '' }, { mfSystem: true });
     if (unitDestroyed(actor)) return;
   }
-  const unit = combat && airUnits(combat).find(u => u.actor.uuid === actor.uuid), line = unit?.state && !unit.lost && !wingOf(actor) && inReach(scene, altitudeOf(actor)) ? lineOf(actor) : null;
+  const unit = combat && airUnits(combat).find(u => u.actor.uuid === actor.uuid), line = unit?.state && !unit.lost && !wingOf(actor) ? lineOf(actor) : null;
   if (!line) return void await ghost?.delete?.();
   if (ghost || !scene?.createEmbeddedDocuments || actor.isToken || [...(scene.tokens ?? [])].some(t => t.actor?.uuid === actor.uuid)) return;
   const proto = actor.prototypeToken?.toObject?.() ?? {}, width = num(proto.width) || 1, height = num(proto.height) || 1, near = [...(combat.combatants ?? [])].map(c => c.token).find(t => t?.parent === scene);
@@ -70,7 +61,7 @@ const FOE = 0xff8d7c, FRIEND = 0x7db8ff, DARK = 0x11151a;
 /** What is drawn: [{ line, color, text }] for every fighter over this scene that the user may see. */
 export function overflights(scene = globalThis.canvas?.scene) {
   return [...(scene?.tokens ?? [])].filter(t => t.actor && flies(t.actor) && (!t.hidden || game.user.isGM) && !unitDestroyed(t.actor) && lineOf(t.actor))
-    .map(t => ({ line: lineOf(t.actor), color: num(t.disposition) < 0 ? FOE : FRIEND, text: `${t.name}: altitude ${altitudeOf(t.actor)} (+${2 * altitudeOf(t.actor)} hexes)` }));
+    .map(t => ({ line: lineOf(t.actor), color: num(t.disposition) < 0 ? FOE : FRIEND, text: `${t.name}: altitude ${altitudeOf(t.actor)} (+${2 * altitudeOf(t.actor)} hexes), velocity ${num(t.actor.system.flight?.velocity)}` }));
 }
 let root = null;
 export function drawOverflights() {

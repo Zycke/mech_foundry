@@ -25,7 +25,7 @@ const over = (a, yes = true) => ({ 'flags.mech-foundry.air': { ...a.flags['mech-
 
 console.log('A fighter without a token');
 clear();
-const viper = jet('Viper', -1), atlas = mech('Atlas', 0, 4); start([viper], [atlas]);
+const viper = jet('Viper', -1), atlas = mech('Atlas', 0, 4, 18); start([viper], [atlas]);
 eq([await fly(viper, over(viper, false)), scene.tokens.length], [null, 1], 'has none while it is elsewhere');
 let g = await fly(viper, over(viper));
 ok(!!g, 'and one while it is over the battle map');
@@ -43,12 +43,11 @@ console.log('Fire from the ground at it');
   game.user.targets = new Set();
 }
 await R.settleToken(viper, R.runLine(scene, 1, { x: 300, y: 300 })); eq([g.x === spot.x, scene.tokens.length], [false, 2], 'an attack run moves it to the line it flies');
-eq(O.overflights(scene).map(x => x.text), ['Viper: altitude 3 (+6 hexes)'], 'its way is drawn, with what the altitude adds');
+eq(O.overflights(scene).map(x => x.text), ['Viper: altitude 3 (+6 hexes), velocity 4'], 'its way is drawn, with what the altitude adds');
 
 console.log('Gone again');
 eq([await fly(viper, over(viper, false)), scene.tokens.length], [null, 1], 'when it has flown on');
-eq([!!await fly(viper, { ...over(viper), 'system.flight.altitude': 10 }), !!await fly(viper, { 'system.flight.altitude': 12 })], [true, false], 'or is too high: 22 hexes reach altitude 11');
-atlas[0].system.weapons[0].rangeL = 9; eq([!!await fly(viper, { 'system.flight.altitude': 5 }), !!await fly(viper, { 'system.flight.altitude': 4 })], [false, true], 'a shorter reach, a lower ceiling');
+eq([!!await fly(viper, { ...over(viper), 'system.flight.altitude': 10 }), O.overflights(scene).length], [true, 1], 'it shows at any altitude, though nothing there can reach it'); 
 game.combat.combatants.shift(); for (const f of hooks.deleteCombatant) f({ actor: viper }); await O.syncGhost(viper); eq(R.ghostOf(viper), null, 'or is taken out of the encounter');
 
 console.log('Down');
