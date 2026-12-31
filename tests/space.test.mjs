@@ -42,6 +42,12 @@ console.log('Shots');
   f.flags['mech-foundry'].air.rolled = false; ok(A.bestNumber(f, t, A.airShot(f, t), { gunnery: 4, weapons: f.system.weapons }) !== null || A.airShot(f, t).angle <= 300, 'fighters see ships');
 }
 
+console.log('The end of the round');
+{
+  reset(); const s = ship('S', 1, {}); s.system.crew = { ...s.system.crew, hits: 2 }; battle([s]); const { queuePSR } = await import('../module/helpers/tw-psr.mjs'), { roundSummary } = await import('../module/helpers/tw-round.mjs'); s.flags['mech-foundry'].psr = queuePSR(s, [{ key: 'avionics', label: 'Avionics critical', mod: 0 }]);
+  const u = roundSummary(game.combat, []).units[0]; eq([u.lines[0], u.chips.map(c => c.text)], [{ k: 'Flight', v: 'Velocity 4' }, ['Crew 2 hits', 'Control Roll pending']], 'a ship has a velocity, a crew and Control Rolls');
+}
+
 console.log('Out of control');
 {
   reset(); const s = ship('S', 1, {}); s.system.conditions.outOfControl = true; battle([s]); await A.flyRandom(s); eq([A.airState(s).r, A.airState(s).head, messages.length], [-4, 0, 1], 'she drifts straight on'); eq(dice.length, 0, 'without dice');
