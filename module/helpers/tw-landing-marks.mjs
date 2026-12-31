@@ -23,7 +23,7 @@ function picture({ p, px, hull, heading, lane, rings, rear, units }) {
   root.eventMode = "none"; root.interactiveChildren = false; root.zIndex = 5500;
   const step = (deg, d, from = p) => ({ x: from.x + Math.cos(rad(deg)) * d, y: from.y + Math.sin(rad(deg)) * d });
   const label = (text, at, color, size = 0.5) => {
-    const t = new PIXI.Text(text, { fontFamily: "Signika, Roboto, sans-serif", fontSize: px * size, fontWeight: "700", fill: color, stroke: DARK, strokeThickness: px * 0.09, align: "center" });
+    const t = new PIXI.Text(text, { fontFamily: "Signika, Roboto, sans-serif", fontSize: px * size, fontWeight: "700", fill: color, stroke: DARK, strokeThickness: px * 0.09, lineJoin: "round", align: "center" });
     t.anchor.set(0.5); t.position.set(at.x, at.y); root.addChild(t);
   };
   // Her exhaust: every ring lies over those further out, so it glows more the closer to her.
