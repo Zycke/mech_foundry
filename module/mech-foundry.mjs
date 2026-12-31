@@ -908,7 +908,7 @@ Hooks.on('updateActor', async (actor, changes, options, userId) => {
 
 /** Data a unit's status is made of (see unitDestroyed): a change to it shows on open company and ship sheets. */
 const UNIT_STATUS_FIELDS = ['armor', 'structure', 'structuralIntegrity', 'systemHits', 'critSlots', 'pilot', 'conditions', 'crits', 'crew', 'troopers'];
-const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry'];
+const UNIT_TYPES = ['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship'];
 
 /**
  * Redraw the open sheets that show an actor that changed: a company lists its

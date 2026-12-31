@@ -15,7 +15,7 @@ Object.assign(game.actors, { get: (id) => world.find(a => a.id === id), filter: 
 // Dice: what is queued, then `rest` for every 2D6 (or 1D6: 3).
 let queue = [], rest = 7;
 globalThis.Roll = class { constructor(f) { this.formula = f; } async evaluate() { this.total = queue.length ? queue.shift() : /^1d6/.test(this.formula) ? 3 : typeof rest === 'function' ? rest() : rest; this.dice = [{ results: [{ result: this.total }] }]; return this; } };
-const seeded = (s) => () => { const d = () => { s = (s * 1103515245 + 12345) % 2147483648; return 1 + Math.floor(s / 2147483648 * 6); }; return d() + d(); };
+const seeded = (s) => () => { const d = () => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return 1 + Math.floor(s / 2147483648 * 6); }; return d() + d(); };
 const gun = (id, damage, heat, aeroRange, location = 'Nose', more = {}) => ({ id, name: id, location, damage, heat, aeroRange, ...more });
 const jet = (id, o = {}) => { const a = new MockDocument({ id, type: 'aerospace_fighter', name: id, statuses: new Set(), prototypeToken: { disposition: 1 }, flags: {}, system: Object.assign(templateData('Actor', 'aerospace_fighter'), { tonnage: 50, thrust: { safe: 6, max: 9 }, structuralIntegrity: L(6), heatSinks: { count: 20, type: 'single' }, fuel: 400, fuelMax: 400,
   armor: Object.fromEntries(['nose', 'leftWing', 'rightWing', 'aft'].map(k => [k, { ...L(40), threshold: 100 }])), weapons: [gun('LRM 20', 1, 6, 'long', 'Nose', { clusterSize: 20, ammoType: 'LRM 20', ammo: 6 }), gun('Large Laser', 8, 8, 'medium'), gun('Medium Laser', 5, 3, 'short'), gun('Tail Laser', 5, 3, 'short', 'Aft')],

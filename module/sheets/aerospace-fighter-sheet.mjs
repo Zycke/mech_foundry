@@ -1,9 +1,11 @@
+import { askLiftOff, landShip } from "../helpers/tw-landed.mjs";
+import { landed } from "../helpers/tw-ship.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
-import { setAeroTurn, burnFuel, fuelTank, tracksFuel } from "../helpers/tw-aero.mjs";
+import { setAeroTurn, burnFuel, fuelTank, safeThrust, tracksFuel } from "../helpers/tw-aero.mjs";
 import { refuelUnit } from "../helpers/refuel.mjs";
 import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
@@ -85,6 +87,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
 
     // Flight.
     const safe = Number(sys.thrust?.safe) || 0;
+    context.landed = landed(this.actor) ? { where: game.scenes?.get?.(landed(this.actor).scene)?.name ?? 'a map', taxi: Math.floor(safeThrust(sys) / 2) } : null;
     context.flight = {
       safe, max: Math.ceil(safe * 1.5),
       velocity: Number(sys.flight?.velocity) || 0,
@@ -180,7 +183,8 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
     html.on('click', '.control-roll', (ev) => { ev.preventDefault(); rollPendingControl(this.actor); });
     html.on('click', '.random-move', (ev) => { ev.preventDefault(); randomMovement(this.actor); });
     html.on('click', '.aero-maneuver', (ev) => { ev.preventDefault(); aeroManeuver(this.actor); });
-    html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); aeroLanding(this.actor); });
+    html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); if (canvas?.ready && canvas.scene) landShip(this.actor); else aeroLanding(this.actor); });
+    html.on('click', '.aero-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
   }
 
   /* -------------------------------------------- */

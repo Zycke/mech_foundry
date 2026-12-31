@@ -17,6 +17,7 @@
  * never pushed. A prone 'Mech attacks no other 'Mech. Without terrain regions
  * both units are taken to stand at the same level.
  */
+import { landed } from "./tw-ship.mjs";
 import { PHYSICAL_WEAPONS, carriedMelee, hasClaw, hasTalons } from "./tw-melee.mjs";
 import { ANYWHERE, canEnter, carryOut, compass, displaceOn, displacement, displacementCards, mapOf, preferredDisplacement } from "./tw-displace.mjs";
 import { armorLine } from "./tw-armor.mjs";
@@ -174,12 +175,13 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   if (isMech && sys.conditions?.hullDown && type === 'kick') return `${actor.name} is hull down: it can't kick.`;
 
   const tt = target?.type;
-  if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt)) return 'Aerospace units cannot be targeted by physical attacks.';
+  if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt) && !landed(target)) return 'Aerospace units can only be struck when they have landed.';
   if (target && untargetableReason(target)) return untargetableReason(target);
   // Units no taller than one level: ProtoMechs too.
-  const lowTarget = tt === 'ground_vehicle' || tt === 'protomech' || isInfantry(target);
+  const hull = tt === 'naval_ship', lowTarget = tt === 'ground_vehicle' || tt === 'aerospace_fighter' || tt === 'protomech' || isInfantry(target);
   // Level difference (target − attacker) from the map; null = same level assumed.
-  const d = levelDiff == null ? 0 : levelDiff;
+  // (A DropShip towers over everybody: whoever stands somewhere between her foot and her top can reach her.)
+  const lift = levelDiff == null ? 0 : levelDiff, d = hull && lift <= 1 && -lift <= unitHeight(target) ? 0 : lift;
   const prone = tt === 'mech' && !!target.system?.conditions?.prone;
   const lv = (n) => `${Math.abs(n)} level${Math.abs(n) === 1 ? '' : 's'} ${n > 0 ? 'higher' : 'lower'}`;
 
@@ -227,6 +229,8 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
     if (type === 'push' && prone) return "A prone 'Mech can't be pushed.";
     if (type === 'push' && d !== 0) return `The target is ${lv(d)}: only a 'Mech on the same level can be pushed.`;
   }
+  if (hull && type === 'dfa') return `${target.name} is ${unitHeight(target) + 1} levels high: nobody comes down on her.`;
+  if (type === 'charge' && isMech && tt === 'aerospace_fighter') return "A landed fighter counts as a vehicle: it can't be charged by 'Mechs.";
   if (type === 'charge' || type === 'dfa') {
     if (Object.keys(firedThisTurn(actor)).length) return `${actor.name} fired weapons this turn: no ${type === 'dfa' ? 'death from above' : 'charge'}.`;
     const mv = movedThisTurn(actor);
@@ -318,7 +322,8 @@ export async function chargeDamage(actor, targetActor, { hexes, direction, rolls
   const lances = kind === 'charge' ? carriedMelee(actor).filter(m => m.key === 'lance' && m.works).length : 0;
   if (lances && tt === 'mech') opts.lance = { need: 5, checks: lances };
   const hitResult = damage > 0 ? { total: damage, ...await resolveDamageAgainst(targetActor, direction, fiveGroups(damage), rolls, targetName, opts) } : null;
-  const back = Math.ceil(num(targetActor?.system?.tonnage) / 10);
+  // Against a DropShip its own weight counts, as against a hill (Total Warfare p. 148).
+  const back = Math.ceil(num((tt === 'naval_ship' ? actor : targetActor)?.system?.tonnage) / 10);
   const selfResult = back > 0 ? await resolveDamageAgainst(actor, 'front', fiveGroups(back), rolls, actor.name, {
     noIntercept: true, kind: 'physical', spikesOut: barbs > 0,
     ...(arm ? { locationRoller: fixedSpot(arm) } : {}), // it takes the blow on its raised shield
@@ -349,9 +354,10 @@ export function physicalMods(actor, targetActor, r) {
   if (targetActor?.type === 'mech' && targetActor.system?.conditions?.prone) mods.push({ label: 'Target prone (adjacent)', value: -2 });
   if ((type === 'charge' || type === 'dfa') && targetActor && !isInfantry(targetActor)) {
     // Nobody dodges for an immobile target: it counts as Piloting 4.
-    const diff = r.piloting - (targetActor.type === 'mech' && isImmobile(targetActor) ? 4 : pilotingFor(targetActor));
+    const diff = r.piloting - (['mech', 'naval_ship'].includes(targetActor.type) && isImmobile(targetActor) ? 4 : pilotingFor(targetActor));
     if (diff) mods.push({ label: 'Relative Piloting', value: diff });
   }
+  if (['naval_ship', 'small_craft'].includes(targetActor?.type)) mods.push({ label: targetActor.type === 'naval_ship' ? 'As big as a DropShip' : 'As big as a small craft', value: -2 });
   if ((type === 'kick' || type === 'dfa') && isInfantry(targetActor)) mods.push({ label: 'Infantry target', value: 3 });
   if (type !== 'dfa') mods.push(...terrainMods(type === 'charge' ? { ...r.terrain, partialCover: false } : r.terrain));
   if (r.other) mods.push({ label: 'Other', value: r.other });
@@ -529,6 +535,7 @@ export function physicalPreview(actor, target, r) {
 async function physicalDisplacement(actor, target, type, hit, rolls) {
   const mover = actorToken(actor).token?.document, doc = target?.document, targetActor = target?.actor;
   if (!displaceOn() || !mover?.uuid || !doc?.uuid || !targetActor || mover.parent !== doc.parent) return null;
+  if (landed(targetActor)) return type === 'push' || !hit ? null : { stay: `${target.name || targetActor.name} doesn't budge: ${actor.name} stays where it is`, moves: [], notes: [] };
   const map = mapOf(doc), from = tokenCenter(mover), at = tokenCenter(doc), away = bearing(from, at), name = target.name || targetActor.name;
   const follow = () => { const e = canEnter(actor, mover, from, at, map, { landing: type === 'dfa' }); return { actor, doc: mover, from, ...e, to: { ...e.to } }; };
   const said = (moves, text) => `${text} ${compass(bearing(moves[0].from, moves[0].to))}`;

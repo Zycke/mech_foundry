@@ -5,7 +5,7 @@ import './support/sheet-mock.mjs';
 const { ok, eq, done } = checks();
 const ROUNDS = Number(process.argv[2]) || 60;
 let seed = Number(process.argv[3]) || 11;
-const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }, upTo = (n) => 1 + Math.floor(random() * n), one = (l) => l[Math.floor(random() * l.length)];
+const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 2147483648; }, upTo = (n) => 1 + Math.floor(random() * n), one = (l) => l[Math.floor(random() * l.length)];
 Math.random = random;
 const hooks = {}, call = (name, ...a) => { for (const f of hooks[name] ?? []) f(...a); };
 Hooks.on = (name, f) => { (hooks[name] ??= []).push(f); };

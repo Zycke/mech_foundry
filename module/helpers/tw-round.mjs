@@ -9,11 +9,12 @@
  * automatically, and a card per unit — movement, attacks, damage taken, heat,
  * conditions.
  */
+import { landed } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { MOVE_MODES, movedThisTurn, mpBreakdown, pilotUnconscious } from "./tw-movement.mjs";
 import { heatResolvedThisTurn } from "./tw-combat.mjs";
 import { pendingPSR, psrLine } from "./tw-psr.mjs";
-import { isAero } from "./tw-aero.mjs";
+import { flies, isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { attachedCarrier, attachment, isInfantry, liveTroopers, squadSize, swarmersOf } from "./tw-infantry.mjs";
 import { narcPods } from "./tw-weapons.mjs";
@@ -91,9 +92,10 @@ export function roundSummary(combat, records = turnRecords()) {
       return unit;
     }
     // Movement / flight.
-    if (isAero(a)) {
+    if (flies(a)) {
       const v = num(a.system?.flight?.velocity);
-      unit.lines.push({ k: 'Flight', v: `Velocity ${v}${num(a.system?.flight?.altitude) ? ` · altitude ${num(a.system.flight.altitude)}` : ''}` });
+      if (landed(a)) unit.lines.push({ k: 'Landed', v: 'On the ground' });
+      else unit.lines.push({ k: 'Flight', v: `Velocity ${v}${num(a.system?.flight?.altitude) ? ` · altitude ${num(a.system.flight.altitude)}` : ''}` });
     } else {
       const mv = movedThisTurn(a);
       const lim = movementLimit(a, mv.mode);
@@ -142,7 +144,7 @@ export function roundSummary(combat, records = turnRecords()) {
     if (!isInfantry(a) && pilotUnconscious(a)) unit.chips.push({ text: 'Warrior unconscious', red: true });
     else {
       const hits = num((a.system?.pilot || a.system?.crew || {}).hits);
-      if (hits) unit.chips.push({ text: `Pilot ${plural(hits, 'hit')}`, warn: true });
+      if (hits) unit.chips.push({ text: `${a.type === 'naval_ship' ? 'Crew' : 'Pilot'} ${plural(hits, 'hit')}`, warn: true });
     }
     const swarmers = swarmersOf(a);
     if (swarmers.length) unit.chips.push({ text: `Swarmed by ${swarmers.map(s => s.name).join(', ')}`, warn: true });
@@ -152,7 +154,7 @@ export function roundSummary(combat, records = turnRecords()) {
     // Rolls still owed.
     const psr = pendingPSR(a);
     if (psr?.reasons?.length) {
-      const what = isAero(a) ? 'Control Roll' : 'Piloting Skill Roll';
+      const what = flies(a) ? 'Control Roll' : 'Piloting Skill Roll';
       unit.chips.push({ text: `${what} pending`, red: true });
       todo.push({ id: `roll-${cid}`, tag: 'ROLL', text: psrLine(a), action: 'roll', actorId: a.id, combatantId: cid });
     }

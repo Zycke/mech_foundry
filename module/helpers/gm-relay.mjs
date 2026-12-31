@@ -38,10 +38,12 @@ const UPDATE_WHITELIST = {
     'system.conditions', 'flags.mech-foundry.psr', 'flags.mech-foundry.breached', 'flags.mech-foundry.phaseDamage', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   ground_vehicle: ['system.armor', 'system.structure', 'system.crits', 'system.conditions', 'system.crew', 'system.weapons', 'system.elevation',
     ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  aerospace_fighter: ['system.flight.altitude', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  aerospace_fighter: ['flags.mech-foundry.landed', 'system.flight.altitude', 'system.flight.velocity', 'system.flight.inAtmosphere', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  small_craft: ['system.flight.altitude', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
+  small_craft: ['flags.mech-foundry.landed', 'system.flight.altitude', 'system.flight.velocity', 'system.flight.inAtmosphere', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
+  naval_ship: ['flags.mech-foundry.landed', 'flags.mech-foundry.doorsUsed', 'system.bays', 'system.crits.landingGear', 'flags.mech-foundry.fireMissions', 'flags.mech-foundry.orbitalLog', 'flags.mech-foundry.orbital', 'flags.mech-foundry.boarding', 'flags.mech-foundry.ram', 'flags.mech-foundry.tumble', 'system.complement', 'flags.mech-foundry.air', 'flags.mech-foundry.hangar', 'flags.mech-foundry.shipTurn', 'flags.mech-foundry.capitalScale', 'system.flight.velocity', 'system.flight.altitude', 'system.flight.inAtmosphere', 'system.armor', 'system.structuralIntegrity', 'system.kfDrive', 'system.crits', 'system.crits.doors', 'system.conditions', 'system.crew',
+    'system.weapons', 'flags.mech-foundry.psr', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
   infantry: ['system.troopers', 'system.attached', ...WEAPON_EFFECT_FLAGS],
@@ -308,7 +310,7 @@ async function handleUpdate(payload) {
 }
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
-const CARD_FIELDS = new Set(['armor', 'bombs', 'bombLoad', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+const CARD_FIELDS = new Set(['armor', 'bays', 'kfDrive', 'complement', 'bombs', 'bombLoad', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
   'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**

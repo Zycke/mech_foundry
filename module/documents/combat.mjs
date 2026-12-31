@@ -1,3 +1,8 @@
+import { landUpshots } from "../helpers/tw-upfire.mjs";
+import { missilesStrike } from "../helpers/tw-missiles.mjs";
+import { gravityEndPhase } from "../helpers/tw-planet.mjs";
+import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
+import { boardingEndPhase } from "../helpers/tw-boarding.mjs";
 import { spiritRolls } from "../helpers/spirit.mjs";
 import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
 import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
@@ -16,12 +21,12 @@ import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
 import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
-import { airBattle, airEndPhase } from "../helpers/tw-air.mjs";
+import { airBattle, airEndPhase, flightRank } from "../helpers/tw-air.mjs";
 import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
-const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
+const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /**
  * The actor whose A Time of War traits and attributes govern initiative: a
@@ -93,9 +98,10 @@ export class MechFoundryCombat extends Combat {
   async _nextPhase() {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
-    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); }
+    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); await missilesStrike(this); }
     await consciousnessChecks(this);
     if (airBattle(this).on) await flakChecks(this);
+    if (airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Weapon Attack') await resolveRams(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;
@@ -108,11 +114,11 @@ export class MechFoundryCombat extends Combat {
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
     if (this.phaseName === 'Movement') await tryUnstick(this);
     // Artillery: shells land as the Weapon Attack Phase starts, homing rounds once TAG has had its turn.
-    if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); }
+    if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); await landUpshots(this); }
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await dockingEndPhase(this); await boardingEndPhase(this); await gravityEndPhase(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
   }
 
   /** Twisted torsos come back in line with the legs. */
@@ -207,8 +213,8 @@ export class MechFoundryCombat extends Combat {
    */
   _sortCombatants(a, b) {
     const combat = a.combat ?? a.parent ?? b.combat ?? b.parent ?? null, phase = combat?.phaseName ?? 'Initiative', air = airBattle(combat);
-    // Fighters fly once everything on the ground has moved (tw-air.mjs).
-    const late = air.on && air.mode === 'fly' && phase === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
+    // What flies moves once everything on the ground has, the heaviest first (tw-air.mjs).
+    const late = air.on && air.mode === 'fly' && phase === 'Movement' ? flightRank(a.actor) - flightRank(b.actor) : 0;
     if (late) return late;
     return lowestFirst(phase) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -byInitiative(a, b) : byInitiative(a, b);
   }

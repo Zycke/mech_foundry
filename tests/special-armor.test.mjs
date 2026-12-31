@@ -106,7 +106,7 @@ const jet = (armorType) => unit('aerospace_fighter', { armor: { nose: { ...L(40)
 const j = jet('reflective');
 f = await hit(j, 8, [6], 'energy');
 eq([j.system.armor.nose.value, f.critResults.length], [36, 0], 'the threshold compares the damage done: 4 of 8');
-eq((await hit(jet('standard'), 8, [6], 'energy')).critResults.length, 1, 'on standard armor it is exceeded');
+eq((await hit(jet('standard'), 8, [6, 8], 'energy')).critResults.length, 1, 'on standard armor it is exceeded');
 
 console.log('Battle armor');
 const squad = (armorType, equipment = {}) => unit('battle_armor', { armorValue: 5, squadSize: 4, troopers: [], armorType, equipment: { ...templateData('Actor', 'battle_armor').equipment, ...equipment } });

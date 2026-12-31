@@ -31,6 +31,14 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **Ships on the ground and from orbit** (0.10.114-0.10.118): the placing circle for a landing and an orbital shot, the size and rotation of her token,
+      exhaust on a real map, fire at her and from her, a unit's token gone when it comes aboard, a tele-operated missile over several turns;
+      a crater drawn under a ship and by an orbital shot (woods gone, the level lower), a kick and a charge at a ship, a fighter down a strip and off again
+      with its token kept, a player's landing (crater and token through the GM), a missile from the ground at a ship in orbit over several rounds.
+- [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
+      planet, a quick battle with ships written back to the sheets.
+- [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
+- [ ] **DropShips in combat** (0.10.107): the Combat tab, the Fire window with and without tokens, a fighter firing at a ship.
 - [ ] **After a battle** (0.10.103): the window when an encounter ends, the company's Status page, helpers and jury-rigs in the workshop.
 - [ ] **Workshop overview, notes, pay days, journeys and the running clock** (0.10.101, 0.10.102).
 - [ ] **Calendar and items in the stores** (0.10.97, 0.10.98): the calendar button in the token controls; a repair done as time passes;
@@ -544,7 +552,46 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] MTOE as a command chart (0.10.28, `helpers/mtoe.mjs`, `sheets/mtoe-chart.mjs`): like units
       stack, details open below; Naval Ship units; ships and installations dropped into units.
       Personnel tab: a line per location. Try the drag and drop and the lines in the app.
-- [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
+- [x] **DropShips in combat, step 1** (0.10.107, `helpers/tw-ship.mjs`, `apps/ship-fire.mjs`, `parts/ship-combat.hbs`, `tests/ship-combat.test.mjs`): the
+      Combat tab and Fire window; bays fire as one weapon, with their rounds; hit locations, thresholds, critical hits, crew; Control Rolls; fighters
+      can shoot at them; system damage is repaired in the workshop. Decided: heat by bay, not by arc (Strategic Operations p. 82); ammunition
+      is counted (p. 85); Gunnery is the Gunnery department's, Piloting the new Bridge's. From Total Warfare, also for fighters: a critical hit
+      takes a further 8+ (p. 238), damage to the structure is rounded down, engine hits cost thrust, Weapon hits destroy one.
+- [x] **The space map** (0.10.108, `helpers/tw-space.mjs`, `helpers/tw-air.mjs`, `apps/air-map.mjs`, `tests/space.test.mjs`): the air map with hexes of 18 km and
+      turns of a minute: ships fly with the fighters, the heaviest first; velocity changes before or after the flight; rolling over; damaged thrusters;
+      a ship's Fire window reads range and bearing from it; fighters and small craft launch from and land in her bays (p. 86). The GM can add craft
+      without a token. Out of control (p. 93, both maps): straight on, tumbling only after failing by 5 or more, or from heat.
+- [x] **WarShips, JumpShips and stations** (0.10.110, `tests/warship.test.mjs`): capital armor (one attacker's hits on a facing added up, a tenth of it, .5 up;
+      flag `capitalScale`), their own hit table (Strategic Operations p. 83), K-F drive, collars, broadsides; point defense (p. 84: `bay.pd`; only for the
+      ship itself, not for others in the next hex); screens (Total Warfare p. 251, `air.screens`); JumpShips save 0.2 thrust a turn, stations only turn (p. 50).
+- [x] **Ships in contact** (0.10.111, `helpers/tw-contact.mjs`, `helpers/tw-boarding.mjs`, `tests/contact.test.mjs`): ramming and out-of-control collisions (Total
+      Warfare pp. 93, 241; both maps), docking by minutes (Strategic Operations p. 54), boarding (Tactical Operations: AR pp. 167-174 as in MegaMek, boarding
+      for damage from Strategic Operations p. 35). Dockings, rams and boarding rounds are settled by the GM's client. A captured ship changes sides in the
+      encounter; who owns the actor is for the GM. Troops can't cross without docking; docked ships are aimed at one by one, no hits passed between them.
+- [x] **A planet on the space map** (0.10.112, `helpers/tw-planet.mjs`, `tests/planet.test.mjs`): the high-altitude map (Total Warfare pp. 78-80), always at the
+      bottom: gravity, re-entry, air, the ground row leads off the map; ranges and to-hit numbers through air (p. 236). Stations stay in orbit. Not in: hovering
+      sideways, coming up from the air map by itself, Fixed-Wing and Airship limits, atmospheres of other pressures.
+- [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
+      ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
+      Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.
+- [x] **Tele-operated missiles** (0.10.114, `helpers/tw-missiles.mjs`, `tests/missiles.test.mjs`; Total Warfare p. 251): pieces on the space map, kept in the combat
+      flag `air.missiles`; a bay's missiles fly as one. In quick battles and without the map they are fired like ordinary ones.
+- [x] **Orbital bombardment** (0.10.115, `helpers/tw-orbital.mjs`, `tests/orbital.test.mjs`; Strategic Operations pp. 91-95): lands through the artillery code. Not
+      in: fire between the ground and the air (p. 96), hills and buildings that stop the blast, Naval C3.
+- [x] **DropShips on the battle map** (0.10.116, `helpers/tw-landed.mjs`, `tests/landed.test.mjs`; Total Warfare pp. 57, 86-91, 249): landing and lifting off with
+      their exhaust, her weapons one by one at ground ranges, line of sight over and around her, loading and unloading through her doors. House decisions: she
+      can't come down on top of units; range and sight are measured from her middle hex, one hex shorter. Not in: taxiing
+      counted by the system (the sheet names the distance), crashes from the air, tilting the nose for a shorter strip, units lost with her, dropping troops
+      from the air (Strategic Operations p. 20).
+- [x] **Landed fighters and small craft, blows at landed ships, craters** (0.10.118, `tw-landed.mjs`, `tw-physical.mjs`, `tw-ground.mjs` `digCrater`): fighters
+      count as vehicles for physical attacks. A ship that comes straight down leaves a crater a level deep, no higher than its middle; an orbital shot digs a
+      level for every 200 points and clears woods at 50 or more. Craters are terrain regions with the flag `crater`, so deleting one restores the ground.
+- [x] **Fire from the ground at orbit** (0.10.118, `helpers/tw-upfire.mjs`, `tests/upfire.test.mjs`; Strategic Operations pp. 96-97): only with the space map and
+      a planet. The once-in-six-ground-turns limit is not counted, as a round there is a space turn. Not in: tele-operated missiles from the ground as pieces
+      on the map (they fly like ordinary ones), launches from under water, attacker movement (type it as another modifier).
+- [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
+      bar for ships; the same ship twice needs two actors.
+- [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.

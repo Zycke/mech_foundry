@@ -141,16 +141,19 @@ await section('Aerospace damage', async () => {
   const f = fighter(2, 0);
   await hit(f, 9, [7, 2, 2]);
   dice.length = 0;
-  eq(f.system.structuralIntegrity.value, 4, 'damage past the armor is halved (7 → 4) against Structural Integrity');
+  eq(f.system.structuralIntegrity.value, 5, 'damage past the armor is halved, rounded down (7 → 3), against Structural Integrity');
   const f1 = fighter(2, 0);
   await hit(f1, 3, [7, 2, 2]);
   dice.length = 0;
-  eq(f1.system.structuralIntegrity.value, 7, 'at least 1');
+  eq(f1.system.structuralIntegrity.value, 8, 'one point left does nothing');
   const f2 = fighter(30, 5);
   eq((await hit(f2, 5, [7])).critResults.length, 0, 'damage equal to the threshold is no critical');
-  const f3 = await hit(fighter(30, 5), 6, [7, 7, 7, 7]);
+  const f3 = await hit(fighter(30, 5), 6, [7, 7]);
   dice.length = 0;
-  eq(f3.critResults.length, 1, 'more than it is');
+  eq(f3.critResults.length, 0, 'more than it is one on a further 8+ (Total Warfare p. 238): not on a 7');
+  const f4 = await hit(fighter(30, 5), 6, [7, 8, 7, 7]);
+  dice.length = 0;
+  eq(f4.critResults.length, 1, 'on an 8 it is');
 });
 
 await section('Crew Stunned', async () => {

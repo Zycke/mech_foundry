@@ -139,7 +139,7 @@ function readTransporters(lines, clan) {
     if (quarters) { out.quarterTons += n; const people = Math.floor(n / quarters[1]); if (people) out.quarters.push(`${people} ${quarters[0]}`); continue; }
     const t = TRANSPORT[kind];
     if (!t) { out.unknown.push(raw); continue; }
-    const bay = { id: rid(), name: t.name + (num(doors) ? ` (${plural(num(doors), 'door')})` : ''), components: [] };
+    const bay = { id: rid(), name: t.name + (num(doors) ? ` (${plural(num(doors), 'door')})` : ''), ...(num(doors) ? { doors: num(doors) } : {}), components: [] };
     const add = (type, extra = {}) => bay.components.push({ id: rid(), type, unitId: '', squadSize: 0, tonnage: 0, ...extra });
     if (t.each) {
       // Battle armor bits: 1 = ComStar squads of six, 2 = Clan points of five (MegaMek ParsedBayInfo).
@@ -235,7 +235,6 @@ export function parseShip(b, warnings) {
   const decks = (b.grav_decks ?? []).flatMap(l => l.split(/\s+/)).map(num).filter(Boolean);
   const oldDecks = num(first(b, 'grav_deck')) + num(first(b, 'grav_deck_large')) + num(first(b, 'grav_deck_huge'));
   const bio = blkBio(b) + (transport.quarters.length ? `<h3>Quarters</h3><p>${transport.quarters.join(', ')}.</p>` : '');
-  warnings.push('Naval ships have a full record sheet, but their attacks and damage are not automated yet.');
 
   const system = {
       shipType: type, tonnage: tons, vessel: { class: first(b, 'Name'), role },

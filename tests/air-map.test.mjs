@@ -41,7 +41,7 @@ console.log('Flight plans');
   p = plan(f, { maneuver: 'loop' }); eq([p.left, p.velocity], [0, 4], 'a loop eats 4 velocity');
   p = plan(f, { moves: ['F', 'SL', 'F', 'F'] }); eq([p.thrust, p.end.head, [p.end.q, p.end.r], p.preset.maneuver], [1, 0, [-1, -3], 'sideSlip'], 'a side-slip keeps its facing');
   p = plan(f, { velocity: 0 }); ok(p.preset.stalled && /stall/.test(p.warn.join()), 'standing still it stalls');
-  eq([plan(f, { velocity: 4, moves: ['L', 'L', 'F'] }, { space: true }).thrust, plan(f, { moves: ['F', 'F', 'F', 'F'] }, { field: [{ q: 0, r: -2 }] }).over], [4, true], 'in space every turn costs; flying over the battle map is noticed');
+  eq([plan(f, { velocity: 4, moves: ['F', 'L', 'L'] }, { space: true }).thrust, plan(f, { moves: ['F', 'F', 'F', 'F'] }, { field: [{ q: 0, r: -2 }] }).over], [4, true], 'in space every turn costs; flying over the battle map is noticed');
   eq(A.stepsTo(f, A.airState(f), { velocity: 4, moves: [] }, { q: 1, r: -3 }), ['F', 'F', 'R', 'F'], 'a click on a hex finds the way there');
 }
 
@@ -59,8 +59,9 @@ console.log('Flying');
   await A.flyPlan(f, { velocity: 2, altitude: 1, moves: ['F', 'F'] });
   eq([f.system.conditions.outOfControl, f.system.flight.altitude, f.system.structuralIntegrity.value, dice.length], [true, 0, 0, 0], 'a failed Control Roll drops it, here into the ground');
   const g = fighter('Tumbler', 1); g.system.conditions.outOfControl = true; g.system.flight.velocity = 2; battle([g]);
+  await A.flyRandom(g); eq([A.airState(g).q, A.airState(g).r, A.airState(g).head], [0, -2, 0], 'out of control: straight on, no dice (Total Warfare p. 93)'); g.flags['mech-foundry'].tumble = true; Object.assign(g.flags['mech-foundry'].air, { q: 0, r: 0, head: 0, done: '' });
   dice.push(1, 5); await A.flyRandom(g);
-  eq([A.airState(g).q, A.airState(g).r, A.airState(g).head], [-1, -1 + 1, 5], 'out of control: a roll for each hex');
+  eq([A.airState(g).q, A.airState(g).r, A.airState(g).head], [-1, -1 + 1, 5], 'when it tumbles, a roll for each hex');
   ok(/tumbles 2 hexes/.test(JSON.stringify(messages.at(-1))), 'and says so');
 }
 

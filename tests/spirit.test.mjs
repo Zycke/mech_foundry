@@ -87,7 +87,7 @@ console.log('Readiness, refurbishing, suits');
 
 console.log(`${WEEKS} weeks of a company, now and then in battle`);
 {
-  let seed = Number(process.argv[3]) || 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, RollWas = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((x, y) => x + y, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
+  let seed = Number(process.argv[3]) || 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 2147483648, RollWas = globalThis.Roll; globalThis.Roll = class { constructor(f) { this.n = Number(f[0]); } async evaluate() { const l = Array.from({ length: this.n }, () => 1 + Math.floor(rnd() * 6)); this.total = l.reduce((x, y) => x + y, 0); this.dice = [{ results: l.map(result => ({ result })) }]; return this; } };
   const { co } = world(21, {}), bad = [], seen = new Set(); let left = 0;
   for (let i = 1; i <= WEEKS; i++) {
     const t = i * 7 * 86400; if (rnd() < 0.35) { const r = await P.afterBattle(co, { held: rnd() < 0.55, losses: rnd() < 0.2 ? rnd() : 0 }, t - 3 * 86400); co.flags['mech-foundry'].spirit = r.spirit; }

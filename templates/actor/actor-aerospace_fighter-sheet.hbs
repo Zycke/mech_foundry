@@ -83,7 +83,7 @@
 
       <div class="mf-grid2">
         <div class="mf-panel">
-          <h4>Flight {{#if editable}}<span class="mf-h4-actions"><button type="button" class="aero-maneuver" title="Declare this turn's thrust, facing changes and special maneuvers; rolls any Control Rolls they require"><i class="fas fa-plane"></i> Maneuver</button> <button type="button" class="aero-landing" title="Landing Control Roll"><i class="fas fa-plane-arrival"></i> Land</button></span>{{/if}}</h4>
+          <h4>Flight {{#if editable}}<span class="mf-h4-actions"><button type="button" class="aero-maneuver" title="Declare this turn's thrust, facing changes and special maneuvers; rolls any Control Rolls they require"><i class="fas fa-plane"></i> Maneuver</button> {{#if landed}}<button type="button" class="aero-lift" title="Down 20 level hexes, or straight up with a Control Roll"><i class="fas fa-plane-departure"></i> Take off</button>{{else}}<button type="button" class="aero-landing" title="On the map being viewed: a Control Roll by the ground there"><i class="fas fa-plane-arrival"></i> Land</button>{{/if}}</span>{{/if}}</h4>
           <div class="mf-stats">
             <label class="mf-stat"><span class="k">Safe Thrust</span><input type="number" min="0" name="system.thrust.safe" value="{{flight.safe}}" {{#unless editable}}disabled{{/unless}} /></label>
             <div class="mf-stat"><span class="k">Max Thrust</span><span class="v derived">{{flight.max}}</span></div>
@@ -95,6 +95,7 @@
             <label class="mf-stat" title="Bombs under the wings (10 damage each): at most 1 for every 5 tons. Every 5 cost a point of Safe Thrust"><span class="k">Bombs</span><input type="number" min="0" name="system.bombs" value="{{system.bombs}}" {{#unless editable}}disabled{{/unless}} /></label>
             <label class="mf-stat" title="Bombs it is loaded with when it is re-armed"><span class="k">Bomb load</span><input type="number" min="0" name="system.bombLoad" value="{{system.bombLoad}}" {{#unless editable}}disabled{{/unless}} /></label>
           </div>
+          {{#if landed}}<p class="hint"><i class="fas fa-plane-arrival"></i> On the ground on <b>{{landed.where}}</b>: fires 2 worse, only at the ground, and taxies {{landed.taxi}} hexes a turn on open ground.</p>{{/if}}
           <div class="flags">
             <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked conditions.shutdown}} {{#unless editable}}disabled{{/unless}}> Shutdown</label>
             <label class="chk"><input type="checkbox" name="system.conditions.outOfControl" {{checked conditions.outOfControl}} {{#unless editable}}disabled{{/unless}}> Out of Control</label>

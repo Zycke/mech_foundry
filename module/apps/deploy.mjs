@@ -93,13 +93,13 @@ export async function deployUnit(company, boxId) {
 }
 
 /** Make the tokens: `list` as from deployable. */
-export async function placeTokens(scene, list, { side = 1, fight = false } = {}) {
+export async function placeTokens(scene, list, { side = 1, fight = false, spots: given = null, quiet = false } = {}) {
   const px = num(scene.grid?.size) || 100, d = scene.dimensions ?? {}, r = d.sceneRect ?? { x: 0, y: 0, width: num(scene.width), height: num(scene.height) }, rect = { x: r.x, y: r.y, w: r.width, h: r.height };
   const others = [...(scene.tokens ?? [])], level = canvas.level?.id ?? others.find(t => t.level !== undefined)?.level, view = canvas.stage?.pivot;
   // Where the user looks, if that is on the map.
   const middle = view && view.x >= rect.x && view.x <= rect.x + rect.w && view.y >= rect.y && view.y <= rect.y + rect.h ? { x: view.x, y: view.y } : { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
   const sized = list.map(({ actor, unit }) => ({ unit, w: (num(actor.prototypeToken?.width) || 1) * px, h: (num(actor.prototypeToken?.height) || 1) * px }));
-  const spots = formation(sized, { middle, rect, gap: px, taken: others.map(t => ({ x: t.x, y: t.y, w: (num(t.width) || 1) * px, h: (num(t.height) || 1) * px })) });
+  const spots = given ?? formation(sized, { middle, rect, gap: px, taken: others.map(t => ({ x: t.x, y: t.y, w: (num(t.width) || 1) * px, h: (num(t.height) || 1) * px })) });
   const data = [];
   for (const [i, { actor }] of list.entries()) {
     const more = { ...spots[i], actorLink: true, disposition: side, hidden: false, ...(level !== undefined ? { level } : {}) }, doc = await actor.getTokenDocument(more, { parent: scene }), at = doc.getSnappedPosition?.(spots[i]);
@@ -112,6 +112,7 @@ export async function placeTokens(scene, list, { side = 1, fight = false } = {})
     const combat = game.combat ?? (game.user.isGM ? await Combat.implementation.create({ scene: scene.id, active: true }) : null), known = new Set([...(combat?.combatants ?? [])].map(c => c.tokenId));
     await combat?.createEmbeddedDocuments('Combatant', tokens.filter(t => !known.has(t.id)).map(t => ({ tokenId: t.id, sceneId: scene.id, actorId: t.actorId, hidden: !!t.hidden })));
   }
+  if (quiet) return tokens;
   // Picked, so that they can be dragged into place together.
   canvas.tokens?.releaseAll?.();
   for (const t of tokens) t.object?.control?.({ releaseOthers: false });

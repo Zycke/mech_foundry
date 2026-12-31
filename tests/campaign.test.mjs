@@ -9,7 +9,7 @@ import './support/sheet-mock.mjs';
 const { ok, eq, done } = checks();
 const RUNS = Number(process.argv[2]) || 40;
 let seed = Number(process.argv[3]) || 1;
-const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }, upTo = (n) => 1 + Math.floor(random() * n);
+const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 2147483648; }, upTo = (n) => 1 + Math.floor(random() * n);
 Math.random = random;
 globalThis.Roll = class {
   constructor(f) { this.formula = f; }

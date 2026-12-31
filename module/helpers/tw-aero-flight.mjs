@@ -16,7 +16,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, burnFuel, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
+import { aeroTurnState, burnFuel, flies, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -43,7 +43,7 @@ export function controlRollMods(actor) {
   const mods = [];
   const add = (label, value) => { if (value) mods.push({ label, value }); };
   add('Pilot/crew damage', num(sys.crew?.hits));
-  add('Avionics damage', num(sys.crits?.avionics));
+  add(num(sys.crits?.avionics) >= 3 ? 'Avionics destroyed' : 'Avionics damage', num(sys.crits?.avionics) >= 3 ? 5 : num(sys.crits?.avionics));
   add('Life support damage', sys.crits?.lifeSupport ? 1 : 0);
   add('Faulty repair', faultMods(actor, 'control')[0]?.value);
   add('Morale and fatigue', spiritRolls(actor)[0]?.value);
@@ -75,7 +75,7 @@ async function postCard(actor, flavor, ctx, rolls) {
  * Roll one Control Roll: Piloting + standing modifiers + the situation's own.
  * An unconscious pilot fails automatically, by 10 as for an out-of-control unit.
  */
-async function controlRoll(actor, label, extra = [], rolls = []) {
+export async function controlRoll(actor, label, extra = [], rolls = []) {
   const mods = [...pilotingMods(actor), ...controlRollMods(actor), ...extra.filter(m => m.value)];
   const res = { label, mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'pilot unconscious — automatic failure (margin 10)'; res.success = false; res.mof = 10; return res; }
@@ -96,8 +96,9 @@ export async function rollPendingControl(actor, { quiet = false } = {}) {
     results.push(res);
     if (!res.success) { failed = true; break; }
   }
-  const update = { 'flags.mech-foundry.psr': psrRolled(actor) };
-  if (failed) update['system.conditions'] = { ...(actor.system.conditions || {}), outOfControl: true };
+  // It tumbles when it failed by 5 or more (Total Warfare p. 93).
+  const update = { 'flags.mech-foundry.psr': psrRolled(actor) }, wild = failed && num(results.at(-1).mof) >= 5;
+  if (failed) { update['system.conditions'] = { ...(actor.system.conditions || {}), outOfControl: true }; update['flags.mech-foundry.tumble'] = wild; }
   // In an atmosphere it drops 1D6 altitudes (MegaMek resolveControl): on the air map that is done here.
   let drop = 0;
   const flying = actor.flags?.['mech-foundry']?.air?.combat && actor.flags['mech-foundry'].air.combat === game.combat?.id && actor.system.flight?.inAtmosphere && num(actor.system.flight?.altitude) > 0;
@@ -107,7 +108,7 @@ export async function rollPendingControl(actor, { quiet = false } = {}) {
     drop = r.total;
   }
   const notes = failed
-    ? [`${actor.name} goes OUT OF CONTROL: next turn it can't spend thrust voluntarily and moves randomly (Random Movement on the sheet); +2 to its attacks. A Control Roll in the End Phase brings it back.`]
+    ? [`${actor.name} goes OUT OF CONTROL: next turn it can't spend thrust and ${wild ? 'tumbles (failed by 5 or more: Random Movement)' : 'goes straight on'}; +2 to its attacks. A Control Roll in the End Phase brings it back.`]
     : [`${actor.name} stays in control.`];
   if (drop) {
     const low = Math.max(0, num(actor.system.flight.altitude) - drop);
@@ -131,11 +132,11 @@ export async function randomMovement(actor) {
 
 /** End Phase: an out-of-control aerospace unit rolls to regain control. */
 export async function regainControl(actor, { quiet = false } = {}) {
-  if (!isAero(actor) || !actor.system.conditions?.outOfControl) return null;
+  if (!flies(actor) || !actor.system.conditions?.outOfControl) return null;
   if (!quiet) beginRecording();
   const rolls = [];
   const res = await controlRoll(actor, 'Regain control', [], rolls);
-  if (res.success) await writeDoc(actor, { 'system.conditions': { ...(actor.system.conditions || {}), outOfControl: false } });
+  if (res.success) await writeDoc(actor, { 'system.conditions': { ...(actor.system.conditions || {}), outOfControl: false }, 'flags.mech-foundry.tumble': false });
   if (!quiet) await postCard(actor, 'Control Roll', { results: [res], notes: [res.success ? `${actor.name} is back under control.` : `${actor.name} stays out of control.`] }, rolls);
   return res.success;
 }
@@ -146,7 +147,7 @@ export async function endPhaseAero(combat) {
   const seen = new Set();
   for (const c of combat?.combatants ?? []) {
     const a = c.actor;
-    if (!a || seen.has(a.uuid) || !isAero(a)) continue;
+    if (!a || seen.has(a.uuid) || !flies(a)) continue;
     seen.add(a.uuid);
     await regainControl(a);
   }
@@ -245,11 +246,12 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   }
 
   // Random movement.
+  let wild = false;
   if (newHeat >= 5) {
     const need = avoidFor(AERO_HEAT.randomMovement, newHeat);
     const t = await roll2();
     if (t < need) {
-      conditions.outOfControl = true;
+      conditions.outOfControl = wild = true;
       notes.push(`Random movement avoid roll ${t} vs ${need}+: FAILS — next turn it can't spend thrust voluntarily and moves randomly; a Control Roll in that turn's End Phase regains control.`);
     } else notes.push(`Random movement avoid roll ${t} vs ${need}+: avoided.`);
   }
@@ -292,7 +294,7 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
 
   await writeDoc(actor, {
     'system.heat.value': newHeat, 'system.conditions': conditions, 'system.structuralIntegrity': si,
-    'flags.mech-foundry.heatDone': { key: currentTurnKey() },
+    'flags.mech-foundry.heatDone': { key: currentTurnKey() }, ...(wild ? { 'flags.mech-foundry.tumble': true } : {}),
     'system.weapons': weapons, 'system.crew': crew, 'flags.mech-foundry.fired': { key: currentTurnKey(), list: [] }
   });
   if (linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
@@ -366,7 +368,7 @@ export const SPECIAL_MANEUVERS = {
  * @param {object} [preset]  dialog values (tests)
  */
 export async function aeroManeuver(actor, preset = null) {
-  if (!isAero(actor)) return null;
+  if (!flies(actor)) return null;
   const sys = actor.system;
   const vel = num(sys.flight?.velocity);
   const safe = safeThrust(sys), max = Math.ceil(safe * 1.5);
@@ -406,7 +408,7 @@ export async function aeroManeuver(actor, preset = null) {
     if (vel < m.minVel && r.thrust === undefined) notes.push(`${m.label} needs velocity ${m.minVel}+ (current ${vel}).`);
     notes.push(`${m.label}: ${m.effect}`);
   }
-  if (r.evading) notes.push('Evasive action: attacks against it are harder; it can\'t attack this turn.');
+  if (r.evading) notes.push(isAero(actor) ? 'Evasive action: attacks against it are harder; it can\'t attack this turn.' : 'Evasive action: attacks against her are 2 harder, and so are her own.');
 
   // Movement situations requiring a Control Roll.
   const reasons = [];

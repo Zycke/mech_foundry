@@ -17,6 +17,7 @@
  * - Who is crippled (structure or heavy system damage, a quarter of the armor left) breaks off when the GM leaves that to
  *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
+import { crewOut, isDefensive, isShip, shipThrust, volleyOf } from "./tw-ship.mjs";
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
 import { aeroShot, gunneryFor, resolveAeroAttack, weaponBlock } from "./tw-combat.mjs";
@@ -74,6 +75,7 @@ function copyFor(x, e, space) {
   system.flight = { ...(system.flight ?? {}), inAtmosphere: !space, altitude: e.wing ? st?.alt ?? 5 : num(system.flight?.altitude) || 5 };
   system.conditions = e.wing ? { shutdown: !!st?.shut, outOfControl: !!st?.ooc } : { ...(system.conditions ?? {}) };
   system.heat = { ...(system.heat ?? {}), value: e.wing ? num(st?.heat) : num(system.heat?.value) };
+  if (isShip(base) && !['jumpship', 'station'].includes(system.shipType)) system.flight.velocity = Math.max(1, num(system.flight.velocity));
   const flags = { 'mech-foundry': { ...clone(base.flags?.['mech-foundry'] ?? {}), air: { combat: game.combat?.id ?? '', q: 0, r: 0 }, aeroTurn: null, fired: null, psr: null, externalHeat: null } };
   delete flags['mech-foundry'].wing;
   return shadow(base, x.name, system, flags);
@@ -92,7 +94,7 @@ const asItIs = (c) => shadow(c, c.name, clone(c.system), clone(c.flags), c);
 
 /** Average damage of a weapon's shot. */
 const punch = (w) => num(w.damage) * (num(w.clusterSize) > 0 ? num(w.clusterSize) * 0.6 : 1);
-const canFight = (c) => !dead(c) && !pilotUnconscious(c) && !c.system.conditions.shutdown && num(c.system.crits?.fcs) < 3;
+const canFight = (c) => isShip(c) ? !dead(c) && !crewOut(c) && !c.system.conditions.shutdown && num(c.system.crits?.fcs) < 3 : !dead(c) && !pilotUnconscious(c) && !c.system.conditions.shutdown && num(c.system.crits?.fcs) < 3;
 const sinksOf = (sys) => num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1);
 
 /** Everything a fighter fires at another from there. Adds to `tally` { hits, shots, damage, crits }. */
@@ -152,6 +154,8 @@ const CRITS = { engine: 'engine', fcs: 'fire control', sensors: 'sensors', avion
 const damaged = (from, to) => Object.entries(CRITS).filter(([k]) => num(to.crits?.[k]) > num(from.crits?.[k])).map(([, v]) => v);
 /** Is a fighter with this sheet fit only to go home: half its structure, heavy engine or fire control damage, a quarter of its armor (`less`: damage still to come off) or no gun left? */
 export function crippled(sys, less = 0) {
+  // A ship: half her structure, half her thrust, no fire control to speak of, or no weapon bay left.
+  if (sys.movement && 'safeThrust' in sys.movement) return num(sys.structuralIntegrity?.value) * 2 <= num(sys.structuralIntegrity?.max) || (num(sys.movement.safeThrust) > 0 && shipThrust(sys) * 2 <= num(sys.movement.safeThrust)) || num(sys.crits?.fcs) >= 2 || !(sys.weapons ?? []).some(w => !w.destroyed && !isDefensive(w) && volleyOf(w).volleys > 0);
   return num(sys.structuralIntegrity?.value) * 2 <= num(sys.structuralIntegrity?.max) || num(sys.crits?.engine) >= 2 || num(sys.crits?.fcs) >= 2 || (armorOf(sys) - less) * 4 <= fullOf(sys)
     || !(sys.weapons ?? []).some(w => !aft(w) && punch(w) > 0 && !w.destroyed && !(String(w.ammoType ?? '').trim() && num(w.ammo) <= 0));
 }
@@ -164,7 +168,7 @@ export function prepare(entries, { space = false } = {}) {
     x.copy ??= copyFor(x, e, space);
     x.first ??= clone(x.copy.system);
     x.heatUp = 0;
-    Object.assign(x.copy.flags['mech-foundry'], { fired: null, psr: null });
+    Object.assign(x.copy.flags['mech-foundry'], { fired: null, psr: null, shipTurn: null, capitalScale: null });
   }
 }
 
@@ -193,7 +197,12 @@ export async function fightDetailed(entries, { space = false, single = false, br
     x.start = clone({ crits: x.copy.system.crits });
   }
   const paces = new Map(entries.map(e => [e, pace(e)]));
-  const { lines } = await fightRound(entries, { shoot: (t, a, m, w, ctx) => shoot(t, a, m, w, { ...ctx, firstMark, engaged, paces }) });
+  // Those sent at a ship fly like an attack run until they are there; ships fight after that (tw-fleet.mjs).
+  const jets = entries.filter(e => !isShip(e.actor)), strikers = jets.filter(e => e.job === 'strike');
+  for (const e of strikers) e.job = 'support';
+  const { lines } = await fightRound(jets, { shoot: (t, a, m, w, ctx) => shoot(t, a, m, w, { ...ctx, firstMark, engaged, paces }) });
+  for (const e of strikers) { e.job = 'strike'; e.through = false; }
+  if (jets.length < entries.length) await (await import("./tw-fleet.mjs")).fightShips(entries, lines, { gap: (e, t) => gap(e, t, paces.get(e) + paces.get(t)), reachName, snapshot: asItIs, openFire, engaged });
   for (const [e, list] of all) {
     const news = new Map(), add = (what, x) => news.set(what, [...(news.get(what) ?? []), x.name]);
     for (const x of list) {
@@ -209,7 +218,7 @@ export async function fightDetailed(entries, { space = false, single = false, br
         await regainControl(c, { quiet: true });
       }
       for (const k of damaged(x.start, c.system)) add(`${k} hit`, x);
-      const why = !(e.wing || !single) || !engaged.has(e) ? '' : pilotUnconscious(c) ? 'drifts off, pilot unconscious' : breakOff && crippled(c.system) ? 'breaks off' : '';
+      const why = isShip(c) ? crewOut(c) ? 'drifts, her crew out of action' : breakOff && crippled(c.system) ? 'breaks off' : '' : !(e.wing || !single) || !engaged.has(e) ? '' : pilotUnconscious(c) ? 'drifts off, pilot unconscious' : breakOff && crippled(c.system) ? 'breaks off' : '';
       if (why) { add(why, x); (e.gone ??= []).push(x); }
     }
     e.list = e.list.filter(x => !dead(x.copy) && !(e.gone ?? []).includes(x));
@@ -228,12 +237,16 @@ export async function fightDetailed(entries, { space = false, single = false, br
 export function harm(x) {
   if (!x.copy) return '';
   const a = x.first, b = x.copy.system, bits = [armorOf(a) - armorOf(b), num(a.structuralIntegrity.value) - num(b.structuralIntegrity.value)];
-  const text = [bits[0] > 0 && `−${bits[0]} armor`, bits[1] > 0 && `−${bits[1]} structure`, ...damaged(a, b), num(b.crew.hits) > num(a.crew.hits) && 'pilot hurt'].filter(Boolean);
+  const text = [bits[0] > 0 && `−${bits[0]} armor`, bits[1] > 0 && `−${bits[1]} structure`, ...damaged(a, b), num(b.crew.hits) > num(a.crew.hits) && (isShip(x.actor) ? 'crew hurt' : 'pilot hurt')].filter(Boolean);
   return text.length ? `${x.name} (${text.join(', ')})` : '';
 }
 
 /** Write what happened to a copy on the fighter's sheet. `alone`: it flies on its own; `single`: its heat waits for the Heat Phase. */
 export async function writeBack(x, { alone = false, single = false } = {}, more = {}) {
+  if (isShip(x.actor)) {
+    const s = x.copy.system;
+    return writeDoc(x.actor, { 'system.armor': clone(s.armor), 'system.structuralIntegrity': clone(s.structuralIntegrity), 'system.crits': clone(s.crits ?? {}), 'system.weapons': clone(s.weapons ?? []), 'system.kfDrive': clone(s.kfDrive ?? {}), 'system.crew': { ...clone(x.actor.system.crew ?? {}), hits: num(s.crew.hits) }, 'system.conditions': clone(s.conditions), ...more });
+  }
   const s = x.copy.system, sys = x.actor.system, linked = linkedCrew(x.actor), hurt = num(s.crew.hits) - num(x.first.crew.hits), key = currentTurnKey();
   const data = { 'system.armor': clone(s.armor), 'system.structuralIntegrity': clone(s.structuralIntegrity), 'system.crits': clone(s.crits ?? {}), 'system.weapons': clone(s.weapons ?? []) };
   if (!linked) data['system.crew'] = { ...clone(sys.crew ?? {}), hits: num(s.crew.hits), unconscious: !!s.crew.unconscious, ...(s.crew.unconsciousKey !== undefined ? { unconsciousKey: s.crew.unconsciousKey } : {}) };
