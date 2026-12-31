@@ -1,7 +1,7 @@
 /**
  * pack-seeder.mjs
  * ---------------
- * Seeder shared by every built-in Item compendium. A seed is an array of
+ * Seeder shared by every built-in compendium (of Items, or of Actors). A seed is an array of
  * `{ folder, subfolder, item }` entries (the folders may be left out).
  *
  * On load (`seedCompendia`) an empty pack gets every entry; a populated one gets
@@ -29,6 +29,9 @@ export function registerSeedSettings() {
   game.settings.register('mech-foundry', VERSION, { scope: 'world', config: false, type: String, default: '' });
 }
 
+/** What a pack holds: 'Item' or 'Actor'. */
+const kindOf = (pack) => pack.documentName ?? 'Item';
+
 /** Ensure the top → sub folder tree exists in `pack`; returns lookup maps. */
 async function ensureFolders(pack, packId, seed) {
   const wanted = new Map();
@@ -37,10 +40,11 @@ async function ensureFolders(pack, packId, seed) {
     if (!wanted.has(e.folder)) wanted.set(e.folder, new Set());
     if (e.subfolder) wanted.get(e.folder).add(e.subfolder);
   }
+  const type = kindOf(pack);
   const topByName = () => new Map(Array.from(pack.folders).filter(f => !f.folder).map(f => [f.name, f]));
 
   let tops = topByName();
-  const newTops = [...wanted.keys()].filter(s => !tops.has(s)).map(name => ({ name, type: 'Item', sorting: 'a' }));
+  const newTops = [...wanted.keys()].filter(s => !tops.has(s)).map(name => ({ name, type, sorting: 'a' }));
   if (newTops.length) { await Folder.createDocuments(newTops, { pack: packId }); tops = topByName(); }
 
   const childKey = (f) => `${f.folder?.name}/${f.name}`;
@@ -49,7 +53,7 @@ async function ensureFolders(pack, packId, seed) {
   for (const [top, subs] of wanted) {
     const parent = tops.get(top);
     for (const sub of subs) {
-      if (!children.has(`${top}/${sub}`)) newChildren.push({ name: sub, type: 'Item', folder: parent.id, sorting: 'a' });
+      if (!children.has(`${top}/${sub}`)) newChildren.push({ name: sub, type, folder: parent.id, sorting: 'a' });
     }
   }
   if (newChildren.length) {
@@ -74,7 +78,9 @@ export async function writeEntries(pack, packId, toCreate, toUpdate = []) {
     if (toCreate.length) {
       const folders = await ensureFolders(pack, packId, toCreate);
       const docs = toCreate.map(e => ({ ...foundry.utils.deepClone(e.item), folder: folderIdFor(e, folders) }));
-      await Item.createDocuments(docs, { pack: packId });
+      // The ids inside an actor stay: a loaded weapon and its ammunition name each other.
+      if (kindOf(pack) === 'Actor') await Actor.createDocuments(docs, { pack: packId, keepEmbeddedIds: true });
+      else await Item.createDocuments(docs, { pack: packId });
     }
     if (toUpdate.length) await Item.updateDocuments(toUpdate, { pack: packId });
   } finally {

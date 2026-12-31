@@ -42,6 +42,9 @@ Priority things to test in a real v14 world:
       a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported;
       a platoon into an APC and out (its token goes and comes back, also for players), the APC shot to pieces with it inside, Undo of that, the APC taken
       aboard a DropShip.
+- [ ] **Fighters over the battle map** (0.10.129): the token appearing and going, for a player's fighter too; firing at it; the line drawn; a crash.
+- [ ] **Turns on the air map** (0.10.128): the turn passing on for a player and at the end of a phase, the window coming up for whoever's turn it is.
+- [ ] **Ready-made characters**: the compendium fills itself on the first load, a character dragged out keeps its loaded weapon, Rebuild opens its choices.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -178,6 +181,14 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       cancels an opposed one (*no*); Independents count as Periphery for gear rating (*yes*);
       Field Skill pools with no Field held (*any Skill*); "Art/Any or Interest/Any" (*Art*);
       Support Weapons subskills Air / Infantry / Land / Sea / Space look like Tactics' (*kept on both*).
+- [x] **Ready-made characters** (0.10.126, `helpers/premade-characters.mjs`, `data/premade-characters.mjs`, `tools/premade-recipes.mjs`,
+      `tests/premade-characters.test.mjs`): two MechWarriors, aerospace pilots, battle armor troopers and infantry in a compendium of Actors, played through the
+      wizard with the strict rules on (`node tools/build-premade.mjs` after a change of the recipes). Gear by p. 100: issued up to E/D/D (F/D/D Clan), the rest
+      bought within the Equipped rating; electronics, field gear, medical items and ammunition have no rating in our catalogue and aren't checked. Clan
+      warriors pay off the crèche's Slow Learner with Fast Learner.
+- [ ] Gaps in the wizard found on the way: an Attribute may end at 0 (p. 95: it becomes 1, and is paid for); Slow and Fast Learner don't change what Skills
+      cost, in the wizard or on the sheet (p. 95: 20% more or less); Optimize keeps XP in a Trait short of its lowest level (100 XP in Toughness, which
+      needs 300; p. 97 gives it back).
 - [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---
@@ -280,7 +291,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       haven't moved dodging a skid, infantry in a building that is skidded into, mutual pushes, bulldozers, WiGEs climbing a level.
 - [x] Movement warnings (over MP), Movement-Phase-only token moves for players, GM phase
       checklist, End Phase round summary; facing changes count against MP. Units can be held to
-      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase", off by default).
+      acting one at a time by initiative (0.10.58, world setting "Turn Order in a Phase"). Since 0.10.128 on by default, and a house decision:
+      the lowest initiative moves first, the highest attacks first (the rulebooks have the loser of the initiative declare attacks first too, but count all
+      damage at the end of the phase; here it counts at once). Physical attacks likewise. What flies moves after the ground, the heaviest class first.
 - [~] Terrain from the map (Scene Region "Mech Foundry Terrain" behaviour). Done: terrain
       lookup, woods / smoke between and target terrain, woods / smoke line of sight, water cover
       and submerged units, infantry in the open, sheet to-hit preview; movement terrain and
@@ -383,6 +396,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       fly in the quick battle with their own numbers; damage, losses and fuel go on their sheets. Any damage a real fighter
       survives comes off its armor. Not in: critical hits, pilot hits and ammunition in the quick battle, players giving
       their company's squadron its job (GM only).
+      Since 0.10.128 the air map goes by the combat tracker: a craft flies and fires on its turn, which passes on by itself when it has flown, made its attack
+      run, or has nothing left to fire at (else "End turn"); the window shows whose turn it is. What flies has no turn in the Physical Attack Phase. With
+      units acting one at a time an attack run no longer waits for the dogfights: the turn order decides.
+      Since 0.10.129 (`helpers/tw-overflight.mjs`, `tests/overflight.test.mjs`) a fighter without a token has a see-through one on the battle map while it is over
+      it, at any altitude (0.10.130), and the line it flies is drawn for everybody.
+      Since 0.10.127 "Fly it" offers a company's units too (each craft flown by itself), and a company squadron of the quick battle can come over to the map.
 - [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,
       crashes, heat and ammunition. Sides meet at long range and close by the Safe Thrust of both each round; who gets the

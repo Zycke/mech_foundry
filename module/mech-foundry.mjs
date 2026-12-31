@@ -46,6 +46,7 @@ import { ELECTRONICS_SEED } from "./data/electronics.mjs";
 import { FIELD_GEAR_SEED } from "./data/field-gear.mjs";
 import { MEDICAL_SEED } from "./data/medical.mjs";
 import { VEHICLE_SEED } from "./data/vehicles.mjs";
+import { seedCharacters } from "./helpers/premade-characters.mjs";
 
 const seedElectronics = makeFolderedSeeder("mech-foundry.electronics", () => ELECTRONICS_SEED, "Electronics");
 const seedFieldGear = makeFolderedSeeder("mech-foundry.gear", () => FIELD_GEAR_SEED, "Field Gear");
@@ -84,6 +85,7 @@ import { registerSprites } from "./helpers/megamek-sprites.mjs";
 import { registerCamouflage } from "./apps/camo-picker.mjs";
 import { registerCombatHud, registerHudSettings } from "./apps/combat-hud.mjs";
 import { registerAirMap } from "./apps/air-map.mjs";
+import { registerOverflights } from "./helpers/tw-overflight.mjs";
 import { registerWorkshop } from './apps/workshop.mjs';
 import { registerCasualties } from './helpers/casualties.mjs';
 import { registerClock } from './helpers/tw-clock.mjs';
@@ -154,6 +156,8 @@ Hooks.once('init', function() {
     /** Manually (re)seed the Vehicles compendium, adding any missing entries. */
     reseedVehicles: () => seedVehicles({ force: true }),
     refreshVehicles: () => seedVehicles({ refresh: true }),
+    /** Bring back ready-made characters deleted from their compendium. */
+    reseedCharacters: () => seedCharacters({ force: true }),
     config: MECHFOUNDRY
   };
 
@@ -560,8 +564,8 @@ function _registerSystemSettings() {
     scope: "world",
     config: true,
     type: String,
-    choices: { off: "MECHFOUNDRY.TurnOrderOff", low: "MECHFOUNDRY.TurnOrderLow", high: "MECHFOUNDRY.TurnOrderHigh" },
-    default: "off",
+    choices: { low: "MECHFOUNDRY.TurnOrderLow", off: "MECHFOUNDRY.TurnOrderOff" },
+    default: "low",
     onChange: () => { for (const c of game.combats ?? []) c.setupTurns?.(); ui.combat?.render?.(); }
   });
   game.settings.register("mech-foundry", "noSidewaysMoves", {
@@ -677,6 +681,7 @@ registerSprites();
 registerCamouflage();
 registerCombatHud();
 registerAirMap();
+registerOverflights();
 registerWorkshop();
 registerCasualties();
 registerClock();

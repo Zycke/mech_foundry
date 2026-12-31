@@ -12,19 +12,20 @@ import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
 import { movementPSRReasons } from "../helpers/tw-movement.mjs";
 import { heatResolvedThisTurn, resolveMechHeat } from "../helpers/tw-combat.mjs";
 import { endPhaseAero, resolveAeroHeat } from "../helpers/tw-aero-flight.mjs";
-import { isAero } from "../helpers/tw-aero.mjs";
+import { flies, isAero } from "../helpers/tw-aero.mjs";
+import { landed } from "../helpers/tw-ship.mjs";
 import { groundHeatPhase, spreadFires, tryUnstick } from "../helpers/tw-ground.mjs";
 import { taserPhase } from "../helpers/tw-taser.mjs";
 import { thinSmoke } from "../helpers/tw-smoke.mjs";
 import { floodPhase } from "../helpers/tw-water.mjs";
-import { lowestFirst, turnOrder } from "../helpers/tw-phase-lock.mjs";
+import { lowestFirst } from "../helpers/tw-phase-lock.mjs";
 import { landArtillery } from "../helpers/tw-artillery.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
 import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
-import { airBattle, airEndPhase, flightRank } from "../helpers/tw-air.mjs";
+import { airBattle, airEndPhase, airState, flightRank, hasFlown } from "../helpers/tw-air.mjs";
 import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
@@ -72,7 +73,25 @@ export class MechFoundryCombat extends Combat {
   /** Is no combatant left to act after the current one? */
   get isLastTurn() {
     const skip = this.settings?.skipDefeated;
-    return !this.turns.slice((this.turn ?? -1) + 1).some(c => !(skip && c.isDefeated));
+    return !this.turns.slice((this.turn ?? -1) + 1).some(c => !(skip && c.isDefeated) && !this.isIdle(c));
+  }
+
+  /**
+   * Has this combatant nothing to do in the phase? What flies has no physical attacks; a docked ship moves with the
+   * other, and what has just left a ship may have flown already; and in the quick air battle everybody's flying is settled together.
+   */
+  isIdle(c, phase = this.phaseName) {
+    const a = c?.actor;
+    if (!flies(a) || landed(a) || !['Movement', 'Physical Attack'].includes(phase)) return false;
+    if (phase === 'Physical Attack') return true;
+    const air = airBattle(this), state = airState(a, this);
+    return air.on && !!state && (air.mode === 'quick' || !!state.docked || hasFlown(a));
+  }
+
+  /** The first turn of a phase. */
+  _firstTurn(phase) {
+    const skip = this.settings?.skipDefeated, can = (idle) => this.turns.findIndex(c => !(skip && c.isDefeated) && !(idle && this.isIdle(c, phase))), i = can(true);
+    return Math.max(0, i >= 0 ? i : can(false));
   }
 
   /**
@@ -83,7 +102,14 @@ export class MechFoundryCombat extends Combat {
    * @override
    */
   async nextTurn() {
-    if (!this.started || !this.hasUnits || !this.isLastTurn) return super.nextTurn();
+    if (!this.started || !this.hasUnits) return super.nextTurn();
+    if (!this.isLastTurn) {
+      // Past those with nothing to do in one step: after the first the turn may no longer be this user's to pass on.
+      const skip = this.settings?.skipDefeated, from = (this.turn ?? -1) + 1, usual = this.turns.findIndex((c, i) => i >= from && !(skip && c.isDefeated)), next = this.turns.findIndex((c, i) => i >= from && !(skip && c.isDefeated) && !this.isIdle(c));
+      if (next === usual) return super.nextTurn();
+      await this.update({ round: this.round, turn: next }, { direction: 1 });
+      return this;
+    }
     if (game.user.isGM) await this.nextPhase();
     else if (!await relayRequest('combatNextPhase', { combatId: this.id, round: this.round, turn: this.turn, phase: this.phaseIndex })) {
       ui.notifications.warn(`That was the last turn of the ${this.phaseName} Phase. The GM needs to start the next phase.`);
@@ -111,7 +137,7 @@ export class MechFoundryCombat extends Combat {
     if (i >= MechFoundryCombat.TW_PHASES.length) return this.nextRound();
     // The phase starts with the first combatant (whose turn that is may depend on the phase).
     if (lowestFirst(MechFoundryCombat.TW_PHASES[i]) !== lowestFirst(this.phaseName) || (airBattle(this).on && [MechFoundryCombat.TW_PHASES[i], this.phaseName].includes('Movement'))) { await this.update({ 'flags.mech-foundry.phase': i }); this.setupTurns?.(); }
-    const first = this.settings?.skipDefeated ? Math.max(0, this.turns.findIndex(c => !c.isDefeated)) : 0;
+    const first = this._firstTurn(MechFoundryCombat.TW_PHASES[i]);
     await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
@@ -203,9 +229,9 @@ export class MechFoundryCombat extends Combat {
     });
   }
 
-  /** @override The order of turns can change with the phase (tw-phase-lock.mjs turnOrder). */
+  /** @override The order of turns changes with the phase (tw-phase-lock.mjs lowestFirst). */
   _onUpdate(changed, options, userId) {
-    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && (turnOrder() === 'low' || airBattle(this).on)) this.setupTurns?.();
+    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && this.hasUnits) this.setupTurns?.();
     super._onUpdate?.(changed, options, userId);
   }
 
@@ -219,7 +245,7 @@ export class MechFoundryCombat extends Combat {
     // What flies moves once everything on the ground has, the heaviest first (tw-air.mjs).
     const late = air.on && air.mode === 'fly' && phase === 'Movement' ? flightRank(a.actor) - flightRank(b.actor) : 0;
     if (late) return late;
-    return lowestFirst(phase) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -byInitiative(a, b) : byInitiative(a, b);
+    return lowestFirst(phase) && combat.hasUnits && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -byInitiative(a, b) : byInitiative(a, b);
   }
 }
 

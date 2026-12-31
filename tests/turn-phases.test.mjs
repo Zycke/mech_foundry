@@ -230,6 +230,23 @@ console.log('Status icons');
   const { crewStunnedNow } = await import('../module/helpers/tw-combat.mjs');
   eq(v.on.includes('mfStunned'), crewStunnedNow(v), 'and is checked again when the combat is deleted');
 }
+console.log('What flies');
+{
+  const jet = (name, air = {}) => unit('aerospace_fighter', { flight: { altitude: 5, velocity: 3 }, crew: {} }, { name, flags: { 'mech-foundry': { air: { combat: 'C', q: 0, r: 0, head: 0, ...air } } } });
+  const air = { on: true, mode: 'fly' }, set = (c, a = air) => { c.flags['mech-foundry'].air = a; return c; }, up = (c) => c.combatant.actor.name;
+  let c = set(new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }, { actor: jet('B') }, { actor: unit('mech', {}, { name: 'last' }) }], { phase: 3 }));
+  await c.nextTurn(); eq([up(c), c.phaseName], ['last', 'Physical Attack'], 'has no turn in the Physical Attack Phase');
+  c = set(new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }], { phase: 3 })); eq(c.isLastTurn, true, 'nor does the phase wait for it');
+  c = set(new MechFoundryCombat([{ actor: jet('A') }, { actor: unit('mech') }], { phase: 2, turn: 1 })); await c.nextTurn(); eq([up(c), c.phaseName], ['mech', 'Physical Attack'], 'nor does it begin with it');
+  c = set(new MechFoundryCombat([{ actor: jet('A') }, { actor: jet('B', { done: 'C:1' }) }, { actor: jet('D', { docked: { to: 'x' } }) }, { actor: jet('E') }], { phase: 1 }));
+  await c.nextTurn(); eq(up(c), 'E', 'one that has flown already or is docked is passed over in the Movement Phase');
+  c = set(new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }], { phase: 1 }), { on: true, mode: 'quick' }); eq([c.isLastTurn, (c.flags['mech-foundry'].phase = 2, c.isLastTurn)], [true, false], 'in the quick air battle nobody flies one by one');
+  c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }], { phase: 1 }); eq(c.isLastTurn, false, 'without an air battle a fighter has its turn as before');
+  // Sorted: the ground first, then what flies; the lowest of each moves first and attacks last.
+  c = set(new MechFoundryCombat([{ actor: jet('J3'), initiative: 3 }, { actor: unit('mech', {}, { name: 'M9' }), initiative: 9 }, { actor: jet('J8'), initiative: 8 }, { actor: unit('mech', {}, { name: 'M5' }), initiative: 5 }]));
+  const order = (phase) => { c.flags['mech-foundry'].phase = phase; for (const x of c.combatants) x.parent = c; return [...c.combatants].sort(c._sortCombatants).map(x => x.actor.name).join(' '); };
+  eq([order(1), order(2)], ['M5 M9 J3 J8', 'M9 J8 M5 J3'], 'moves after everything on the ground, and attacks by initiative with the rest');
+}
 console.log('Turn order');
 {
   const L = await import('../module/helpers/tw-phase-lock.mjs'), PH = await import('../module/helpers/tw-phase.mjs'), was = game.settings.get;
@@ -239,8 +256,8 @@ console.log('Turn order');
   const sorted = (phase) => { c.flags['mech-foundry'].phase = phase; for (const x of c.combatants) x.parent = c; return [...c.combatants].sort(c._sortCombatants).map(x => x.name); }; // as Foundry's setupTurns has it: the function alone, without its combat
   eq([L.turnBlock(slow), PH.moveBlockReason({ actor: slow }, player)], [null, null], 'off: anyone moves in the Movement Phase');
   order = 'high'; ok(/Fast's turn/.test(PH.moveBlockReason({ actor: slow }, player)) && L.turnBlock(fast) === null, 'on: only the unit whose turn it is');
-  eq(sorted(1), ['Fast', 'Slow'], 'highest first');
-  order = 'low'; eq([sorted(1), sorted(2), sorted(4)], [['Slow', 'Fast'], ['Slow', 'Fast'], ['Fast', 'Slow']], 'lowest first in the phases where units act, not in the Heat Phase');
+  order = 'low'; ok(L.turnBlock(slow), 'a world that had either order chosen is on');
+  eq([1, 2, 3, 4].map(sorted), [['Slow', 'Fast'], ['Fast', 'Slow'], ['Fast', 'Slow'], ['Fast', 'Slow']], 'the lowest moves first, the highest attacks first'); order = 'off'; eq(sorted(1), ['Slow', 'Fast'], 'so it stands in the tracker with the setting off too'); order = 'low';
   c.flags['mech-foundry'].phase = 2; ok(/turn/.test(L.phaseBlock(slow, 'Weapon Attack')) && /belongs to/.test(L.phaseBlock(slow, 'Movement')), 'weapons wait for their turn too');
   c.flags['mech-foundry'].phase = 4; eq(L.phaseBlock(slow, 'Heat'), null, 'heat is anyone’s');
   // Units added to a new encounter: nobody has rolled yet, and it may not be the one being viewed.

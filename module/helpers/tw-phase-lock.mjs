@@ -3,14 +3,14 @@
  * player can only act in the right phase; the GM is asked first. The world
  * setting "Hold Units to the Phases" turns it off.
  *
- * With "Turn Order in a Phase" on, units also act one at a time by initiative
- * in the Movement, Weapon Attack and Physical Attack Phases: the highest first,
- * or the lowest first as Total Warfare and the core rulebook have it (whoever
- * lost the initiative commits themselves first).
+ * With "Turn Order in a Phase" on (the default), units also act one at a time by
+ * initiative: the lowest moves first, which is a disadvantage, and the highest
+ * attacks first. (House rule: in the rulebooks whoever lost the initiative also
+ * declares their attacks first, but there all damage counts at the end of the phase.)
  */
 import { currentTurnKey } from "./tw-turn.mjs";
 
-const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
+const PHASED = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /** Sheet buttons by phase: { selector: phase }. */
 export const PHASE_ACTIONS = {
@@ -32,18 +32,18 @@ export function phaseHolding(actor, combat = globalThis.game?.combat) {
 }
 
 const TURN_PHASES = ['Movement', 'Weapon Attack', 'Physical Attack'];
-/** World setting: 'off', 'high' or 'low' (who acts first). */
-export function turnOrder() {
-  try { const v = game.settings.get("mech-foundry", "turnOrder"); return ['high', 'low'].includes(v) ? v : 'off'; } catch { return 'off'; }
+/** World setting: do units act one at a time? (Worlds that had 'high' or 'low' chosen: yes.) */
+export function oneAtATime() {
+  try { return ['on', 'high', 'low'].includes(game.settings.get("mech-foundry", "turnOrder")); } catch { return false; }
 }
-/** Do units act from the lowest initiative up in this phase? */
-export const lowestFirst = (phase) => TURN_PHASES.includes(phase) && turnOrder() === 'low';
+/** Do units act from the lowest initiative up in this phase? They do when they move. */
+export const lowestFirst = (phase) => phase === 'Movement';
 
 /** Why a unit has to wait for its turn in this phase, or null. */
 export function turnBlock(actor, combat = globalThis.game?.combat) {
   const now = phaseHolding(actor, combat), up = combat?.combatant?.actor;
-  if (!TURN_PHASES.includes(now) || turnOrder() === 'off' || !up || up === actor || up.uuid === actor?.uuid) return null;
-  return `It is ${combat.combatant.name ?? up.name}'s turn: units act one at a time, ${turnOrder() === 'low' ? 'the lowest' : 'the highest'} initiative first.`;
+  if (!TURN_PHASES.includes(now) || !oneAtATime() || !up || up === actor || up.uuid === actor?.uuid) return null;
+  return `It is ${combat.combatant.name ?? up.name}'s turn: units act one at a time, ${now === 'Movement' ? 'the lowest initiative moves first' : 'the highest initiative attacks first'}.`;
 }
 
 /** The enemy a unit in ambush may fire on at once, having been found by it this Movement Phase (tw-hidden.mjs), or ''. */
@@ -97,4 +97,16 @@ export function holdToPhases(root, actor) {
     allowed = b.el;
     try { b.el.click(); } finally { allowed = null; }
   }, true);
+}
+
+/** Is it this unit's turn in the combat tracker? */
+export function isUp(actor, combat = globalThis.game?.combat) {
+  const up = combat?.started ? combat.combatant?.actor : null;
+  return !!up && !!actor && (up === actor || up.uuid === actor.uuid);
+}
+/** It is done: on to the next in the combat tracker, if it was its turn. */
+export async function endTurn(actor) {
+  if (!isUp(actor) || !(actor.isOwner || game.user.isGM)) return false;
+  await game.combat.nextTurn();
+  return true;
 }

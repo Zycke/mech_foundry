@@ -50,7 +50,7 @@ import { newSpent, shootOnce, sideOf, spentLines, spentText, usedUp } from "./tw
 import { cripples, fightDetailed, gunChanges, harm, packState, standInSystem, writeBack } from "./tw-air-detail.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { pilotUnconscious } from "./tw-movement.mjs";
-import { airBattle, airState, airUnits } from "./tw-air.mjs";
+import { airBattle, airState, airUnits, launch } from "./tw-air.mjs";
 import { gunneryFor, resolveDamageAgainst } from "./tw-combat.mjs";
 import { terrainMods, autoAttackMods } from "./tw-movement.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
@@ -158,22 +158,55 @@ export function grounded(actor, combat = game.combat) {
   if (landed(actor)) return 'on the ground';
   if (pilotUnconscious(actor)) return 'its pilot is out';
   if (tracksFuel(actor.system) && !fuelHeld(actor.system)) return 'no fuel';
-  return airState(actor, combat) || wingWith(combat, actor) ? 'already in the battle' : '';
+  // (One deleted from the combat tracker is out of the battle, whatever its own notes say.)
+  return airUnits(combat).some(u => u.state && u.actor.uuid === actor.uuid) || wingWith(combat, actor) ? 'already in the battle' : '';
 }
-/** The fighters of an MTOE unit and the units under it. */
-export const fightersOf = (company, boxId) => [...new Set(blockTree(company?.system?.mtoe ?? [], boxId).filter(b => !boxAnchor(b)).flatMap(b => (b.units ?? []).map(u => u.actorId)))].map(id => game.actors.get(id)).filter(a => a?.type === 'aerospace_fighter');
+/** The fighters of an MTOE unit and the units under it (`types`: or other craft too). */
+export const fightersOf = (company, boxId, types = ['aerospace_fighter']) => [...new Set(blockTree(company?.system?.mtoe ?? [], boxId).filter(b => !boxAnchor(b)).flatMap(b => (b.units ?? []).map(u => u.actorId)))].map(id => game.actors.get(id)).filter(a => types.includes(a?.type));
 /** The companies' units with fighters: [{ company, box, all, ready: the actors that can go up }]. */
-export const companySquadrons = (combat = game.combat) => (game.actors ?? []).filter(c => c.type === 'company').flatMap(company => (company.system.mtoe ?? []).map(box => { const all = fightersOf(company, box.id); return { company, box, all, ready: all.filter(a => !grounded(a, combat)) }; }).filter(x => x.all.length));
+export const companySquadrons = (combat = game.combat, types = undefined) => (game.actors ?? []).filter(c => c.type === 'company').flatMap(company => (company.system.mtoe ?? []).map(box => { const all = fightersOf(company, box.id, types); return { company, box, all, ready: all.filter(a => !grounded(a, combat)) }; }).filter(x => x.all.length));
+
+/** Who of a company's MTOE unit can go up; says who stays behind. */
+function callUp(company, boxId, types) {
+  const box = (company?.system?.mtoe ?? []).find(b => b.id === boxId), all = box ? fightersOf(company, boxId, types) : [], ready = all.filter(a => !grounded(a)), stay = all.filter(a => !ready.includes(a));
+  if (stay.length && game.user.isGM) ui.notifications.warn(`${ready.length ? 'Staying behind' : `Nobody in ${box.name || 'that unit'} can go up`}: ${stay.map(a => `${a.name} (${grounded(a)})`).join(', ')}.`);
+  return { box, ready };
+}
 
 /** Send up the fighters of a company's MTOE unit as a squadron (GM). Those that can't go stay behind. Returns its id, or null. */
 export async function addCompanyWing(company, boxId, { side = 1 } = {}) {
-  const box = (company?.system?.mtoe ?? []).find(b => b.id === boxId), all = box ? fightersOf(company, boxId) : [], ready = all.filter(a => !grounded(a)), stay = all.filter(a => !ready.includes(a));
-  if (!game.user.isGM || !box) return null;
-  if (stay.length) ui.notifications.warn(`${ready.length ? 'Staying behind' : `Nobody in ${box.name || 'that unit'} can go up`}: ${stay.map(a => `${a.name} (${grounded(a)})`).join(', ')}.`);
+  if (!game.user.isGM) return null;
+  const { box, ready } = callUp(company, boxId);
   if (!ready.length) return null;
   const id = foundry.utils.randomID();
   await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { name: box.name || company.name, uuid: ready[0].uuid, members: ready.map(a => a.uuid), worns: {}, spents: {}, side, count: ready.length, lost: 0, job: 'intercept', target: '', through: false, fuel: null } });
   return id;
+}
+
+/** What flies on the map by itself, of a company's units. */
+export const FLYERS = ['aerospace_fighter', 'small_craft'];
+/** Put craft on the map one by one (GM): into the encounter on this side, and at its edge. Returns those that are up. */
+export async function flyAll(list, side) {
+  if (!game.user.isGM || !game.combat || !list.length) return [];
+  const has = (a) => airUnits().find(u => u.actor.uuid === a.uuid), fresh = list.filter(a => !has(a));
+  for (const u of list.map(has)) if (u && !u.state && (u.side < 0) !== (side < 0)) await u.combatant.update({ 'flags.mech-foundry.side': side });
+  if (fresh.length) await game.combat.createEmbeddedDocuments('Combatant', fresh.map(a => ({ actorId: a.id, name: a.name, img: a.img, flags: { 'mech-foundry': { side } } })));
+  for (const u of list.map(has)) if (u && !u.state) await launch(u.actor, { side: u.side, index: airUnits().filter(x => x.state && (x.side < 0) === (u.side < 0)).length });
+  return list.map(has).filter(u => u?.state).map(u => u.actor);
+}
+/** The craft of a company's MTOE unit, each to be flown by itself (GM). */
+export const flyCompany = async (company, boxId, { side = 1 } = {}) => game.user.isGM ? flyAll(callUp(company, boxId, FLYERS).ready, side) : [];
+/** The fighters left of a company squadron of the quick battle leave it, to be flown one by one (GM). */
+export async function flyWing(id) {
+  const w = wings()[id];
+  if (!game.user.isGM || !w?.uuid || !w.members || w.home) return [];
+  const list = membersOf(w).filter(a => !unitDestroyed(a) && !w.away?.includes?.(a.id));
+  await removeWings(game.combat, [id]);
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...wings()[id], uuid: '' } });
+  const up = await flyAll(list, num(w.side));
+  // Should they go back to the quick battle, they are as worn as they were.
+  for (const a of up) if (num(w.worns?.[a.id]) || num(w.spents?.[a.id])) await writeDoc(a, { 'flags.mech-foundry.air': { ...airState(a), worn: num(w.worns?.[a.id]), spent: num(w.spents?.[a.id]) } });
+  return up;
 }
 
 /* ---------------- The fight ---------------- */

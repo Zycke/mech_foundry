@@ -2,7 +2,7 @@
   "id": "mech-foundry",
   "title": "Mech Foundry",
   "description": "A mech-based TTRPG system inspired by A Time of War and the BattleTech universe.",
-  "version": "0.10.125",
+  "version": "0.10.130",
   "compatibility": {
     "minimum": "14",
     "verified": "14"
@@ -33,6 +33,17 @@
     }
   },
   "packs": [
+    {
+      "name": "characters",
+      "label": "Ready-made Characters",
+      "path": "packs/characters",
+      "type": "Actor",
+      "system": "mech-foundry",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    },
     {
       "name": "life-modules",
       "label": "Life Modules",
@@ -171,6 +182,7 @@
       "name": "Character Creation",
       "sorting": "m",
       "packs": [
+        "characters",
         "life-modules",
         "skills",
         "traits"
