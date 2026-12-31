@@ -20,7 +20,7 @@ import { buildingAround } from "./tw-buildings.mjs";
 import { TERRAIN_BEHAVIOR } from "./tw-terrain.mjs";
 import { stealthActive } from "./tw-armor.mjs";
 
-const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
+const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /** Status effects added to CONFIG.statusEffects. */
 export const UNIT_STATUSES = [
@@ -60,7 +60,7 @@ export function unitDestroyed(actor) {
   }
   if (isProto(actor)) return protoDestroyed(sys);
   if (actor?.type === 'ground_vehicle') return gone(sys.structure) || !!sys.conditions?.crewKilled;
-  if (actor?.type === 'aerospace_fighter' || actor?.type === 'small_craft') return gone(sys.structuralIntegrity);
+  if (['aerospace_fighter', 'small_craft', 'naval_ship'].includes(actor?.type)) return gone(sys.structuralIntegrity);
   if (actor?.type === 'battle_armor' || actor?.type === 'infantry') return liveTroopers(actor) <= 0;
   return false;
 }

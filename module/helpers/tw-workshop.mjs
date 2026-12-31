@@ -174,7 +174,7 @@ function aeroJobs(actor, add, { tons, clan }) {
   hit('lifeSupport', 'Life support', way(1, 120), way(-1, 180));
 }
 
-/** Large craft keep armor, Structural Integrity, drive and weapons on their sheets. */
+/** Large craft (Campaign Operations pp. 205-207). */
 function shipJobs(actor, add, { tons, clan }) {
   const s = actor.system, si = s.structuralIntegrity ?? {}, kf = s.kfDrive ?? {}, lost = Math.max(0, num(si.max) - num(si.value)), mend = Math.min(lost, Math.floor(num(si.max) / 4)), D = techOf('', clan, 'D');
   // Five points of Structural Integrity at a time.
@@ -183,6 +183,18 @@ function shipJobs(actor, add, { tons, clan }) {
   if (mend) add('si', `Structural Integrity, ${mend} to repair`, { repair: way(1, 600) }, five, { count: Math.ceil(mend / 5), tech: D });
   const drive = num(kf.max) - num(kf.value);
   if (drive > 0) add('kf', 'K-F drive', { repair: way(5, 10 * CYCLE), replace: way(2, 60 * CYCLE) }, (d) => { d.kfDrive.value = Math.min(num(kf.max), num(d.kfDrive.value) + 1); }, { count: drive, tech: techOf('XL', clan), tons: 10 });
+  const c = s.crits ?? {}, H = 60, hit = (key, name, repair, replace, o = {}) => { const n = num(c[key]); if (n) add(key, name, { repair, replace }, (d) => { d.crits[key] = typeof c[key] === 'boolean' ? false : Math.max(0, num(d.crits[key]) - 1); }, { count: n, ...o }); };
+  hit('avionics', 'Avionics', way(0, 8 * H, 2, '+1 on Control Rolls', 'control'), way(1, 80 * H, 2, '+1 on Control Rolls', 'control'));
+  hit('fcs', 'Fire control', way(1, 2 * H, 1, '+1 to hit', 'toHit'), way(0, 72 * H, 1, '+1 to hit', 'toHit'));
+  hit('sensors', 'Sensors', way(-1, 2 * H, 1, '+1 to hit', 'toHit'), way(-2, 20 * H, 1, '+1 to hit', 'toHit'));
+  hit('engine', 'Engine', way(1, 5 * H, 2, 'Safe Thrust 1 lower'), way(1, 90 * CYCLE));
+  for (const [key, name] of [['thrusterLeft', 'Left thrusters'], ['thrusterRight', 'Right thrusters']]) hit(key, name, way(-1, 90), way(-2, 10 * H));
+  hit('heatSinks', 'Heat sinks', way(-1, 90), way(-2, H));
+  hit('doors', 'Bay doors', way(-3, H), way(-1, 10 * H));
+  hit('lifeSupport', 'Life support', way(1, 2 * H), way(0, 14 * CYCLE));
+  hit('landingGear', 'Landing gear', way(3, 2 * H, 3, '+2 on Control Rolls to land'), way(2, 20 * H, 3, '+2 on Control Rolls to land'));
+  hit('dockingCollar', 'Docking collar', way(3, 2 * H), way(-2, 48 * H));
+  hit('kfBoom', 'K-F boom', way(-1, 6 * H), way(0, 60 * H));
 }
 
 function vehicleJobs(actor, add) {

@@ -21,7 +21,7 @@ import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
 /** Unit actor types whose initiative is their linked pilot / crew character's. */
-const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
+const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /**
  * The actor whose A Time of War traits and attributes govern initiative: a

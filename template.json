@@ -215,6 +215,33 @@
       "biography": ""
     },
     "naval_ship": {
+      "crits": {
+        "fcs": 0,
+        "sensors": 0,
+        "avionics": 0,
+        "engine": 0,
+        "thrusterLeft": 0,
+        "thrusterRight": 0,
+        "heatSinks": 0,
+        "doors": 0,
+        "lifeSupport": false,
+        "landingGear": false,
+        "dockingCollar": false,
+        "kfBoom": false
+      },
+      "conditions": {
+        "outOfControl": false,
+        "shutdown": false
+      },
+      "crew": {
+        "hits": 0
+      },
+      "flight": {
+        "velocity": 0,
+        "altitude": 0,
+        "thrustSpent": 0,
+        "inAtmosphere": false
+      },
       "support": {
         "kitchen": 0,
         "theaters": 0,

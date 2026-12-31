@@ -1,0 +1,173 @@
+/**
+ * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
+ * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
+ */
+import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
+import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
+import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
+import { autoAttackMods } from "../helpers/tw-movement.mjs";
+import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
+import { arcLabel, asWeapon, bayBlock, isDefensive, isDropShip, isShip, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
+import { shipArcs } from "../helpers/ship-arcs.mjs";
+import { skillMod } from "../helpers/tw-skills.mjs";
+import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
+import { beginUnsaved, endUnsaved, writeUnit } from "../helpers/tw-shield.mjs";
+import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "../helpers/tw-cards.mjs";
+import { unitDestroyed } from "../helpers/tw-status.mjs";
+
+const num = (v) => Number(v) || 0, esc = (t) => foundry.utils.escapeHTML(String(t ?? '')), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0', sum = (l) => l.reduce((t, m) => t + num(m.value), 0);
+const BRACKET = { Short: 'short', Medium: 'medium', Long: 'long', Extreme: 'extreme' };
+/** Where a target can be when there is no map to tell: [angle from dead ahead, words]. */
+const BEARINGS = [['', 'Any arc may fire'], [0, 'Dead ahead'], [30, 'Ahead, to the right'], [90, 'To the right'], [150, 'Behind, to the right'], [180, 'Dead behind'], [210, 'Behind, to the left'], [270, 'To the left'], [330, 'Ahead, to the left']];
+const SIDES = [['front', 'Nose'], ['left', 'Left side'], ['right', 'Right side'], ['rear', 'Aft'], ['above', 'Above / below']];
+
+/** What there is to shoot at: those targeted first, then what flies in this battle and on this scene. */
+export function shipTargets(actor) {
+  const seen = new Set([actor?.uuid]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
+  const add = (a, token = null) => { if (a && !seen.has(a.uuid) && flies(a) && !unitDestroyed(a) && !token?.document?.hidden) { seen.add(a.uuid); out.push({ actor: a, token, name: token?.name ?? token?.document?.name ?? a.name }); } };
+  for (const t of game.user?.targets ?? []) add(t.actor, t);
+  for (const c of game.combat?.combatants ?? []) if (!c.hidden) add(c.actor, tokens.find(t => t.document?.id === c.tokenId) ?? null);
+  for (const t of tokens) add(t.actor, t);
+  return out;
+}
+
+/** From the map: { range, angle (of the target, from dead ahead), side (it shows) }, or null. */
+export function shipView(actor, target) {
+  const mine = actor.getActiveTokens?.()[0], other = target?.token ?? target?.actor?.getActiveTokens?.()[0];
+  if (!mine?.center || !other?.center) return null;
+  return { range: measureHexes(mine, other, AERO_HEX_M), angle: relativeAngle(mine.center, tokenFacing(mine.document), other.center), side: attackSideFromAngle(relativeAngle(other.center, tokenFacing(other.document), mine.center), false) };
+}
+
+/** The numbers of all bays: `o` { range, angle ('' or null: any arc), side, atmo, screen, other }. */
+export function bayRows(actor, target, o) {
+  const shared = [skillMod(actor, 'gunnery'), ...autoAttackMods(actor, null, target), ...aeroAttackMods(actor, target), aeroAngleMod(target, o.side), { label: `Atmospheric hexes ×${num(o.atmo)}`, value: 2 * num(o.atmo) }, { label: 'Into or out of a screen', value: o.screen ? 2 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m && (m.value || m.key === 'gunnery'));
+  return {
+    shared,
+    rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b)).map(bay => {
+      const weapon = asWeapon(bay), rb = aeroRangeBracket(o.range === '' || o.range == null ? null : num(o.range), weapon), bracket = BRACKET[rb.bracket] ?? 'short', own = [...aeroWeaponMods(weapon, target), { label: `Range (${rb.unknown ? 'not set' : rb.bracket})`, value: rb.mod }], tn = sum(shared) + sum(own);
+      const { arc } = weaponArc(actor, bay), bears = o.angle === '' || o.angle == null || inArc(arc, num(o.angle)), v = volleyOf(bay), d = volleyDamage(bay, bracket);
+      const why = bayBlock(actor, bay) || (!bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
+      return { id: bay.id, bay, arc: bay.arc, name: bay.name, heat: num(bay.heat), tn, chance: hitChance(tn), damage: d.damage, volleys: v.volleys, short: v.share < 1, own, bracket, why };
+    })
+  };
+}
+
+/** The bays that do the most damage together, by their chances, with the heat the sinks still take: a set of ids. */
+export function bestBays(rows, room) {
+  const list = rows.filter(r => !r.why && r.heat <= room), cap = Math.max(0, Math.floor(room)), on = new Set();
+  // The best for every amount of heat, a bay at a time.
+  const best = new Array(cap + 1).fill(0), took = list.map(() => new Uint8Array(cap + 1));
+  list.forEach((r, i) => { const h = Math.ceil(r.heat), worth = r.damage * r.chance; for (let c = cap; c >= h; c--) if (best[c - h] + worth > best[c]) { best[c] = best[c - h] + worth; took[i][c] = 1; } });
+  for (let i = list.length - 1, c = cap; i >= 0; i--) if (took[i][c]) { on.add(list[i].id); c -= Math.ceil(list[i].heat); }
+  return on;
+}
+
+/** Fire these bays. Returns the shots. */
+export async function fireBays(actor, target, ids, o) {
+  const { shared, rows } = bayRows(actor, target.actor, o), picked = rows.filter(r => ids.includes(r.id) && !r.why), turn = shipTurn(actor), heat = picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
+  if (!picked.length) return [];
+  if (heat > room) { ui.notifications.warn(`${actor.name} can take ${Math.max(0, room)} more heat this turn, and these bays make ${heat}.`); return []; }
+  const rolls = [], shots = [];
+  let recorded = {};
+  beginUnsaved(beginRecording());
+  try {
+    // The rounds and the heat first: whatever happens to the target, they are gone.
+    const weapons = foundry.utils.deepClone(actor.system.weapons ?? []), left = new Map();
+    for (const w of weapons) if (picked.some(r => r.id === w.id)) { const v = volleyOf(w); if (v.volleys !== Infinity) { w.ammoMax ??= w.ammo; if (!w.ammoMax) w.ammoMax = w.ammo; w.ammo = v.ammo; left.set(w.id, volleyOf(w).volleys); } }
+    await writeUnit(actor, { ...(left.size ? { 'system.weapons': weapons } : {}), ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + heat, fired: [...turn.fired, ...picked.map(r => r.id)] } } : {}) });
+    for (const r of picked) {
+      const roll = await new Roll("2d6").evaluate(), hit = roll.total >= r.tn, d = volleyDamage(r.bay, r.bracket), notes = [];
+      rolls.push(roll);
+      let hitResult = null;
+      if (r.short) notes.push('Not all of its weapons had rounds left.');
+      if (hit && d.damage) hitResult = { total: d.damage, ...await resolveDamageAgainst(target.actor, o.side, d.groups, rolls, target.name, { kind: d.missile || d.groups.length > 1 ? 'missile' : '', air: { lucky: roll.total === 12, capital: d.capital, missileCrit: d.missile?.tn ?? 0 } }) };
+      shots.push({
+        weaponName: r.name, location: arcLabel(actor, r.arc), targetName: target.name, mods: [...shared, ...r.own].filter(m => m.value || m.key === 'gunnery'), baseMods: shared, weaponMods: r.own, baseTN: sum(shared), tn: r.tn,
+        dice: roll.dice[0]?.results?.map(x => x.result) ?? [], rollTotal: roll.total, hit, margin: Math.abs(roll.total - r.tn), outOfRange: false, damage: d.damage, heat: r.heat,
+        ammoLeft: left.has(r.id) ? `${left.get(r.id)} volley${left.get(r.id) === 1 ? '' : 's'}` : null, hitResult, notes
+      });
+    }
+  } finally { endUnsaved(); recorded = endRecording(); }
+  const card = volleyCard({
+    title: shots.length === 1 ? 'Weapon Bay' : 'Weapon Bays', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shared, shots, heat,
+    ctxLine: [o.range !== '' && o.range != null ? `Range ${num(o.range)}` : '', SIDES.find(s => s[0] === o.side)?.[1], turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '),
+    footer: shots.some(s => s.ammoLeft) ? `Ammunition left: ${shots.filter(s => s.ammoLeft).map(s => `${s.weaponName} ${s.ammoLeft}`).join(' · ')}` : ''
+  });
+  await ChatMessage.create({
+    flags: { 'mech-foundry': withSummary(recorded, volleySummary(card, { ...summaryContext(), kind: 'fire', attacker: actor, target: target.actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: card.title,
+    content: await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card), rolls
+  });
+  return shots;
+}
+
+const chip = (r) => r.why ? `<span class="why">${esc(r.why)}</span>` : `<b class="${r.chance >= 70 ? 'good' : r.chance >= 40 ? 'fair' : 'poor'}">${r.tn}+</b><small>${r.chance}%</small>`;
+/** The bays by arc, those that bear on the target first. */
+function listHTML(actor, rows, on) {
+  const arcs = [...shipArcs(actor.system.shipType).map(a => a.key), ''], groups = arcs.map(key => ({ key, list: rows.filter(r => key ? r.arc === key : !arcs.includes(r.arc) || !r.arc) })).filter(g => g.list.length).sort((a, b) => b.list.some(r => !r.why) - a.list.some(r => !r.why));
+  return groups.map(({ key, list }) => {
+    const ready = list.filter(r => !r.why);
+    return `<div class="arc${ready.length ? '' : ' off'}"><h4><span>${esc(arcLabel(actor, key) || 'No arc')}</span>${ready.length ? `<a data-arc="${esc(key)}">${ready.every(r => on.has(r.id)) ? 'none' : 'all'}</a>` : `<small>${esc([...new Set(list.map(r => r.why))].join(', '))}</small>`}</h4>${!ready.length ? '' : list.map(r => `<label class="bay${r.why ? ' off' : ''}" title="${esc(r.own.map(m => `${m.label} ${sign(m.value)}`).join(', '))}"><input type="checkbox" name="bay" value="${esc(r.id)}" ${on.has(r.id) ? 'checked' : ''} ${r.why ? 'disabled' : ''}/><span class="nm">${esc(r.name)}${r.volleys !== Infinity ? `<small>${r.volleys} volley${r.volleys === 1 ? '' : 's'} left</small>` : ''}</span><span class="dm">${r.damage}</span><span class="ht">${r.heat}</span><span class="tn">${chip(r)}</span></label>`).join('')}</div>`;
+  }).join('') || '<p class="notes">She has no weapon bays.</p>';
+}
+
+/** Open it. */
+export async function openShipFire(actor) {
+  const block = aeroFireBlock(actor);
+  if (block) return ui.notifications.warn(block);
+  const targets = shipTargets(actor);
+  if (!targets.length) return ui.notifications.warn('There is nothing here for a ship to fire at: target a fighter, small craft or DropShip, or add one to the encounter.');
+  const on = new Set(), turn = shipTurn(actor), sinks = shipSinks(actor), room = Math.max(0, sinks - turn.heat);
+  const read = (f) => ({ target: num(f.target.value), range: f.range.value, angle: f.angle.value, side: f.side.value, atmo: Math.max(0, num(f.atmo.value)), screen: f.screen.checked, other: num(f.other.value) });
+  const options = (list, now) => list.map(([v, label]) => `<option value="${v}"${String(v) === String(now) ? ' selected' : ''}>${label}</option>`).join('');
+  const start = shipView(actor, targets[0]), angles = (view) => options([...(view ? [[Math.round(view.angle), `From the map: ${arcZone(view.angle)}`]] : []), ...BEARINGS], view ? Math.round(view.angle) : '');
+  const content = `<div class="tw-attack-dialog mf-ship-fire">
+    <div class="top"><label>Target <select name="target">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select></label>
+      <label title="Standard weapons reach 6, 12, 20 and 25 hexes, capital weapons 12, 24, 40 and 50">Range <input type="number" name="range" min="0" value="${start?.range ?? ''}" placeholder="hexes" /></label>
+      <label>It is <select name="angle">${angles(start)}</select></label>
+      <label title="Its nose is 1 harder to hit, its sides 2">It shows its <select name="side">${options(SIDES, start?.side ?? 'left')}</select></label></div>
+    <details><summary>More conditions</summary><div class="top"><label>Atmospheric hexes in between <input type="number" name="atmo" min="0" value="0" /></label><label class="chk"><input type="checkbox" name="screen" /> Into or out of a screen</label><label>Other modifier <input type="number" name="other" value="0" /></label></div></details>
+    <p class="base"></p>
+    <div class="bay head"><span></span><span>Weapon bay</span><span>Damage</span><span>Heat</span><span>To hit</span></div>
+    <div class="bays"></div>
+    <div class="sum"><div class="gauge"><i class="had" style="width: ${sinks ? Math.min(100, turn.heat / sinks * 100) : 100}%"></i><i class="add"></i></div><span class="txt"></span><a data-best>Best for the heat</a></div></div>`;
+  const wire = (root) => {
+    const form = root?.querySelector?.('form') ?? root;
+    if (!form?.querySelectorAll) return;
+    const draw = () => {
+      const o = read(form.elements), { shared, rows } = bayRows(actor, targets[o.target].actor, o), ready = new Set(rows.filter(r => !r.why).map(r => r.id));
+      for (const id of on) if (!ready.has(id)) on.delete(id);
+      form.querySelector('.bays').innerHTML = listHTML(actor, rows, on);
+      form.querySelector('.base').innerHTML = `Before range: <b>${sum(shared)}+</b> <small>${shared.map(m => `${esc(m.label)} ${m.key === 'gunnery' ? m.value : sign(m.value)}`).join(' · ')}</small>`;
+      const heat = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.heat, 0), hits = rows.filter(r => on.has(r.id)).reduce((t, r) => t + r.damage * r.chance / 100, 0), bar = form.querySelector('.sum');
+      bar.classList.toggle('over', heat > room);
+      bar.querySelector('.add').style.width = `${sinks ? Math.min(100 - turn.heat / sinks * 100, heat / sinks * 100) : 0}%`;
+      bar.querySelector('.txt').innerHTML = heat > room ? `<b>${turn.heat + heat} of ${sinks} heat</b>: ${heat - room} too much` : `<b>${turn.heat + heat} of ${sinks} heat</b> · ${on.size} bay${on.size === 1 ? '' : 's'}, about ${Math.round(hits)} damage`;
+      const go = root.querySelector('button[data-action="fire"]');
+      if (go) go.disabled = !on.size || heat > room;
+      return rows;
+    };
+    form.addEventListener('input', (ev) => {
+      if (ev.target.name === 'bay') on[ev.target.checked ? 'add' : 'delete'](ev.target.value);
+      if (ev.target.name === 'target') { const view = shipView(actor, targets[num(ev.target.value)]); form.elements.angle.innerHTML = angles(view); if (view) { form.elements.range.value = view.range; form.elements.side.value = view.side; } }
+      draw();
+    });
+    form.addEventListener('click', (ev) => {
+      const arc = ev.target.closest('[data-arc]'), best = ev.target.closest('[data-best]');
+      if (!arc && !best) return;
+      ev.preventDefault();
+      const { rows } = bayRows(actor, targets[read(form.elements).target].actor, read(form.elements));
+      if (best) { on.clear(); for (const id of bestBays(rows, room)) on.add(id); }
+      else { const list = rows.filter(r => !r.why && r.arc === arc.dataset.arc), all = list.every(r => on.has(r.id)); for (const r of list) on[all ? 'delete' : 'add'](r.id); }
+      draw();
+    });
+    draw();
+  };
+  const pick = await foundry.applications.api.DialogV2.wait({
+    window: { title: `Fire: ${actor.name}`, icon: 'fa-solid fa-crosshairs', resizable: true }, position: { width: 620 }, content, rejectClose: false,
+    render: (event, dialog) => wire(dialog?.element ?? event?.target?.element ?? null),
+    buttons: [{ action: 'fire', label: 'Fire', icon: 'fa-solid fa-dice', default: true, callback: (_ev, button) => ({ ...read(button.form.elements), ids: [...on] }) }, { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }]
+  });
+  if (!pick || pick === 'cancel' || !pick.ids?.length) return;
+  if (isShip(targets[pick.target].actor) && !isDropShip(targets[pick.target].actor)) ui.notifications.info('Damage to WarShips, JumpShips and stations isn\'t automated yet: take it off their sheet by hand.');
+  return fireBays(actor, targets[pick.target], pick.ids, pick);
+}

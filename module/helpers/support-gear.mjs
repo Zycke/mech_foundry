@@ -20,7 +20,7 @@ export const FEEDS = 150, TENDS = 10;
 /** What a unit carries of it that works: { kitchen, theaters, fieldBase, paramedic, arm }. */
 export function supportOf(actor) {
   const out = none();
-  if (!actor || (actor.type !== 'naval_ship' && unitDestroyed(actor))) return out;
+  if (!actor || unitDestroyed(actor)) return out;
   if (actor.type === 'mech') {
     // One of a kind in a location; a hit on any of its slots ends it.
     for (const [loc, slots] of Object.entries(actor.system.critSlots ?? {})) for (const s of SUPPORT) { const mine = (slots ?? []).filter(x => x?.type === 'equipment' && s.match.test(x.name ?? '')); if (mine.length && !mine.some(x => x.hit) && !locationGone(actor, loc)) out[s.key]++; }

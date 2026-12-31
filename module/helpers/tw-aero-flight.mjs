@@ -16,7 +16,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, burnFuel, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
+import { aeroTurnState, burnFuel, flies, fuelFor, isAero, safeThrust } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -43,7 +43,7 @@ export function controlRollMods(actor) {
   const mods = [];
   const add = (label, value) => { if (value) mods.push({ label, value }); };
   add('Pilot/crew damage', num(sys.crew?.hits));
-  add('Avionics damage', num(sys.crits?.avionics));
+  add(num(sys.crits?.avionics) >= 3 ? 'Avionics destroyed' : 'Avionics damage', num(sys.crits?.avionics) >= 3 ? 5 : num(sys.crits?.avionics));
   add('Life support damage', sys.crits?.lifeSupport ? 1 : 0);
   add('Faulty repair', faultMods(actor, 'control')[0]?.value);
   add('Morale and fatigue', spiritRolls(actor)[0]?.value);
@@ -131,7 +131,7 @@ export async function randomMovement(actor) {
 
 /** End Phase: an out-of-control aerospace unit rolls to regain control. */
 export async function regainControl(actor, { quiet = false } = {}) {
-  if (!isAero(actor) || !actor.system.conditions?.outOfControl) return null;
+  if (!flies(actor) || !actor.system.conditions?.outOfControl) return null;
   if (!quiet) beginRecording();
   const rolls = [];
   const res = await controlRoll(actor, 'Regain control', [], rolls);
@@ -146,7 +146,7 @@ export async function endPhaseAero(combat) {
   const seen = new Set();
   for (const c of combat?.combatants ?? []) {
     const a = c.actor;
-    if (!a || seen.has(a.uuid) || !isAero(a)) continue;
+    if (!a || seen.has(a.uuid) || !flies(a)) continue;
     seen.add(a.uuid);
     await regainControl(a);
   }

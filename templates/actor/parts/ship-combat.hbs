@@ -1,0 +1,32 @@
+{{!-- A ship in combat (helpers/tw-ship.mjs): what she can do this turn, her armor, what is broken, her bays. Context: c, editable. --}}
+<div class="mf-ship-combat">
+  {{#if c.destroyed}}<p class="alarm"><i class="fas fa-skull"></i> Her Structural Integrity is gone: she is destroyed.</p>{{/if}}
+  {{#if c.pending}}<div class="mf-psr-banner"><i class="fas fa-shuttle-space"></i><span class="t">Control Roll required: {{c.pending}}</span>{{#if editable}}<button type="button" class="control-roll"><i class="fas fa-dice"></i> Roll Control</button>{{/if}}</div>{{/if}}
+  <div class="tiles">
+    <div title="{{c.gunnery.from}}"><span>Gunnery</span><b>{{c.gunnery.rating}}</b><small>{{c.gunnery.from}}</small></div>
+    <div title="{{c.piloting.from}}"><span>Piloting</span><b>{{c.piloting.rating}}</b><small>{{c.piloting.from}}</small></div>
+    <div title="She fires no more than her heat sinks take"><span>Heat this turn</span><b>{{c.heat}} <i>of {{c.sinks}}</i></b><div class="bar"><i style="width: {{c.heatPct}}%"></i></div></div>
+    <div title="{{c.thrustWhy}}"><span>Safe / max thrust</span><b>{{c.safe}} <i>/ {{c.max}}</i></b></div>
+    {{#if editable}}<button type="button" class="fire-weapons" {{#if c.block}}disabled title="{{c.block}}"{{/if}}><i class="fas fa-crosshairs"></i> Fire…</button>{{/if}}
+  </div>
+  <div class="now">
+    <label>Velocity <input type="number" min="0" name="system.flight.velocity" value="{{c.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
+    {{#if c.inCombat}}<label title="Above Safe Thrust: +2 to her attacks">Thrust this turn <input type="number" min="0" class="ship-thrust" value="{{c.thrust}}" {{#unless editable}}disabled{{/unless}} /></label>
+    <label class="chk" title="2 thrust: +2 to hit her, and +2 for her own bays"><input type="checkbox" class="ship-evading" {{checked c.evading}} {{#unless editable}}disabled{{/unless}} /> Evading</label>{{/if}}
+    <label class="chk" title="+2 to her attacks, and she can't spend thrust"><input type="checkbox" name="system.conditions.outOfControl" {{checked c.conditions.outOfControl}} {{#unless editable}}disabled{{/unless}} /> Out of control</label>
+    <label class="chk"><input type="checkbox" name="system.conditions.shutdown" {{checked c.conditions.shutdown}} {{#unless editable}}disabled{{/unless}} /> Shut down</label>
+    <label class="chk" title="Control Rolls 2 harder; damage forces them"><input type="checkbox" name="system.flight.inAtmosphere" {{checked c.inAtmosphere}} {{#unless editable}}disabled{{/unless}} /> In an atmosphere</label>
+  </div>
+  <div class="cols">
+    <section><h4>Armor <small>threshold: more than that in one hit may break something</small></h4>
+      {{#each c.armor}}<div class="ar {{tone}}"><span>{{label}}</span><input type="number" min="0" name="{{path}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /><i>/ {{max}}</i><div class="bar"><i style="width: {{pct}}%"></i></div><small>{{threshold}}</small></div>{{/each}}
+    </section>
+    <section><h4>Systems</h4>
+      {{#each c.crits}}<div class="sy{{#if hurt}} hurt{{/if}}" title="{{does}}"><span>{{label}}</span><div class="pips">{{#each pips}}<button type="button" class="ship-pip{{#if this}} on{{/if}}" data-path="{{../path}}" data-level="{{add @index 1}}" aria-label="{{../label}}, {{add @index 1}}" {{#unless ../../editable}}disabled{{/unless}}></button>{{/each}}</div></div>{{/each}}
+      <div class="flags">{{#each c.flags}}<label class="chk{{#if on}} hurt{{/if}}" title="{{does}}"><input type="checkbox" name="system.crits.{{key}}" {{checked on}} {{#unless ../editable}}disabled{{/unless}} /> {{label}}</label>{{/each}}</div>
+      <div class="flags"><label>Heat sinks lost <input type="number" min="0" name="system.crits.heatSinks" value="{{c.lostSinks}}" {{#unless editable}}disabled{{/unless}} /></label><label>Bay doors stuck <input type="number" min="0" name="system.crits.doors" value="{{c.doors}}" {{#unless editable}}disabled{{/unless}} /></label></div>
+    </section>
+  </div>
+  <h4>Weapon bays {{#if c.refill}}{{#if editable}}<button type="button" class="ship-refill" title="All bays as full as they were before the first shot"><i class="fas fa-box-open"></i> Refill ammunition</button>{{/if}}{{/if}}</h4>
+  <div class="arcs">{{#each c.arcs}}<div><h5>{{label}} <small>{{heat}} heat</small></h5>{{#each bays}}<label class="{{tone}}" title="{{title}}"><input type="checkbox" class="ship-bay-out" data-id="{{id}}" {{checked works}} {{#unless ../../editable}}disabled{{/unless}} aria-label="{{name}} works" /><span>{{name}}</span><small>{{state}}</small></label>{{/each}}</div>{{else}}<p class="empty-notice small">No weapon bays: add them on the Weapons tab.</p>{{/each}}</div>
+</div>

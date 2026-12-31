@@ -31,6 +31,7 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **DropShips in combat** (0.10.107): the Combat tab, the Fire window with and without tokens, a fighter firing at a ship.
 - [ ] **After a battle** (0.10.103): the window when an encounter ends, the company's Status page, helpers and jury-rigs in the workshop.
 - [ ] **Workshop overview, notes, pay days, journeys and the running clock** (0.10.101, 0.10.102).
 - [ ] **Calendar and items in the stores** (0.10.97, 0.10.98): the calendar button in the token controls; a repair done as time passes;
@@ -544,7 +545,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] MTOE as a command chart (0.10.28, `helpers/mtoe.mjs`, `sheets/mtoe-chart.mjs`): like units
       stack, details open below; Naval Ship units; ships and installations dropped into units.
       Personnel tab: a line per location. Try the drag and drop and the lines in the app.
-- [ ] Naval ships in combat: attacks by weapon bay, capital damage, thresholds, critical hits.
+- [x] **DropShips in combat, step 1** (0.10.107, `helpers/tw-ship.mjs`, `apps/ship-fire.mjs`, `parts/ship-combat.hbs`, `tests/ship-combat.test.mjs`): the
+      Combat tab and Fire window; bays fire as one weapon, with their rounds; hit locations, thresholds, critical hits, crew; Control Rolls; fighters
+      can shoot at them; system damage is repaired in the workshop. Decided: heat by bay, not by arc (Strategic Operations p. 82); ammunition
+      is counted (p. 85); Gunnery is the Gunnery department's, Piloting the new Bridge's. From Total Warfare, also for fighters: a critical hit
+      takes a further 8+ (p. 238), damage to the structure is rounded down, engine hits cost thrust, Weapon hits destroy one.
+- [ ] Ships, next: 2. **space** (hexes of 18 km, turns of a minute; ships on the air map, launching fighters, the command bar); 3. WarShips: capital armor,
+      their hit locations, point defense, screens, tele-operated missiles; 4. quick battles with ships; 5. landed DropShips, docking, boarding.
+- [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.

@@ -276,6 +276,7 @@ export const LocationSheetMixin = (Base) => class extends Base {
     await this._updateList('departments', departments => {
       if (departments.length) return false;
       const here = (key) => Math.max(0, Math.trunc(Number(this.actor.system.personnel?.[key]) || 0));
+      if (this.actor.type === 'naval_ship' && here('officers')) departments.push(this._newDept('bridge')); // the officers fly her
       for (const type of ['operations', 'engineering', 'gunnery', 'bayMaintenance']) { const t = departmentType(type), n = here(t.primary); if (n && !(t.only && t.only !== this.actor.type)) departments.push(this._newDept(type, { assignedPrimary: n })); }
       if (!departments.length) return false;
       departments[0].assignedOfficers = here('officers');

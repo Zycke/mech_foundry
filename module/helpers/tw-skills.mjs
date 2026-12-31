@@ -9,6 +9,7 @@
  * used to either system, and turn the linked character's A Time of War injury
  * and fatigue modifiers into Total Warfare target-number modifiers.
  */
+import { isShip, shipSkill } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultMods } from "./tw-workshop.mjs";
 import {
@@ -52,6 +53,7 @@ function skillSpec(actor, kind) {
  * @param {'gunnery'|'piloting'|'antiMech'} kind  piloting = Driving for vehicles
  */
 export function skillSource(actor, kind) {
+  if (isShip(actor)) { const s = shipSkill(actor, kind); return { rating: s.rating, label: s.label, from: s.from }; }
   const spec = skillSpec(actor, kind);
   const linked = linkedCharacter(actor);
   if (linked && spec.names.length) {

@@ -10,12 +10,15 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
+import { crewOut, isShip, shipThrust } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
 
 export const AERO_TYPES = new Set(['aerospace_fighter', 'small_craft']);
 export const isAero = (actor) => AERO_TYPES.has(actor?.type);
+/** Anything that flies: fighters, small craft and ships (tw-ship.mjs). */
+export const flies = (actor) => isAero(actor) || isShip(actor);
 
 /* ------------------------------------------------------------------ */
 /*  Range                                                               */
@@ -57,8 +60,8 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them, and what faulty repairs take (derived.faultThrust, documents/actor.mjs). */
-export const safeThrust = (sys) => Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
+export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
 export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1) / 3));
@@ -114,12 +117,13 @@ export async function setAeroTurn(actor, patch) {
 /** Evasive Action Modifiers: target's modifier by unit type. */
 function targetEvasiveMod(actor) {
   if (actor?.type === 'aerospace_fighter') return 3;
-  if (actor?.type === 'small_craft') return 2;
+  if (actor?.type === 'small_craft' || isShip(actor)) return 2;
   return 0;
 }
 
 /** Why an aerospace unit can't fire right now, or null. */
 export function aeroFireBlock(actor) {
+  if (isShip(actor)) return crewOut(actor) ? `${actor.name}'s crew is out of action.` : num(actor.system?.crits?.fcs) >= 3 ? `${actor.name}'s fire control is destroyed: it can't fire weapons.` : actor.system?.conditions?.shutdown ? `${actor.name} is shut down.` : null;
   if (!isAero(actor)) return null;
   // Evasive Action: fighters and small craft have no attacker modifier ("N/A") —
   // an evading fighter or small craft makes no attacks.
@@ -135,7 +139,7 @@ export function aeroFireBlock(actor) {
 export function aeroAttackMods(attacker, targetActor) {
   const mods = [];
   const add = (key, label, value, hint = '') => { if (value) mods.push({ key, label, value, hint }); };
-  if (isAero(attacker)) {
+  if (flies(attacker)) {
     const sys = attacker.system || {};
     const crits = sys.crits || {};
     add('aeroPilot', 'Pilot/crew damage', num(sys.crew?.hits), '+1 per box');
@@ -143,11 +147,12 @@ export function aeroAttackMods(attacker, targetActor) {
     const sensors = num(crits.sensors);
     add('aeroSensors', sensors >= 3 ? 'Sensors destroyed' : 'Sensor damage', sensors >= 3 ? 5 : sensors, sensors >= 3 ? '' : '+1 per box');
     const t = aeroTurnState(attacker);
-    if (t.thrust > safeThrust(sys) && num(sys.thrust?.safe) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
+    if (isShip(attacker) && t.evading) add('aeroEvading', 'Evading itself', 2);
+    if (t.thrust > safeThrust(sys) && num(sys.thrust?.safe ?? sys.movement?.safeThrust) > 0) add('aeroThrust', 'Exceeded Safe Thrust', 2, `${t.thrust} thrust`);
     if (sys.conditions?.outOfControl) add('aeroOOC', 'Attacker out of control', 2);
-    if (num(sys.flight?.altitude) === 1 && isAero(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
+    if (num(sys.flight?.altitude) === 1 && flies(targetActor)) add('aeroNOE', 'Attacker at NOE (altitude 1)', sys.omni ? 1 : 2, sys.omni ? 'OmniFighter' : '');
   }
-  if (isAero(targetActor)) {
+  if (flies(targetActor)) {
     const tsys = targetActor.system || {};
     if (num(tsys.flight?.velocity) === 0) add('targetVel0', 'Target at 0 velocity', -2);
     const tt = aeroTurnState(targetActor);
@@ -159,7 +164,7 @@ export function aeroAttackMods(attacker, targetActor) {
 
 /** Angle of Attack (aerospace target): aft +0, nose +1, side +2. */
 export function aeroAngleMod(targetActor, direction) {
-  if (!isAero(targetActor)) return null;
+  if (!flies(targetActor)) return null;
   if (direction === 'front') return { label: 'Angle: nose', value: 1 };
   if (direction === 'left' || direction === 'right') return { label: 'Angle: side', value: 2 };
   return null; // aft, above / below
@@ -167,10 +172,10 @@ export function aeroAngleMod(targetActor, direction) {
 
 /** Weapon-specific aerospace modifier: a capital weapon against a unit under 500 tons (+5). */
 export function aeroWeaponMods(weapon, targetActor) {
-  if (weapon?.capital && targetActor && num(targetActor.system?.tonnage) < 500) {
-    return [{ key: 'capitalSmall', label: 'Capital weapon vs. <500 t', value: 5 }];
-  }
-  return [];
+  // Capital missiles are made for small targets; sub-capital weapons do better (Strategic Operations p. 87).
+  const mods = weapon?.barracuda ? [{ key: 'barracuda', label: 'Barracuda missile', value: -2 }] : [];
+  if (weapon?.capital && !weapon.capitalMissile && targetActor && num(targetActor.system?.tonnage) < 500) mods.push({ key: 'capitalSmall', label: `${weapon.subCapital ? 'Sub-capital' : 'Capital'} weapon vs. <500 t`, value: weapon.subCapital ? 3 : 5 });
+  return mods;
 }
 
 /* ------------------------------------------------------------------ */
@@ -200,5 +205,5 @@ export function airToGroundMods(attacker, attackType) {
 
 /** Is this an air-to-ground attack (aerospace attacker, ground target)? */
 export function isAirToGround(attacker, targetActor) {
-  return isAero(attacker) && !!targetActor && !isAero(targetActor);
+  return isAero(attacker) && !!targetActor && !flies(targetActor);
 }

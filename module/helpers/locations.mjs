@@ -43,6 +43,7 @@ export const PERSONNEL_TYPES = [...STAFF_TYPES, ...TROOP_TYPES];
 
 /** Department types and the crew type each draws. `only`: the kind of location that has it. */
 export const DEPARTMENT_TYPES = [
+  { key: 'bridge', label: 'Bridge', primary: 'enlisted', only: 'naval_ship' },
   { key: 'gunnery', label: 'Gunnery', primary: 'gunners' },
   { key: 'engineering', label: 'Engineering', primary: 'enlisted' },
   { key: 'medical', label: 'Medical', primary: 'enlisted' },
@@ -69,7 +70,7 @@ export const BLOCK_TYPES = [
 ];
 
 const count = (v) => Math.max(0, Math.trunc(Number(v) || 0));
-export const departmentType = (key) => DEPARTMENT_TYPES.find(d => d.key === key) || DEPARTMENT_TYPES[0];
+export const departmentType = (key) => DEPARTMENT_TYPES.find(d => d.key === key) || DEPARTMENT_TYPES.find(d => d.key === 'gunnery');
 export const isLocation = (actor) => !!actor && Object.hasOwn(LOCATION_ACTOR_TYPES, actor.type);
 
 /** The type of an MTOE block; older mixed blocks have none stored, so it follows from their contents. */

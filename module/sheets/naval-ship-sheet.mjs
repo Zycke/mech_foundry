@@ -1,3 +1,10 @@
+import { openShipFire } from "../apps/ship-fire.mjs";
+import { aeroFireBlock, aeroTurnState, safeThrust, setAeroTurn } from "../helpers/tw-aero.mjs";
+import { rollPendingControl } from "../helpers/tw-aero-flight.mjs";
+import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
+import { pendingPSR } from "../helpers/tw-psr.mjs";
+import { CREW_BOXES, SHIP_CRITS, SHIP_FLAGS, bayBlock, isDropShip, reachOf, shipSinks, shipSkill, shipThreshold, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
+import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { supportRows } from "../helpers/support-gear.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
@@ -73,22 +80,10 @@ const SHIP_TYPES = [
 const TRACK_TURNS = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'];
 
 /**
- * Critical-hit reference (BattleSpace Dropship Record Sheet). Static game aid.
- */
-const CRIT_TABLE = [
-  ['Transfer', 'KF Boom', 'Dock. Coll.', 'Radar', 'Lndg. Gear', 'Nav. Sys.'],
-  ['FL WP', 'Nose WP', 'FR WP', 'AL WP', 'Aft WP', 'AR WP'],
-  ['Computer', 'Computer', 'Bridge', 'Bridge', 'Left Thruster', 'Right Thruster'],
-  ['Bay Door', 'Bay Door', 'Bay Door', 'Bay Door', 'Bay Door', 'Life Support'],
-  ['Bay 1', 'Bay 1', 'Bay 2', 'Bay 2', 'Bay 3', 'CIC']
-];
-
-/**
  * Naval Ship Actor Sheet (ApplicationV2, Foundry v14).
  *
  * Modelled on the BattleSpace Dropship Record Sheet: armor arcs, movement, a
- * per-turn thrust/velocity track, a weapons bay table, bay contents, and a
- * critical-hit reference. The "Crew & Departments" tab defines departments and
+ * per-turn thrust/velocity track, a weapons bay table and bay contents. The Combat tab: helpers/tw-ship.mjs and apps/ship-fire.mjs. The "Crew & Departments" tab defines departments and
  * who of the crew works in them; the company Locations tab reads those.
  *
  * @extends {ActorSheetV2}
@@ -113,7 +108,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   static PARTS = {
     form: {
       template: "systems/mech-foundry/templates/actor/actor-naval_ship-sheet.hbs",
-      templates: [...LOCATION_PARTIALS, "systems/mech-foundry/templates/actor/parts/support-gear.hbs"],
+      templates: [...LOCATION_PARTIALS, "systems/mech-foundry/templates/actor/parts/support-gear.hbs", "systems/mech-foundry/templates/actor/parts/ship-combat.hbs"],
       scrollable: [".sheet-body"]
     }
   };
@@ -132,7 +127,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       movementColumns: MOVEMENT_COLUMNS,
       weaponColumns: WEAPON_COLUMNS,
       trackTurns: TRACK_TURNS.map((key, i) => ({ key, num: i + 1 })),
-      critTable: CRIT_TABLE
+      combat: this._combat()
     };
 
     context.support = supportRows(this.actor);
@@ -259,6 +254,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       this.#boundElement = this.element;
     }
     applyTabs(this);
+    holdToPhases(this.element, this.actor);
   }
 
   /** @override — An NPC or character dropped anywhere on the sheet becomes the ship's captain. */
@@ -282,11 +278,33 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     if (await confirmRemove(`${name} as captain of ${this.actor.name}`, 'Their own sheet is not changed.')) await this.actor.update({ 'system.captainId': '' });
   }
 
+  /** The Combat tab. */
+  _combat() {
+    const actor = this.actor, s = actor.system, n = (v) => Number(v) || 0, crits = s.crits ?? {}, turn = shipTurn(actor), sinks = shipSinks(actor), t = aeroTurnState(actor), safe = safeThrust(s), dropship = isDropShip(actor), tone = (v, max) => v >= max ? '' : v > max / 2 ? 'worn' : 'low';
+    const bays = s.weapons ?? [], arcs = shipArcs(s.shipType).map(a => ({ label: a.label, list: bays.filter(w => w.arc === a.key) })).filter(a => a.list.length);
+    const armor = (dropship ? ARC_FIELDS : BIG_SHIP_ARC_FIELDS).map(f => ({ label: f.label, path: `system.armor.${f.key}.value`, slot: s.armor?.[f.key], threshold: shipThreshold(s.armor?.[f.key]) })).concat({ label: 'Structural Integrity', path: 'system.structuralIntegrity.value', slot: s.structuralIntegrity, threshold: '' });
+    return {
+      gunnery: shipSkill(actor, 'gunnery'), piloting: shipSkill(actor, 'piloting'), heat: turn.heat, sinks, heatPct: sinks ? Math.min(100, Math.round(turn.heat / sinks * 100)) : 0, safe, max: Math.ceil(safe * 1.5), thrustWhy: n(crits.engine) ? `Engine hits: ${n(crits.engine)}` : '',
+      block: aeroFireBlock(actor) ?? '', destroyed: unitDestroyed(actor), pending: pendingPSR(actor)?.reasons.map(r => r.label).join(', ') ?? '', velocity: n(s.flight?.velocity), inAtmosphere: !!s.flight?.inAtmosphere, inCombat: !!turn.key, thrust: t.thrust, evading: t.evading, conditions: s.conditions ?? {},
+      armor: armor.map(({ slot, ...a }) => ({ ...a, value: n(slot?.value), max: n(slot?.max), pct: n(slot?.max) ? Math.round(n(slot.value) / n(slot.max) * 100) : 0, tone: tone(n(slot?.value), n(slot?.max)) })),
+      crits: [...SHIP_CRITS.map(c => ({ ...c, path: `crits.${c.key}`, hits: n(crits[c.key]) })), { label: 'Crew', max: CREW_BOXES, does: '+1 to hit and on Control Rolls each; at 6 they are out of action', path: 'crew.hits', hits: n(s.crew?.hits) }].map(c => ({ ...c, hurt: c.hits > 0, pips: Array.from({ length: c.max }, (_x, i) => i < c.hits) })),
+      flags: SHIP_FLAGS.map(f => ({ ...f, on: !!crits[f.key] })), lostSinks: n(crits.heatSinks), doors: n(crits.doors), refill: bays.some(w => w.ammoMax && w.ammoMax !== w.ammo),
+      arcs: arcs.map(a => ({ label: a.label, heat: a.list.reduce((x, w) => x + n(w.heat), 0), bays: a.list.map(w => { const why = bayBlock(actor, w), v = volleyOf(w), reach = reachOf(w); return { id: w.id, name: w.name, works: !w.destroyed, tone: w.destroyed ? 'out' : why ? 'spent' : '', state: why || (v.volleys === Infinity ? 'ready' : `${v.volleys} volley${v.volleys === 1 ? '' : 's'}`), title: [reach && `Reaches ${reach} range`, w.ammo].filter(Boolean).join(' · ') }; }) }))
+    };
+  }
+
   _activateListeners(html) {
     html.on('click', '.captain-open', (ev) => { ev.preventDefault(); game.actors.get(this.actor.system.captainId)?.sheet.render(true); }); // viewers too
     html.on('click', '.component-open', this._onComponentOpen.bind(this)); // viewers too
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
+    html.on('click', '.fire-weapons', (ev) => { ev.preventDefault(); openShipFire(this.actor); });
+    html.on('click', '.control-roll', (ev) => { ev.preventDefault(); rollPendingControl(this.actor); });
+    html.on('change', '.ship-evading', (ev) => setAeroTurn(this.actor, { evading: ev.currentTarget.checked }));
+    html.on('change', '.ship-thrust', (ev) => setAeroTurn(this.actor, { thrust: Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0) }));
+    html.on('click', '.ship-pip', (ev) => { ev.preventDefault(); const { path, level } = ev.currentTarget.dataset, now = Number(foundry.utils.getProperty(this.actor.system, path)) || 0, to = Number(level); this.actor.update({ [`system.${path}`]: now === to ? to - 1 : to }); });
+    html.on('change', '.ship-bay-out', (ev) => { const { id } = ev.currentTarget.dataset, out = !ev.currentTarget.checked; this._updateList('weapons', (list) => { const w = list.find(x => x.id === id); if (!w) return false; w.destroyed = out; }); });
+    html.on('click', '.ship-refill', (ev) => { ev.preventDefault(); this._updateList('weapons', (list) => { for (const w of list) if (w.ammoMax) w.ammo = w.ammoMax; }); });
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
     html.on('click', '.duplicate-weapon', this._onDuplicateWeapon.bind(this));

@@ -46,7 +46,7 @@ export class MechFoundryActor extends Actor {
     // Total Armor / Total Structure sums used by the token bars and MTOE status.
     if (["mech", "protomech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type)) {
       this._prepareUnitDerived(systemData);
-      if (isAero(this)) { const f = faultEffects(this); systemData.derived = { ...(systemData.derived ?? {}), faultThrust: f.thrust + f.mp }; }
+      if (isAero(this)) { const f = faultEffects(this); systemData.derived = { ...(systemData.derived ?? {}), faultThrust: f.thrust + f.mp + (Number(systemData.crits?.engine) || 0) * (this.type === 'small_craft' ? 1 : 2) }; }
       return;
     }
     // Battle armor: live troopers for the token bar.

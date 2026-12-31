@@ -126,6 +126,10 @@ const ARC_TEST = {
   nose: (fa) => fa > 300 || fa < 60,
   leftWing: (fa) => fa > 300 || fa <= 0,
   rightWing: (fa) => fa >= 0 && fa < 60,
+  // Large craft (Total Warfare pp. 235-236, Strategic Operations p. 83): round ships and WarShips, then the wings of an aerodyne DropShip.
+  shipForeLeft: (fa) => fa > 240, shipForeRight: (fa) => fa > 0 && fa < 120, shipAftLeft: (fa) => fa > 180 && fa < 300, shipAftRight: (fa) => fa > 60 && fa < 180,
+  shipLeftBroadside: (fa) => fa >= 240 && fa <= 300, shipRightBroadside: (fa) => fa >= 60 && fa <= 120,
+  shipWingLeftAft: (fa) => fa >= 180 && fa < 240, shipWingRightAft: (fa) => fa > 120 && fa <= 180,
   // A push: only the hex directly ahead of the feet (±30° gridless).
   ahead: (fa) => fa >= 330 || fa <= 30,
   // A ProtoMech's main gun: everything but the rear.
@@ -134,6 +138,7 @@ const ARC_TEST = {
 const ARC_LABEL = {
   all: 'all round', forward: 'forward arc', leftArm: 'left-arm arc', rightArm: 'right-arm arc', rear: 'rear arc',
   leftSide: 'left-side arc', rightSide: 'right-side arc', nose: 'nose arc', leftWing: 'left-wing arc', rightWing: 'right-wing arc',
+  shipForeLeft: 'fore-left arc', shipForeRight: 'fore-right arc', shipAftLeft: 'aft-left arc', shipAftRight: 'aft-right arc', shipLeftBroadside: 'left broadside', shipRightBroadside: 'right broadside', shipWingLeftAft: 'left wing\'s aft arc', shipWingRightAft: 'right wing\'s aft arc',
   ahead: 'hex directly ahead of its feet', mainGun: 'main-gun arc'
 };
 
@@ -141,6 +146,9 @@ const ARC_LABEL = {
 export function inArc(arc, fa) {
   return (ARC_TEST[arc] || ARC_TEST.all)(((num(fa) % 360) + 360) % 360);
 }
+
+const SHIP_ARC = { nose: 'nose', aft: 'rear', leftFront: 'shipForeLeft', rightFront: 'shipForeRight', leftRear: 'shipAftLeft', rightRear: 'shipAftRight', lwFront: 'shipForeLeft', rwFront: 'shipForeRight', lwRear: 'shipAftLeft', rwRear: 'shipAftRight', leftBroadside: 'shipLeftBroadside', rightBroadside: 'shipRightBroadside' };
+const WINGED_ARC = { lwFront: 'leftWing', rwFront: 'rightWing', lwRear: 'shipWingLeftAft', rwRear: 'shipWingRightAft' };
 
 /**
  * A weapon's firing arc and whether it turns with the torso:
@@ -172,6 +180,7 @@ export function weaponArc(actor, weapon) {
     if (/^(body|hull|rotor)$/.test(loc)) return { arc: 'all', twists: false };
     return { arc: 'forward', twists: false };
   }
+  if (t === 'naval_ship') { const key = weapon?.arc ?? weapon?.location; return { arc: (actor.system?.shipType === 'dropship_aerodyne' ? WINGED_ARC[key] : null) ?? SHIP_ARC[key] ?? 'all', twists: false }; }
   if (t === 'aerospace_fighter' || t === 'small_craft') {
     if (/aft|rear/.test(loc)) return { arc: 'rear', twists: false };
     if (/left\s*wing|^lw$/.test(loc)) return { arc: 'leftWing', twists: false };
@@ -235,7 +244,7 @@ export function arcSectors(actor) {
   switch (actor?.type) {
     case 'mech': case 'protomech': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
     case 'ground_vehicle': return [{ from: 300, to: 420, kind: 'forward' }, { from: 240, to: 300, kind: 'side' }, { from: 60, to: 120, kind: 'side' }, { from: 120, to: 240, kind: 'rear' }];
-    case 'aerospace_fighter': case 'small_craft': return [{ from: 300, to: 420, kind: 'forward' }, { from: 120, to: 240, kind: 'rear' }];
+    case 'naval_ship': case 'aerospace_fighter': case 'small_craft': return [{ from: 300, to: 420, kind: 'forward' }, { from: 120, to: 240, kind: 'rear' }];
     default: return [];
   }
 }
