@@ -2,11 +2,12 @@
  * After a battle: the GM says how it ended for each company that fought, and its morale, its fatigue and the experience of its
  * technicians, doctors and units follow (helpers/spirit.mjs). Asked when the encounter is deleted, or later from the company's Status page.
  */
+import { mashUnit } from "../helpers/support-gear.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
 import { companyLocations } from "../helpers/locations.mjs";
-import { veterancy } from "../helpers/mtoe.mjs";
+import { crewsOf, veterancy } from "../helpers/mtoe.mjs";
 import { updateRoster } from "../helpers/roster.mjs";
-import { MORALE, afterBattle, fatigueOf, spiritOf, supportXP } from "../helpers/spirit.mjs";
+import { MORALE, SCENARIO_XP, afterBattle, fatigueOf, spiritOf, supportXP } from "../helpers/spirit.mjs";
 import { postCard } from "../helpers/tw-falls.mjs";
 import { clockNow } from "../helpers/tw-clock.mjs";
 
@@ -34,8 +35,11 @@ export async function debrief(company, { losses = 0, boxes = [], rounds = '' } =
 export async function applyDebrief(company, o) {
   const rolls = [], r = await afterBattle(company, o, clockNow(), rolls), notes = [...r.notes];
   await company.update({ 'flags.mech-foundry.spirit': r.spirit });
-  if (o.xp && o.boxes?.length) { await updateRoster(company, ({ boxes }) => { for (const b of boxes) if (o.boxes.includes(b.id)) b.xp = num(b.xp) + o.xp; }); notes.push(`${o.xp} XP for ${o.boxes.length} unit${o.boxes.length === 1 ? '' : 's'}.`); }
-  if (o.support) for (const place of companyLocations(company)) { const x = supportXP(place, veterancy); if (Object.keys(x.data).length) await place.update(x.data); for (const u of x.up) notes.push(`${u} now.`); }
+  // A ship's or installation's XP is its departments'.
+  const crews = new Set((company.system.mtoe ?? []).filter(b => o.xp && o.boxes?.includes(b.id)).flatMap(crewsOf)), places = [...new Set([...companyLocations(company), ...crews])];
+  if (o.xp && o.boxes?.length) { await updateRoster(company, ({ boxes }) => { for (const b of boxes) if (o.boxes.includes(b.id) && !crewsOf(b).length) b.xp = num(b.xp) + o.xp; }); notes.push(`${o.xp} XP for ${o.boxes.length} unit${o.boxes.length === 1 ? '' : 's'}.`); }
+  if (o.support) await updateRoster(company, ({ boxes }) => { const mash = boxes.filter(b => mashUnit(b) && !(o.xp && o.boxes?.includes(b.id)) && SCENARIO_XP[veterancy(b.xp).index]); for (const b of mash) b.xp = num(b.xp) + SCENARIO_XP[veterancy(b.xp).index]; return mash.length > 0; });
+  for (const place of places) { const x = supportXP(place, veterancy, { support: !!o.support, extra: crews.has(place) ? o.xp : 0 }); if (Object.keys(x.data).length) await place.update(x.data); for (const u of x.up) notes.push(`${u} now.`); }
   await postCard(company, 'After the Battle', { results: r.results, notes, icon: 'fa-flag-checkered' }, rolls);
   return r;
 }

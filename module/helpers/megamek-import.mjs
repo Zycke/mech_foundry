@@ -12,6 +12,7 @@
  * fighter Structural Integrity (the higher of ⌊t/10⌋ and Safe Thrust) and
  * armor thresholds (⌈armor/10⌉).
  */
+import { equipmentLines, isSupport, readSupport } from "./support-kinds.mjs";
 import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
@@ -493,7 +494,7 @@ export function parseMtf(text) {
   }
   const equipNames = Object.values(critSlots).flat().filter(s => s.type === 'equipment' && !/artemis/i.test(s.name)).map(s => s.name);
   const known = gearFromNames(equipNames).used; // MASC, TSM, ECM, probes, C3: read from the slots (tw-gear.mjs)
-  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n) && !OWN_RULES.test(n)); // physical weapons: tw-melee.mjs
+  const unknown = equipNames.filter(n => !known.includes(n) && !meleeKind(n) && !OWN_RULES.test(n) && !isSupport(n)); // physical weapons: tw-melee.mjs
   if (unknown.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(unknown)].join(', ')}.`);
 
   // Heat sinks: "20 Single" / "17 Clan Double" / "10 IS Double".
@@ -628,7 +629,7 @@ function parseVehicle(b, warnings) {
   // PPC capacitors: one for each PPC, as far as they go.
   const caps = other.filter(n => isCapacitor({ name: n })).length;
   for (const w of weapons.filter(x => /PPC/i.test(x.name)).slice(0, caps)) w.capacitor = true;
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n) && !isCapacitor({ name: n }));
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$/i.test(n) && !used.includes(n) && !isCapacitor({ name: n }) && !isSupport(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   const structure = Math.ceil(tons / 10);
   warnings.push(`Internal structure set to ${structure} (⌈tonnage / 10⌉, the per-location value) for the sheet's single structure pool.`);
@@ -638,7 +639,7 @@ function parseVehicle(b, warnings) {
       movementType, movement: { cruise: num(first(b, 'cruiseMP')), flank: Math.ceil(num(first(b, 'cruiseMP')) * 1.5) },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '', hasTurret, armor,
       structure: { value: structure, max: structure },
-      hasCASE: other.some(n => /case/i.test(n)), weapons, gear, biography: blkBio(b)
+      hasCASE: other.some(n => /case/i.test(n)), weapons, gear, support: readSupport(equipmentLines(b)), biography: blkBio(b)
   };
   // Support vehicles have armor by its Barrier Armor Rating and tech rating (A–F).
   const support = /support/i.test(unitType);
@@ -662,7 +663,7 @@ function parseAero(b, warnings, type) {
   }
   assignAmmo(weapons, bins, catalogOf, warnings);
   const { gear } = gearFromNames(other);
-  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n));
+  const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n) && !isSupport(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
   if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
   const system = {
@@ -675,7 +676,7 @@ function parseAero(b, warnings, type) {
       // The file lists nose, right wing, left wing, aft.
       armor: { nose: loc(0), leftWing: loc(2), rightWing: loc(1), aft: loc(3) },
       // Clan fighters have CASE without listing it (MegaMek's Aero.addClanCase).
-      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, gear: { tc: gear.tc }, biography: blkBio(b),
+      hasCASE: (clan && type === 'aerospace_fighter') || other.some(n => /case/i.test(n)), weapons, gear: { tc: gear.tc }, support: readSupport(equipmentLines(b)), biography: blkBio(b),
       ...(type === 'small_craft' ? { cargoCapacity: cargoBays(b) } : {})
   };
   const names = type === 'small_craft' ? ['Nose', 'Right Side', 'Left Side', 'Aft'] : ['Nose', 'Right Wing', 'Left Wing', 'Aft'];

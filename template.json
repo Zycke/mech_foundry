@@ -215,6 +215,13 @@
       "biography": ""
     },
     "naval_ship": {
+      "support": {
+        "kitchen": 0,
+        "theaters": 0,
+        "fieldBase": 0,
+        "paramedic": 0,
+        "arm": 0
+      },
       "biography": "",
       "vessel": {
         "class": "",
@@ -547,6 +554,13 @@
       "stealthOn": false
     },
     "ground_vehicle": {
+      "support": {
+        "kitchen": 0,
+        "theaters": 0,
+        "fieldBase": 0,
+        "paramedic": 0,
+        "arm": 0
+      },
       "biography": "",
       "weightClass": "",
       "tonnage": 0,
@@ -662,6 +676,13 @@
       "stealthOn": false
     },
     "aerospace_fighter": {
+      "support": {
+        "kitchen": 0,
+        "theaters": 0,
+        "fieldBase": 0,
+        "paramedic": 0,
+        "arm": 0
+      },
       "biography": "",
       "weightClass": "",
       "tonnage": 0,
@@ -758,6 +779,13 @@
       }
     },
     "small_craft": {
+      "support": {
+        "kitchen": 0,
+        "theaters": 0,
+        "fieldBase": 0,
+        "paramedic": 0,
+        "arm": 0
+      },
       "biography": "",
       "weightClass": "",
       "tonnage": 0,
@@ -1083,6 +1111,7 @@
     },
     "installation": {
       "biography": "",
+      "departments": [],
       "cargoCapacity": null,
       "cargoSupplies": {
         "ship": {

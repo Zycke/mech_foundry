@@ -5,6 +5,7 @@
     <img class="profile-img" src="{{actor.img}}" data-action="editImage" data-edit="img" title="{{actor.name}}" height="70" width="70" />
     <div class="header-fields">
       <h1><input name="name" type="text" value="{{actor.name}}" placeholder="Vessel Name" /></h1>
+      {{> "systems/mech-foundry/templates/actor/parts/crew-rating.hbs" location}}
       <div class="ship-idfields">
         <label>Ship Type
           <select name="system.shipType" {{#unless editable}}disabled{{/unless}}>
@@ -114,6 +115,8 @@
           </div>
           {{/if}}
         </div>
+
+        {{> "systems/mech-foundry/templates/actor/parts/support-gear.hbs" rows=support editable=editable}}
 
         {{!-- Turn track --}}
         <div class="items-header"><h3>Turn Record</h3></div>
@@ -311,43 +314,7 @@
           {{/each}}
         </div>
 
-        <div class="items-header weapons-bar">
-          <h3>Departments &amp; Crew Requirements</h3>
-          {{#if editable}}<button type="button" class="add-ship-dept"><i class="fas fa-plus"></i> Add Department</button>{{/if}}
-        </div>
-        <p class="logi-note">Set how many of the crew aboard work in each department, and how many it needs. The company's Locations tab shows the result.</p>
-
-        <table class="ship-depts">
-          <thead>
-            <tr><th>Department</th><th>Primary Crew</th><th title="Working there / required">Primary</th><th title="Working there / required">Officers</th><th>XP</th>{{#if editable}}<th></th>{{/if}}</tr>
-          </thead>
-          <tbody>
-            {{#each departments}}
-            <tr>
-              <td>
-                <select class="ship-dept-type" data-dept-id="{{this.id}}" {{#unless ../editable}}disabled{{/unless}}>
-                  {{#each ../departmentTypes}}
-                  <option value="{{this.key}}" {{#if (eq this.key ../type)}}selected{{/if}}>{{this.label}}</option>
-                  {{/each}}
-                </select>
-              </td>
-              <td class="dept-primary">{{this.primaryLabel}}</td>
-              {{#each this.slots}}
-              <td class="dept-slot {{#if this.short}}short{{/if}}"><input type="number" min="0" class="ship-dept-assign" data-dept-id="{{../id}}" data-field="{{this.assignField}}" value="{{this.assigned}}" aria-label="{{this.label}} working there" {{#unless ../../editable}}disabled{{/unless}} />
-                <span>/</span><input type="number" min="0" class="ship-dept-req" data-dept-id="{{../id}}" data-field="{{this.requireField}}" value="{{this.required}}" aria-label="{{this.label}} required" {{#unless ../../editable}}disabled{{/unless}} /></td>
-              {{/each}}
-              <td><input type="number" min="0" class="ship-dept-req" data-dept-id="{{this.id}}" data-field="xp" value="{{this.xp}}" title="{{this.veterancy}}" aria-label="XP" {{#unless ../editable}}disabled{{/unless}} /></td>
-              {{#if ../editable}}<td><a class="remove-ship-dept" data-dept-id="{{this.id}}" title="Remove"><i class="fas fa-trash"></i></a></td>{{/if}}
-            </tr>
-            {{/each}}
-            {{#if departments.length}}
-            <tr class="dept-total-row">
-              <td>Total</td><td></td><td>{{deptTotals.assignedPrimary}} / {{deptTotals.requiredPrimary}}</td><td>{{deptTotals.assignedOfficers}} / {{deptTotals.requiredOfficers}}</td><td></td>{{#if editable}}<td></td>{{/if}}
-            </tr>
-            {{/if}}
-          </tbody>
-        </table>
-        {{#unless departments.length}}<p class="empty-notice">No departments defined. Click "Add Department".</p>{{/unless}}
+        {{> "systems/mech-foundry/templates/actor/parts/location-departments.hbs" l=location editable=editable}}
 
         <div class="items-header"><h3>Units Based Here</h3></div>
         {{> "systems/mech-foundry/templates/actor/parts/location-units.hbs" l=location}}

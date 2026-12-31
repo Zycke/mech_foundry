@@ -1,3 +1,4 @@
+import { supportRows } from "../helpers/support-gear.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
@@ -6,8 +7,6 @@ import { bayList, bayPlan, cargoUsed, mtoeVehiclesAtShip, shipCubiclesByVehicle 
 import {
   BAY_COMPONENT_TYPES, CARGO_KINDS, PLATOON_TYPES, SHIP_ARMOR, baSquad, bayComponentDef, cargoUse, componentTons, isClanShip, openLargestHold, shipArmorPoints
 } from "../helpers/ship-tonnage.mjs";
-import { DEPARTMENT_TYPES, STAFF_TYPES, departmentType, staffPosted } from "../helpers/locations.mjs";
-import { veterancy } from "../helpers/mtoe.mjs";
 import { inTurn } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 
@@ -114,7 +113,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   static PARTS = {
     form: {
       template: "systems/mech-foundry/templates/actor/actor-naval_ship-sheet.hbs",
-      templates: LOCATION_PARTIALS,
+      templates: [...LOCATION_PARTIALS, "systems/mech-foundry/templates/actor/parts/support-gear.hbs"],
       scrollable: [".sheet-body"]
     }
   };
@@ -133,10 +132,10 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       movementColumns: MOVEMENT_COLUMNS,
       weaponColumns: WEAPON_COLUMNS,
       trackTurns: TRACK_TURNS.map((key, i) => ({ key, num: i + 1 })),
-      critTable: CRIT_TABLE,
-      departmentTypes: DEPARTMENT_TYPES
+      critTable: CRIT_TABLE
     };
 
+    context.support = supportRows(this.actor);
     context.weapons = (system.weapons || []).map(w => ({ ...w }));
 
     // Ship class + firing arcs. Weapons are grouped into per-arc panels; any
@@ -159,18 +158,6 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     context.weaponArcs = arcs.map(a => ({ key: a.key, label: a.label, weapons: byArc.get(a.key) }));
     context.weaponOrphans = orphans;
     context.allArcs = arcs;
-
-    const n = (v) => Math.max(0, Number(v) || 0);
-    context.departments = (system.departments || []).map(d => {
-      const typeDef = departmentType(d.type), primaryLabel = STAFF_TYPES.find(t => t.key === typeDef.primary)?.label ?? '';
-      const slot = (label, assignField, requireField) => ({ label, assignField, requireField, assigned: n(d[assignField]), required: n(d[requireField]), short: n(d[assignField]) < n(d[requireField]) });
-      return {
-        id: d.id, type: typeDef.key, typeLabel: typeDef.label, primaryLabel, xp: n(d.xp), veterancy: veterancy(d.xp).label,
-        slots: [slot(primaryLabel, 'assignedPrimary', 'requiredPrimary'), slot('Officers', 'assignedOfficers', 'requiredOfficers')]
-      };
-    });
-    context.deptTotals = Object.fromEntries(['assignedPrimary', 'requiredPrimary', 'assignedOfficers', 'requiredOfficers']
-      .map(k => [k, (system.departments || []).reduce((t, d) => t + n(d[k]), 0)]));
 
     // The captain: an NPC (or character) dropped on the sheet.
     const captain = game.actors.get(system.captainId);
@@ -313,11 +300,6 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     // Bays quick-add.
     html.on('click', '.captain-remove', this._onCaptainRemove.bind(this));
     html.on('click', '.quick-add-component', this._onQuickAddComponent.bind(this));
-    html.on('click', '.add-ship-dept', this._onAddDept.bind(this));
-    html.on('click', '.remove-ship-dept', this._onRemoveDept.bind(this));
-    html.on('change', '.ship-dept-type', this._onDeptTypeChange.bind(this));
-    html.on('change', '.ship-dept-req', this._onDeptReqChange.bind(this));
-    html.on('change', '.ship-dept-assign', this._onDeptAssignChange.bind(this));
     // Bays
     html.on('click', '.add-bay', this._onAddBay.bind(this));
     html.on('click', '.remove-bay', this._onRemoveBay.bind(this));
@@ -336,19 +318,6 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   /* -------------------------------------------- */
   /*  Bays                                        */
   /* -------------------------------------------- */
-
-  /**
-   * Change one of the ship's stored lists (`weapons` or `departments`)
-   * through a mutator (return false to cancel). Changes take turns, so a quick
-   * second edit starts from the result of the first instead of undoing it.
-   */
-  _updateList(field, mutator) {
-    return inTurn(this.actor, async () => {
-      const list = foundry.utils.deepClone(this.actor.system[field] || []);
-      if (mutator(list) === false) return;
-      await this.actor.update({ [`system.${field}`]: list });
-    });
-  }
 
   /**
    * The same for `bays`, which old ships stored as an object (see bayList). A
@@ -565,66 +534,6 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       const w = weapons.find(x => x.id === data.mfWeaponId);
       if (!w || w.arc === arc) return false;
       w.arc = arc;
-    });
-  }
-
-  /* -------------------------------------------- */
-  /*  Departments                                 */
-  /* -------------------------------------------- */
-
-  async _onAddDept(event) {
-    event.preventDefault();
-    await this._updateList('departments', departments => {
-      departments.push({ id: foundry.utils.randomID(), type: 'gunnery', requiredPrimary: 0, requiredOfficers: 0, assignedPrimary: 0, assignedOfficers: 0, xp: 0 });
-    });
-  }
-
-  async _onRemoveDept(event) {
-    event.preventDefault();
-    const id = event.currentTarget.dataset.deptId;
-    const dept = (this.actor.system.departments || []).find(d => d.id === id);
-    if (!dept || !await confirmRemove(`the ${departmentType(dept.type).label} department`, 'Its crew become free.')) return;
-    await this._updateList('departments', departments => {
-      const i = departments.findIndex(d => d.id === id);
-      if (i < 0) return false;
-      departments.splice(i, 1);
-    });
-  }
-
-  async _onDeptTypeChange(event) {
-    const id = event.currentTarget.dataset.deptId;
-    const value = event.currentTarget.value;
-    await this._updateList('departments', departments => {
-      const d = departments.find(x => x.id === id);
-      if (!d) return false;
-      if (departmentType(d.type).primary !== departmentType(value).primary) d.assignedPrimary = 0; // another kind of crew
-      d.type = value;
-    });
-  }
-
-  /** Put crew to work in a department: no more than are aboard and not in another. */
-  async _onDeptAssignChange(event) {
-    const { deptId, field } = event.currentTarget.dataset, typed = Math.max(0, parseInt(event.currentTarget.value) || 0);
-    await this._updateList('departments', departments => {
-      const d = departments.find(x => x.id === deptId);
-      if (!d) return false;
-      const key = field === 'assignedOfficers' ? 'officers' : departmentType(d.type).primary, now = Math.max(0, Number(d[field]) || 0);
-      const aboard = Math.max(0, Number(this.actor.system.personnel?.[key]) || 0);
-      // Never less than now: a department already short of people can still be reduced one by one.
-      const max = Math.max(now, aboard - (staffPosted(this.actor)[key] - now));
-      if (typed > max) ui.notifications.warn(`Only ${max} ${STAFF_TYPES.find(t => t.key === key).label} aboard are free for this department.`);
-      d[field] = Math.min(typed, max);
-    });
-    this.render(false); // show the stored number when the typed one was capped
-  }
-
-  async _onDeptReqChange(event) {
-    const { deptId, field } = event.currentTarget.dataset;
-    const value = Math.max(0, parseInt(event.currentTarget.value) || 0);
-    await this._updateList('departments', departments => {
-      const d = departments.find(x => x.id === deptId);
-      if (!d) return false;
-      d[field] = value;
     });
   }
 }

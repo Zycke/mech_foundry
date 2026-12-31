@@ -443,6 +443,21 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       only be set lower); battle armor from the MTOE in the two common suits. After an encounter the GM says how it ended: morale, fatigue, XP, and
       experience for technicians and doctors (5 / 10 / 20 battles to the next grade). Each week: rest, tired troops, desertion, mutiny. Decided:
       a company actor counts as one company; whoever wants to leave is listed, and the GM decides; modifiers to dice change the number to roll.
+- [x] **Force quality** (0.10.104, `qualityOf` in `helpers/spirit.mjs`): at the top of the company sheet, and for the weekly morale checks. Decided:
+      by the Force Experience Rating Table (p. 34, .5 rounds down), which fits the MTOE's grades, not the morale rules' own (p. 216); linked
+      characters count with their own skills.
+- [x] **Departments and their veterancy** (0.10.105, `crewRating` in `helpers/mtoe.mjs`, `parts/location-departments.hbs`, `tests/departments.test.mjs`): ships
+      and now installations have departments (Base Operations for the installation crew), a grade for each. Decided: the whole crew's is the
+      average XP of the departments by the people in each; it is also the XP of the MTOE unit that stands for the ship. After a battle:
+      technicians, engineers and doctors by the book, the other departments the XP for units that fought when their ship was one.
+- [x] **Support equipment** (0.10.106, `helpers/support-gear.mjs`, `helpers/support-kinds.mjs`, `tests/support-gear.test.mjs`): field kitchens, MASH theaters,
+      mobile field bases, paramedics, salvage arms and lift hoists, read from unit files (`system.support`; a 'Mech's from its slots) and working
+      while the unit isn't destroyed. Decided: a kitchen serves the whole company, and only if there are enough for all troops in its units (150
+      each); the rest works where the unit is based; a MASH team is as good as the vehicle's MTOE unit, which learns from every battle like other doctors.
+      The boxes for the GM stay. A DropShip's bays are a basic facility (p. 193) and can't be made a better one; a maintenance facility is part of a base.
+- [ ] Battle armor's salvage arms, paramedic infantry; what refit kits cost; fixed-wing support vehicles can't be imported.
+- [ ] Departments' grades in play: Gunnery in naval combat; new recruits don't lower a department's XP.
+- [ ] Technicians: a team that lost people and is brought up to strength starts its count of battles again (p. 211).
 - [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
       breakthrough battle against mutineers; morale checks during a battle (Tactical Operations).
 - [ ] Ramming damage (to-hit table supplied, damage not).

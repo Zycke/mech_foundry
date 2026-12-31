@@ -5234,7 +5234,7 @@
 .mech-foundry.company-sheet .pool-assigned { color: var(--mf-amber); font-weight: 700; }
 
 /* ---- Veterancy badge + XP track ---------------------------- */
-.mech-foundry.company-sheet .vet-badge {
+.mech-foundry.sheet .vet-badge {
   padding: 1px 7px;
   border-radius: 2px;
   font-family: var(--mf-font-head);
@@ -5245,12 +5245,12 @@
   border: 1px solid var(--mf-line);
   color: var(--mf-ink);
 }
-.mech-foundry.company-sheet .vet-Green    { border-color: #5c7a54; color: #9ccf8e; }
-.mech-foundry.company-sheet .vet-Regular  { border-color: var(--mf-steel); color: var(--mf-ink); }
-.mech-foundry.company-sheet .vet-Veteran  { border-color: var(--mf-amber); color: var(--mf-amber-2); }
-.mech-foundry.company-sheet .vet-Elite    { border-color: var(--mf-hazard); color: #fff; background: rgba(232,177,58,0.15); }
+.mech-foundry.sheet .vet-Green    { border-color: #5c7a54; color: #9ccf8e; }
+.mech-foundry.sheet .vet-Regular  { border-color: var(--mf-steel); color: var(--mf-ink); }
+.mech-foundry.sheet .vet-Veteran  { border-color: var(--mf-amber); color: var(--mf-amber-2); }
+.mech-foundry.sheet .vet-Elite    { border-color: var(--mf-hazard); color: #fff; background: rgba(232,177,58,0.15); }
 
-.mech-foundry.company-sheet .xp-track {
+.mech-foundry.sheet .xp-track {
   flex: 0 0 90px;
   height: 8px;
   background: var(--mf-bg);
@@ -5258,7 +5258,7 @@
   border-radius: 4px;
   overflow: hidden;
 }
-.mech-foundry.company-sheet .xp-fill { height: 100%; background: linear-gradient(90deg, var(--mf-amber), var(--mf-amber-2)); }
+.mech-foundry.sheet .xp-fill { height: 100%; background: linear-gradient(90deg, var(--mf-amber), var(--mf-amber-2)); }
 .mech-foundry.company-sheet .xp-input { width: 54px; text-align: center; }
 
 .mech-foundry.company-sheet .staff-level { font-size: 0.76em; color: var(--mf-ink-dim); white-space: nowrap; }
@@ -5429,7 +5429,7 @@
 .mech-foundry.naval-ship-sheet table.ship-track,
 .mech-foundry.naval-ship-sheet table.ship-crit,
 .mech-foundry.naval-ship-sheet table.ship-weapons,
-.mech-foundry.naval-ship-sheet table.ship-depts {
+.mech-foundry.sheet table.ship-depts {
   width: 100%; border-collapse: collapse; background: var(--mf-panel); border: 1px solid var(--mf-line);
 }
 .mech-foundry.naval-ship-sheet table th,
@@ -5444,11 +5444,11 @@
 .mech-foundry.naval-ship-sheet .crit-row-label { color: var(--mf-amber); font-family: var(--mf-font-head); text-transform: uppercase; font-size: 0.72em; }
 .mech-foundry.naval-ship-sheet table.ship-track input { width: 42px; text-align: center; }
 .mech-foundry.naval-ship-sheet table.ship-weapons input,
-.mech-foundry.naval-ship-sheet table.ship-depts input { width: 100%; text-align: center; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 1px 4px; }
+.mech-foundry.sheet table.ship-depts input { width: 100%; text-align: center; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; padding: 1px 4px; }
 .mech-foundry.naval-ship-sheet table.ship-weapons .w-name input { text-align: left; }
 .mech-foundry.naval-ship-sheet table.ship-weapons .w-name { text-align: left; min-width: 130px; }
 .mech-foundry.naval-ship-sheet .dept-primary { color: var(--mf-ink-dim); }
-.mech-foundry.naval-ship-sheet .dept-total-row td { background: var(--mf-panel-2); font-weight: 700; color: var(--mf-amber-2); }
+.mech-foundry.sheet .dept-total-row td { background: var(--mf-panel-2); font-weight: 700; color: var(--mf-amber-2); }
 .mech-foundry.naval-ship-sheet .crit-legend { color: var(--mf-ink-dim); font-size: 0.74em; margin: 2px 0 6px; }
 
 .mech-foundry.naval-ship-sheet .weapons-bar { display: flex; align-items: center; justify-content: space-between; }
@@ -6588,9 +6588,9 @@
 .mech-foundry.sheet .location-units a:hover { text-decoration: underline; }
 .mech-foundry.sheet .location-units .mt-call { color: var(--mf-ink-dim); }
 .mech-foundry.sheet .unit-problem { margin: 4px 0 8px; padding: 5px 10px; border-left: 3px solid var(--mf-danger); background: var(--mf-panel); color: #f0a59d; font-size: 0.84em; }
-.mech-foundry.naval-ship-sheet .ship-depts .dept-slot input { display: inline-block; width: 64px; }
-.mech-foundry.naval-ship-sheet .ship-depts .dept-slot span { padding: 0 4px; color: var(--mf-ink-dim); }
-.mech-foundry.naval-ship-sheet .ship-depts .dept-slot.short input.ship-dept-assign { border-color: var(--mf-danger); }
+.mech-foundry.sheet .ship-depts .dept-slot input { display: inline-block; width: 64px; }
+.mech-foundry.sheet .ship-depts .dept-slot span { padding: 0 4px; color: var(--mf-ink-dim); }
+.mech-foundry.sheet .ship-depts .dept-slot.short input.ship-dept-assign { border-color: var(--mf-danger); }
 
 /* ---- Ship's captain, sub-units based at a location ----------- */
 .mech-foundry.naval-ship-sheet .ship-captain { position: relative; flex: 0 0 128px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px; background: var(--mf-panel); border: 1px solid var(--mf-line); border-radius: 3px; text-align: center; }
@@ -7293,3 +7293,26 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mtoe-panel .by-losses { display: block; color: #ffb070; font-size: 11px; }
 .wk-row .what a { color: #ffcf87; }
 .mf-spirit .ends { display: flex; grid-column: 1 / -1; grid-row: 3; justify-content: space-between; font-size: 11px; color: var(--mf-ink-dim); }
+.mech-foundry .company-summary .force-quality small { font-weight: 400; color: var(--mf-ink-dim); }
+.mech-foundry .company-summary .force-quality.green { color: #8edb9c; }
+.mech-foundry .company-summary .force-quality.regular { color: var(--mf-ink); }
+.mech-foundry .company-summary .force-quality.elite { color: #8ecbff; }
+.mech-foundry.sheet .ship-depts :is(th, td) { padding: 4px 8px; border: none; border-bottom: 1px solid var(--mf-line); text-align: left; font-size: 13px; color: var(--mf-ink); }
+.mech-foundry.sheet .ship-depts th { background: none; color: var(--mf-ink-dim); font-size: 11px; }
+.mech-foundry.sheet .ship-depts .dept-name select { width: auto; max-width: 100%; }
+.mech-foundry.sheet .ship-depts .dept-name small { display: block; margin-top: 2px; color: var(--mf-ink-dim); }
+.mech-foundry.sheet .ship-depts .dept-slot { white-space: nowrap; }
+.mech-foundry.sheet .ship-depts .dept-slot input { width: 52px; }
+.mech-foundry.sheet .ship-depts .dept-xp input { width: 60px; }
+.mech-foundry.sheet .ship-depts .dept-vet .xp-track { display: block; width: 90px; margin-top: 4px; }
+.mech-foundry.sheet .ship-depts .xp-fill { display: block; }
+.mech-foundry.sheet .mf-departments .weapons-bar { display: flex; align-items: center; gap: 8px; }
+.mech-foundry.sheet .mf-departments .weapons-bar h3 { flex: 1; }
+.mech-foundry.sheet .mf-departments .weapons-bar > :is(button, select) { flex: 0 0 auto; width: auto; }
+.mech-foundry.sheet .mf-departments .empty-notice button { width: auto; margin-left: 8px; }
+.mech-foundry.sheet .crew-rating { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; }
+.mech-foundry.sheet .crew-rating .lbl, .mech-foundry.sheet .crew-rating small { color: var(--mf-ink-dim); }
+.mech-foundry .mf-support { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 8px 0; font-size: 13px; }
+.mech-foundry .mf-support .k { flex: 1 0 100%; color: var(--mf-ink-dim); font-size: 12px; }
+.mech-foundry .mf-support label { display: flex; align-items: center; gap: 6px; color: var(--mf-ink); }
+.mech-foundry .mf-support input[type="number"] { width: 46px; }

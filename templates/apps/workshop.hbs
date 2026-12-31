@@ -16,7 +16,7 @@
     {{#if supply}}<h5>In store</h5>{{#each supply.stores}}<p class="stock"><span>{{label}}</span><b>{{tons}} t</b></p>{{else}}<p class="hint">No ammunition.</p>{{/each}}<p class="hint">{{supply.note}}</p>{{/if}}
     {{#if upkeep}}    <label class="chk"><input type="checkbox" data-wk="garrison" {{checked upkeep.garrison}} /> In garrison (every four weeks; in the field every week)</label>
     <label class="chk"><input type="checkbox" data-wk="auto" {{checked upkeep.auto}} /> Order it by itself when due</label>{{/if}}
-    {{#if medical}}<h5>Doctors</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship, or those entered here.</p>{{/each}}
+    {{#if medical}}<h5>Doctors</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship or base, a MASH vehicle based here, or those entered here.</p>{{/each}}
     <label class="wk-add">Other teams here <input type="number" min="0" max="99" data-wk="medics" value="{{medical.medics}}" /></label>
     {{#if medical.medics}}<label class="wk-add">Their experience <select data-wk="medrank">{{#each medical.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
   </aside>
@@ -47,6 +47,7 @@
       {{#each overview.units}}<div class="wk-over {{cls}}"><div class="what"><b>{{name}}</b><small><i class="fas {{icon}}"></i> {{state}}</small></div>{{#each cells}}{{#if text}}<button type="button" class="cell {{tone}}" data-action="goTo" data-page="{{page}}" data-id="{{../id}}" title="{{title}}">{{text}}</button>{{else}}<span class="cell none" aria-label="does not apply">–</span>{{/if}}{{/each}}{{#if todo}}<button type="button" class="thin" data-action="ready" data-id="{{id}}" title="Order all it needs: repairs, ammunition, fuel, maintenance that is due">Get ready</button>{{else}}<span></span>{{/if}}</div>{{/each}}
       <h5>Teams</h5>
       {{#each overview.teams}}<div class="wk-team"><div class="what"><b>{{name}}</b><small>{{rank}}{{#if size}} · {{size}}{{/if}}</small></div>{{#if now}}<div class="now"><span>{{now}}</span><i class="bar" style="--p: {{pct}}%"></i></div><small>{{more}}</small><span class="until">free {{until}}</span>{{else}}<div class="now idle">Nothing to do</div><small></small><span class="until">free now</span>{{/if}}</div>{{/each}}
+      {{#if overview.support.length}}<h5>Support here</h5><div class="wk-chips">{{#each overview.support}}<span title="{{title}}">{{label}} <b>{{n}}</b></span>{{/each}}</div>{{/if}}
       <h5>Stores <small>{{overview.cargo}} used</small></h5>
       <div class="wk-chips">{{#each overview.stores}}<span>{{label}} <b>{{text}}</b></span>{{else}}<p class="hint">Empty.</p>{{/each}}</div>
     </div>

@@ -8,6 +8,8 @@
  * A company actor counts as one company. The modifiers go to dice in the book; here they change the number to roll the other way.
  * Whoever wants to leave is only listed: the GM lets them go, or has them stay.
  */
+import { kitchensOf } from "./support-gear.mjs";
+import { skillSource } from "./tw-skills.mjs";
 import { STAFF_TYPES, blockType, companiesOf, companyLocations, departmentType, living } from "./locations.mjs";
 
 const num = (v) => Number(v) || 0, WEEK = 7 * 86400;
@@ -37,12 +39,19 @@ export function spiritRolls(actor) {
 /** What work at a place gets from the company it belongs to (to the dice). */
 export const spiritAt = (location) => { const c = location ? companiesOf(location)[0] : null; return c ? spiritMods(c).work : 0; };
 
-/** Force Quality (p. 216): 0 Green … 3 Elite, by the average skills of those who fight. */
-export function forceQuality(company) {
-  const list = (company.system.mtoe ?? []).flatMap(b => b.units ?? []).map(u => game.actors.get(u.actorId)).filter(a => a && a.type in TYPE).map(a => { const c = a.system.pilot ?? a.system.crew ?? {}; return (num(c.gunnery) + num(c.piloting ?? c.driving ?? c.antiMech)) / 2; });
-  const avg = list.length ? Math.round(list.reduce((t, n) => t + n, 0) / list.length) : 4;
-  return avg >= 6 ? 0 : avg >= 4 ? 1 : avg >= 2 ? 2 : 3;
+/**
+ * How good a company is: { index (0 Green … 3 Elite), label, average, count (units it counts), grades: how many units of each }. The average of all
+ * Gunnery and Piloting (Driving, Anti-'Mech) skills on the Force Experience Rating Table (p. 34; .5 rounds down), as a character has them if one is
+ * linked. That table fits the MTOE's grades; the one of the morale rules (p. 216) would call a force of Veterans Regular. Below Green counts as
+ * Green, above Elite as Elite. Without units: Regular, count 0.
+ */
+export function qualityOf(company) {
+  const list = (company.system.mtoe ?? []).flatMap(b => b.units ?? []).map(u => game.actors.get(u.actorId)).filter(a => a && a.type in TYPE).map(a => (skillSource(a, 'gunnery').rating + skillSource(a, FOOT.includes(a.type) ? 'antiMech' : 'piloting').rating) / 2);
+  const gradeOf = (avg) => Math.min(3, Math.max(0, 5 - Math.ceil(avg - 0.5))), average = list.length ? list.reduce((t, n) => t + n, 0) / list.length : 4, index = gradeOf(average);
+  return { index, label: QUALITIES[index], average, count: list.length, grades: QUALITIES.map((_q, i) => list.filter(n => gradeOf(n) === i).length) };
 }
+const FOOT = ['infantry', 'battle_armor'];
+export const forceQuality = (company) => qualityOf(company).index;
 /** What counts for everybody when it is asked who stays. */
 export function standing(company, now) {
   const s = spiritOf(company), q = forceQuality(company), since = (t) => t !== null && now - t <= [4, 3, 2, 1][q] * WEEK;
@@ -89,7 +98,7 @@ export async function weekly(company, now, rolls = []) {
     if (!good) shift(s, 1);
   }
   if (calm) s.fatigue -= 1 + (s.quiet >= 3 && s.quiet % 2 ? 1 : 0);
-  if (s.kitchen) s.fatigue -= 1;
+  if (s.kitchen || kitchensOf(company).enough) s.fatigue -= 1;
   s.fatigue = Math.max(0, s.fatigue);
   if (calm && s.quiet % 4 === 0 && s.morale !== 4) shift(s, s.morale > 4 ? -1 : 1);
   const all = standing(company, now), m = MORALE[s.morale], boxes = (company.system.mtoe ?? []).filter(b => !blockType(b).command && ((b.units ?? []).length || living(b).length)), typeOf = (b) => TYPE[game.actors.get(b.units?.[0]?.actorId)?.type] ?? (blockType(b).troop === 'infantry' ? -1 : 0);
@@ -128,21 +137,24 @@ export function weeksDue(company, from, to) { const s = spiritOf(company); if (!
 
 /** XP for a battle, on the 100 to the next grade: 5, 10 and 20 of them (p. 212). */
 export const SCENARIO_XP = [20, 10, 5, 0];
-/** The writes that give the support people at a place a battle's experience: { data, up: [who is a grade better] }. `level(xp)`: veterancy. */
-export function supportXP(place, level) {
+/**
+ * The writes that give the crew at a place a battle's experience: { data, up: [who is a grade better] }. `level(xp)`: veterancy. Those who support
+ * (technicians, engineers, doctors) by the table above, unless `support` is false; every other department `extra`, when their ship fought.
+ */
+export function supportXP(place, level, { support = true, extra = 0 } = {}) {
   const data = {}, up = [], names = ['Green', 'Regular', 'Veteran', 'Elite'], ws = place.flags?.["mech-foundry"]?.workshop ?? {};
   const depts = foundry.utils.deepClone(place.system.departments ?? []);
   let any = false;
   for (const d of depts) {
     const type = departmentType(d.type);
-    if (!(type.primary === 'bayTechs' || ['medical', 'engineering'].includes(type.key)) || !(num(d.assignedPrimary) + num(d.assignedOfficers))) continue;
-    const was = level(d.xp).index;
-    if (!SCENARIO_XP[was]) continue;
-    d.xp = num(d.xp) + SCENARIO_XP[was]; any = true;
-    if (level(d.xp).index > was) up.push(`${type.label ?? 'A department'} at ${place.name}: ${names[was + 1]}`);
+    if (!(num(d.assignedPrimary) + num(d.assignedOfficers))) continue;
+    const was = level(d.xp).index, gain = support && (type.primary === 'bayTechs' || ['medical', 'engineering'].includes(type.key)) ? SCENARIO_XP[was] : extra;
+    if (!gain) continue;
+    d.xp = num(d.xp) + gain; any = true;
+    if (level(d.xp).index > was) up.push(`${type.label ?? 'A department'} at ${place.name}: ${names[level(d.xp).index]}`);
   }
   if (any) data['system.departments'] = depts;
-  const loose = (n, key, rank, label) => { if (!n || !SCENARIO_XP[rank]) return; const xp = num(ws[`${key}XP`]) + SCENARIO_XP[rank]; if (xp >= 100) { up.push(`${label} at ${place.name}: ${names[rank + 1]}`); data[`flags.mech-foundry.workshop.${key}XP`] = 0; if (key === 'tech') data['flags.mech-foundry.workshop.rank'] = rank + 1; else data['flags.mech-foundry.workshop.medics'] = { ...ws.medics, rank: rank + 1 }; } else data[`flags.mech-foundry.workshop.${key}XP`] = xp; };
+  const loose = (n, key, rank, label) => { if (!support || !n || !SCENARIO_XP[rank]) return; const xp = num(ws[`${key}XP`]) + SCENARIO_XP[rank]; if (xp >= 100) { up.push(`${label} at ${place.name}: ${names[rank + 1]}`); data[`flags.mech-foundry.workshop.${key}XP`] = 0; if (key === 'tech') data['flags.mech-foundry.workshop.rank'] = rank + 1; else data['flags.mech-foundry.workshop.medics'] = { ...ws.medics, rank: rank + 1 }; } else data[`flags.mech-foundry.workshop.${key}XP`] = xp; };
   loose(num(place.system.personnel?.bayTechs) - depts.filter(d => departmentType(d.type).primary === 'bayTechs').reduce((t, d) => t + num(d.assignedPrimary), 0) > 0, 'tech', Number.isInteger(ws.rank) ? ws.rank : 1, 'Technicians');
   loose(num(ws.medics?.n) > 0, 'medic', Number.isInteger(ws.medics?.rank) ? ws.medics.rank : 1, 'Doctors');
   return { data, up };

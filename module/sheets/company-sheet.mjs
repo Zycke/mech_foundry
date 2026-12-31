@@ -1,3 +1,4 @@
+import { kitchensOf } from '../helpers/support-gear.mjs';
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
 import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, spaceLacking, unitDamageStatus } from '../helpers/cargo.mjs';
@@ -17,14 +18,14 @@ import { roomAt } from '../helpers/stores.mjs';
 import { askForm } from '../helpers/form-dialog.mjs';
 import { DAY, clockNow, whenText } from '../helpers/tw-clock.mjs';
 import { payDays } from '../helpers/tw-dates.mjs';
-import { ALLEGIANCE, LOYALTY, MORALE, QUALITIES, fatigueOf, forceQuality, settle, spiritMods, spiritOf } from '../helpers/spirit.mjs';
+import { ALLEGIANCE, LOYALTY, MORALE, QUALITIES, fatigueOf, qualityOf, settle, spiritMods, spiritOf } from '../helpers/spirit.mjs';
 import { debrief } from '../apps/debrief.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
 import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
 import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
-import { UNIT_STATUSES, readiness, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
+import { UNIT_STATUSES, readiness, findNode, mtoeChart, crewRating, crewsOf, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
@@ -176,10 +177,16 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    * else is in the reserves.
    */
   _prepareSpirit(context) {
-    const s = spiritOf(this.actor), m = spiritMods(this.actor), f = fatigueOf(s.fatigue), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'no change', q = forceQuality(this.actor), opts = (o, on) => Object.entries(o).map(([value, [label]]) => ({ value, label, selected: value === on }));
+    const s = spiritOf(this.actor), m = spiritMods(this.actor), f = fatigueOf(s.fatigue), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'no change', q = qualityOf(this.actor), opts = (o, on) => Object.entries(o).map(([value, [label]]) => ({ value, label, selected: value === on }));
+    context.quality = {
+      ...q, tone: ['green', 'regular', 'veteran', 'elite'][q.index], shown: q.average.toFixed(1),
+      title: q.count ? `The average Gunnery and Piloting of its ${q.count} unit${q.count === 1 ? '' : 's'} is ${q.average.toFixed(1)} (lower is better): ${q.grades.map((n, i) => n ? `${n} ${QUALITIES[i]}` : '').filter(Boolean).reverse().join(', ')}` : 'No units on the MTOE yet'
+    };
+    const k = kitchensOf(this.actor), fed = s.kitchen || k.enough;
     context.spirit = {
+      kitchens: k.n || s.kitchen ? { fed, text: k.n ? `${k.n} for ${k.feeds}, ${k.troops} troops` : 'as set below', from: k.from.join(', ') } : null,
       ...s, gm: game.user.isGM && this.isEditable, scale: MORALE.slice(1).map((r, i) => ({ value: i + 1, label: r.label, on: i + 1 === s.morale, tone: i < 3 ? 'good' : i === 3 ? 'ok' : 'bad' })), moraleText: MORALE[s.morale].label, fatigueText: f.label, dots: Array.from({ length: 17 }, (_x, i) => ({ on: i < s.fatigue, tone: i < 4 ? 'ok' : i < 8 ? 'warn' : 'bad' })),
-      combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: QUALITIES[q], allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
+      combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: q.label, allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
       leaving: s.leaving.map(l => ({ id: l.id, name: l.name, text: `${l.why === 'mutiny' ? 'has mutinied' : 'wants to desert'}${l.gear ? ', with their equipment' : ''}` })), history: s.log.slice(0, 6).map(l => ({ when: whenText(l.t, { time: false }), text: l.text })), fought: s.fought === null ? '' : whenText(s.fought, { time: false }), next: s.next === null ? '' : whenText(s.next, { time: false })
     };
   }
@@ -305,7 +312,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
           label: t.label, here: here[t.key], isStaff: t.key in posted && !!actor.system.departments, free: here[t.key] - (posted[t.key] ?? 0), short: posted[t.key] > here[t.key]
         })).filter(a => a.here || a.short) : [],
         peopleTotal: Object.values(here).reduce((t, n) => t + n, 0),
-        deptSupported: hasDeptSupport,
+        deptSupported: hasDeptSupport, crew: crewRating(actor),
         expanded: this.#locExpanded.has(loc.id),
         armorValue, armorMax,
         crewAssignedTotal: departments.reduce((s, d) => s + d.assignedTotal, 0),
@@ -424,7 +431,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       ranks: troopActors(box).map(a => ({ id: a.id, name: a.name, text: strengthText(a) })), partOf: cover && cover !== box ? cover.callsign || cover.name || 'Unit' : '',
       muster: missing.length ? { people: missing.reduce((t, x) => t + x.people, 0), own: missing.length === 1 && missing[0].box === box, some: troopActors(box).length > 0, units: missing.length, may: mayMuster() } : null,
       supplyChips: [...ammo],
-      vet: veterancy(unitXP(all, box)),
+      vet: veterancy(unitXP(all, box)), crewed: crewsOf(box).length > 0,
       // Camouflage: the unit's own or taken from above, and how many of its actors don't wear it.
       camo: boxCamo(all, box.id)?.name ?? '', canPaint: boxActors(this.actor, box.id).some(paintable),
       camoDue: camoDue(this.actor, box.id).reduce((n, d) => n + d.actors.length, 0),

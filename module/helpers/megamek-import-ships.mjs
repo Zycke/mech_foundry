@@ -7,6 +7,7 @@
  * integrity and fuel use follow MegaMek (WeaponType, Jumpship / Warship,
  * MissileBayWeaponHandler).
  */
+import { equipmentLines, isSupport, readSupport } from "./support-kinds.mjs";
 import { cargoUse, componentTons, openLargestHold, shipMasses } from './ship-tonnage.mjs';
 import { blkArmorClan, blkBio, blkClan, blkName, cleanEquipmentName, findAmmo, findWeapon, first, rid, shipAmmoName } from './megamek-import.mjs';
 
@@ -211,7 +212,8 @@ export function parseShip(b, warnings) {
     for (const bay of readBays(b[tag] ?? [], clan, other)) if (bay.weapons.length) weapons.push(bayRow(bay, bay.rear ? rearArc : arc));
   }
   for (const raw of b['Hull Equipment'] ?? []) other.push(cleanEquipmentName(raw.replace(/:SIZE:[\d.]+/i, '').replace(/^(\((R|B)\)\s*)+/, '').split(':')[0]).name);
-  if (other.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(other)].join(', ')}.`);
+  const plain = [...new Set(other.filter(n => !isSupport(n)))];
+  if (plain.length) warnings.push(`Other equipment (no automated effect): ${plain.join(', ')}.`);
   if (weapons.some(w => w.capital)) warnings.push('Rows marked Capital use capital-scale attack values (1 = 10 standard points).');
 
   const transport = readTransporters(b.transporters ?? [], clan);
@@ -251,7 +253,7 @@ export function parseShip(b, warnings) {
         lifeBoats: num(first(b, 'life_boat')), escapePods: num(first(b, 'escape_pod'))
       },
       weapons, bays: transport.bays, baySpace: { tons: transport.space, auto: false }, quarters: transport.quarterTons, civilian, lfBattery: 'lithium-fusion' in b,
-      armorType: SHIP_ARMOR_CODES[armorCode] ?? 'standard', armorTech: armorClan === clan ? '' : armorClan ? 'clan' : 'is', departments, biography: bio
+      armorType: SHIP_ARMOR_CODES[armorCode] ?? 'standard', armorTech: armorClan === clan ? '' : armorClan ? 'clan' : 'is', departments, support: readSupport(equipmentLines(b)), biography: bio
   };
   // The file doesn't say what special equipment weighs (a mobile HPG, say): it is what the rest leaves.
   if (other.length) system.otherTons = Math.max(0, Math.round((tons - transport.space - shipMasses(system).masses.reduce((t, m) => t + m.tons, 0)) * 10) / 10);

@@ -80,7 +80,7 @@ export function forecast(location, more = [], from = clockNow()) {
     for (const { x, w } of active) { x.left -= step * w.rate; for (const [k, rate] of w.each) used.set(k, num(used.get(k)) + step * rate); }
     t += step * 60;
     for (const { x } of active) if (x.left <= 1e-6) out.set(x.o.id, t);
-    rest = rest.filter(x => x.left > 1e-6);
+    rest = rest.filter(x => !out.has(x.o.id)); // (one that takes no time still waits for its turn)
     if (t >= midnight - 1e-6) { t = midnight; used.clear(); }
   }
   if (!more.length && raw) known.set(raw, { stamp, out });

@@ -1,0 +1,2 @@
+{{!-- How good the crew of a ship or installation is as a whole. Context: context.location. --}}
+{{#with dept.crew}}<div class="crew-rating" title="{{title}}"><span class="lbl">Crew</span><span class="vet-badge vet-{{label}}">{{label}}</span><small>{{xp}} XP</small></div>{{else}}<div class="crew-rating none" title="Put people to work in departments: the whole crew's veterancy comes from theirs"><span class="lbl">Crew</span><small>not rated: nobody works in a department</small></div>{{/with}}
