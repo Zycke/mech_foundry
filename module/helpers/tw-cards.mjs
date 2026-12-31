@@ -313,6 +313,8 @@ export function volleyCard(o) {
 
 /** A collapsible roll line: { ok, name, roll (HTML), out (HTML), r }. */
 export function rollLine(r, { pass = 'pass', fail = null } = {}) {
+  // Rolled under or over something, not up to a number.
+  if (r.compare) return { ok: !!r.success, name: r.label, roll: `${esc(r.compare)} · <b>${esc(r.total)}</b>`, out: esc(r.out ?? ''), r: { ...r, tn: null } };
   return {
     ok: !!r.success, name: r.label,
     roll: r.auto ? 'auto' : `${esc(r.tn)}+ · <b>${esc(r.total)}</b>`,

@@ -1,6 +1,7 @@
 {{!-- The MTOE units based at a location. Context: l (context.location). --}}
 {{#if l.problem}}<p class="unit-problem"><i class="fas fa-triangle-exclamation"></i> {{l.problem}}</p>{{/if}}
 {{#if l.canTransfer}}<div class="location-service">
+  <button type="button" class="open-workshop" data-page="overview" title="What every unit here needs, at a glance"><i class="fas fa-clipboard-list"></i> Workshop…</button>
   <button type="button" class="open-workshop" data-page="rearm" title="Fuel and ammunition from the stores"><i class="fas fa-box-open"></i> Rearm{{#if l.unarmed}} {{l.unarmed}}{{/if}}…</button>
   <button type="button" class="open-workshop" data-page="refuel" title="Fuel and ammunition from the stores"><i class="fas fa-gas-pump"></i> Refuel{{#if l.thirsty}} {{l.thirsty}}{{/if}}…</button>
   <button type="button" class="open-workshop" data-page="repair" title="Repairs with the technicians and spare parts here"><i class="fas fa-screwdriver-wrench"></i> Repair{{#if l.damaged}} {{l.damaged}}{{/if}}…</button>

@@ -12,7 +12,22 @@ import { blockTree, blockType, boxAnchor, boxBase, departmentType, lackingText, 
 export const UNIT_STATUSES = [
   { key: 'Combat Ready', level: 'ok' }, { key: 'Lowered Readiness', level: 'warn' }, { key: 'Combat Ineffective', level: 'bad' }
 ];
-const rank = (box) => Math.max(0, UNIT_STATUSES.findIndex(s => s.key === box.status));
+const set = (box) => Math.max(0, UNIT_STATUSES.findIndex(s => s.key === box.status));
+/** How much of a unit could fight now, 0 to 1; null for one with nobody in it. A machine needs a crew, and counts half with its structure hurt. */
+export function fitness(box) {
+  const def = blockType(box), people = box.personnel || [];
+  if (def.command || def.anchored) return null;
+  if (def.paired) {
+    const list = box.units || [];
+    if (!list.length) return null;
+    return list.reduce((t, u) => { const a = game.actors.get(u.actorId), crew = crewState(a), state = a ? unitDamageStatus(a) : u.status; return t + (!a || state === 'Destroyed' || crew?.status === 'KIA' || (!crew?.linked && !living(box).some(p => p.vehicleId === u.actorId)) ? 0 : state === 'Damaged' && hurtInside(a) ? 0.5 : 1); }, 0) / list.length;
+  }
+  return people.length ? people.filter(p => (p.status || 'Healthy') === 'Healthy').length / people.length : null;
+}
+const hurtInside = (a) => { const st = a.system?.derived?.structureTotal; return !!st && (st.value || 0) < (st.max || 0); };
+/** A unit's readiness (index of UNIT_STATUSES): by its losses, or lower if it was set lower. Below 80% it is lowered, below half it can't fight. */
+export function readiness(box) { const f = fitness(box); return Math.max(set(box), f === null ? 0 : f < 0.5 ? 2 : f < 0.8 ? 1 : 0); }
+const rank = readiness;
 const people = (n) => n === 1 ? '1 person' : `${n} people`;
 const some = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 

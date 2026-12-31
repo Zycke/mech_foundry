@@ -222,3 +222,9 @@ export function transferPlan(company, from, to, { cargo = [], personnel = {}, un
 
 const UNIT_LABELS = { mech: 'Mech', protomech: 'ProtoMech', ground_vehicle: 'Ground Vehicle', aerospace_fighter: 'Aerospace Fighter', battle_armor: 'Battle Armor', infantry: 'Infantry' };
 export const unitTypeLabel = (type) => UNIT_LABELS[type] || 'unit';
+
+/** A company's salaries for a month, in C-bills: everyone at its locations, in its units and in the reserves. */
+export function payroll(company) {
+  const spare = reserves(company), inUnits = troopsIn(company), places = companyLocations(company);
+  return PERSONNEL_TYPES.reduce((t, p) => t + p.salary * ((spare[p.key] || 0) + (STAFF_TYPES.includes(p) ? places.reduce((n, a) => n + Math.max(0, Number(a.system.personnel?.[p.key]) || 0), 0) : inUnits[p.key] || 0)), 0);
+}

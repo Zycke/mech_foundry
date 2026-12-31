@@ -1,3 +1,5 @@
+import { faultEffects } from "../helpers/tw-faults.mjs";
+import { isAero } from "../helpers/tw-aero.mjs";
 import { OpposedRollHelper } from '../helpers/opposed-rolls.mjs';
 import { SocketHandler, SOCKET_EVENTS } from '../helpers/socket-handler.mjs';
 import { DiceMechanics, postRoll } from '../helpers/dice-mechanics.mjs';
@@ -44,6 +46,7 @@ export class MechFoundryActor extends Actor {
     // Total Armor / Total Structure sums used by the token bars and MTOE status.
     if (["mech", "protomech", "ground_vehicle", "aerospace_fighter", "small_craft"].includes(this.type)) {
       this._prepareUnitDerived(systemData);
+      if (isAero(this)) { const f = faultEffects(this); systemData.derived = { ...(systemData.derived ?? {}), faultThrust: f.thrust + f.mp }; }
       return;
     }
     // Battle armor: live troopers for the token bar.

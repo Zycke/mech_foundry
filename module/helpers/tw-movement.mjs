@@ -14,6 +14,8 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
+import { spiritRolls } from "./spirit.mjs";
+import { faultEffects, stabilizerFault } from "./tw-faults.mjs";
 import { faultMods } from "./tw-workshop.mjs";
 import { armorAt } from "./tw-armor.mjs";
 import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
@@ -80,6 +82,8 @@ export function mechEffectiveMP(actor) {
   let walk = base;
   if (legsGone) { walk = legsGone >= 2 ? 0 : Math.min(1, base); notes.push(legsGone >= 2 ? 'no legs' : 'leg destroyed: 1 Walking MP'); }
   else if (hips + legActs) { walk = Math.max(Math.min(1, base), base - hips - legActs); notes.push(`leg damage −${base - walk}`); }
+  const faults = faultEffects(actor);
+  if (faults.mp) { walk = Math.max(Math.min(1, walk), walk - faults.mp); notes.push(`faulty repairs −${faults.mp}`); }
   const heatMP = Math.min(5, Math.floor(num(sys.heat?.value) / 5));
   if (heatMP) { walk = Math.max(0, walk - heatMP); notes.push(`heat −${heatMP}`); }
   if (clampedRiders(actor)) { walk = Math.max(0, walk - 1); notes.push('carrying battle armor −1'); }
@@ -95,7 +99,8 @@ export function mechEffectiveMP(actor) {
   if (heavy) notes.push('hardened armor: Run −1');
   if (masc || sc) notes.push([masc && 'MASC', sc && 'supercharger'].filter(Boolean).join(' + '));
   const jets = Object.entries(sys.critSlots || {}).flatMap(([loc, slots]) => (slots || []).filter(x => x?.type === 'jumpJet' && (x.hit || locationGone(actor, loc)))).length;
-  const jump = shield.grounded ? 0 : Math.max(0, jumpBase - jets - shield.mp);
+  const jump = shield.grounded ? 0 : Math.max(0, jumpBase - jets - shield.mp - faults.jump);
+  if (faults.jump) notes.push(`jump jets not right −${faults.jump}`);
   if (jets) notes.push(`jump jets −${jets}`);
   return { walk, run, jump, notes, reduced: walk !== base || jump !== jumpBase || heavy };
 }
@@ -107,7 +112,7 @@ export function mechEffectiveMP(actor) {
 export function vehicleEffectiveCruise(actor) {
   const sys = actor?.system || {};
   if (sys.crits?.engineHit || sys.conditions?.immobile) return 0;
-  let cruise = Math.max(0, num(sys.movement?.cruise) - num(sys.crits?.motiveHits));
+  let cruise = Math.max(0, num(sys.movement?.cruise) - num(sys.crits?.motiveHits) - faultEffects(actor).mp);
   for (let i = 0; i < num(sys.crits?.motiveHalvings); i++) cruise = Math.ceil(cruise / 2);
   if (clampedRiders(actor)) cruise = Math.max(0, cruise - 1);
   return cruise;
@@ -867,6 +872,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   // The linked warrior's A Time of War injury / fatigue (see tw-skills.mjs).
   for (const m of crewConditionMods(attacker)) add(m.key, m.label, m.value, m.hint);
   // Repairs that weren't quite right (tw-workshop.mjs).
+  for (const m of spiritRolls(attacker)) add(m.key, m.label, m.value, m.hint);
   for (const m of [...faultMods(attacker, 'toHit'), ...(weapon ? faultMods(attacker, 'weapon', weapon) : [])]) add(m.key, m.label, m.value, m.hint);
   if (attacker?.type === 'mech' && attacker.system?.conditions?.prone) add('attackerProne', 'Attacker prone', 2, '');
   // Skidding (TW p. 63): +1 to a skidding unit's attacks, +2 to attacks against it, that turn.
@@ -904,6 +910,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
     if (crits.flightStabilizer) add('flightStab', 'Flight stabilizer hit', 1, '');
     // Stabilizer hit: double the attacker movement modifier for weapons in that location.
     const stab = { front: 'stabFront', rear: 'stabRear', left: 'stabLeft', right: 'stabRight', turret: 'stabTurret' }[vehicleWeaponLocation(weapon)];
+    if (weapon && !crits[stab] && stabilizerFault(attacker, vehicleWeaponLocation(weapon))) add('stabilizer', 'Stabilizer not quite right', 1, '');
     if (weapon && stab && crits[stab]) add('stabilizer', 'Stabilizer hit', MODE_MOD[movedThisTurn(attacker).mode] ?? 0, `weapon in the ${vehicleWeaponLocation(weapon)}`);
   }
 

@@ -3,7 +3,7 @@ import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
 import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, spaceLacking, unitDamageStatus } from '../helpers/cargo.mjs';
 import {
   BLOCK_TYPES, LOCATION_ACTOR_TYPES, PERSONNEL_TYPES, STAFF_TYPES, TROOP_TYPES, blockTree, blockType, boxAnchor, boxBase, companyLocations,
-  departmentType, isLocation, lackingText, living, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
+  departmentType, isLocation, lackingText, living, payroll, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
 } from '../helpers/locations.mjs';
 import { matchCompanyUnit, openCamoPicker } from '../apps/camo-picker.mjs';
 import { boxActors, camoDue, paintable } from '../helpers/camo-paint.mjs';
@@ -15,12 +15,16 @@ import { openTransfer } from '../apps/transfer.mjs';
 import { dropIntoStores, takeFromStores } from '../apps/stores-drop.mjs';
 import { roomAt } from '../helpers/stores.mjs';
 import { askForm } from '../helpers/form-dialog.mjs';
+import { DAY, clockNow, whenText } from '../helpers/tw-clock.mjs';
+import { payDays } from '../helpers/tw-dates.mjs';
+import { ALLEGIANCE, LOYALTY, MORALE, QUALITIES, fatigueOf, forceQuality, settle, spiritMods, spiritOf } from '../helpers/spirit.mjs';
+import { debrief } from '../apps/debrief.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
 import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
 import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
-import { UNIT_STATUSES, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
+import { UNIT_STATUSES, readiness, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
@@ -138,6 +142,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
     this._prepareAssets(context);
     this._preparePersonnel(context);
+    this._prepareSpirit(context);
     this._prepareMedical(context);
     this._prepareMemorial(context);
     this._prepareLocations(context);
@@ -170,6 +175,15 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
    * they are stored; troops are in units, which are at their base; everyone
    * else is in the reserves.
    */
+  _prepareSpirit(context) {
+    const s = spiritOf(this.actor), m = spiritMods(this.actor), f = fatigueOf(s.fatigue), sign = (v) => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'no change', q = forceQuality(this.actor), opts = (o, on) => Object.entries(o).map(([value, [label]]) => ({ value, label, selected: value === on }));
+    context.spirit = {
+      ...s, gm: game.user.isGM && this.isEditable, scale: MORALE.slice(1).map((r, i) => ({ value: i + 1, label: r.label, on: i + 1 === s.morale, tone: i < 3 ? 'good' : i === 3 ? 'ok' : 'bad' })), moraleText: MORALE[s.morale].label, fatigueText: f.label, dots: Array.from({ length: 17 }, (_x, i) => ({ on: i < s.fatigue, tone: i < 4 ? 'ok' : i < 8 ? 'warn' : 'bad' })),
+      combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: QUALITIES[q], allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
+      leaving: s.leaving.map(l => ({ id: l.id, name: l.name, text: `${l.why === 'mutiny' ? 'has mutinied' : 'wants to desert'}${l.gear ? ', with their equipment' : ''}` })), history: s.log.slice(0, 6).map(l => ({ when: whenText(l.t, { time: false }), text: l.text })), fought: s.fought === null ? '' : whenText(s.fought, { time: false }), next: s.next === null ? '' : whenText(s.next, { time: false })
+    };
+  }
+
   _preparePersonnel(context) {
     const company = this.actor, spare = reserves(company), inUnits = troopsIn(company), places = companyLocations(company);
     const lines = places.map(actor => {
@@ -196,6 +210,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     };
     context.totalPersonnel = context.personnel.total;
     context.monthlyExpenses = context.personnel.salaries;
+    const pay = company.flags?.['mech-foundry']?.payday ?? {}, next = payDays({ flags: { 'mech-foundry': { payday: { ...pay, on: true } } } }, clockNow(), clockNow() + 62 * DAY)[0];
+    context.payday = { on: !!pay.on, day: Number(pay.day) || 1, next: next === undefined ? '' : whenText(next, { time: false }) };
   }
 
   /** The memorial: the killed who were moved there, the last first, and those still on the MTOE. */
@@ -397,7 +413,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       id: box.id, name: box.name || 'Unit', callsign: box.callsign || '', type: def.key, typeLabel: def.label,
       troopLabel: troop?.label ?? '', paired: !!def.paired, command: !!def.command, ships: def.key === 'naval', anchored: !!boxAnchor(box),
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
-      parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key,
+      parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key, ready: UNIT_STATUSES[readiness(box)].key, byLosses: readiness(box) > Math.max(0, UNIT_STATUSES.findIndex(x => x.key === box.status)),
       people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
       canDeploy: (game.user.isGM || !!game.user.can?.('TOKEN_CREATE')) && blockTree(all, box.id).some(b => (b.units || []).length || (b.personnel || []).length),
       strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
@@ -725,6 +741,11 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.cbills-remove', this._onRemoveFunds.bind(this));
     html.on('click', '.ledger-delete', this._onLedgerDelete.bind(this));
     html.on('click', '.pay-monthly-expenses', this._onPayMonthlyExpenses.bind(this));
+    html.on('change', '.payday-field', (ev) => { const { field } = ev.currentTarget.dataset; this.actor.update({ [`flags.mech-foundry.payday.${field}`]: field === 'on' ? ev.currentTarget.checked : Math.min(28, Math.max(1, Math.trunc(Number(ev.currentTarget.value)) || 1)) }); });
+    html.on('change', '.spirit-field', (ev) => { const { field } = ev.currentTarget.dataset, el = ev.currentTarget; this.actor.update({ [`flags.mech-foundry.spirit.${field}`]: el.type === 'checkbox' ? el.checked : el.type === 'number' ? Math.max(0, Math.trunc(Number(el.value)) || 0) : el.value }); });
+    html.on('click', '.spirit-morale', (ev) => { ev.preventDefault(); this.actor.update({ 'flags.mech-foundry.spirit.morale': Number(ev.currentTarget.dataset.value) }); });
+    html.on('click', '.spirit-settle', async (ev) => { ev.preventDefault(); const { id, go, name } = ev.currentTarget.dataset; if (go !== '1' || await confirmAction('Let them go?', `${name} will leave the company for good.`)) await settle(this.actor, id, go === '1'); });
+    html.on('click', '.spirit-debrief', (ev) => { ev.preventDefault(); debrief(this.actor); });
 
     // Locations (departments are defined on the ship actor; here we only assign)
     html.on('click', '.location-remove', this._onLocationRemove.bind(this));
@@ -1290,9 +1311,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /** Total monthly salary bill of everyone, wherever they are. */
   _computeMonthlyExpenses() {
-    const context = {};
-    this._preparePersonnel(context);
-    return context.monthlyExpenses;
+    return payroll(this.actor);
   }
 
   async _onAddFunds(event) {

@@ -16,7 +16,7 @@ const T = await import('../module/helpers/tw-clock.mjs'), S = await import('../m
 T.registerClock();
 const L = (v, max = v) => ({ value: v, max }), make = (id, type, system = {}, o = {}) => new Doc({ id, type, name: id, statuses: new Set(), system: { ...templateData('Actor', type), ...system }, ...o });
 const LOCS = ['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl'], mech = (id, o = {}) => make(id, 'mech', { tonnage: 50, techBase: 'Inner Sphere', heatSinks: { count: 10, type: 'single' }, structure: Object.fromEntries(LOCS.map(l => [l, L(10)])), armor: Object.fromEntries([...LOCS, 'ctRear', 'ltRear', 'rtRear'].map(l => [l, L(100)])), critSlots: Object.fromEntries(LOCS.map(l => [l, []])), ...o });
-const world = (techs = 7, units = ['A', 'B']) => { docs.clear(); warnings.length = cards.length = dice.length = 0; game.combat = null; make('Base', 'installation', { personnel: { bayTechs: techs } }); game.actors.get('Base').system.cargoSupplies.ground.sparePartsMech = 60; make('Other', 'installation', { personnel: { bayTechs: 7 } }); for (const u of units) mech(u); make('Co', 'company', { locations: [{ actorId: 'Base' }, { actorId: 'Other' }], mtoe: [{ id: 'm', type: 'mech', name: 'Lance', locationId: 'Base', units: units.map(actorId => ({ actorId })), personnel: [] }] }); return game.actors.get('Base'); };
+const world = (techs = 7, units = ['A', 'B']) => { docs.clear(); warnings.length = cards.length = dice.length = 0; game.combat = null; make('Base', 'installation', { personnel: { bayTechs: techs } }); game.actors.get('Base').system.cargoSupplies.ground.sparePartsMech = 60; make('Other', 'installation', { personnel: { bayTechs: 7 } }); for (const u of units) mech(u); make('Co', 'company', { locations: [{ actorId: 'Base' }, { actorId: 'Other' }], mtoe: [{ id: 'm', type: 'mech', name: 'Lance', locationId: 'Base', units: units.map(actorId => ({ actorId })), personnel: [] }] }, { flags: { 'mech-foundry': { spirit: { on: false } } } }); return game.actors.get('Base'); };
 const go = async (h) => { await T.advance(h * T.HOUR); }, at = () => T.whenText(T.clockNow(), { year: false }), queue = (b) => W.placeState(b).queue;
 /** Damage that takes this many hours: 12 points of armor an hour. */
 const hurt = (a, loc, h) => { a.system.armor[loc].value = 100 - h * 12; return { key: `armor:${loc}`, how: 'replace', from: 'outside' }; };
@@ -42,7 +42,7 @@ console.log('Overtime, teams, battles');
 {
   game.time.worldTime = 8 * T.HOUR; settings.clockDone = 8 * T.HOUR; const b = world(14), a = game.actors.get('A'), c = game.actors.get('B'); await S.setWorkshop(b, { overtime: { team: 'free-1', on: true } });
   await S.order(b, { do: 'work', unit: a.uuid, list: [hurt(a, 'ct', 8), hurt(a, 'rt', 1)], team: 'free-1', options: REPAIR }); await S.order(b, { do: 'work', unit: c.uuid, list: [hurt(c, 'ct', 8)], team: 'free-2', options: REPAIR });
-  eq([...T.forecast(b).values()].map(t => T.isoOf(t).time), ['16:00', '18:00', '16:00'], 'two teams at once; an hour of overtime takes two'); eq([T.nextTeam(b, a).id, T.busyUntil(b).get('free-1') / T.HOUR], ['free-2', 18], 'the other one is free first');
+  eq(queue(b).map(o => T.isoOf(T.forecast(b).get(o.id)).time), ['16:00', '18:00', '16:00'], 'two teams at once; an hour of overtime takes two'); eq([T.nextTeam(b, a).id, T.busyUntil(b).get('free-1') / T.HOUR], ['free-2', 18], 'the other one is free first');
   dice.push(12, 12); await go(8); eq([a.system.armor.ct.value, c.system.armor.ct.value], [100, 100], 'both done at 4 in the afternoon'); dice.push(12); await go(2); eq([a.system.armor.rt.value, cards.at(-1).context.lines?.length > 0], [100, true], 'the overtime at 6');
   // Overtime is 3 harder: Regular 6, armor -2, technology D +1, +3.
   const line = JSON.stringify(cards.at(-1).context); ok(/Overtime/.test(line), 'at +3');
@@ -56,6 +56,15 @@ console.log('Before the work');
   await S.order(b, { do: 'work', unit: a.uuid, list: ['g', 'h'].map(k => ({ key: `w:${k}`, how: 'replace', from: 'stock' })), team: 'free-1', options: REPAIR }); eq([queue(b).length, T.promised(b).parts.get('system.cargoSupplies.ground.sparePartsMech')], [1, 15], '20 t of parts are enough for one Gauss rifle: they are promised to it');
   dice.push(2); await S.order(b, { do: 'work', unit: a.uuid, list: [{ key: 'w:k', how: 'replace', from: 'search', avail: 'F' }], team: 'free-1', options: REPAIR }); eq([queue(b).length, /no part/.test(JSON.stringify(cards.at(-1).context))], [1, true], 'a part has to be found first');
   await S.order(b, { do: 'work', unit: a.uuid, list: [{ key: 'w:g', how: 'replace', from: 'stock' }], team: 'free-1', options: REPAIR }); eq([queue(b).length, warnings.at(-1)], [1, 'Pick what to repair.'], 'the same job isn\'t ordered twice'); await S.order(b, { do: 'cancel', ids: [queue(b)[0].id] }); eq([queue(b).length, T.promised(b).parts.size], [0, 0], 'called off');
+}
+
+console.log('Everyone ready in one go');
+{
+  const { getReady, unitState } = await import('../module/helpers/ready.mjs'); game.time.worldTime = 8 * T.HOUR; settings.clockDone = 8 * T.HOUR; const b = world(14), a = game.actors.get('A'), c = game.actors.get('B'); hurt(a, 'ct', 2); hurt(a, 'lt', 1); c.system.weapons = [{ id: 'l', name: 'LRM 20', ammoType: 'LRM 20', ammo: 0, shotsPerTon: 6, load: { ammo: 12 } }, { id: 's', name: 'SRM 6', ammoType: 'SRM 6', ammo: 0, shotsPerTon: 15, load: { ammo: 15 } }]; b.system.cargoSupplies.groundAmmo = [{ id: 'x', name: 'LRM 20', value: 5 }];
+  const row = (x) => { const s = unitState(b, x); return [s.state, s.repair.text, s.ammo.text, s.upkeep.text]; }; eq([row(a), row(c)], [['work', '2 jobs', 'full', 'due'], ['work', 'sound', 'low', 'due']], 'what each lacks');
+  eq([await getReady(b, [a, c]), queue(b).map(o => `${o.what} ${o.kind}`).sort(), new Set(queue(b).map(o => o.team)).size], [2, ['A maintain', 'A work', 'A work', 'B maintain', 'B rearm'], 2], 'all of it ordered, shared between the teams');
+  eq([row(a), row(c)], [['ordered', 'under way', 'full', 'under way'], ['work', 'sound', 'part missing', 'under way']], 'and seen to be, with what the stores don\'t have'); eq(await getReady(b, [a, c]), 0, 'once');
+  dice.push(12, 12, 12, 12); await go(9); eq([row(a), row(c)], [['ready', 'sound', 'full', 'in 28 d'], ['work', 'sound', 'none in store', 'in 28 d']], 'then they are');
 }
 
 console.log('The rest of the base');

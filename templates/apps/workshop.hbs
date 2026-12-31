@@ -1,38 +1,56 @@
 <div class="wk">
-  <nav class="wk-tabs">{{#each tabs}}<button type="button" data-action="showTab" data-tab="{{id}}" class="{{#if on}}on{{/if}}"><i class="fas {{icon}}"></i> {{label}}{{#if n}} <b>{{n}}</b>{{/if}}</button>{{/each}}</nav>
+  <nav class="wk-side">
+    <div class="wk-tabs">{{#each nav}}{{#if label}}<h6>{{label}}</h6>{{/if}}{{#each tabs}}<button type="button" data-action="showTab" data-tab="{{id}}" class="{{#if on}}on{{/if}}" {{#if on}}aria-current="page"{{/if}}><i class="fas {{icon}}"></i><span>{{label}}</span>{{#if n}}<b>{{n}}</b>{{/if}}</button>{{/each}}{{/each}}</div>
+    <div class="wk-day">
+      <a data-action="calendar" title="Open the calendar"><i class="fas fa-calendar-days"></i> <b>{{clock.time}}</b><span>{{clock.now}}</span></a>
+      {{#if gm}}<div class="steps">{{#each clock.steps}}<button type="button" class="thin" data-action="pass" data-s="{{s}}" title="Let {{label}} pass" {{#if ../clock.busy}}disabled{{/if}}>+{{label}}</button>{{/each}}<button type="button" class="thin wide" data-action="finish" title="Until everything that is ordered, at every base, is done" {{#if clock.any}}{{else}}disabled{{/if}}><i class="fas fa-forward-fast"></i> Until all is done</button></div>{{/if}}
+    </div>
+  </nav>
+  <section class="wk-main">
+    <header class="wk-title"><h3>{{page.title}}</h3><p>{{page.hint}}</p></header>
   <aside class="wk-units">
-    {{#if is.repair}}<h5>Units here</h5>
-    {{#each units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}{{#if lost}} lost{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">Nobody here is damaged.</p>{{/each}}{{/if}}
-    {{#if refit}}<h5>Units here</h5>
-    {{#each refit.units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">No units here.</p>{{/each}}{{/if}}
-    {{#if salvage}}<h5>Wrecks</h5>
-    {{#each salvage.wrecks}}<button type="button" data-action="wreck" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">None here.</p>{{/each}}
+    {{#if is.repair}}    {{#each units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}{{#if lost}} lost{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">Nobody here is damaged.</p>{{/each}}{{/if}}
+    {{#if refit}}    {{#each refit.units}}<button type="button" data-action="unit" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">No units here.</p>{{/each}}{{/if}}
+    {{#if salvage}}    {{#each salvage.wrecks}}<button type="button" data-action="wreck" data-id="{{id}}" class="{{#if on}}on{{/if}}"><span>{{name}}</span><small>{{text}}</small></button>{{else}}<p class="hint">None here.</p>{{/each}}
     {{#if salvage.gm}}<button type="button" class="wk-field" data-action="recover"><i class="fas fa-truck-pickup"></i> From the battlefield…</button>{{/if}}{{/if}}
     {{#if supply}}<h5>In store</h5>{{#each supply.stores}}<p class="stock"><span>{{label}}</span><b>{{tons}} t</b></p>{{else}}<p class="hint">No ammunition.</p>{{/each}}<p class="hint">{{supply.note}}</p>{{/if}}
-    {{#if upkeep}}<h5>Maintenance</h5><p class="hint">Every {{upkeep.every}}. What it gets worse or better by is the unit's quality, which every repair counts too.</p>
-    <label class="chk"><input type="checkbox" data-wk="garrison" {{checked upkeep.garrison}} /> In garrison: every four weeks. Else in the field, every week</label>
-    <label class="chk"><input type="checkbox" data-wk="auto" {{checked upkeep.auto}} /> Order it by itself on the day it is due</label>{{/if}}
-    {{#if work}}<h5>At work</h5><p class="hint">Each team does one thing after the other: 8 hours a day from 08:00, with overtime until midnight, which counts for 4 more. The dice fall when something is done. A unit in a battle waits.</p>{{/if}}
-    {{#if medical}}<h5>Medical teams</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship, or those entered here.</p>{{/each}}
+    {{#if upkeep}}    <label class="chk"><input type="checkbox" data-wk="garrison" {{checked upkeep.garrison}} /> In garrison (every four weeks; in the field every week)</label>
+    <label class="chk"><input type="checkbox" data-wk="auto" {{checked upkeep.auto}} /> Order it by itself when due</label>{{/if}}
+    {{#if medical}}<h5>Doctors</h5>{{#each medical.teams}}<p>{{this}}</p>{{else}}<p class="hint">None: the Medical department of a ship, or those entered here.</p>{{/each}}
     <label class="wk-add">Other teams here <input type="number" min="0" max="99" data-wk="medics" value="{{medical.medics}}" /></label>
     {{#if medical.medics}}<label class="wk-add">Their experience <select data-wk="medrank">{{#each medical.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
   </aside>
-  <section class="wk-main">
-    {{#unless supply}}{{#unless work}}<div class="wk-set">
+    {{#if crews}}<div class="wk-set">
       {{#if crews}}<label>Technicians <select data-wk="team">{{#each crews.teams}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label>
       {{#if crews.other}}<label>Their experience <select data-wk="as">{{#each crews.ranks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}{{/if}}
-      {{#if rank}}<label title="Of those here who are in no department">Experience here <select data-wk="rank">{{#each rank}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if crews.helpers}}<label title="Up to two more teams, as experienced or a grade less, make it 1 easier each. It doesn't get faster.">Helped by <select data-wk="help">{{#each crews.helpers}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if paces}}<label>Time <select data-wk="pace">{{#each paces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#if crews.overtime}}<label class="chk" title="4 hours more a day; what is begun after the first 8 is 3 harder"><input type="checkbox" data-wk="overtime" data-team="{{crews.overtime.id}}" {{checked crews.overtime.on}} /> Overtime (+4 h a day, +3)</label>{{/if}}
+    </div>{{/if}}
+    {{#if cond}}<details class="wk-cond" {{#if cond.open}}open{{/if}}><summary><i class="fas fa-sliders"></i> Conditions: <span>{{cond.text}}</span></summary><div class="wk-set">
       {{#if places}}<label>Place <select data-wk="place">{{#each places}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       {{#if yards}}<label>Place <select data-wk="yard">{{#each yards}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
-      {{#if paces}}<label>Time <select data-wk="pace">{{#each paces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       {{#if unit}}<label title="How well kept the unit is">Quality <select data-wk="quality">{{#each quality}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
-      {{#if refit.showKit}}<label class="chk" title="Half the time, 2 easier, and no quality lost: for a kit made for this unit and this refit"><input type="checkbox" data-wk="kit" {{checked refit.kit}} /> With a refit kit (−2)</label>{{/if}}
+      {{#if rank}}<label title="Of those here who are in no department">Experience here <select data-wk="rank">{{#each rank}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
       <label title="Weather, gravity, darkness …">Other modifier <input type="number" data-wk="other" value="{{otherMod}}" /></label>
       {{#unless medical}}<label class="chk" title="+2"><input type="checkbox" data-wk="clan" {{checked clan}} /> Inner Sphere team on Clan technology</label>{{/unless}}
-      {{#if crews.overtime}}<label class="chk" title="4 hours more a day; what is begun after the first 8 is 3 harder"><input type="checkbox" data-wk="overtime" data-team="{{crews.overtime.id}}" {{checked crews.overtime.on}} /> Overtime (+4 h a day, +3)</label>{{/if}}
+      {{#if refit.showKit}}<label class="chk" title="Half the time, 2 easier, and no quality lost: for a kit made for this unit and this refit"><input type="checkbox" data-wk="kit" {{checked refit.kit}} /> With a refit kit (−2)</label>{{/if}}
       {{#if salvage}}{{#each salvage.help}}<label class="chk"><input type="checkbox" data-wk="{{key}}" {{checked on}} /> {{label}}</label>{{/each}}{{/if}}
-    </div>{{/unless}}{{/unless}}
+    </div></details>{{/if}}
     {{#if noTeams}}<p class="hint">No Bay Techs here: 7 of them make a team (Personnel, or the Bay Maintenance department of a ship). {{#if upkeep}}Units without one are checked on 10.{{else}}Until then, pick what others would be.{{/if}}</p>{{/if}}
+
+    {{#if overview}}
+    <div class="wk-sum">{{#each overview.sum}}<span class="{{cls}}"><b>{{n}}</b> {{label}}</span>{{else}}<span>No units are based here.</span>{{/each}}<button type="button" class="go" data-action="ready" data-id="all" {{#unless overview.any}}disabled{{/unless}} title="Repairs, ammunition, fuel and maintenance that is due, with the usual choices"><i class="fas fa-bolt"></i> Get everyone ready</button></div>
+    <div class="wk-jobs">
+      {{#each overview.alerts}}<p class="wk-alert"><i class="fas fa-circle-exclamation"></i> <span>{{text}}</span>{{#if act}}<a data-action="goTo" data-page="{{page}}">{{act}}</a>{{/if}}</p>{{/each}}
+      {{#if overview.units.length}}<div class="wk-head over"><span>Unit</span><span>Damage</span><span>Ammo</span><span>Fuel</span><span>Maintenance</span><span>Crew</span><span></span></div>{{/if}}
+      {{#each overview.units}}<div class="wk-over {{cls}}"><div class="what"><b>{{name}}</b><small><i class="fas {{icon}}"></i> {{state}}</small></div>{{#each cells}}{{#if text}}<button type="button" class="cell {{tone}}" data-action="goTo" data-page="{{page}}" data-id="{{../id}}" title="{{title}}">{{text}}</button>{{else}}<span class="cell none" aria-label="does not apply">–</span>{{/if}}{{/each}}{{#if todo}}<button type="button" class="thin" data-action="ready" data-id="{{id}}" title="Order all it needs: repairs, ammunition, fuel, maintenance that is due">Get ready</button>{{else}}<span></span>{{/if}}</div>{{/each}}
+      <h5>Teams</h5>
+      {{#each overview.teams}}<div class="wk-team"><div class="what"><b>{{name}}</b><small>{{rank}}{{#if size}} · {{size}}{{/if}}</small></div>{{#if now}}<div class="now"><span>{{now}}</span><i class="bar" style="--p: {{pct}}%"></i></div><small>{{more}}</small><span class="until">free {{until}}</span>{{else}}<div class="now idle">Nothing to do</div><small></small><span class="until">free now</span>{{/if}}</div>{{/each}}
+      <h5>Stores <small>{{overview.cargo}} used</small></h5>
+      <div class="wk-chips">{{#each overview.stores}}<span>{{label}} <b>{{text}}</b></span>{{else}}<p class="hint">Empty.</p>{{/each}}</div>
+    </div>
+    {{/if}}
 
     {{#if is.repair}}{{#if unit}}
     <h4><a data-action="sheet">{{unit.name}}</a>{{#if jobs.length}}<span><a data-action="all" data-on="1">all</a> · <a data-action="all" data-on="0">none</a></span>{{/if}}</h4>
@@ -42,13 +60,14 @@
     {{#each unit.faults}}<p class="fault"><i class="fas fa-triangle-exclamation"></i> Faulty. {{this}}</p>{{/each}}
     {{#if rush}}<p class="hint">Rushed work isn't tested: its rolls come when the unit's next battle begins, and what fails is broken again.</p>{{/if}}
     <div class="wk-jobs">
+      {{#if jobs.length}}<div class="wk-head job"><span></span><span>Job</span><span>How</span><span>Part from</span><span>Time</span><span>Roll</span></div>{{/if}}
       {{#each jobs}}
       <div class="wk-job{{#if why}} off{{/if}}">
         <input type="checkbox" data-wk="on" data-key="{{key}}" aria-label="{{name}}" {{checked on}} />
         <div class="what"><b>{{name}}</b>{{#if why}}<small class="why">{{why}}</small>{{else}}{{#if note}}<small>{{note}}</small>{{/if}}{{/if}}</div>
-        <select data-wk="how" data-key="{{key}}" aria-label="Repair or replace" {{#if one}}disabled{{/if}}>{{#each ways}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-        <div class="part">{{#if parts}}<select data-wk="from" data-key="{{key}}" aria-label="Where the part comes from">{{#each parts.froms}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{#if parts.avail}}<select data-wk="avail" data-key="{{key}}" aria-label="Availability" title="Availability rating of the part">{{#each parts.avail}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{value}}</option>{{/each}}</select>{{else}}<small>{{#if parts.item}}{{parts.item}}{{else}}{{parts.tons}} t{{/if}}</small>{{/if}}{{else}}<small>no parts</small>{{/if}}</div>
-        <span class="time">{{time}}</span><strong title="{{tip}}">{{tn}}</strong>
+        {{#if one}}<span class="only">{{#each ways}}{{label}}{{/each}}</span>{{else}}<select data-wk="how" data-key="{{key}}" aria-label="Repair or replace">{{#each ways}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
+        <div class="part">{{#if parts}}<select data-wk="from" data-key="{{key}}" aria-label="Where the part comes from">{{#each parts.froms}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{#if parts.avail}}<select data-wk="avail" data-key="{{key}}" aria-label="Availability" title="Availability rating of the part">{{#each parts.avail}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{value}}</option>{{/each}}</select>{{else}}<small>{{#if parts.item}}{{parts.item}}{{else}}{{parts.tons}} t{{/if}}</small>{{/if}}{{else}}<small>none needed</small>{{/if}}</div>
+        <span class="time">{{time}}</span>{{#if roll}}{{{roll}}}{{else}}<strong class="roll none">no roll</strong>{{/if}}
       </div>
       {{else}}<p class="hint">{{#unless unit.lost}}Nothing to repair.{{/unless}}</p>{{/each}}
     </div>
@@ -62,19 +81,23 @@
     {{#if refit}}{{#if refit.unit}}
     <h4><a data-action="sheet">{{refit.unit.name}}</a><span>{{#if refit.any}}<a data-action="clear">start over</a>{{/if}}</span></h4>
     {{#if refit.unit.busy}}<p class="warn">In a battle: refits have to wait.</p>{{/if}}
-    <div class="wk-jobs">
-      <h5>Goes in</h5>
-      {{#each refit.add}}<div class="wk-fit new"><div class="what"><b>{{name}}</b></div><span>{{place}}</span><span class="time">{{tons}}</span><a data-action="drop" data-list="add" data-i="{{i}}" aria-label="Leave out {{name}}" title="Leave it out"><i class="fas fa-xmark"></i></a></div>{{/each}}
-      {{#each refit.newBins}}<div class="wk-fit new"><div class="what"><b>Ammunition, 1 bin: {{name}}</b></div><span>{{place}}</span><span class="time">1 t</span><a data-action="drop" data-list="bins" data-i="{{i}}" aria-label="Leave out this bin" title="Leave it out"><i class="fas fa-xmark"></i></a></div>{{/each}}
-      {{#each refit.stock}}<div class="wk-fit{{#if off}} off{{/if}}"><div class="what"><b>{{name}}</b><small>{{#if why}}{{why}}{{else}}{{left}} in store · quality {{quality}}{{#if slots}} · {{slots}} slot{{#if (gt slots 1)}}s{{/if}}{{/if}}{{/if}}</small></div><select data-wk="addTo" data-key="{{id}}" aria-label="Where {{name}} goes" {{#if off}}disabled{{/if}}{{#if why}}disabled{{/if}}><option value="-">Put it in…</option>{{#each places}}<option value="{{value}}" {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select><span class="time">{{tons}}</span><span></span></div>
-      {{else}}<p class="hint">No components for it in the stores. Drop some on the Logistics page of the base, salvage a wreck, or take them out of another unit.</p>{{/each}}
-      {{#if refit.bins.length}}<div class="wk-fit"><select name="bin" aria-label="Ammunition">{{#each refit.bins}}<option value="{{value}}">Room for a ton of {{label}}</option>{{/each}}</select>{{#if refit.binlocs}}<select name="binloc" aria-label="Where the bin goes">{{#each refit.binlocs}}<option value="{{value}}" {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{else}}<span>Body</span>{{/if}}<span class="time">1 t</span><button type="button" class="thin" data-action="addBin" title="Add the bin"><i class="fas fa-plus"></i></button></div>{{/if}}
-      <h5>Is on it</h5>
-      {{#each refit.rows}}<div class="wk-fit{{#if changed}} chg{{/if}}"><div class="what"><b>{{name}}</b><small>{{place}}{{#if slots}} · {{slots}} slot{{#if (gt slots 1)}}s{{/if}}{{/if}}{{#if down}} · destroyed{{/if}}</small></div>{{#if fixed}}<span class="time">{{fixed}}</span>{{else}}<select data-wk="fit" data-key="{{key}}" aria-label="{{name}}">{{#each opts}}<option value="{{value}}" {{#if selected}}selected{{/if}} {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}<span class="time">{{tons}}</span><span></span></div>
-      {{else}}<p class="hint">Nothing that could be taken out.</p>{{/each}}
+    <div class="wk-two">
+      <div class="wk-col on">
+        <h5>On the unit</h5>
+        {{#each refit.add}}<div class="wk-fit new"><div class="what"><b>{{name}}</b><small>new · {{place}} · {{tons}}</small></div><span></span><a data-action="drop" data-list="add" data-i="{{i}}" aria-label="Leave out {{name}}" title="Leave it out"><i class="fas fa-xmark"></i></a></div>{{/each}}
+        {{#each refit.newBins}}<div class="wk-fit new"><div class="what"><b>Room for {{name}}</b><small>new{{#if place}} · {{place}}{{/if}} · 1 t</small></div><span></span><a data-action="drop" data-list="bins" data-i="{{i}}" aria-label="Leave out this bin" title="Leave it out"><i class="fas fa-xmark"></i></a></div>{{/each}}
+        {{#each refit.rows}}<div class="wk-fit{{#if changed}} chg{{/if}}"><div class="what"><b>{{name}}</b><small>{{place}}{{#if place}} · {{/if}}{{tons}}{{#if slots}} · {{slots}} slot{{#if (gt slots 1)}}s{{/if}}{{/if}}{{#if down}} · destroyed{{/if}}{{#if fixed}} · {{fixed}}{{/if}}</small></div>{{#if fixed}}<span></span>{{else}}<select data-wk="fit" data-key="{{key}}" aria-label="{{name}}">{{#each opts}}<option value="{{value}}" {{#if selected}}selected{{/if}} {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}<span></span></div>
+        {{else}}<p class="hint">Nothing that could be taken out.</p>{{/each}}
+      </div>
+      <div class="wk-col in">
+        <h5>In the stores</h5>
+        {{#each refit.stock}}<div class="wk-fit{{#if off}} off{{/if}}"><div class="what"><b>{{name}}</b><small>{{#if why}}{{why}}{{else}}{{left}} left · {{tons}}{{#if slots}} · {{slots}} slot{{#if (gt slots 1)}}s{{/if}}{{/if}} · quality {{quality}}{{/if}}</small></div>{{#if why}}<span></span>{{else}}<select data-wk="addTo" data-key="{{id}}" aria-label="Where {{name}} goes" {{#if off}}disabled{{/if}}><option value="-">Put it in…</option>{{#each places}}<option value="{{value}}" {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}<span></span></div>
+        {{else}}<p class="hint">No components for it. Drop some on the base's Logistics page, salvage a wreck, or take them out of another unit.</p>{{/each}}
+        {{#if refit.bins.length}}<h5>Room for ammunition</h5><div class="wk-bins"><select name="bin" aria-label="Ammunition">{{#each refit.bins}}<option value="{{value}}">1 t of {{label}}</option>{{/each}}</select>{{#if refit.binlocs}}<select name="binloc" aria-label="Where it goes">{{#each refit.binlocs}}<option value="{{value}}" {{#if off}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}<button type="button" class="thin" data-action="addBin"><i class="fas fa-plus"></i> Add</button></div>{{/if}}
+      </div>
     </div>
     <footer>
-      <div>{{#if refit.any}}<b>{{refit.cls}}</b> · {{refit.time}}{{#if refit.done}}, done {{refit.done}}{{/if}} · <strong title="{{refit.tip}}">{{refit.tn}}</strong>{{#if refit.worse}} · loses a level of quality{{/if}}<br>{{/if}}<label title="Weight its design leaves unused">Free before <input type="number" min="0" step="0.5" data-wk="spare" value="{{refit.spare}}" /> t</label>, after <b class="{{#if refit.over}}warn{{/if}}">{{refit.free}} t</b>{{#if refit.why}}<br><span class="warn">{{refit.why}}</span>{{/if}}</div>
+      <div>{{#if refit.any}}<b>{{refit.cls}}</b> · {{refit.time}}{{#if refit.done}}, done {{refit.done}}{{/if}} · {{{refit.roll}}}{{#if refit.worse}} · loses a level of quality{{/if}}<br>{{/if}}<label title="Weight its design leaves unused">Free weight before <input type="number" min="0" step="0.5" data-wk="spare" value="{{refit.spare}}" /> t</label>, after <b class="{{#if refit.over}}warn{{/if}}">{{refit.free}} t</b>{{#if refit.why}}<br><span class="warn">{{refit.why}}</span>{{/if}}</div>
       <button type="button" class="go" data-action="refit" {{#unless refit.ready}}disabled{{/unless}}><i class="fas fa-gears"></i> Order the refit</button>
     </footer>
     {{else}}<p class="hint">No units here to refit.</p>{{/if}}{{/if}}
@@ -82,6 +105,7 @@
     {{#if supply}}
     {{#if supply.rows.length}}<h4><span>{{#if supply.fuel}}Fuel{{else}}Ammunition{{/if}}</span><span><a data-action="none" data-on="1">all</a> · <a data-action="none" data-on="0">none</a></span></h4>{{/if}}
     <div class="wk-jobs">
+      {{#if supply.rows.length}}<div class="wk-head line"><span></span><span>{{#if supply.fuel}}Fuel{{else}}Rounds{{/if}}</span><span>Aboard</span><span>To fill</span><span>Weight</span><span>Stores</span></div>{{/if}}
       {{#each supply.rows}}
       <div class="wk-fill"><header><b>{{name}}</b><a data-action="choose" data-id="{{actor}}" data-what="{{what}}" title="How much of it, and where it comes from">Choose amounts…</a></header>
         {{#each lines}}<label class="line {{#if off}}off{{/if}}"><input type="checkbox" data-off="{{id}}" aria-label="{{../name}}: {{name}}" {{checked on}} {{#if off}}disabled{{/if}} /><span>{{name}}</span><span title="Aboard now, of a full load">{{have}}</span><span><b>{{need}}</b></span><span>{{tons}}</span><span class="{{#if off}}warn{{/if}}">{{held}}</span></label>{{/each}}</div>
@@ -92,10 +116,11 @@
 
     {{#if upkeep}}
     <div class="wk-jobs">
+      {{#if upkeep.rows.length}}<div class="wk-head row"><span></span><span>Unit</span><span>Due</span><span>Time</span><span>Roll</span></div>{{/if}}
       {{#each upkeep.rows}}
       <div class="wk-row keep{{#if off}} off{{/if}}"><input type="checkbox" data-off="{{uuid}}" aria-label="{{name}}" {{checked on}} {{#if off}}disabled{{/if}} />
-        <div class="what"><b>{{name}}</b><small>Quality {{quality}} · technology {{tech}}{{#if faults}}<br>{{faults}}{{/if}}</small></div>
-        <span class="{{#if late}}warn{{/if}}">{{due}}</span><span class="time">{{#if alone}}no team left{{else}}{{time}}{{/if}}</span><strong title="{{tip}}">{{tn}}</strong></div>
+        <div class="what"><b>{{name}}</b><small>Quality {{quality}} · technology {{tech}}{{#if better}} · <a data-action="refurbish" data-id="{{id}}" title="A level of quality better: a long job for a factory">{{better}}</a>{{/if}}{{#if faults}}<br>{{faults}}{{/if}}</small></div>
+        <span class="{{#if late}}warn{{/if}}">{{due}}</span><span class="time">{{#if alone}}unattended{{else}}{{time}}{{/if}}</span>{{#if roll}}{{{roll}}}{{else}}<strong class="roll none">no roll</strong>{{/if}}</div>
       {{else}}<p class="hint">No units here that need maintenance.</p>{{/each}}
     </div>
     <footer><div><b>{{upkeep.n}}</b> due · {{upkeep.time}}{{#if upkeep.done}}, done {{upkeep.done}}{{/if}}</div><button type="button" class="go" data-action="maintain" {{#unless upkeep.ready}}disabled{{/unless}}><i class="fas fa-oil-can"></i> Order maintenance</button></footer>
@@ -105,28 +130,30 @@
     <h4><a data-action="wreckSheet">{{salvage.wreck.name}}</a><span>{{#if salvage.wreck.mine}}{{#if gm}}<a data-action="dropWreck">take off the list</a> · {{/if}}{{/if}}<a data-action="none" data-on="1">all</a> · <a data-action="none" data-on="0">none</a></span></h4>
     {{#if salvage.mend}}<p class="warn">It can still be repaired{{#if salvage.wreck.mine}}, once it is in one of the company's units based here{{/if}}: taking it apart ends that.</p>{{/if}}
     <div class="wk-jobs">
+      {{#if salvage.parts.length}}<div class="wk-head row"><span></span><span>Part</span><span>Weight</span><span>Time</span><span>Roll</span></div>{{/if}}
       {{#each salvage.parts}}
       <div class="wk-row{{#if why}} off{{/if}}"><input type="checkbox" data-off="{{key}}" aria-label="{{name}}" {{checked on}} {{#if why}}disabled{{/if}} />
-        <div class="what"><b>{{name}}</b>{{#if why}}<small class="why">{{why}}</small>{{/if}}</div><span title="{{#if whole}}Kept as an item, one level of quality lower than the wreck{{else}}Becomes spare parts, ammunition or fuel by the ton{{/if}}">{{tons}} t{{#if whole}} <i class="fas fa-box"></i>{{/if}}</span><span class="time">{{time}}</span><strong title="{{tip}}">{{tn}}</strong></div>
+        <div class="what"><b>{{name}}</b>{{#if why}}<small class="why">{{why}}</small>{{/if}}</div><span title="{{#if whole}}Kept as an item, one level of quality lower than the wreck{{else}}Becomes spare parts, ammunition or fuel by the ton{{/if}}">{{tons}} t{{#if whole}} <i class="fas fa-box"></i>{{/if}}</span><span class="time">{{time}}</span>{{#if roll}}{{{roll}}}{{else}}<strong class="roll none">no roll</strong>{{/if}}</div>
       {{else}}<p class="hint">Nothing in it still works.</p>{{/each}}
     </div>
     <footer><div><b>{{salvage.n}}</b> picked · {{salvage.time}}{{#if salvage.done}}, done {{salvage.done}}{{/if}} · up to {{salvage.tons}} t for the stores</div><button type="button" class="go" data-action="strip" {{#unless salvage.ready}}disabled{{/unless}}><i class="fas fa-recycle"></i> Take it apart</button></footer>
     {{else}}<p class="hint">Units lost here show up by themselves. {{#if salvage.gm}}Enemy wrecks come with "From the battlefield" on the left.{{else}}The GM can add enemy wrecks.{{/if}}</p>{{/if}}{{/if}}
 
     {{#if medical}}
-    {{#if medical.lost.length}}<h4><span>The lost</span>{{#if medical.open}}<span><a data-action="search" title="For the side that holds the field: 7+ on 2D6 each is wounded, not dead (Clan battle armor 5+)">Look for the wounded</a></span>{{/if}}</h4>{{#each medical.lost}}<p>{{this}}</p>{{/each}}{{/if}}
+    {{#if medical.lost.length}}<h4><span>Fallen in battle</span>{{#if medical.open}}<span><a data-action="search" title="For the side that holds the field: 7+ on 2D6 each is wounded, not dead (Clan battle armor 5+)">Look for the wounded</a></span>{{/if}}</h4>{{#each medical.lost}}<p>{{this}}</p>{{/each}}{{/if}}
     <h4><span>Patients</span>{{#if medical.many}}<span><a data-action="care" data-on="1">all</a> · <a data-action="care" data-on="0">none</a></span>{{/if}}</h4>
     <div class="wk-jobs">
+      {{#if medical.rows.length}}<div class="wk-head row"><span></span><span>Patient</span><span>Hits</span><span>Without care</span><span>Roll</span></div>{{/if}}
       {{#each medical.rows}}
       <div class="wk-row{{#if off}} off{{/if}}"><input type="checkbox" data-care="{{id}}" aria-label="{{name}}: under care" {{checked on}} {{#if off}}disabled{{/if}} />
-        <div class="what"><b>{{name}}</b><small>{{of}}</small></div><span>{{hits}}</span><span class="time">{{text}}</span><strong title="{{../medical.tip}}">{{#if on}}{{../medical.tn}}{{/if}}</strong></div>
+        <div class="what"><b>{{name}}</b><small>{{of}}</small></div><span>{{hits}}</span><span class="time">{{text}}</span>{{#if on}}{{{../medical.roll}}}{{else}}<span></span>{{/if}}</div>
       {{else}}<p class="hint">Nobody here is wounded.</p>{{/each}}
     </div>
     <footer><div><b>{{medical.n}}</b> under care: the doctors see them every day, with a roll for each at midnight.{{#if medical.over}} <span class="warn">{{medical.over}}</span>{{/if}}</div></footer>
     {{/if}}
 
     {{#if work}}
-    {{#if work.any}}<h4><span>Under way</span><span><a data-action="cancel" data-id="all">call all off</a></span></h4>{{/if}}
+    {{#if work.any}}<h4><span>{{work.n}}</span><span><a data-action="cancel" data-id="all">call all off</a></span></h4>{{/if}}
     <div class="wk-jobs">
       {{#each work.lanes}}
       <div class="wk-lane"><header>{{name}}</header>
@@ -135,6 +162,5 @@
     </div>
     {{/if}}
 
-    <div class="wk-day"><a data-action="calendar" title="The calendar"><i class="fas fa-calendar-days"></i> {{clock.now}}</a>{{#if gm}}{{#each clock.steps}}<button type="button" class="thin" data-action="pass" data-s="{{s}}" {{#if ../clock.busy}}disabled{{/if}}>+{{label}}</button>{{/each}}<button type="button" class="thin" data-action="finish" title="Until everything that is ordered, at every base, is done" {{#if clock.any}}{{else}}disabled{{/if}}>Until done</button>{{/if}}</div>
   </section>
 </div>

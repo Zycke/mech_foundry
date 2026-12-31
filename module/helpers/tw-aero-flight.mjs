@@ -8,6 +8,8 @@
  * (flag `mech-foundry.psr`), so the same sheet banner, chat button and token
  * icon apply.
  */
+import { spiritRolls } from "./spirit.mjs";
+import { faultEffects, faultHeat, shake } from "./tw-faults.mjs";
 import { STEALTH_HEAT, stealthOn } from "./tw-armor.mjs";
 import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
@@ -44,6 +46,7 @@ export function controlRollMods(actor) {
   add('Avionics damage', num(sys.crits?.avionics));
   add('Life support damage', sys.crits?.lifeSupport ? 1 : 0);
   add('Faulty repair', faultMods(actor, 'control')[0]?.value);
+  add('Morale and fatigue', spiritRolls(actor)[0]?.value);
   if (sys.flight?.inAtmosphere) {
     add('Atmospheric operations', 2);
     if (isAero(actor)) add('Fighter / small craft in atmosphere', -1);
@@ -113,6 +116,7 @@ export async function rollPendingControl(actor, { quiet = false } = {}) {
     if (!low) update['system.structuralIntegrity'] = { ...actor.system.structuralIntegrity, value: 0 };
   }
   await writeDoc(actor, update);
+  if (failed) await shake(actor);
   if (!quiet) await postCard(actor, 'Control Roll', { results, notes }, rolls);
   return { results, failed };
 }
@@ -189,7 +193,7 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   const dissipation = num(sinks.count) * (sinks.type === 'double' ? 2 : 1);
   const fired = firedThisTurn(actor);
   const weaponsHeat = Object.values(fired).reduce((t, h) => t + num(h), 0);
-  const engineHeat = 2 * num(sys.crits?.engine);
+  const engineHeat = 2 * num(sys.crits?.engine) + faultHeat(actor);
 
   // preset === true: resolve with the defaults (the Heat Phase does this for every unit).
   const extHeat = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey()));
@@ -456,6 +460,7 @@ export function landingMods(actor, { vertical = false, damagedThrusters = false,
   if (vertical) add(`Vertical landing: velocity ${vel}`, Math.max(0, vel - 1));
   else add(`Horizontal landing: velocity ${vel}`, Math.max(0, vel - 2));
   add('Landing gear damaged', sys.crits?.landingGear ? 5 : 0);
+  add('Landing gear not quite right', faultEffects(actor).landing);
   const nose = sys.armor?.nose;
   add('Nose armor destroyed', nose && num(nose.max) > 0 && num(nose.value) <= 0 ? 2 : 0);
   add('Thrust at 50% or less of starting', thrustHalved ? 2 : 0);

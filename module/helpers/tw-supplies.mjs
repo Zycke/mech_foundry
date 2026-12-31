@@ -5,6 +5,7 @@
  * A weapon remembers its full load in `load` ({ field: shots }): what it was imported with, or had before its first shot
  * or the first change on the sheet. Without one, what it has rounded up to whole tons.
  */
+import { weaponFaults } from "./tw-faults.mjs";
 import { MUNITIONS, ammoPools } from "./tw-weapons.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -20,6 +21,9 @@ export const loadOf = (w) => Object.fromEntries(ammoPools(w).map(p => [p.field, 
 /** Remember a weapon's full load before it changes. */
 export function keepLoad(w) { if (tracked(w) && !w.load) w.load = loadOf(w); return w; }
 
+/** A bin that isn't quite right holds half. */
+const halved = (actor, w) => weaponFaults(actor, w.id)?.half ? 0.5 : 1;
+
 /** What fills a unit's bins: [{ weaponId ('' for bombs), field, name (the round), weapon, have, full, missing, perTon }]. */
 export function ammoNeeds(actor) {
   const sys = actor?.system ?? {}, out = [];
@@ -28,7 +32,7 @@ export function ammoNeeds(actor) {
     if (!tracked(w) || w.destroyed) continue;
     const pools = ammoPools(w), empty = pools.every(p => !p.shots);
     for (const { field, key, shots } of pools) {
-      const ton = perTon(w, key), full = w.load ? num(w.load[field]) : ton ? Math.max(Math.ceil(shots / ton), empty && field === 'ammo' ? 1 : 0) * ton : shots;
+      const ton = perTon(w, key), full = Math.floor(halved(actor, w) * (w.load ? num(w.load[field]) : ton ? Math.max(Math.ceil(shots / ton), empty && field === 'ammo' ? 1 : 0) * ton : shots));
       if (full > shots) out.push({ weaponId: w.id, field, name: roundName(w, key), weapon: w.name, have: shots, full, missing: full - shots, perTon: ton });
     }
   }
