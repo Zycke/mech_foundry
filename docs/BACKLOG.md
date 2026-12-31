@@ -563,7 +563,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Warfare pp. 93, 241; both maps), docking by minutes (Strategic Operations p. 54), boarding (Tactical Operations: AR pp. 167-174 as in MegaMek, boarding
       for damage from Strategic Operations p. 35). Dockings, rams and boarding rounds are settled by the GM's client. A captured ship changes sides in the
       encounter; who owns the actor is for the GM. Troops can't cross without docking; docked ships are aimed at one by one, no hits passed between them.
-- [ ] Ships, next: a planet on the map; quick battles with ships; landed DropShips.
+- [x] **A planet on the space map** (0.10.112, `helpers/tw-planet.mjs`, `tests/planet.test.mjs`): the high-altitude map (Total Warfare pp. 78-80), always at the
+      bottom: gravity, re-entry, air, the ground row leads off the map; ranges and to-hit numbers through air (p. 236). Stations stay in orbit. Not in: hovering
+      sideways, coming up from the air map by itself, Fixed-Wing and Airship limits, atmospheres of other pressures.
+- [ ] Ships, next: quick battles with ships; landed DropShips.
 - [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors; orbital bombardment (Strategic Operations p. 91).
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.

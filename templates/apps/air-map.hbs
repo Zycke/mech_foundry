@@ -95,6 +95,7 @@
       {{#if plan.faces}}<select data-air="face" aria-label="Facing after the maneuver">{{#each plan.faces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
       <label class="chk{{#if plan.slowText}} gone{{/if}}" title="{{#if plan.ship}}2 harder to hit, and 2 harder for her own bays. 2 thrust{{else}}Harder to hit, but it can't attack. 2 thrust{{/if}}"><input type="checkbox" data-air="evade" {{checked plan.evade}}> Evade</label>
     </div>
+    {{#if plan.place}}<p class="hint"><i class="fas fa-earth-americas"></i> {{plan.place}}</p>{{/if}}
     {{#if plan.error}}<p class="warn bad">{{plan.error}}</p>{{/if}}
     {{#each plan.warn}}<p class="warn">{{this}}</p>{{/each}}
     {{#if plan.seen.length}}<h5>From there</h5><div>{{#each plan.seen}}<div class="line"><span>{{text}}</span><b class="{{cls}}">{{number}}</b></div>{{/each}}</div>{{/if}}
@@ -118,6 +119,7 @@
     {{#if fire.holding}}<button type="button" class="thin" data-action="hold" title="Attack runs needn't wait for it">Hold fire</button>{{/if}}
     {{/if}}
 
+    {{#if place}}<p class="hint"><i class="fas fa-earth-americas"></i> {{place}}</p>{{/if}}
     {{#if quiet}}<p class="hint">{{quiet}}</p>{{/if}}
     {{#if hangar}}{{#if hangar.list}}<h5>In her bays</h5>
     <p class="{{#if hangar.risk}}warn{{else}}hint{{/if}}">{{#if hangar.why}}{{hangar.why}}{{else}}{{hangar.text}}{{/if}}</p>
@@ -142,6 +144,7 @@
       <label class="chk" title="No altitude, no air: velocity is kept, and every turn costs thrust"><input type="checkbox" data-air="space" {{checked space}}> Space</label>
       <button type="button" class="thin" data-action="stop" title="Take everybody off the map">End</button>
     </div>
+    {{#if planets}}<div class="row"><select data-air="planet" aria-label="Planet" title="Gravity, the edge of its atmosphere, and air below it">{{#each planets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
     <button type="button" class="thin" data-action="join" title="A ship, fighter or small craft; it needs no token"><i class="fas fa-plus"></i> Add to the battle…</button>
     {{/if}}
   </aside>

@@ -50,13 +50,13 @@ export function shipView(actor, target) {
 /** The numbers of all bays: `o` { range, angle ('' or null: any arc), side, atmo, screen, other }. */
 export function bayRows(actor, target, o) {
   const shared = [skillMod(actor, 'gunnery'), ...autoAttackMods(actor, null, target), ...aeroAttackMods(actor, target), aeroAngleMod(target, o.side), { label: `Atmospheric hexes ×${num(o.atmo)}`, value: 2 * num(o.atmo) }, { label: 'Into or out of a screen', value: o.screen ? 2 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m && (m.value || m.key === 'gunnery'));
-  const docked = dockedArcs(actor);
+  const docked = dockedArcs(actor), barrier = !!airShot(actor, target)?.capitalOnly;
   return {
     shared,
     rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b)).map(bay => {
       const weapon = asWeapon(bay), rb = aeroRangeBracket(o.range === '' || o.range == null ? null : num(o.range), weapon), bracket = BRACKET[rb.bracket] ?? 'short', own = [...aeroWeaponMods(weapon, target), { label: `Range (${rb.unknown ? 'not set' : rb.bracket})`, value: rb.mod }], tn = sum(shared) + sum(own);
       const { arc } = weaponArc(actor, bay), bears = o.angle === '' || o.angle == null || inArc(arc, num(o.angle)), v = volleyOf(bay), d = volleyDamage(bay, bracket);
-      const why = bayBlock(actor, bay) || docked[bay.arc] || (!bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
+      const why = bayBlock(actor, bay) || docked[bay.arc] || (barrier && !bay.capital ? 'only capital weapons reach through the atmosphere\'s edge' : !bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
       return { id: bay.id, bay, arc: bay.arc, name: bay.name, heat: num(bay.heat), tn, chance: hitChance(tn), damage: d.damage, volleys: v.volleys, short: v.share < 1, own, bracket, why };
     })
   };

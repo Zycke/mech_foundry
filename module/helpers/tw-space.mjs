@@ -9,7 +9,7 @@
  *
  * On a ship: flag `hangar` { key, out (launched this turn), back: [round, for each unit taken in] }.
  */
-import { airBattle, airDistance, airPoint, airState, airUnits, hasFlown, screensOf } from "./tw-air.mjs";
+import { airBattle, airDistance, airPoint, airState, airUnits, hasFlown, screensOf, zoneOf } from "./tw-air.mjs";
 import { bearing, inArc, weaponArc } from "./tw-facing.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { aeroTurnState, isAero } from "./tw-aero.mjs";
@@ -56,7 +56,7 @@ export function screenBays(ship) {
 /** Lay a screen in a hex: within 6, in its arc, not her own. 15 points to the nose of whoever is there, for each canister. */
 export async function layScreen(ship, id, hex) {
   const at = airState(ship), bay = screenBays(ship).find(b => b.id === id), raw = (ship.system.weapons ?? []).find(b => b.id === id), far = at ? airDistance(at, hex) : 0;
-  const bearingTo = at ? ((bearing(airPoint(at), airPoint(hex)) - at.head * 60) % 360 + 360) % 360 : 0, why = !at || !bay ? 'She isn\'t on the space map.' : bay.why || (!far ? 'Not in her own hex.' : far > 6 ? 'That is further than 6 hexes.' : !inArc(weaponArc(ship, raw).arc, at.rolled ? (360 - bearingTo) % 360 : bearingTo) ? `${bay.name} doesn't bear on that hex.` : '');
+  const bearingTo = at ? ((bearing(airPoint(at), airPoint(hex)) - at.head * 60) % 360 + 360) % 360 : 0, deep = zoneOf(hex) === 'space' || zoneOf(hex) === 'interface', why = !deep ? 'Not in the air.' : !at || !bay ? 'She isn\'t on the space map.' : bay.why || (!far ? 'Not in her own hex.' : far > 6 ? 'That is further than 6 hexes.' : !inArc(weaponArc(ship, raw).arc, at.rolled ? (360 - bearingTo) % 360 : bearingTo) ? `${bay.name} doesn't bear on that hex.` : '');
   if (why) { ui.notifications.warn(why); return false; }
   const turn = shipTurn(ship), weapons = foundry.utils.deepClone(ship.system.weapons), w = weapons.find(b => b.id === id), rolls = [], notes = [], frags = [];
   w.ammoMax ??= w.ammo; w.ammo = volleyOf(raw).ammo;
@@ -93,13 +93,13 @@ const stick = (ship) => writeDoc(ship, { 'system.crits.doors': num(ship.system.c
 export async function launchFrom(ship, actor) {
   const st = launchState(ship), h = hangar(ship), at = airState(ship), combat = game.combat;
   if (st.why || !at) { ui.notifications.warn(st.why || `${ship.name} isn't on the map.`); return false; }
-  const rolls = [], results = [], notes = [], loose = !!ship.system.conditions?.outOfControl;
+  const rolls = [], results = [], notes = [], wild = !!ship.system.conditions?.outOfControl, rush = !!ship.system.flight?.inAtmosphere && num(ship.system.flight?.velocity) > 2, loose = wild || rush;
   const side = airUnits().find(u => u.actor === ship)?.side ?? 0;
   if (![...combat.combatants].some(c => c.actor === actor || c.actor?.uuid === actor.uuid)) {
     const lead = [...combat.combatants].find(c => c.actor?.uuid === ship.uuid);
     await combat.createEmbeddedDocuments('Combatant', [{ actorId: actor.id, name: actor.name, img: actor.img, ...(Number.isFinite(lead?.initiative) ? { initiative: lead.initiative } : {}), flags: { 'mech-foundry': { side } } }]);
   }
-  await writeDoc(actor, { 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': false, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '' } });
+  await writeDoc(actor, { 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': !!ship.system.flight?.inAtmosphere, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '' } });
   await writeDoc(ship, { 'flags.mech-foundry.hangar': { combat: combat.id, key: h.key, out: h.out + 1, back: h.back } });
   if (st.risk) {
     const r = await controlRoll(actor, 'Launching in a hurry', [{ label: `${st.risk} more than two a door`, value: st.risk }], rolls);
@@ -107,8 +107,8 @@ export async function launchFrom(ship, actor) {
     const hit = r.success ? null : await bump(actor, 10 * r.mof, rolls);
     if (hit) notes.push(`It scrapes the door: ${10 * r.mof} damage to its nose.`);
   }
-  if (loose) { const d = await new Roll("2d6").evaluate(); rolls.push(d); await bump(actor, 10 * d.total, rolls); notes.push(`${ship.name} is out of control: ${10 * d.total} damage to its nose.`); }
-  if (st.risk || loose) { const d = await new Roll("2d6").evaluate(); rolls.push(d); if (d.total === 2) { await stick(ship); notes.push('The bay door is damaged, and stuck for the rest of the battle.'); } }
+  if (loose) { const d = await new Roll("2d6").evaluate(); rolls.push(d); await bump(actor, 10 * d.total, rolls); notes.push(`${ship.name} is ${wild ? 'out of control' : 'too fast for this in the air'}: ${10 * d.total} damage to its nose.`); }
+  if (st.risk || wild) { const d = await new Roll("2d6").evaluate(); rolls.push(d); if (d.total === 2) { await stick(ship); notes.push('The bay door is damaged, and stuck for the rest of the battle.'); } }
   if (results.length || notes.length) await postCard(actor, `Launch from ${ship.name}`, { results, notes, icon: 'fa-jet-fighter-up' }, rolls);
   return true;
 }

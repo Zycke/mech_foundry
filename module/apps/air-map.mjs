@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { placeText } from "../helpers/tw-planet.mjs";
 import { AIMS, ODDS, boardingOf, boardingTargets, fighters, oddsColumn, points, shipMod, startBoarding, withdrawBoarders } from "../helpers/tw-boarding.mjs";
 import { DOCK_TIMES, castOff, declareRam, dockMods, dockTargets, dockedTo, ramTargets, startDocking, stopDocking } from "../helpers/tw-contact.mjs";
 import { controlRollMods } from "../helpers/tw-aero-flight.mjs";
@@ -288,6 +289,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       on: true, gm, space: battle.space, ship: actor && isShip(actor), hangar: actor && state && !state.entering && time === 'fly' && battle.space ? this.#hangarContext(actor) : null, now: combat.started ? `Round ${combat.round} · ${key} Phase` : 'Before the battle',
       unit: actor ? { name: me?.name ?? actor.name, state: loose ? 'out of control' : '' } : null,
       entering: state?.entering ? { velocity: num(actor.system.flight?.velocity), altitude: altitudeOf(actor) } : null,
+      place: !plan && state && actor && battle.space ? placeText(actor, state) : '', planets: battle.space ? [['', 'No planet'], ...[6, 10, 15, 20, 30].map(n => [String(n), `A planet, ${n} hexes below the middle`])].map(([value, label]) => ({ value, label, selected: value === String(battle.planet ?? '') })) : null,
       contact: actor && state && !state.entering && battle.space ? this.#contactContext(actor, state, units) : actor && state && time === 'fire' ? { rams: this.#ramContext(actor) } : null,
       random: !!state && !state.docked && !state.entering && loose && !flown && time === 'fly' && !!combat.started, wild: !!actor && tumbles(actor), plan, fire,
       quiet: state?.docked ? '' : !actor ? 'None of your fighters is on the air map.' : state?.entering || plan || fire || (loose && !flown) ? '' : time === 'fly' ? 'It has flown this turn.' : 'Nothing to do on the map in this phase.',
@@ -369,7 +371,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const slowText = !f.slow ? '' : f.slow === 'station' ? actor.system.civilian ? `Jets: ${f.saved} thrust saved, 1 turns it a hexside` : 'Its jets turn it a hexside a turn; it can\'t change its velocity' : `${f.saved} thrust saved: 1 changes its velocity by 1. A turn with a hexside saves nothing`;
     const v = p.velocity - v0, up = p.altitude - a0, cost = f.next.turn, way = (c) => ({ can: c !== null, text: c ? `Turn −${c}` : 'Turn', tip: c === null ? 'not here' : c ? `${c} thrust` : 'free' });
     return {
-      ...f, flight: f, slowText, still: !f.hexes && !p.moves.length && !v && !p.roll && !p.evade, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
+      ...f, flight: f, place: placeText(actor, f.end), slowText, still: !f.hexes && !p.moves.length && !v && !p.roll && !p.evade, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
       left1: way(f.next.sides.L), right1: way(f.next.sides.R), late: !!p.late, changes: opts.space && v !== 0 && !f.slow, ship: isShip(actor), roll: !!p.roll, rolled: !!state.rolled,
       canTurn: cost !== null, turnText: cost ? `Turn −${cost}` : 'Turn', turnTip: cost === null ? 'not here' : cost ? `${cost} thrust` : 'free', canSlip: f.next.slip, any: p.moves.length > 0, evade: p.evade, seen, run: p.run ?? !p.evade,
       fuelText: f.fuel === null ? '' : f.burn ? `Fuel ${f.fuel} → ${Math.max(0, f.fuel - f.burn)}` : `Fuel ${f.fuel}`, fuelLow: f.fuel !== null && f.fuel - f.burn < 3 * f.safe,
@@ -410,10 +412,21 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       mods: shot.why ? [{ label: shot.why, value: '', cls: 'bad' }] : mods.map(m => ({ label: m.label, value: m.label === 'Gunnery' ? m.value : signed(m.value), cls: m.cls ?? cls(m.value) })) };
   }
 
+  /** A planet at the bottom: where it pulls, the edge of its atmosphere, four rows of air and the ground, along the hexes. */
+  #planet() {
+    const { planet } = airBattle();
+    if (planet === null) return '';
+    const R = U / Math.sqrt(3), wide = 70, step = U * Math.sqrt(3) / 2;
+    const top = (row) => { const l = []; for (let q = -wide; q <= wide; q++) { const x = q * step, y = (row + (q % 2 ? 0.5 : 0) - 0.5) * U; l.push([x - R / 2, y], [x + R / 2, y]); } return l; };
+    const text = (l) => l.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L'), band = (from, to, cls) => `<path class="${cls}" d="M${text(top(from))}L${text(top(to).reverse())}Z"/>`, note = (row, words) => [-14, 0, 14].map(q => `<text class="zone" x="${q * step}" y="${(row + 0.1) * U}">${words}</text>`).join('');
+    const bands = [1, 2, 3, 4].map(n => band(planet + n, planet + n + 1, `sky sky-${n}`)).join('');
+    return `<g class="planet"><defs><linearGradient id="mf-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6e8"/><stop offset="0.04" stop-color="#3f79ad"/><stop offset="0.3" stop-color="#17395c"/><stop offset="1" stop-color="#091a2c"/></linearGradient></defs><path class="pull" d="M${text(top(planet - 10))}"/>${note(planet - 10, 'Gravity: a hex a turn from here down')}${band(planet, planet + 1, 'edge')}${bands}<path fill="url(#mf-ground)" d="M${text(top(planet + 5))}L${wide * step} ${(planet + 45) * U}L${-wide * step} ${(planet + 45) * U}Z"/>${note(planet, 'Edge of the atmosphere')}${note(planet + 5, 'Ground')}</g>`;
+  }
+
   /** The map: hexes, the battle map, everyone's flight and, for the fighter in the panel, its arc and plan. */
   #svg(units, actor, flight) {
     const at = (h) => { const p = airPoint(h); return { x: p.x * U, y: p.y * U }; }, space = airBattle().space, field = space ? [] : fieldHexes(), here = units.filter(u => u.state && !u.lost);
-    const spots = [...field, ...here.flatMap(u => [u.state, ...(u.state.trail ?? []).map(([q, r]) => ({ q, r }))]), ...(flight?.path ?? [])].map(at);
+    const spots = [...field, ...here.flatMap(u => [u.state, ...(u.state.trail ?? []).map(([q, r]) => ({ q, r }))]), ...(flight?.path ?? []), ...(space && airBattle().planet !== null ? [{ q: 0, r: airBattle().planet + 4 }] : [])].map(at);
     if (!this.#view) {
       const xs = spots.map(p => p.x), ys = spots.map(p => p.y), pad = U * 2.2, x0 = Math.min(-U * 7, ...xs) - pad, x1 = Math.max(U * 7, ...xs) + pad, y0 = Math.min(-U * 5, ...ys) - pad, y1 = Math.max(U * 5, ...ys) + pad;
       this.#view = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -422,7 +435,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const line = (pts, cls) => pts.length > 1 ? `<path class="${cls}" d="M${pts.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}"/>` : '';
     const w = R * 3, h = U; // the pattern of hexes repeats every two columns
     const out = [`<defs><pattern id="mf-air-hexes" width="${w}" height="${h}" patternUnits="userSpaceOnUse" x="${-R}" y="${-U / 2}"><path class="grid" d="M0 ${h / 2}L${R / 2} 0H${R * 1.5}L${R * 2} ${h / 2}H${w}M${R * 2} ${h / 2}L${R * 1.5} ${h}H${R / 2}L0 ${h / 2}"/></pattern></defs>`,
-      `<rect x="-6000" y="-6000" width="12000" height="12000" fill="url(#mf-air-hexes)"/>`, ...field.map(f => hex(at(f), 'field'))];
+      ...(space ? [this.#planet()] : []), `<rect x="-6000" y="-6000" width="12000" height="12000" fill="url(#mf-air-hexes)"/>`, ...field.map(f => hex(at(f), 'field'))];
     if (field.length) { const low = field.map(at).reduce((a, b) => b.y > a.y ? b : a); out.push(`<text class="field-name" x="${low.x}" y="${low.y + U * 0.85}">Battle map</text>`); }
     const own = actor && airState(actor), end = own && (flight ? { ...own, ...flight.end } : own);
     if (end) {
@@ -532,6 +545,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   async #field(el) {
     const a = this.actor, { air, id } = el.dataset;
+    if (air === 'planet') { this.#view = null; return this.#battle({ planet: el.value ? Number(el.value) : null }); }
     if (air === 'space') {
       if (!el.checked && airUnits().some(u => u.state && isShip(u.actor))) { ui.notifications.warn('There are ships on the map: take them off it first.'); return this.render(); }
       return this.#battle({ space: el.checked });

@@ -7384,3 +7384,11 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-map .screen circle { fill: #c9d3dc; fill-opacity: 0.55; }
 .mf-air-map .screen .cloud { fill: #c9d3dc; fill-opacity: 0.2; stroke: #c9d3dc; stroke-opacity: 0.6; }
 .mf-air-map .screen text { font-size: 13px; font-weight: 700; fill: #fff; }
+.mf-air-map .planet .pull { fill: none; stroke: #8fb8ff; stroke-opacity: 0.45; stroke-dasharray: 3 7; stroke-width: 1.5; }
+.mf-air-map .planet .edge { fill: #9ed0ff; fill-opacity: 0.2; stroke: #bfe2ff; stroke-opacity: 0.75; stroke-width: 1.5; }
+.mf-air-map .planet .sky { fill: #5aa7f0; stroke: none; }
+.mf-air-map .planet .sky-1 { fill-opacity: 0.26; }
+.mf-air-map .planet .sky-2 { fill-opacity: 0.36; }
+.mf-air-map .planet .sky-3 { fill-opacity: 0.48; }
+.mf-air-map .planet .sky-4 { fill-opacity: 0.62; }
+.mf-air-map .planet .zone { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; fill: #cfe6ff; }
