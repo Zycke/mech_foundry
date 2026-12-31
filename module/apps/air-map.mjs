@@ -5,14 +5,14 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
-import { aboard, landIn, landingAt, launchFrom, launchState } from "../helpers/tw-space.mjs";
+import { aboard, landIn, landingAt, launchFrom, launchState, layScreen, screenBays } from "../helpers/tw-space.mjs";
 import { isShip, shipSinks, shipTurn } from "../helpers/tw-ship.mjs";
 import { openShipFire, shipNumber } from "./ship-fire.mjs";
 import { SPECIAL_MANEUVERS } from "../helpers/tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurnState, flies, isAero, safeThrust } from "../helpers/tw-aero.mjs";
 import {
   FACES, MANEUVERS, airBattle, airPoint, airShot, airState, airTarget, airUnits, altitudeOf, bestNumber, fieldHexes, flightPlan, flyPlan, flyRandom, hasFlown,
-  hexAtPoint, launch, setAirTarget, stepsTo, tumbles, turned
+  hexAtPoint, launch, screensOf, setAirTarget, stepsTo, tumbles, turned
 } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, retreatOf, jobTargets, quickEntries, resolveQuick, setJob, wingStrike, withdraw } from "../helpers/tw-air-quick.mjs";
@@ -61,6 +61,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       join: function () { return this.#join(); },
       sortie: async function (_e, el) { const s = this.actor, f = globalThis.fromUuidSync?.(el.dataset.uuid); if (s && f && await inPhase(s, 'Movement', true)) { await launchFrom(s, f); this.render(); } },
       board: async function () { const a = this.actor; if (a && await inPhase(a, 'Movement', true)) { await landIn(a); this.render(); } },
+      screen: function (_e, el) { this.#laying = this.#laying === el.dataset.id ? null : el.dataset.id; this.render(); },
       late: function (_e, el) { this.#change(p => { p.late = el.dataset.late === '1'; p.moves = []; }); },
       stop: function () { return this.#stop(); },
       zoom: function (_e, el) { this.#zoom(num(el.dataset.by)); },
@@ -97,7 +98,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @override */
   static PARTS = { body: { template: "systems/mech-foundry/templates/apps/air-map.hbs", scrollable: [".mf-air-side"] } };
 
-  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = 1; #busy = false;
+  #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = 1; #busy = false; #laying = null;
 
   /** @override */
   get title() { const b = airBattle(); return b.on && b.space ? 'Space Map' : 'Air Map'; }
@@ -315,10 +316,11 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
         ...(theirs !== null ? [{ text: `${u.name} ${SIDE_OWN[back.side]}, ${back.range} hexes`, number: number(theirs), cls: 'bad' }] : [])
       ];
     });
+    const slowText = !f.slow ? '' : f.slow === 'station' ? actor.system.civilian ? `Jets: ${f.saved} thrust saved, 1 turns it a hexside` : 'Its jets turn it a hexside a turn; it can\'t change its velocity' : `${f.saved} thrust saved: 1 changes its velocity by 1. A turn with a hexside saves nothing`;
     const v = p.velocity - v0, up = p.altitude - a0, cost = f.next.turn, way = (c) => ({ can: c !== null, text: c ? `Turn −${c}` : 'Turn', tip: c === null ? 'not here' : c ? `${c} thrust` : 'free' });
     return {
-      ...f, flight: f, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
-      left1: way(f.next.sides.L), right1: way(f.next.sides.R), late: !!p.late, changes: opts.space && v !== 0, ship: isShip(actor), roll: !!p.roll, rolled: !!state.rolled,
+      ...f, flight: f, slowText, still: !f.hexes && !p.moves.length && !v && !p.roll && !p.evade, warn: f.warn, velocity: p.velocity, altitude: p.altitude, accel: v ? `${Math.abs(v)} thrust` : '', climb: up > 0 ? `${up * 2} thrust` : up < 0 ? 'a dive is free' : '',
+      left1: way(f.next.sides.L), right1: way(f.next.sides.R), late: !!p.late, changes: opts.space && v !== 0 && !f.slow, ship: isShip(actor), roll: !!p.roll, rolled: !!state.rolled,
       canTurn: cost !== null, turnText: cost ? `Turn −${cost}` : 'Turn', turnTip: cost === null ? 'not here' : cost ? `${cost} thrust` : 'free', canSlip: f.next.slip, any: p.moves.length > 0, evade: p.evade, seen, run: p.run ?? !p.evade,
       fuelText: f.fuel === null ? '' : f.burn ? `Fuel ${f.fuel} → ${Math.max(0, f.fuel - f.burn)}` : `Fuel ${f.fuel}`, fuelLow: f.fuel !== null && f.fuel - f.burn < 3 * f.safe,
       green: pc(Math.min(f.thrust, f.safe)), amber: pc(Math.max(0, Math.min(f.thrust, f.max) - f.safe)), safeAt: pc(f.safe), stop: !!f.error || f.left > 0,
@@ -332,7 +334,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (isShip(actor)) {
       const block = aeroFireBlock(actor), turn = shipTurn(actor), sinks = shipSinks(actor), prey = airTarget(actor);
       const targets = units.filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) !== (me.side < 0)).map(u => { const s = airShot(actor, u.actor), n = this.#best(actor, u.actor, s, {}); return { uuid: u.actor.uuid, name: u.name, on: u.actor === prey, text: `${s.range} hexes, ${SIDE_TEXT[s.side]}`, number: n === null ? '—' : `${Math.max(2, n)}+` }; });
-      return { targets, weapons: null, ready: !block && targets.length > 0, mods: [...(block ? [{ label: block, value: '', cls: 'bad' }] : []), { label: 'Heat this turn', value: `${turn.heat} of ${sinks}`, cls: '' }] };
+      return { targets, screens: screenBays(actor).map(b => ({ ...b, on: this.#laying === b.id })), laying: !!this.#laying && screenBays(actor).some(b => b.id === this.#laying), weapons: null, ready: !block && targets.length > 0, mods: [...(block ? [{ label: block, value: '', cls: 'bad' }] : []), { label: 'Heat this turn', value: `${turn.heat} of ${sinks}`, cls: '' }] };
     }
     const aim = airTarget(actor), gunnery = gunneryFor(actor), heat = heatToHitMod(actor), weapons = unitWeapons(actor), ready = (w) => !weaponBlock(actor, w);
     const targets = units.filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) !== (me.side < 0)).map(u => {
@@ -388,6 +390,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       out.push(line(flight.path.map(at), 'plan'), ...flight.path.slice(1).map(p => `<circle class="plan-dot" cx="${at(p).x}" cy="${at(p).y}" r="3.5"/>`));
       for (const t of flight.turns.filter(x => x.cost)) { const p = at(t.at); out.push(`<g class="cost" transform="translate(${p.x + (t.left ? 24 : -24)} ${p.y + 20})"><rect x="-15" y="-9" width="30" height="17" rx="4"/><text y="4">−${t.cost}</text></g>`); }
     }
+    for (const s of screensOf()) { const c = at(s); out.push(`<g class="screen"><title>Screen: no shots through it, ${1 + num(s.n)} harder into or out of it</title>${hex(c, 'cloud')}<circle cx="${c.x - 9}" cy="${c.y + 4}" r="11"/><circle cx="${c.x + 8}" cy="${c.y + 6}" r="10"/><circle cx="${c.x + 1}" cy="${c.y - 7}" r="12"/>${num(s.n) > 1 ? `<text x="${c.x}" y="${c.y + 5}">×${num(s.n)}</text>` : ''}</g>`); }
     if (aim) { const a = at(own), b = at(airState(aim)); out.push(`<line class="shot" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`); }
     const stacks = new Map();
     for (const u of here) {
@@ -411,7 +414,9 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#view = { x: c.x - (c.x - v.x) * k, y: c.y - (c.y - v.y) * k, w, h: v.h * k };
     this.#show();
   }
-  #show() { const v = this.#view; this.element.querySelector('.mf-air-map svg')?.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); }
+  #show() { const v = this.#view; this.element.querySelector('.mf-air-map svg')?.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); this.#sky(); }
+  /** The stars are far away: they move a little when the map moves a lot. */
+  #sky() { const map = this.element.querySelector('.mf-air-map.deep'), v = this.#view; if (map && v) map.style.backgroundPosition = `${(-v.x * 0.12 - 200).toFixed(1)}px ${(-v.y * 0.12 - 500).toFixed(1)}px`; }
 
   /** @override */
   _onRender(context, options) {
@@ -421,6 +426,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const el of this.element.querySelectorAll('[data-air]')) el.addEventListener('change', () => this.#field(el));
     for (const el of this.element.querySelectorAll('[data-quick]')) el.addEventListener('change', () => this.#quickField(el));
     if (!svg) return;
+    this.#sky();
     const point = (ev) => { const m = svg.getScreenCTM()?.inverse(); if (!m) return { x: 0, y: 0 }; return { x: ev.clientX * m.a + m.e, y: ev.clientY * m.d + m.f }; };
     map.addEventListener('wheel', (ev) => { ev.preventDefault(); this.#zoom(ev.deltaY > 0 ? 1.12 : 0.89, point(ev)); }, { passive: false });
     svg.addEventListener('pointerdown', (ev) => {
@@ -449,6 +455,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /** A click on the map: a fighter to pick or aim at, else a hex to start in or fly to. */
   async #click(p, uuid) {
     const a = this.actor, s = a && airState(a), hex = hexAtPoint({ x: p.x / U, y: p.y / U });
+    if (this.#laying && a && this.#time === 'fire') { if (await inPhase(a, 'Weapon Attack') && await layScreen(a, this.#laying, hex)) this.#laying = null; this.render(); return; }
     if (uuid && uuid !== a?.uuid) return this.pick(this.#find(uuid)?.actor);
     if (!s || this.#time !== 'fly') return;
     if (s.entering) { await a.update({ 'flags.mech-foundry.air': { ...s, q: hex.q, r: hex.r } }); return; }

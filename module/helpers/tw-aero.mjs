@@ -136,8 +136,13 @@ export function aeroFireBlock(actor) {
  * Aerospace Attack Modifiers that don't depend on the chosen attack direction
  * or range, as {key, label, value, hint}.
  */
+/** What the air or space map adds (screens, air in between): set by tw-air.mjs. */
+// (These two files import each other: tw-air.mjs may be there first, so `var`, and no value here.)
+var mapMods;
+export function setMapMods(fn) { mapMods = fn; }
+
 export function aeroAttackMods(attacker, targetActor) {
-  const mods = [];
+  const mods = [...(mapMods?.(attacker, targetActor) ?? [])];
   const add = (key, label, value, hint = '') => { if (value) mods.push({ key, label, value, hint }); };
   if (flies(attacker)) {
     const sys = attacker.system || {};

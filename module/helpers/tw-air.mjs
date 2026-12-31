@@ -15,6 +15,8 @@
  * - In an atmosphere velocity halves (rounded down) in the End Phase.
  * - In space (tw-space.mjs) ships fly too. Velocity changes before or after the flight, but not after it and then before the next one;
  *   DropShips and small craft turn two hexsides in a hex at most; a roll swaps left and right.
+ * - JumpShips save 0.2 thrust a turn towards their next change of velocity, or turn a hexside; stations only turn (Strategic Operations p. 50).
+ * - Screens (`air.screens`, tw-space.mjs) stand in the way of shots through their hex.
  * - Out of control it goes straight on; it tumbles after failing by 5 or more, or from heat (flag `tumble`).
  * - Fire: range is the hexes between them and the difference in altitude; no
  *   shot at one as far above or below as it is away, or further.
@@ -25,7 +27,7 @@
  * 'quick': tw-air-quick.mjs), space }.
  */
 import { isShip } from "./tw-ship.mjs";
-import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelFor, fuelTank, isAero, roundFuel, safeThrust, tracksFuel } from "./tw-aero.mjs";
+import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelFor, fuelTank, isAero, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -138,13 +140,21 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   hexes = Math.max(0, hexes);
   const path = [{ ...at }], turns = [], free = straightMinimum(actor, velocity), slips = (plan.moves ?? []).filter(m => m === 'SL' || m === 'SR').length;
   let moved = 0, straight = 0, turnedHere = false, here = 0;
+  function turnsDone() { return turns.length > 0; }
   // Damaged thrusters make turning the other way dearer; rolled over, left is right.
   const jets = (left) => heavy && 'thrusterLeft' in crits ? num(left !== rolled ? crits.thrusterRight : crits.thrusterLeft) : 0;
-  const turnCost = (left = null) => space ? facingCost(speed) + (left === null ? 0 : jets(left)) : straight >= free ? 0 : Math.ceil(velocity / 2);
-  const mayTurn = (left = null) => (left === null || jets(left) < 4) && (space ? speed === 0 || (moved > 0 && (!heavy || here < 2)) : moved > 0 && !turnedHere);
+  const turnCost = (left = null) => space && drifter(actor) ? 0 : space ? facingCost(speed) + (left === null ? 0 : jets(left)) : straight >= free ? 0 : Math.ceil(velocity / 2);
+  const slow = space ? drifter(actor) : '', saved = tenth(num(state.bank) + (num(crits.engine) >= 6 ? 0 : TRICKLE));
+  if (slow) {
+    thrust = 0;
+    if (slow === 'station' && velocity !== v0) error = 'A station can\'t change its velocity.';
+    else if (Math.abs(velocity - v0) > Math.floor(saved + 1e-6)) error = `It has saved ${saved} thrust, and that takes ${Math.abs(velocity - v0)}.`;
+  }
+  const jetsReady = slow && !turnsDone() && velocity === v0 && (slow === 'jumpship' || !sys.civilian || saved >= 1);
+  const mayTurn = (left = null) => slow ? jetsReady && !turnsDone() && (speed === 0 || moved > 0) : (left === null || jets(left) < 4) && (space ? speed === 0 || (moved > 0 && (!heavy || here < 2)) : moved > 0 && !turnedHere);
   for (const m of plan.moves ?? []) {
     if (m === 'L' || m === 'R') {
-      if (!mayTurn(m === 'L')) { error ||= jets(m === 'L') >= 4 ? `Its thrusters no longer turn it ${m === 'L' ? 'left' : 'right'}.` : !moved ? 'It has to fly a hex before it can turn.' : space ? 'Two hexsides to a hex at most.' : 'One turn to a hex.'; break; }
+      if (!mayTurn(m === 'L')) { error ||= slow ? turns.length ? 'A hexside a turn is all its jets can do.' : velocity !== v0 ? 'Not in the turn it changes its velocity.' : slow === 'station' && sys.civilian && saved < 1 ? `Its jets have saved ${saved} thrust; a turn takes 1.` : 'It has to fly a hex before it can turn.' : jets(m === 'L') >= 4 ? `Its thrusters no longer turn it ${m === 'L' ? 'left' : 'right'}.` : !moved ? 'It has to fly a hex before it can turn.' : space ? 'Two hexsides to a hex at most.' : 'One turn to a hex.'; break; }
       const cost = turnCost(m === 'L');
       thrust += cost;
       at = { ...at, head: turned(at.head, m === 'L' ? -1 : 1) };
@@ -160,6 +170,8 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
       moved++; straight = m === 'F' ? straight + 1 : 0; turnedHere = false; here = 0;
     }
   }
+  if (slow && (plan.evade || plan.roll)) error ||= `A ${slow === 'station' ? 'station' : 'JumpShip'} can't do that.`;
+  const bank = !slow ? 0 : slow === 'station' ? sys.civilian ? turns.length ? 0 : Math.min(1, saved) : 0 : turns.length ? num(state.bank) : tenth(saved - Math.abs(velocity - v0));
   const left = hexes - moved, warn = [], dive = Math.max(0, a0 - aEnd);
   if (man && slips) error ||= 'One special maneuver a turn: no side-slip with it.';
   if (slips > 1) error ||= 'One side-slip a turn.';
@@ -175,11 +187,15 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (why.length) warn.push(`Control Roll: ${why.join(', ')}.`);
   if (stalled) warn.push('Standing still it stalls and loses an altitude.');
   return {
-    path, end: at, moved, left, hexes, thrust, safe, max, fuel, burn, velocity: vEnd, altitude: aEnd, late, rolled, turns, error, warn, over: !space && path.some(h => inField(h, field)),
+    path, end: at, moved, left, hexes, thrust, safe, max, fuel, burn, velocity: vEnd, altitude: aEnd, late, rolled, slow, saved, bank, turns, error, warn, over: !space && path.some(h => inField(h, field)),
     next: { turn: mayTurn() ? turnCost() : null, sides: { L: mayTurn(true) ? turnCost(true) : null, R: mayTurn(false) ? turnCost(false) : null }, slip: !space && !man && !slips && left > 0 },
     preset: { accel: 0, facings: 0, maneuver: man || (slips ? 'sideSlip' : ''), velocity: vEnd, descended: space ? 0 : dive, rolls: 0, stalled, ceiling: false, evading: !!plan.evade, thrust }
   };
 }
+
+/** JumpShips and stations hardly move: 'jumpship', 'station', or '' for whoever flies by the ordinary rules. */
+export const drifter = (actor) => isShip(actor) && ['jumpship', 'station'].includes(actor.system?.shipType) ? actor.system.shipType : '';
+const TRICKLE = 0.2, tenth = (n) => Math.round(n * 10) / 10;
 
 /** The turn before this one, as currentTurnKey() called it. */
 const lastKey = () => { const c = globalThis.game?.combat; return c?.started ? `${c.id}:${num(c.round) - 1}` : ''; };
@@ -195,6 +211,23 @@ export function stepsTo(actor, state, plan, target, opts) {
 }
 
 /* ---------------- Shots ---------------- */
+
+/** The hexes a line runs through, its ends too. */
+export function hexLine(a, b) {
+  const n = airDistance(a, b), p = airPoint(a), t = airPoint(b);
+  return Array.from({ length: n + 1 }, (_, i) => hexAtPoint({ x: p.x + (t.x - p.x) * i / (n || 1) + 1e-6, y: p.y + (t.y - p.y) * i / (n || 1) + 2e-6 }));
+}
+/** The screens on the space map: [{ q, r, n (canisters) }]. */
+export const screensOf = (combat = globalThis.game?.combat) => { const l = combat?.flags?.['mech-foundry']?.air?.screens; return Array.isArray(l) && airBattle(combat).space ? l : []; };
+const screenAt = (h) => num(screensOf().find(s => s.q === h.q && s.r === h.r)?.n);
+/** What lies between two craft that costs a shot something. */
+function between(actor, target) {
+  const a = airState(actor), b = airState(target);
+  if (!a || !b || actor === target || !airBattle().space) return [];
+  const n = Math.max(screenAt(a), screenAt(b));
+  return n ? [{ key: 'screen', label: 'Into or out of a screen', value: 1 + n, hint: '+1 for each canister after the first' }] : [];
+}
+setMapMods(between);
 
 /** A fighter on the air map as the fire window sees tokens: `center` in scene pixels at 500 m a hex. */
 export function airToken(actor, state = airState(actor), { name = actor?.name, side = 0 } = {}) {
@@ -218,7 +251,8 @@ export function airShot(actor, target, plan = {}) {
   const swap = (x) => b.rolled ? { left: 'right', right: 'left' }[x] ?? x : x, raw = ((bearing(from.center, to.center) - a.head * 60) % 360 + 360) % 360, angle = a.rolled ? (360 - raw) % 360 : raw, side = swap(attackSide(target, b.head, to.center, from.center));
   to.side = side;
   if (a.rolled) { const t = (a.head * 60 + angle - 90) * Math.PI / 180, d = Math.hypot(to.center.x - from.center.x, to.center.y - from.center.y); to.bears = { x: from.center.x + d * Math.cos(t), y: from.center.y + d * Math.sin(t) }; }
-  return { from, to, facing: a.head, hexes, range: hexes + level, angle, side, why: level && level >= hexes ? `${target.name} is too far ${high(target) > high(actor) ? 'above' : 'below'} ${actor.name} for a shot from this close.` : '' };
+  const cloud = screensOf().length && hexLine(a, b).slice(1, -1).some(screenAt);
+  return { from, to, facing: a.head, hexes, range: hexes + level, angle, side, why: cloud ? 'A screen is in the way.' : level && level >= hexes ? `${target.name} is too far ${high(target) > high(actor) ? 'above' : 'below'} ${actor.name} for a shot from this close.` : '' };
 }
 /** Which way a target lies from a fighter's nose, in degrees (0 ahead, positive to the right). */
 export function offNose(actor, target) {
@@ -259,7 +293,7 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
   const head = turned(Math.round(bearing(airPoint(at), { x: 0, y: 0 }) / 60), 0), sys = actor.system, space = airBattle(combat).space;
   await writeDoc(actor, {
     'flags.mech-foundry.air': { combat: combat.id, ...at, head, done: '', trail: [], run: false, over: false, entering: airBattle(combat).mode === 'fly', worn: 0, spent: 0, seen: 0, reach: '', advice: '' },
-    ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),
+    ...(num(sys.flight?.velocity) ? {} : { 'system.flight.velocity': drifter(actor) ? 0 : Math.max(1, Math.ceil(safeThrust(sys) / 2)) }),
     ...(num(sys.flight?.altitude) || space ? {} : { 'system.flight.altitude': 5 }), 'system.flight.inAtmosphere': !space
   });
   await settle(actor);
@@ -284,7 +318,7 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
   if (why) { ui.notifications.warn(why); return null; }
   await writeDoc(actor, {
     'system.flight.altitude': f.altitude - (f.preset.stalled ? 1 : 0), 'system.flight.inAtmosphere': !space,
-    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '' }
+    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank }
   });
   await aeroManeuver(actor, f.preset);
   if (run && f.over) await writeDoc(actor, { 'flags.mech-foundry.aeroTurn': { ...(actor.flags['mech-foundry'].aeroTurn ?? {}), airToGround: true, key } });
@@ -338,6 +372,12 @@ export async function airEndPhase(combat) {
   await flakChecks(combat);
   await removeWings(combat);
   await tellRound(combat, key);
+  // Screens thin out: 2D6 each, gone on 7 or more.
+  if (screensOf(combat).length) {
+    const stay = [];
+    for (const s of screensOf(combat)) { const r = await new Roll("2d6").evaluate(); if (r.total < 7) stay.push(s); }
+    await combat.update({ 'flags.mech-foundry.air.screens': stay });
+  }
   // Every committed fighter burns fuel, one that did nothing too (core rulebook p. 175).
   const rounds = battle.mode !== 'quick' || (key && air.burned === key) ? 0 : key && air.resolved === key ? Math.max(1, num(air.fought)) : 1;
   for (const { actor, state, lost, name } of airUnits(combat)) {

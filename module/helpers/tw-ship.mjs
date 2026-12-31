@@ -7,8 +7,13 @@
  * - Its crew's skills are those of its departments: Gunnery, and the Bridge for Piloting.
  * - Capital weapons do ten times their number to DropShips, small craft and fighters.
  *
+ * - WarShips, JumpShips and stations have capital armor: a standard hit does a tenth (all of one attacker's hits on a facing together, rounded),
+ *   and what breaks comes from a table of their own (Strategic Operations p. 83).
+ * - Point defense (Strategic Operations p. 84): anti-missile systems fire at every missile attack, small weapons set to it (`bay.pd`) once a turn.
+ *
  * This turn: flag `shipTurn` { key, heat, fired: [bay ids] }. A bay keeps its rounds as text ("Gauss Rifle ×16"), what is left; `ammoMax`: when full.
  */
+import { inArc, weaponArc } from "./tw-facing.mjs";
 import { departmentType } from "./locations.mjs";
 import { veterancy } from "./mtoe.mjs";
 import { shipArcs } from "./ship-arcs.mjs";
@@ -54,7 +59,7 @@ export const shipThreshold = (slot) => num(slot?.threshold) || Math.ceil(num(slo
 /** What its heat sinks take a turn. */
 export const shipSinks = (actor) => { const s = actor?.system ?? {}; return Math.max(0, num(s.movement?.heatSinks) - num(s.crits?.heatSinks)) * (s.heatSinkType === 'double' ? 2 : 1); };
 /** This turn: { heat, fired: Set }. Outside a battle nothing is counted. */
-export function shipTurn(actor) { const key = currentTurnKey(), f = actor?.flags?.['mech-foundry']?.shipTurn, now = key && f?.key === key; return { key, heat: now ? num(f.heat) : 0, fired: new Set(now ? f.fired ?? [] : []) }; }
+export function shipTurn(actor) { const key = currentTurnKey(), f = actor?.flags?.['mech-foundry']?.shipTurn, now = key && f?.key === key; return { key, heat: now ? num(f.heat) : 0, fired: new Set(now ? f.fired ?? [] : []), pd: now ? f.pd ?? [] : [] }; }
 
 /* ---------------- Weapon bays ---------------- */
 
@@ -101,7 +106,15 @@ export const attackValue = (bay, bracket) => value(bay?.[COLUMNS[bracket]]);
 /** The longest bracket it reaches, or ''. */
 export const reachOf = (bay) => [...BRACKETS].reverse().find(b => attackValue(bay, b) > 0) ?? '';
 /** Anti-missile systems, screens: nothing to shoot at a ship with. */
-export const isDefensive = (bay) => !reachOf(bay);
+export const isDefensive = (bay) => isAMS(bay) || isScreen(bay) || !reachOf(bay);
+const everyWeapon = (bay, re) => { const l = weaponsOf(bay); return l.length > 0 && l.every(w => re.test(w.name)); };
+export const isAMS = (bay) => everyWeapon(bay, /anti-?\s?missile|\bAMS\b/i);
+export const isScreen = (bay) => everyWeapon(bay, /screen launcher/i);
+/** Light enough to shoot at missiles instead of ships. */
+export const canDefend = (bay) => !isAMS(bay) && everyWeapon(bay, /machine gun|flamer|small.*laser|micro.*laser|anti-?\s?missile|\bAMS\b/i);
+const MISSILE = /\b(LRM|SRM|MRM|MML|ATM|NLRM|ELRM|iATM)\b|streak|rocket|thunderbolt|arrow|missile/i;
+/** Does it fire missiles that point defense can stop? */
+export const firesMissiles = (bay) => isCapitalMissile(bay) || (!isDefensive(bay) && everyWeapon(bay, MISSILE));
 const CLUSTER = /\b(LRM|SRM|MRM|MML|ATM|NLRM|ELRM|HAG)\b|streak|rocket|rotary|\bLB \d+-?X/i;
 
 /**
@@ -124,6 +137,7 @@ export const asWeapon = (bay) => ({ id: bay.id, name: bay.name, location: bay.ar
 export function bayBlock(actor, bay) {
   if (bay.destroyed) return 'destroyed';
   if (isDefensive(bay)) return 'defensive';
+  if (bay.pd && canDefend(bay)) return 'set to point defense';
   if (shipTurn(actor).fired.has(bay.id)) return 'has fired this turn';
   return volleyOf(bay).volleys > 0 ? '' : 'out of ammunition';
 }
@@ -132,6 +146,40 @@ export function bayBlock(actor, bay) {
 
 /** The arcs behind an armor facing. */
 const BEHIND = { nose: /^nose$/, aft: /^aft$/, left: /^(left|lw)/, right: /^(right|rw)/, aftLeft: /^(left|lw)Rear$/, aftRight: /^(right|rw)Rear$/ };
-export const baysBehind = (weapons, facing) => (weapons ?? []).filter(w => (BEHIND[facing] ?? /$^/).test(w.arc ?? ''));
+/** On a big ship the front and the aft sides have their own, and the broadsides are hit separately (`left` / `right` + 'Broadside'). */
+const BEHIND_BIG = { ...BEHIND, left: /^(left|lw)Front$/, right: /^(right|rw)Front$/, leftBroadside: /^leftBroadside$/, rightBroadside: /^rightBroadside$/ };
+export const baysBehind = (weapons, facing, big = false) => (weapons ?? []).filter(w => ((big ? BEHIND_BIG : BEHIND)[facing] ?? /$^/).test(w.arc ?? ''));
 export const bayStrength = (bay) => Math.max(...BRACKETS.map(b => attackValue(bay, b))) * (bay.capital ? 10 : 1);
 export const arcLabel = (actor, key) => shipArcs(actor?.system?.shipType).find(a => a.key === key)?.label ?? key ?? '';
+
+/* ---------------- Point defense ---------------- */
+
+/**
+ * What a ship has against missiles from `angle` (from dead ahead; '' anywhere): { points (standard scale), bays: [{ id, ams, points, heat }] }.
+ * Anti-missile systems do 3 each, against every attack; the others half their Attack Value (`capital`: all of it, and only bays of two or more), once a
+ * turn. Only as far as the heat sinks go.
+ */
+export function pointDefense(ship, angle, { capital = false } = {}) {
+  const out = { points: 0, bays: [] };
+  if (!isShip(ship) || crewOut(ship) || ship.system.conditions?.shutdown) return out;
+  const turn = shipTurn(ship);
+  let room = shipSinks(ship) - turn.heat;
+  for (const bay of ship.system.weapons ?? []) {
+    const ams = isAMS(bay);
+    if (bay.destroyed || (!ams && (!bay.pd || !canDefend(bay) || turn.pd.includes(bay.id) || turn.fired.has(bay.id)))) continue;
+    const { arc } = weaponArc(ship, bay), count = weaponsOf(bay).reduce((t, w) => t + w.count, 0), av = attackValue(bay, 'short'), heat = num(bay.heat);
+    if ((angle !== '' && angle != null && !inArc(arc, num(angle))) || volleyOf(bay).volleys <= 0 || heat > room || (capital && count < 2)) continue;
+    const points = ams ? 3 * count : capital ? av : Math.ceil(av / 2);
+    if (!points) continue;
+    room -= heat; out.points += points; out.bays.push({ id: bay.id, name: bay.name, ams, points, heat });
+  }
+  return out;
+}
+/** The update for having used it: heat, and a round for each firing of a bay. */
+export function pointDefenseUpdate(ship, pd) {
+  if (!pd.bays.length) return null;
+  const turn = shipTurn(ship), weapons = structuredClone(ship.system.weapons ?? []);
+  let spent = false;
+  for (const b of pd.bays) { const w = weapons.find(x => x.id === b.id), l = loadsOf(w.ammo); if (l.length) { w.ammoMax ??= w.ammo; const i = l.findIndex(x => x.n > 0); if (i >= 0) l[i].n--; w.ammo = loadText(l); spent = true; } }
+  return { ...(spent ? { 'system.weapons': weapons } : {}), ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + pd.bays.reduce((t, b) => t + b.heat, 0), fired: [...turn.fired], pd: [...turn.pd, ...pd.bays.filter(b => !b.ams).map(b => b.id)] } } : {}) };
+}

@@ -7372,8 +7372,15 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-ship-combat h5 { margin: 0 0 3px; font-size: 13px; color: var(--mf-ink); } .mf-ship-combat h5 small { font-weight: 400; color: var(--mf-ink-dim); }
 .mf-ship-combat .arcs label { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 7px; align-items: center; padding: 2px 0; font-size: 13px; }
 .mf-ship-combat .arcs label small { color: var(--mf-ink-dim); } .mf-ship-combat .arcs .out { color: #f79d92; text-decoration: line-through; } .mf-ship-combat .arcs .spent { opacity: 0.65; }
-.mf-air-map.deep { background-color: #070a10; background-image: radial-gradient(1.2px 1.2px at 40px 60px, #cfe0ff 50%, transparent), radial-gradient(1px 1px at 150px 190px, #ffffff99 50%, transparent), radial-gradient(1.4px 1.4px at 230px 40px, #ffe9c4 50%, transparent), radial-gradient(1px 1px at 90px 250px, #ffffff77 50%, transparent), radial-gradient(1px 1px at 270px 280px, #cfe0ffaa 50%, transparent), radial-gradient(circle at 60% 40%, #16202e, #070a10 80%); background-size: 300px 300px, 300px 300px, 300px 300px, 300px 300px, 300px 300px, 100% 100%; }
-.mf-air-map.deep .grid { stroke-opacity: 0.08; }
+.mf-air-map.deep { background: #05070c url("../assets/space/deep-space.webp") 0 0 / 1600px 1200px; }
+.mf-air-map.deep .grid { stroke-opacity: 0.1; }
 .mf-air-now small { display: block; font-weight: 400; font-size: 11px; color: #b9cac8; }
 .mf-air-off .row button { padding: 8px 14px; }
 .mf-ship-combat .now .ship-map { flex: 0 0 auto; width: auto; font-size: 12px; }
+.mf-ship-combat .arcs label.pd { padding-left: 22px; font-size: 11px; opacity: 0.85; }
+.mf-air .chk.gone { display: none; }
+.mf-air button.laying { background: #59e0d0; color: #0f1318; font-weight: 600; }
+.mf-air-map.deep .arc { fill-opacity: 0.018; stroke-opacity: 0.4; }
+.mf-air-map .screen circle { fill: #c9d3dc; fill-opacity: 0.55; }
+.mf-air-map .screen .cloud { fill: #c9d3dc; fill-opacity: 0.2; stroke: #c9d3dc; stroke-opacity: 0.6; }
+.mf-air-map .screen text { font-size: 13px; font-weight: 700; fill: #fff; }

@@ -8,7 +8,7 @@ import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeap
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
 import { autoAttackMods } from "../helpers/tw-movement.mjs";
 import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
-import { arcLabel, asWeapon, bayBlock, isDefensive, isDropShip, isShip, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
+import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
@@ -67,6 +67,15 @@ export function shipNumber(actor, target, shot, { more = 0 } = {}) {
   return list.length ? Math.min(...list.map(r => r.tn)) : null;
 }
 
+/** What a target's point defense does to a bay's missiles: { pd, more (to hit), gone (all shot down), cut (points off) }. */
+function defended(target, row, shot) {
+  const angle = shot ? airShot(target, shot)?.angle ?? '' : '', capital = isCapitalMissile(row.bay), pd = firesMissiles(row.bay) ? pointDefense(target, angle, { capital }) : { points: 0, bays: [] };
+  if (!pd.bays.length) return { pd, more: 0, gone: false, cut: 0 };
+  if (!capital) return { pd, more: 0, gone: pd.points >= row.damage, cut: pd.points };
+  const points = Math.round(pd.points / 10);
+  return { pd, more: points, gone: points * 10 >= row.damage, cut: 0 };
+}
+
 /** The bays that do the most damage together, by their chances, with the heat the sinks still take: a set of ids. */
 export function bestBays(rows, room) {
   const list = rows.filter(r => !r.why && r.heat <= room), cap = Math.max(0, Math.floor(room)), on = new Set();
@@ -91,11 +100,16 @@ export async function fireBays(actor, target, ids, o) {
     for (const w of weapons) if (picked.some(r => r.id === w.id)) { const v = volleyOf(w); if (v.volleys !== Infinity) { w.ammoMax ??= w.ammo; if (!w.ammoMax) w.ammoMax = w.ammo; w.ammo = v.ammo; left.set(w.id, volleyOf(w).volleys); } }
     await writeUnit(actor, { ...(left.size ? { 'system.weapons': weapons } : {}), ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + heat, fired: [...turn.fired, ...picked.map(r => r.id)] } } : {}) });
     for (const r of picked) {
-      const roll = await new Roll("2d6").evaluate(), hit = roll.total >= r.tn, d = volleyDamage(r.bay, r.bracket), notes = [];
+      const d = volleyDamage(r.bay, r.bracket), notes = [], shield = defended(target.actor, r, actor), used = pointDefenseUpdate(target.actor, shield.pd);
+      if (used) await writeUnit(target.actor, used);
+      if (shield.more) { r.own.push({ label: 'Point defense', value: shield.more }); r.tn += shield.more; }
+      if (shield.cut) { d.damage = Math.max(0, d.damage - shield.cut); d.groups = [...Array(Math.floor(d.damage / 5)).fill(5), ...(d.damage % 5 ? [d.damage % 5] : [])]; }
+      if (used) notes.push(`Point defense (${shield.pd.bays.map(b => b.name).join(', ')}) ${shield.gone ? 'shoots all of it down' : shield.cut ? `stops ${shield.cut} points` : `makes it ${shield.more} harder`}.`);
+      const roll = await new Roll("2d6").evaluate(), hit = !shield.gone && roll.total >= r.tn;
       rolls.push(roll);
       let hitResult = null;
       if (r.short) notes.push('Not all of its weapons had rounds left.');
-      if (hit && d.damage) hitResult = { total: d.damage, ...await resolveDamageAgainst(target.actor, o.side, d.groups, rolls, target.name, { kind: d.missile || d.groups.length > 1 ? 'missile' : '', air: { lucky: roll.total === 12, capital: d.capital, missileCrit: d.missile?.tn ?? 0 } }) };
+      if (hit && d.damage) hitResult = { total: d.damage, ...await resolveDamageAgainst(target.actor, o.side, d.groups, rolls, target.name, { kind: d.missile || d.groups.length > 1 ? 'missile' : '', air: { lucky: roll.total === 12, capital: d.capital, missileCrit: d.missile?.tn ?? 0, by: actor.uuid } }) };
       shots.push({
         weaponName: r.name, location: arcLabel(actor, r.arc), targetName: target.name, mods: [...shared, ...r.own].filter(m => m.value || m.key === 'gunnery'), baseMods: shared, weaponMods: r.own, baseTN: sum(shared), tn: r.tn,
         dice: roll.dice[0]?.results?.map(x => x.result) ?? [], rollTotal: roll.total, hit, margin: Math.abs(roll.total - r.tn), outOfRange: false, damage: d.damage, heat: r.heat,
@@ -183,6 +197,5 @@ export async function openShipFire(actor) {
     buttons: [{ action: 'fire', label: 'Fire', icon: 'fa-solid fa-dice', default: true, callback: (_ev, button) => ({ ...read(button.form.elements), ids: [...on] }) }, { action: 'cancel', label: 'Cancel', icon: 'fa-solid fa-times' }]
   });
   if (!pick || pick === 'cancel' || !pick.ids?.length) return;
-  if (isShip(targets[pick.target].actor) && !isDropShip(targets[pick.target].actor)) ui.notifications.info('Damage to WarShips, JumpShips and stations isn\'t automated yet: take it off their sheet by hand.');
   return fireBays(actor, targets[pick.target], pick.ids, pick);
 }

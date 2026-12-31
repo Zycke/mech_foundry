@@ -9,14 +9,15 @@
  *
  * On a ship: flag `hangar` { key, out (launched this turn), back: [round, for each unit taken in] }.
  */
-import { airBattle, airState, airUnits, hasFlown } from "./tw-air.mjs";
+import { airBattle, airDistance, airPoint, airState, airUnits, hasFlown, screensOf } from "./tw-air.mjs";
+import { bearing, inArc, weaponArc } from "./tw-facing.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { aeroTurnState, isAero } from "./tw-aero.mjs";
 import { bayList, mtoeVehiclesAtShip } from "./cargo.mjs";
-import { writeDoc } from "./gm-relay.mjs";
+import { registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { resolveDamageAgainst } from "./tw-combat.mjs";
 import { postCard } from "./tw-falls.mjs";
-import { isShip } from "./tw-ship.mjs";
+import { isScreen, isShip, loadsOf, shipSinks, shipTurn, volleyOf, weaponsOf } from "./tw-ship.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
@@ -42,6 +43,46 @@ export function launchState(ship) {
   const h = hangar(ship), doors = hangarDoors(ship), safe = doors * SAFE_LAUNCHES;
   return { doors, free: Math.max(0, safe - h.out), risk: Math.max(0, h.out + 1 - safe), why: !doors ? 'None of her bay doors opens.' : !hasFlown(ship) ? 'When she has moved.' : '' };
 }
+
+/* ---------------- Screens ---------------- */
+
+/** Her screen launchers with canisters left: [{ id, name, n (canisters a volley), left, heat, why }]. */
+export function screenBays(ship) {
+  return (ship.system.weapons ?? []).filter(isScreen).map(b => {
+    const v = volleyOf(b), turn = shipTurn(ship), count = weaponsOf(b).reduce((t, w) => t + w.count, 0);
+    return { id: b.id, name: b.name, n: Math.round(count * v.share), left: loadsOf(b.ammo).reduce((t, l) => t + l.n, 0), heat: num(b.heat), why: b.destroyed ? 'destroyed' : turn.fired.has(b.id) ? 'has fired this turn' : !v.volleys ? 'no canisters left' : num(b.heat) > shipSinks(ship) - turn.heat ? 'too much heat' : '' };
+  });
+}
+/** Lay a screen in a hex: within 6, in its arc, not her own. 15 points to the nose of whoever is there, for each canister. */
+export async function layScreen(ship, id, hex) {
+  const at = airState(ship), bay = screenBays(ship).find(b => b.id === id), raw = (ship.system.weapons ?? []).find(b => b.id === id), far = at ? airDistance(at, hex) : 0;
+  const bearingTo = at ? ((bearing(airPoint(at), airPoint(hex)) - at.head * 60) % 360 + 360) % 360 : 0, why = !at || !bay ? 'She isn\'t on the space map.' : bay.why || (!far ? 'Not in her own hex.' : far > 6 ? 'That is further than 6 hexes.' : !inArc(weaponArc(ship, raw).arc, at.rolled ? (360 - bearingTo) % 360 : bearingTo) ? `${bay.name} doesn't bear on that hex.` : '');
+  if (why) { ui.notifications.warn(why); return false; }
+  const turn = shipTurn(ship), weapons = foundry.utils.deepClone(ship.system.weapons), w = weapons.find(b => b.id === id), rolls = [], notes = [], frags = [];
+  w.ammoMax ??= w.ammo; w.ammo = volleyOf(raw).ammo;
+  await writeDoc(ship, { 'system.weapons': weapons, ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + bay.heat, fired: [...turn.fired, id], pd: turn.pd } } : {}) });
+  if (game.user.isGM) await addScreen(game.combat, hex, bay.n); else await relayRequest('spaceScreen', { combat: game.combat.id, uuid: ship.uuid, q: hex.q, r: hex.r, n: bay.n });
+  for (const u of airUnits().filter(x => x.state && !x.lost && x.state.q === hex.q && x.state.r === hex.r)) {
+    frags.push({ title: `${u.name} is in it`, ...await resolveDamageAgainst(u.actor, 'front', Array(bay.n).fill(15), rolls, u.name, { air: { by: ship.uuid } }) });
+  }
+  if (!frags.length) notes.push('Nobody is in that hex.');
+  notes.push('No shots through it; into or out of it 2 harder.');
+  await postCard(ship, 'Screen', { results: [], notes, frags, icon: 'fa-cloud' }, rolls);
+  return true;
+}
+async function addScreen(combat, { q, r }, n) {
+  const list = screensOf(combat).map(s => ({ ...s })), there = list.find(s => s.q === q && s.r === r);
+  if (there) there.n = num(there.n) + n; else list.push({ q, r, n });
+  await combat.update({ 'flags.mech-foundry.air.screens': list });
+}
+registerRelayHandler('spaceScreen', async ({ combat: id, uuid, q, r, n } = {}, userId) => {
+  const combat = game.combats?.get(id) ?? game.combat, ship = await fromUuid(uuid), user = game.users.get(userId);
+  if (!combat || combat.id !== id || !isShip(ship) || (user && !ship.testUserPermission(user, 'OWNER')) || ![q, r, n].every(Number.isInteger) || n < 1 || n > 20) throw new Error('Not a screen');
+  await addScreen(combat, { q, r }, n);
+  return true;
+});
+
+/* ---------------- Launching and landing ---------------- */
 
 /** 10 points of damage to the nose for each point a launch fails by, 2 for a landing. */
 async function bump(actor, points, rolls) { return points > 0 ? resolveDamageAgainst(actor, 'front', [points], rolls, actor.name, {}) : null; }

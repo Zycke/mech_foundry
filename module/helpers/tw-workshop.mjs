@@ -193,7 +193,8 @@ function shipJobs(actor, add, { tons, clan }) {
   hit('doors', 'Bay doors', way(-3, H), way(-1, 10 * H));
   hit('lifeSupport', 'Life support', way(1, 2 * H), way(0, 14 * CYCLE));
   hit('landingGear', 'Landing gear', way(3, 2 * H, 3, '+2 on Control Rolls to land'), way(2, 20 * H, 3, '+2 on Control Rolls to land'));
-  hit('dockingCollar', 'Docking collar', way(3, 2 * H), way(-2, 48 * H));
+  if (num(c.collars)) add('collars', 'Docking collars', { repair: way(3, 2 * H), replace: way(-2, 48 * H) }, (d) => { d.crits.collars = Math.max(0, num(d.crits.collars) - 1); d.crits.dockingCollar = false; }, { count: num(c.collars) });
+  else hit('dockingCollar', 'Docking collar', way(3, 2 * H), way(-2, 48 * H));
   hit('kfBoom', 'K-F boom', way(-1, 6 * H), way(0, 60 * H));
 }
 

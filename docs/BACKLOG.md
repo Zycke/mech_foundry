@@ -555,8 +555,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       turns of a minute: ships fly with the fighters, the heaviest first; velocity changes before or after the flight; rolling over; damaged thrusters;
       a ship's Fire window reads range and bearing from it; fighters and small craft launch from and land in her bays (p. 86). The GM can add craft
       without a token. Out of control (p. 93, both maps): straight on, tumbling only after failing by 5 or more, or from heat.
-- [ ] Ships, next: 3. WarShips: capital armor, their hit locations, point defense, screens, tele-operated missiles; JumpShips' and stations' own ways of
-      moving; 4. quick battles with ships; 5. landed DropShips, docking, boarding.
+- [x] **WarShips, JumpShips and stations** (0.10.110, `tests/warship.test.mjs`): capital armor (one attacker's hits on a facing added up, a tenth of it, .5 up;
+      flag `capitalScale`), their own hit table (Strategic Operations p. 83), K-F drive, collars, broadsides; point defense (p. 84: `bay.pd`; only for the
+      ship itself, not for others in the next hex); screens (Total Warfare p. 251, `air.screens`); JumpShips save 0.2 thrust a turn, stations only turn (p. 50).
+      Tele-operated missiles fire like ordinary ones: they don't fly on the map.
+- [ ] Ships, next: docking and boarding; landed DropShips; quick battles with ships.
 - [ ] Space: ramming and collisions (p. 241); a planet's gravity and atmosphere on the map (pp. 78-80); fuel of ships; vectors (Strategic Operations p. 52);
       damage from thrust above the structure (p. 78); the command bar for ships; the same ship twice needs two actors.
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.

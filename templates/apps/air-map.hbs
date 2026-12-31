@@ -85,19 +85,21 @@
       <button type="button" class="thin" data-action="undo" {{#unless plan.any}}disabled{{/unless}}><i class="fas fa-rotate-left"></i> Undo</button>
       {{#unless space}}<button type="button" class="thin" data-action="move" data-move="SR" {{#unless plan.canSlip}}disabled{{/unless}} title="Side-slip: a hex ahead to the right without turning. 1 thrust and a Control Roll">↗ Slip</button>{{/unless}}
     </div>
+    {{#if plan.slowText}}<p class="hint">{{plan.slowText}}</p>
+    <div class="line"><span>{{#if plan.left}}{{plan.left}} of {{plan.hexes}} hexes to fly{{else}}All {{plan.hexes}} hexes flown{{/if}}</span></div>{{else}}
     <div class="line"><span>{{#if plan.left}}{{plan.left}} of {{plan.hexes}} hexes to fly{{else}}All {{plan.hexes}} hexes flown{{/if}}</span><b>Thrust {{plan.thrust}} / {{plan.max}}</b></div>
-    <div class="gauge"><i style="width:{{plan.green}}"></i><i class="over" style="left:{{plan.green}};width:{{plan.amber}}"></i><u style="left:{{plan.safeAt}}"></u><small style="left:{{plan.safeAt}}">safe {{plan.safe}}</small></div>
+    <div class="gauge"><i style="width:{{plan.green}}"></i><i class="over" style="left:{{plan.green}};width:{{plan.amber}}"></i><u style="left:{{plan.safeAt}}"></u><small style="left:{{plan.safeAt}}">safe {{plan.safe}}</small></div>{{/if}}
     {{#if plan.fuelText}}<div class="line{{#if plan.fuelLow}} low{{/if}}" title="Thrust burns 1 a point, 2 above Safe Thrust"><span><i class="fas fa-gas-pump"></i> {{plan.fuelText}}</span></div>{{/if}}
     <div class="row">
-      {{#if plan.noManeuvers}}<label class="chk" title="Its left and right change places: other guns, other armor. 1 thrust. It stays that way until it rolls again"><input type="checkbox" data-air="roll" {{checked plan.roll}}> Roll over{{#if plan.rolled}} (it is){{/if}}</label>{{else}}<select data-air="maneuver" aria-label="Special maneuver" title="{{plan.maneuverTip}}"><option value="">No maneuver</option>{{#each plan.maneuvers}}<option value="{{key}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
+      {{#if plan.noManeuvers}}<label class="chk{{#if plan.slowText}} gone{{/if}}" title="Its left and right change places: other guns, other armor. 1 thrust. It stays that way until it rolls again"><input type="checkbox" data-air="roll" {{checked plan.roll}}> Roll over{{#if plan.rolled}} (it is){{/if}}</label>{{else}}<select data-air="maneuver" aria-label="Special maneuver" title="{{plan.maneuverTip}}"><option value="">No maneuver</option>{{#each plan.maneuvers}}<option value="{{key}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
       {{#if plan.faces}}<select data-air="face" aria-label="Facing after the maneuver">{{#each plan.faces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
-      <label class="chk" title="{{#if plan.ship}}2 harder to hit, and 2 harder for her own bays. 2 thrust{{else}}Harder to hit, but it can't attack. 2 thrust{{/if}}"><input type="checkbox" data-air="evade" {{checked plan.evade}}> Evade</label>
+      <label class="chk{{#if plan.slowText}} gone{{/if}}" title="{{#if plan.ship}}2 harder to hit, and 2 harder for her own bays. 2 thrust{{else}}Harder to hit, but it can't attack. 2 thrust{{/if}}"><input type="checkbox" data-air="evade" {{checked plan.evade}}> Evade</label>
     </div>
     {{#if plan.error}}<p class="warn bad">{{plan.error}}</p>{{/if}}
     {{#each plan.warn}}<p class="warn">{{this}}</p>{{/each}}
     {{#if plan.seen.length}}<h5>From there</h5><div>{{#each plan.seen}}<div class="line"><span>{{text}}</span><b class="{{cls}}">{{number}}</b></div>{{/each}}</div>{{/if}}
     {{#if plan.over}}<label class="chk" title="Everyone sees it coming: enemy fighters get −3 against it this turn"><input type="checkbox" data-air="run" {{checked plan.run}}> Attack the ground this turn</label>{{/if}}
-    <button type="button" class="go" data-action="fly" {{#if plan.stop}}disabled{{/if}}><i class="fas fa-plane"></i> Fly this path</button>
+    <button type="button" class="go" data-action="fly" {{#if plan.stop}}disabled{{/if}}>{{#if plan.still}}<i class="fas fa-circle-pause"></i> Hold position{{else}}<i class="fas fa-plane"></i> Fly this path{{/if}}</button>
     {{/if}}
 
     {{#if fire}}
@@ -111,6 +113,8 @@
     {{#if fire.weapons}}<h5>Weapons</h5><div class="mf-air-weapons">{{#each fire.weapons}}<label class="{{#if off}}off{{/if}}" title="{{title}}"><input type="checkbox" data-air="weapon" data-id="{{id}}" {{checked on}} {{#if off}}disabled{{/if}}><span>{{name}}</span><em>{{heat}}</em><b class="{{#if off}}bad{{/if}}">{{number}}</b></label>{{/each}}</div>
     <div class="line"><span>Heat {{fire.heat}}</span><b class="{{fire.heatCls}}">{{fire.after}}</b></div>{{/if}}
     <button type="button" class="go" data-action="fire" {{#unless fire.ready}}disabled{{/unless}}><i class="fas fa-crosshairs"></i> Fire…</button>
+    {{#each fire.screens}}<button type="button" class="{{#if on}}laying{{else}}thin{{/if}}" data-action="screen" data-id="{{id}}" {{#if why}}disabled title="{{why}}"{{else}}title="No shots through its hex, into or out of it 2 harder, and 15 damage to whoever is there. {{heat}} heat"{{/if}}><i class="fas fa-cloud"></i> {{name}}: {{left}} left</button>{{/each}}
+    {{#if fire.laying}}<p class="warn">Click the hex for the screen: within 6 hexes, not her own.</p>{{/if}}
     {{#if fire.holding}}<button type="button" class="thin" data-action="hold" title="Attack runs needn't wait for it">Hold fire</button>{{/if}}
     {{/if}}
 

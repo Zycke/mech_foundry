@@ -4,7 +4,7 @@ import { aeroFireBlock, aeroTurnState, safeThrust, setAeroTurn } from "../helper
 import { rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
-import { CREW_BOXES, SHIP_CRITS, SHIP_FLAGS, bayBlock, isDropShip, reachOf, shipSinks, shipSkill, shipThreshold, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
+import { CREW_BOXES, SHIP_CRITS, SHIP_FLAGS, bayBlock, canDefend, isAMS, isDropShip, reachOf, shipSinks, shipSkill, shipThreshold, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { supportRows } from "../helpers/support-gear.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
@@ -290,7 +290,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       armor: armor.map(({ slot, ...a }) => ({ ...a, value: n(slot?.value), max: n(slot?.max), pct: n(slot?.max) ? Math.round(n(slot.value) / n(slot.max) * 100) : 0, tone: tone(n(slot?.value), n(slot?.max)) })),
       crits: [...SHIP_CRITS.map(c => ({ ...c, path: `crits.${c.key}`, hits: n(crits[c.key]) })), { label: 'Crew', max: CREW_BOXES, does: '+1 to hit and on Control Rolls each; at 6 they are out of action', path: 'crew.hits', hits: n(s.crew?.hits) }].map(c => ({ ...c, hurt: c.hits > 0, pips: Array.from({ length: c.max }, (_x, i) => i < c.hits) })),
       flags: SHIP_FLAGS.map(f => ({ ...f, on: !!crits[f.key] })), lostSinks: n(crits.heatSinks), doors: n(crits.doors), refill: bays.some(w => w.ammoMax && w.ammoMax !== w.ammo),
-      arcs: arcs.map(a => ({ label: a.label, heat: a.list.reduce((x, w) => x + n(w.heat), 0), bays: a.list.map(w => { const why = bayBlock(actor, w), v = volleyOf(w), reach = reachOf(w); return { id: w.id, name: w.name, works: !w.destroyed, tone: w.destroyed ? 'out' : why ? 'spent' : '', state: why || (v.volleys === Infinity ? 'ready' : `${v.volleys} volley${v.volleys === 1 ? '' : 's'}`), title: [reach && `Reaches ${reach} range`, w.ammo].filter(Boolean).join(' · ') }; }) }))
+      arcs: arcs.map(a => ({ label: a.label, heat: a.list.reduce((x, w) => x + n(w.heat), 0), bays: a.list.map(w => { const why = bayBlock(actor, w), v = volleyOf(w), reach = reachOf(w); return { id: w.id, name: w.name, works: !w.destroyed, small: canDefend(w), pd: !!w.pd, on: isAMS(w), tone: w.destroyed ? 'out' : why ? 'spent' : '', state: why || (v.volleys === Infinity ? 'ready' : `${v.volleys} volley${v.volleys === 1 ? '' : 's'}`), title: [reach && `Reaches ${reach} range`, w.ammo].filter(Boolean).join(' · ') }; }) }))
     };
   }
 
@@ -306,6 +306,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('change', '.ship-thrust', (ev) => setAeroTurn(this.actor, { thrust: Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0) }));
     html.on('click', '.ship-pip', (ev) => { ev.preventDefault(); const { path, level } = ev.currentTarget.dataset, now = Number(foundry.utils.getProperty(this.actor.system, path)) || 0, to = Number(level); this.actor.update({ [`system.${path}`]: now === to ? to - 1 : to }); });
     html.on('change', '.ship-bay-out', (ev) => { const { id } = ev.currentTarget.dataset, out = !ev.currentTarget.checked; this._updateList('weapons', (list) => { const w = list.find(x => x.id === id); if (!w) return false; w.destroyed = out; }); });
+    html.on('change', '.ship-bay-pd', (ev) => { const { id } = ev.currentTarget.dataset, on = ev.currentTarget.checked; if (on && shipTurn(this.actor).fired.has(id)) ui.notifications.info('It has fired this turn: point defense from the next one.'); this._updateList('weapons', (list) => { const w = list.find(x => x.id === id); if (!w) return false; w.pd = on; }); });
     html.on('click', '.ship-refill', (ev) => { ev.preventDefault(); this._updateList('weapons', (list) => { for (const w of list) if (w.ammoMax) w.ammo = w.ammoMax; }); });
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));

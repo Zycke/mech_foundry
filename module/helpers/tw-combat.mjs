@@ -8,7 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
-import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, shipThreshold } from "./tw-ship.mjs";
+import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
 import { faultHeat, faultyWeapon } from "./tw-faults.mjs";
 import { physicalHeat } from "./tw-melee.mjs";
 import {
@@ -1109,6 +1109,13 @@ const AERO_HIT_DROPSHIP = {
   side: { 2: ['nose', 'Weapon'], 3: ['nose', 'FCS'], 4: ['nose', 'Sensors'], 5: ['side', 'Thruster'], 6: ['side', 'Cargo'], 7: ['side', 'Weapon'], 8: ['side', 'Door'], 9: ['side', 'Thruster'], 10: ['aft', 'Avionics'], 11: ['aft', 'Engine'], 12: ['aft', 'Weapon'] },
   above: { 2: ['nose', 'Weapon'], 3: ['nose', 'FCS'], 4: ['nose', 'Sensors'], 5: ['side', 'Thruster'], 6: ['side', 'Cargo'], 7: ['side', 'Weapon'], 8: ['side', 'Door'], 9: ['side', 'Thruster'], 10: ['aft', 'Avionics'], 11: ['aft', 'Engine'], 12: ['aft', 'Weapon'] }
 };
+/** WarShips, JumpShips and stations (Strategic Operations p. 83): `fore` and `after` are the front and aft side that was attacked. */
+const AERO_HIT_WARSHIP = {
+  nose: { 2: ['nose', 'Life Support'], 3: ['nose', 'Control'], 4: ['right', 'Weapon'], 5: ['right', 'Thruster'], 6: ['nose', 'CIC'], 7: ['nose', 'Weapon'], 8: ['nose', 'Sensors'], 9: ['left', 'Thruster'], 10: ['left', 'Weapon'], 11: ['nose', 'Crew'], 12: ['nose', 'K-F Drive'] },
+  aft:  { 2: ['aft', 'Fuel'], 3: ['aft', 'Avionics'], 4: ['aftRight', 'Weapon'], 5: ['aftRight', 'Thruster'], 6: ['aft', 'Engine'], 7: ['aft', 'Weapon'], 8: ['aft', 'Engine'], 9: ['aftLeft', 'Thruster'], 10: ['aftLeft', 'Weapon'], 11: ['aft', 'Control'], 12: ['aft', 'K-F Drive'] },
+  side: { 2: ['nose', 'Avionics'], 3: ['fore', 'Sensors'], 4: ['fore', 'Weapon'], 5: ['fore', 'Docking Collar'], 6: ['fore', 'K-F Drive'], 7: ['after', 'Broadside Weapon'], 8: ['after', 'Grav Deck'], 9: ['after', 'Door'], 10: ['after', 'Weapon'], 11: ['aft', 'Cargo'], 12: ['aft', 'Engine'] }
+};
+const BIG_FACING_LABEL = { nose: 'Nose', aft: 'Aft', left: 'Fore Left', right: 'Fore Right', aftLeft: 'Aft Left', aftRight: 'Aft Right' };
 const AERO_FACING_LABEL = { nose: 'Nose', aft: 'Aft', leftWing: 'Left Wing', rightWing: 'Right Wing', left: 'Left Side', right: 'Right Side' };
 /** A ship's armor calls its sides something else. */
 const SHIP_SIDE = { leftWing: 'left', rightWing: 'right' };
@@ -1123,11 +1130,11 @@ function resolveAeroFacing(token, direction) {
  * unit's data (Total Warfare pp. 239-240). Returns what there is to say about it.
  */
 async function applyAeroCrit(system, c) {
-  const { crits, target } = c, ship = isShip(target), up = (key, max) => { crits[key] = Math.min(max, num(crits[key]) + 1); return crits[key]; };
+  const { crits, target } = c, ship = isShip(target), big = ship && !isDropShip(target), up = (key, max) => { crits[key] = Math.min(max, num(crits[key]) + 1); return crits[key]; };
   switch (system) {
     case 'Sensors': up('sensors', 3); return '';
     case 'Avionics': up('avionics', 3); return '';
-    case 'FCS': return up('fcs', 3) >= 3 ? 'it can no longer fire' : '';
+    case 'CIC': case 'FCS': return up('fcs', 3) >= 3 ? 'it can no longer fire' : '';
     case 'Engine': {
       const most = target.type === 'aerospace_fighter' ? 3 : 6;
       if (up('engine', most) < most) return `Safe Thrust ${target.type === 'aerospace_fighter' ? 2 : 1} lower`;
@@ -1140,9 +1147,9 @@ async function applyAeroCrit(system, c) {
       if (!ship) { c.crewEvents.push(CREW_DAMAGE.pilotHit); return ''; } // hit ladder + consciousness after the loop
       c.crew.hits = Math.min(CREW_BOXES, num(c.crew.hits) + 1);
       return c.crew.hits >= CREW_BOXES ? 'the crew is out of action' : `${c.crew.hits} of ${CREW_BOXES} crew boxes`;
-    case 'Weapon': {
+    case 'Broadside Weapon': case 'Weapon': {
       // 1-3 its owner picks which, 4-6 the attacker: the least or the most of them.
-      const list = (ship ? baysBehind(c.weapons, c.facing) : c.weapons.filter(w => String(w.location ?? '').replace(/\s*\(rear\)$/i, '') === AERO_FACING_LABEL[c.facing])).filter(w => !w.destroyed && (!ship || bayStrength(w) > 0));
+      const list = (ship ? baysBehind(c.weapons, system === 'Weapon' ? c.facing : /right/i.test(c.facing) ? 'rightBroadside' : 'leftBroadside', big) : c.weapons.filter(w => String(w.location ?? '').replace(/\s*\(rear\)$/i, '') === AERO_FACING_LABEL[c.facing])).filter(w => !w.destroyed && (!ship || bayStrength(w) > 0));
       if (!list.length) return 'no weapon there to lose';
       const r = await new Roll("1d6").evaluate(), power = ship ? bayStrength : (w) => num(w.damage) * Math.max(1, num(w.clusterSize) * 0.6), by = [...list].sort((a, b) => power(a) - power(b));
       c.rolls.push(r);
@@ -1154,9 +1161,16 @@ async function applyAeroCrit(system, c) {
   }
   if (ship) switch (system) {
     case 'Heat Sink': crits.heatSinks = num(crits.heatSinks) + (c.capital ? 10 : 1); return `${c.capital ? '10 heat sinks' : 'a heat sink'} lost`;
-    case 'Thruster': { const key = c.facing === 'right' ? 'thrusterRight' : 'thrusterLeft'; return up(key, 4) >= 4 ? `it can no longer turn ${c.facing === 'right' ? 'left' : 'right'}` : `turning ${c.facing === 'right' ? 'left' : 'right'} costs 1 more`; }
+    case 'Thruster': { const right = /right/i.test(c.facing); return up(right ? 'thrusterRight' : 'thrusterLeft', 4) >= 4 ? `it can no longer turn ${right ? 'left' : 'right'}` : `turning ${right ? 'left' : 'right'} costs 1 more`; }
     case 'Door': crits.doors = num(crits.doors) + 1; return 'a bay door is stuck for the rest of the battle';
-    case 'Docking Collar': crits.dockingCollar = true; return 'it can\'t dock';
+    case 'Docking Collar': {
+      const all = num(target.system.dockingCollars);
+      if (!big || !all) { crits.dockingCollar = true; return big ? 'it has no docking collars' : 'it can\'t dock'; }
+      crits.collars = Math.min(all, num(crits.collars) + 1); crits.dockingCollar = crits.collars >= all;
+      return `${all - crits.collars} of ${all} docking collars left`;
+    }
+    case 'K-F Drive': { const kf = c.kf; if (!num(kf?.max)) return 'it has no K-F drive'; kf.value = Math.max(0, num(kf.value) - 1); return kf.value ? `drive integrity ${kf.value} of ${num(kf.max)}` : 'it can no longer jump'; }
+    case 'Grav Deck': return target.system.gravDecks ? 'one of its grav decks is out of order' : 'it has no grav deck';
     case 'K-F Boom': crits.kfBoom = true; return 'it can\'t be carried through hyperspace';
     case 'Cargo': {
       const r = await new Roll("1d6").evaluate(), pct = Math.min(100, Math.ceil(c.damage / (2 * Math.max(1, num(c.si.value))) * 100));
@@ -1170,6 +1184,11 @@ async function applyAeroCrit(system, c) {
 
 /** Roll the Aerospace Units Hit Location Table: { locRoll, facing, system }. */
 async function rollAeroLocation(target, direction, rolls) {
+  if (isShip(target) && !isDropShip(target)) {
+    const locRoll = await new Roll("2d6").evaluate(), [at, system] = AERO_HIT_WARSHIP[direction === 'rear' ? 'aft' : ['left', 'right', 'above'].includes(direction) ? 'side' : 'nose'][locRoll.total];
+    rolls.push(locRoll);
+    return { locRoll, facing: at === 'fore' ? direction === 'right' ? 'right' : 'left' : at === 'after' ? direction === 'right' ? 'aftRight' : 'aftLeft' : at, system };
+  }
   const table = target.type === 'small_craft' || isShip(target) ? AERO_HIT_DROPSHIP : AERO_HIT_FIGHTER;
   const col = direction === 'above' ? 'above' : direction === 'left' || direction === 'right' ? 'side' : direction === 'rear' ? 'aft' : 'nose';
   const locRoll = await new Roll("2d6").evaluate();
@@ -1203,9 +1222,9 @@ async function enemyHeat(target, heat, what, notes) {
  * facing's threshold, for damage to the structure and for a natural 12 on the attack (`lucky`, the first group); a capital missile has a number of
  * its own (`missileCrit`). Total Warfare pp. 238-239. `capital`: the damage is a capital weapon's, times ten already. Saves the target once.
  */
-export async function resolveAeroAttack(target, direction, groupSizes, rolls, { kind = '', lucky = false, capital = false, missileCrit = 0 } = {}) {
+export async function resolveAeroAttack(target, direction, groupSizes, rolls, { kind = '', lucky = false, capital = false, missileCrit = 0, by = '' } = {}) {
   target = unitNow(target);
-  const ship = isShip(target), tracker = armorTracker(target.type, target.system, kind);
+  const ship = isShip(target), big = ship && !isDropShip(target), kf = foundry.utils.deepClone(target.system.kfDrive || {}), tracker = armorTracker(target.type, target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
   const si = foundry.utils.deepClone(target.system.structuralIntegrity || { value: 0, max: 0 });
   const crits = foundry.utils.deepClone(target.system.crits || {});
@@ -1216,28 +1235,34 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
+  // Capital armor: what one attacker does to a facing in a turn is added up, then a tenth of it counts, .5 up (Total Warfare p. 238).
+  const turnNow = currentTurnKey(), scale = target.flags?.['mech-foundry']?.capitalScale, soFar = big && turnNow && scale?.key === turnNow && scale.by === by ? { ...scale.at } : {};
+  const toCapital = (facing, points) => { const had = num(soFar[facing]); soFar[facing] = had + points; return Math.round((had + points) / 10) - Math.round(had / 10); };
 
   for (const [n, g] of groupSizes.entries()) {
     const { locRoll, facing: at, system } = await rollAeroLocation(target, direction, rolls), facing = ship ? SHIP_SIDE[at] ?? at : at;
-    const slot = armor[facing], label = AERO_FACING_LABEL[facing] || facing;
+    const slot = armor[facing], label = (big ? BIG_FACING_LABEL : AERO_FACING_LABEL)[facing] || facing;
 
-    let remaining = g;
+    let remaining = big ? toCapital(facing, g) : g;
+    const points = remaining;
     const threshold = ship ? shipThreshold(slot) : Number(slot?.threshold) || 0;
     tracker.start();
     if (slot && slot.value > 0) remaining = tracker.hit(facing, slot, remaining);
-    const notes = [...tracker.notes()], done = tracker.effective + remaining;
+    const notes = [...(big ? [`${points} on the capital scale`] : []), ...tracker.notes()], done = big ? g / 10 : tracker.effective + remaining;
     remaining = Math.floor(remaining / 2);
     const siHit = remaining > 0;
     if (siHit) { si.value = Math.max(0, num(si.value) - remaining); if (si.value <= 0) destroyed = true; }
     groups.push({ damage: g, facingLabel: label, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], siHit, notes });
     if (destroyed) continue;
 
-    const checks = [threshold > 0 && done > threshold && [`${done} damage, more than ${threshold}`, 8], siHit && ['structure hit', 8], lucky && !n && ['a natural 12', 8], missileCrit && !n && ['a capital missile', missileCrit]].filter(Boolean);
+    // A standard hit is measured against the full threshold (a tenth of 234 is 24 capital, or 234 standard points).
+    const edge = big && !capital ? num(slot?.max) / 10 : threshold;
+    const checks = [edge > 0 && done > edge && [`${big ? g : done} damage, more than ${big ? Math.round(edge * 10) : threshold}`, 8], siHit && ['structure hit', 8], lucky && !n && ['a natural 12', 8], missileCrit && !n && ['a capital missile', missileCrit]].filter(Boolean);
     for (const [why, need] of checks) {
       const r = await new Roll("2d6").evaluate();
       rolls.push(r);
       if (r.total < need) { notes.push(`${why}: rolled ${r.total}, no critical hit (${need}+)`); continue; }
-      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, facing, damage: g, capital, si, crewEvents, rolls }) };
+      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
       // A fuel tank goes up on a 10+.
       if (system === 'Fuel') {
         crit.system = 'Fuel tank';
@@ -1276,6 +1301,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   if (!linked && crew.unconscious) conditions.outOfControl = true;
 
   const applied = await writeUnit(target, {
+    ...(big && turnNow ? { 'flags.mech-foundry.capitalScale': { key: turnNow, by, at: soFar } } : {}), ...(big && num(kf.max) ? { 'system.kfDrive': kf } : {}),
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, ...(JSON.stringify(weapons) === weaponsBefore ? {} : { 'system.weapons': weapons }),
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
@@ -1284,7 +1310,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   return {
     aero: true, applied, hasTarget: true, targetId: target.uuid, targetName: target.name, groups, critResults, destroyed, warriorLines, armorTotals: tracker.totals(),
     psrReasons: destroyed ? [] : controlReasons.map(r => r.label), controlRoll: true,
-    locChanges: [...facingChanges(armorBefore, armor, AERO_FACING_LABEL), ...poolChange('SI', siBefore, si.value)]
+    locChanges: [...facingChanges(armorBefore, armor, big ? BIG_FACING_LABEL : AERO_FACING_LABEL), ...poolChange('SI', siBefore, si.value)]
   };
 }
 
@@ -1999,7 +2025,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     };
   } else if (tt === 'ground_vehicle') {
     return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
-  } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isDropShip(targetActor)) {
+  } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isShip(targetActor)) {
     return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind, ...air });
   }
   return {
@@ -3039,9 +3065,10 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       if (weapon.faultCluster) cMods.push({ label: 'Jury-rigged', value: weapon.faultCluster });
       if (munition === 'acid') cMods.push({ label: 'Acid missiles', value: -1 });
       let ams = null;
+      const hull = isShip(targetActor);
       // A lone missile is shot down or it isn't.
-      const lone = size === 1 && isMissileAttack(weapon), downed = lone && await shotDown(targetActor, targetName, rolls, notes);
-      if (!lone && isMissileAttack(weapon) && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
+      const lone = size === 1 && isMissileAttack(weapon), downed = lone && !hull && await shotDown(targetActor, targetName, rolls, notes);
+      if (!lone && !hull && isMissileAttack(weapon) && (ams = readyAMS(targetActor, currentTurnKey()))) cMods.push({ label: `${targetName}'s ${ams.name}`, value: -4 });
       // An Angel suite breaks a Streak launcher's lock: it hits like any other (core rulebook p. 187).
       const locked = !!weapon.streak && !result.ew?.angelECM;
       if (weapon.streak && !locked) notes.push('Enemy Angel ECM: the Streak missiles roll for how many hit.');
@@ -3064,9 +3091,14 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       if (swarmOf) swarmOf.left = Math.max(0, size - missiles);
       if (ams) await spendAMS(targetActor, ams, notes);
     }
+    // A ship's point defense takes points off a missile attack.
+    if (isShip(targetActor) && isMissileAttack(weapon)) {
+      const pd = pointDefense(targetActor, airShot(targetActor, actor)?.angle ?? ''), spend = pointDefenseUpdate(targetActor, pd);
+      if (spend) { await writeUnit(targetActor, spend); notes.push(`Point defense stops ${Math.min(pd.points, total)} of ${total} (${pd.bays.map(b => b.name).join(', ')}).`); total = Math.max(0, total - pd.points); groupSizes = total ? groupDamage(total) : []; }
+    }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
-      below: !!result.hull, sameSpot: !!weapon.array, air: { lucky: roll.total === 12, capital: !!weapon.capital },
+      below: !!result.hull, sameSpot: !!weapon.array, air: { lucky: roll.total === 12, capital: !!weapon.capital, by: actor?.uuid ?? '' },
       ...(result.legsOnly && targetActor?.type === 'mech' ? { locationRoller: (await import("./tw-physical.mjs")).rollKickLocation } : {}),
       hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : munition === 'tandem' ? TANDEM : null

@@ -227,6 +227,7 @@
         "lifeSupport": false,
         "landingGear": false,
         "dockingCollar": false,
+        "collars": 0,
         "kfBoom": false
       },
       "conditions": {
