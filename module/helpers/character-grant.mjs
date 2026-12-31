@@ -1,5 +1,5 @@
 import { CharacterBuilder, ATTRIBUTE_KEYS, isWildcard } from './character-builder.mjs';
-import { getSkillLevelFromXP } from './xp-math.mjs';
+import { getSkillLevelFromXP, learnerFrom } from './xp-math.mjs';
 import { ATOW_SKILLS, ATOW_TRAITS, parseSkillLinks, parseSkillTNC } from '../data/atow-lists.mjs';
 
 /**
@@ -105,7 +105,7 @@ function languagesAfterBuild(actor, state, last) {
   const ids = [], primary = String(state.affiliationLanguages?.primary || '').toLowerCase();
   for (const [key, xp] of Object.entries(state.skills)) {
     const name = /^language\/(.+)$/i.exec(key)?.[1].trim();
-    if (!name || isWildcard(name) || getSkillLevelFromXP(xp) < 0 || names.has(name.toLowerCase())) continue;
+    if (!name || isWildcard(name) || getSkillLevelFromXP(xp, learnerFrom(state.traits)) < 0 || names.has(name.toLowerCase())) continue;
     const id = foundry.utils.randomID();
     languages[id] = { name, type: name.toLowerCase() === primary ? 'primary' : 'secondary' };
     ids.push(id);

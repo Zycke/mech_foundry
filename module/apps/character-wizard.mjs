@@ -58,6 +58,12 @@ const BOUGHT_REASONS = {
   literate: 'a Language Skill at level 4+ rules it out'
 };
 
+/** What Fast and Slow Learner do to the cost of Skills (ATOW p. 95). */
+const LEARNER_NOTES = {
+  slow: 'Slow Learner: every Skill level costs 20% more XP. 300 XP in Fast Learner cancels it.',
+  fast: 'Fast Learner: every Skill level costs 20% less XP.'
+};
+
 /** An empty set of wizard choices. */
 const newChoices = (name = '') => ({
   name, player: '',
@@ -599,10 +605,12 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     CharacterBuilder.resolveOpposedTraits(this.#state);
     const pheno = this.#phenotypeEntry();
     this.#state.optimizeReclaimed = CharacterBuilder.optimize(this.#state, this.#choices.optimize,
-      { limitOf: this.#traitLimitFn(), attributeCaps: this.#attributeCaps(pheno) });
+      { limitOf: this.#traitLimitFn(), attributeCaps: this.#attributeCaps(pheno), learner: this.#learnerToBe() });
     const boughtDetail = [];
     this.#state.additionalXPGained = CharacterBuilder.applyBoughtTraits(this.#state, this.#choices.boughtTraits, this.#traitLimitFn(), boughtDetail);
     this.#state.boughtDetail = boughtDetail;
+    // An Attribute at 0 is raised to 1, once nothing else is still to be handed out.
+    if (this.#choices.modules[1] && this.#choices.modules[2] && CharacterBuilder.flexibleResolved(this.#state) && this.#subskillsDone(false)) CharacterBuilder.raiseToMinimum(this.#state, pheno);
 
     // Apply leftover-pool free spend (attributes at 100 XP/point, skills, traits).
     // Rows the pool can't afford are collected so the UI can flag them rather
@@ -652,6 +660,16 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
   #phenotypeEntry(key = this.#choices.phenotypeKey) {
     const phenotypes = game.mechfoundry?.config?.phenotypes || {};
     return key ? phenotypes[key] || null : null;
+  }
+
+  /** How the character will learn once the Traits bought on the Finalize step count: Skills are optimized to those costs. */
+  #learnerToBe() {
+    const traits = { ...this.#state.traits }, add = (name, xp) => { if (name && xp) traits[name] = (traits[name] || 0) + xp; };
+    for (const b of this.#choices.boughtTraits) add(b.name, (Number(b.tp) || 0) * 100);
+    for (const t of this.#choices.freeSpend.traits || []) add(t.key, Number(t.xp) || 0);
+    // The two cancel each other.
+    if (traits['Fast Learner'] && traits['Slow Learner']) { const net = traits['Fast Learner'] + traits['Slow Learner']; traits['Fast Learner'] = Math.max(0, net); traits['Slow Learner'] = Math.min(0, net); }
+    return XP.learnerFrom(traits);
   }
 
   /** Attribute maximums: the phenotype's, plus any Exceptional Attribute. */
@@ -968,6 +986,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       const rec = this.#state.optimizeReclaimed || {};
       context.reclaimTotal = (rec.attributes || 0) + (rec.traits || 0) + (rec.skills || 0);
       context.additionalXP = this.#state.additionalXPGained || 0;
+      context.minimums = this._asArray(this.#state.minimums).map(m => ({ key: m.key.toUpperCase(), xp: m.xp }));
+      context.learnerNote = LEARNER_NOTES[preview.learner] || '';
       context.ruleEffects = this._asArray(this.#state.ruleEffects).map(e => e.text);
     }
 
@@ -1287,7 +1307,8 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (def.type === 'positive') lo = Math.min(0, lo);
     else if (def.type === 'negative') hi = Math.max(0, hi);
-    return { min: lo, max: hi, level: Number.isFinite(level) ? level : 1 };
+    // "3 or 5": those levels only.
+    return { min: lo, max: hi, level: Number.isFinite(level) ? level : 1, ...(/\bor\b/.test(def.tp) ? { levels: vals } : {}) };
   }
 
   /** Bound Trait-limit lookup passed into the builder engine. */
@@ -1393,6 +1414,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
         key: k, label: k.toUpperCase(),
         total: derived.attributes[k].total,
         bought: this.#choices.freeSpend.attributes[k] || 0,
+        raised: this.#state.minimums?.find(m => m.key === k)?.xp || 0,
         atCap: value >= cap,
         canBuy: value < cap && remaining >= 100
       };
@@ -1425,7 +1447,7 @@ export class CharacterWizard extends HandlebarsApplicationMixin(ApplicationV2) {
       });
 
     return {
-      attributes, skillOptions: this.#skillOptions(), skills: rows,
+      attributes, learnerNote: LEARNER_NOTES[derived.learner] || '', skillOptions: this.#skillOptions(), skills: rows,
       traitOptions: this.#traitOptions(), traits: traitRows, remaining,
       optimize: opt, reclaimed,
       reclaimTotal: reclaimed.attributes + reclaimed.traits + reclaimed.skills,

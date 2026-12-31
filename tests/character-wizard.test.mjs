@@ -163,6 +163,27 @@ await test('Finalize', async () => {
   ok(/10% cap/.test(c.spend.boughtRows[2].note || ''), 'and why one was not applied');
 });
 
+await test('Slow learners and Attributes at 0', async () => {
+  const p = await start('Invading Clan', 'wolf', { caste: 'mechwarrior', s1: 'Trueborn Crèche', s2: 'Trueborn Sibko', v2: 'mechwarrior', phenotype: 'mechwarrior' });
+  await p.fill();
+  let c = await p.review();
+  const gun = () => c.preview.skillRows.find(s => s.key === "Gunnery/'Mech"), was = gun().level;
+  ok(/Slow Learner: every Skill level costs 20% more/.test(c.learnerNote) && was === [24, 36, 60, 96, 144].findLastIndex(x => x <= gun().xp), 'a Trueborn warrior pays more for Skills, and is told', JSON.stringify(gun()));
+  await p.go('spend');
+  await p.click('toggleOptimize', { cat: 'skills' });
+  await p.type({ 'spendtrait::0::key': 'Fast Learner', 'spendtrait::0::xp': '300' });
+  c = await p.review();
+  ok(!c.learnerNote && !c.preview.traitRows.some(t => /Learner/.test(t.name)) && c.preview.skillRows.every(s => [20, 30, 50, 80, 120, 170].includes(s.xp)), 'Fast Learner cancels it, and the Skills are optimized to the usual costs', c.preview.skillRows.map(s => s.xp).join());
+
+  const q = await start(DAVION, davionSub, { s1: 'White Collar' });
+  await q.fill();
+  c = await q.go('spend');
+  ok(c.spend.attributes.every(a => a.total >= 1), 'no Attribute ends at 0');
+  const low = c.spend.attributes.find(a => a.raised);
+  if (low) { const left = c.remaining; await q.click('spendAttr', { key: low.key, dir: 'inc' }); c = await q.ctx(); eq([c.spend.attributes.find(a => a.key === low.key).total, left - c.remaining], [2, 100], 'a point bought on top makes it 2'); }
+  ok((await q.review()).minimums.every(m => m.xp > 0), 'and Review says what it cost');
+});
+
 await test('Lump sums', async () => {
   const p = await start(DAVION, davionSub);
   await p.click('addStageModule', { id: idOf('Civilian Job') });

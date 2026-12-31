@@ -70,6 +70,8 @@ Priority things to test in a real v14 world:
       structure (what it encloses), and a 'Mech's rear torsos close up, for the target as well.
       Since 0.10.53: pin and unit list at the top left; edges to drag (double-click: usual size); weapons in one column,
       more columns or a scroll bar when the bar is too low for them. Seen working in Foundry (0.10.53).
+      Since 0.10.132 it knows craft without a token on the scene (whoever is flown on the air or space map comes up in it), with Strafe, Strike and Bomb for a
+      fighter over the battle map; and naval ships: weapon bays, those that can hit first, and heat against what the sinks take.
       Since 0.10.54 its header moves it (double-click: back to its place); the hotbar shows again while it is elsewhere. Checked in Chromium with imported units, not in Foundry itself: its place
       among Foundry's own panels needs a live look.
 - [ ] **From the first combat test** (0.10.48), to look at again: W / S by the token's facing and A / D only for infantry and
@@ -186,9 +188,10 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       wizard with the strict rules on (`node tools/build-premade.mjs` after a change of the recipes). Gear by p. 100: issued up to E/D/D (F/D/D Clan), the rest
       bought within the Equipped rating; electronics, field gear, medical items and ammunition have no rating in our catalogue and aren't checked. Clan
       warriors pay off the crèche's Slow Learner with Fast Learner.
-- [ ] Gaps in the wizard found on the way: an Attribute may end at 0 (p. 95: it becomes 1, and is paid for); Slow and Fast Learner don't change what Skills
-      cost, in the wizard or on the sheet (p. 95: 20% more or less); Optimize keeps XP in a Trait short of its lowest level (100 XP in Toughness, which
-      needs 300; p. 97 gives it back).
+- [x] **Attribute minimum, Learners, optimizing Traits** (0.10.131; A Time of War pp. 95-97): an Attribute at 0 or less at the end is raised to 1 and paid for;
+      Slow and Fast Learner make every Skill level 20% dearer or cheaper, in the wizard, on the sheet, in rolls and in the ratings of a linked pilot
+      (`xp-math.mjs` learnerOf); optimizing gives back all XP of a positive Trait short of its lowest level.
+- [ ] Optimizing negative Traits (p. 97): one between levels (-50 XP in Glass Jaw) should be taken to its next full level, or paid off. They are left as they are.
 - [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---
@@ -408,7 +411,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       better angle is a roll (house rules). Crippled squadron fighters break off. In both kinds squadrons roll to stay
       after losses (0.10.82, `morale` in `helpers/tw-air-quick.mjs`, house rule): advice for the GM, who decides, or left
       to the dice (0.10.84). Not in: a squadron's strike on a ground unit weapon by weapon (it uses
-      its damage groupings), bombs carried by squadrons, evading.
+      its damage groupings), evading.
 - [x] **Re-arming from the stores** (0.10.85, `helpers/tw-supplies.mjs`, `helpers/refuel.mjs`): any unit with bins, from the
       ammunition where it is based, by shots per ton. Air battle rounds tell the fuel and ammunition each side used, and
       mark fighters out of control, crippled or without a conscious pilot.
@@ -594,6 +597,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **A planet on the space map** (0.10.112, `helpers/tw-planet.mjs`, `tests/planet.test.mjs`): the high-altitude map (Total Warfare pp. 78-80), always at the
       bottom: gravity, re-entry, air, the ground row leads off the map; ranges and to-hit numbers through air (p. 236). Stations stay in orbit. Not in: hovering
       sideways, coming up from the air map by itself, Fixed-Wing and Airship limits, atmospheres of other pressures.
+- [x] **Squadrons attack the ground fighter by fighter, and heat in the simple quick battle** (0.10.133, `helpers/tw-wing-runs.mjs`,
+      `helpers/tw-air-quick.mjs`, `tests/wing-runs.test.mjs`): each fighter that got through strafes, strikes or bombs once a round; the attacks are
+      placed on the map one by one (or several fighters at a place), then made together. House rules: squadrons attack from altitude 3; a careful fighter
+      fires what keeps it within 4 heat of its sinks, one told to fire everything takes what the heat scale brings (to-hit, shutdown, ammunition).
+      A strafing fighter's heat counts once. Not in: players placing their own company squadron's attacks (GM only), dive bombing.
+      Since 0.10.134 squadrons made of a type and a number show each fighter on the board too (armor, or its Destroy Check in simple battles, and heat).
 - [x] **Quick battles with ships** (0.10.113, `helpers/tw-fleet.mjs`, `tests/fleet.test.mjs`): always weapon by weapon, bay by bay on copies of the sheets;
       ships fight or hold back, fighters can be sent at them (`strike`). Distances, who shows which side and which bay fires at whom are this system's own rules.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.

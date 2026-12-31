@@ -345,7 +345,7 @@
 
       {{!-- 1. Optimize --}}
       <h3 class="spend-sub">Optimize Leftover XP</h3>
-      <p class="hint">Shave XP each stat holds above its highest fully-attained level (or its maximum) back into the pool, to reinvest more efficiently (ATOW p.97).</p>
+      <p class="hint">Shave XP each stat holds above its highest fully-attained level (or its maximum) back into the pool, to reinvest more efficiently. A positive Trait short of its lowest level goes altogether (ATOW p.97).</p>
       <div class="optimize-row">
         <button type="button" class="opt-toggle {{#if spend.optimize.attributes}}on{{/if}}" data-action="toggleOptimize" data-cat="attributes">
           <i class="fas {{#if spend.optimize.attributes}}fa-toggle-on{{else}}fa-toggle-off{{/if}}"></i> Attributes {{#if spend.reclaimed.attributes}}<span class="opt-amt">+{{spend.reclaimed.attributes}}</span>{{/if}}
@@ -390,12 +390,14 @@
             <span class="sa-bought">+{{this.bought}}</span>
             <button type="button" data-action="spendAttr" data-key="{{this.key}}" data-dir="inc" {{#unless this.canBuy}}disabled{{/unless}}><i class="fas fa-plus"></i></button>
           </span>
+          {{#if this.raised}}<span class="sa-cap" data-tooltip="No Attribute may be 0: it is raised to 1 and paid for (ATOW p. 95)">minimum, {{this.raised}} XP</span>{{/if}}
           {{#if this.atCap}}<span class="sa-cap">at cap</span>{{/if}}
         </div>
         {{/each}}
       </div>
 
       <h3 class="spend-sub">Skills</h3>
+      {{#if spend.learnerNote}}<p class="hint">{{spend.learnerNote}}</p>{{/if}}
       <div class="spend-skills">
         {{#each spend.skills}}
         <div class="spend-skill-row">
@@ -529,6 +531,8 @@
           </ul>
           {{else}}<p class="empty-note">None yet.</p>{{/if}}
           {{#if preview.phenotypeTraits}}<p class="hint">From the phenotype, at no XP cost: {{preview.phenotypeTraits}}</p>{{/if}}
+          {{#each minimums}}<p class="hint">{{this.key}} was at 0: raised to 1 for {{this.xp}} XP (ATOW p. 95)</p>{{/each}}
+          {{#if learnerNote}}<p class="hint">{{learnerNote}}</p>{{/if}}
           {{#each ruleEffects}}<p class="hint">From the affiliation's rules: {{this}} XP</p>{{/each}}
         </div>
       </div>

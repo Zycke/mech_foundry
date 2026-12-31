@@ -11,7 +11,7 @@
  * stay put, follow tokens and give way to the sidebar and the players' list.
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
-import { aeroTurnState, safeThrust } from "../helpers/tw-aero.mjs";
+import { aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
 import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
@@ -22,17 +22,24 @@ import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-t
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
-import { airShot, airState, airTarget, airToken, altitudeOf } from "../helpers/tw-air.mjs";
-import { openAirMap } from "./air-map.mjs";
+import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf } from "../helpers/tw-air.mjs";
+import { arcLabel, attackValue, bayBlock, isShip, landed, reachOf, shipSinks, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
+import { runBlock } from "../helpers/tw-air-runs.mjs";
+import { bayHits, openShipFire } from "./ship-fire.mjs";
+import { AirMap, openAirMap, shots } from "./air-map.mjs";
 
 const T = "systems/mech-foundry/templates/hud";
-const OWN = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry']);
+const OWN = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'battle_armor', 'infantry', 'naval_ship']);
 const num = (v) => Number(v) || 0;
 const get = (key, fallback) => { try { return game.settings.get("mech-foundry", key); } catch { return fallback; } };
 const set = (key, value) => game.settings.set("mech-foundry", key, value);
 const render = (name, data) => foundry.applications.handlebars.renderTemplate(`${T}/${name}.hbs`, data);
 const controlled = () => globalThis.canvas?.tokens?.controlled ?? [];
 const isUnit = (t) => OWN.has(t?.actor?.type);
+/** One on the air or space map without a token on this scene, as the bar takes it: like a token, but for a place on the map. */
+const pieceOf = (u) => ({ air: true, actor: u.actor, name: u.name, center: null, document: { id: `air:${u.actor.uuid}`, name: u.name, actor: u.actor, parent: null } });
+/** Whose choice of weapons it is: a craft keeps its own when a token of it comes over the battle map. */
+const keyOf = (t) => flies(t.actor) ? t.actor.uuid : t.document.id;
 const pct = (v, max) => `${Math.round(Math.max(0, Math.min(1, max > 0 ? v / max : 0)) * 1000) / 10}%`;
 
 /** May this user see how a unit is doing? */
@@ -48,7 +55,8 @@ const placeOf = (p) => { const t = String(p ?? '').trim(); return t.length <= 3 
 
 /** The movement gauge: MP spent against Walking and Running MP (aerospace units: thrust, safe and maximum). Null for units without. */
 export function moveGauge(actor) {
-  if (['aerospace_fighter', 'small_craft'].includes(actor?.type)) {
+  if (landed(actor) && !taxiMP(actor)) return null;
+  if (flies(actor) && !landed(actor)) {
     const safe = safeThrust(actor.system), max = Math.ceil(safe * 1.5), spent = num(aeroTurnState(actor).thrust), most = Math.max(safe, max), full = Math.max(most, spent, 1);
     return {
       title: `Thrust · velocity ${num(actor.system?.flight?.velocity)}`, mp: spent, max: most, unit: '', over: spent > most, mode: '',
@@ -69,6 +77,8 @@ export function moveGauge(actor) {
 
 /** The heat gauge (30 points), with what the chosen weapons would add. Null for units that don't track heat. */
 export function heatGauge(actor, adding = 0) {
+  // A ship's sinks take so much a turn, and her bays can't make more.
+  if (isShip(actor)) { const heat = shipTurn(actor).heat, sinks = shipSinks(actor); return { ship: true, heat, sinks, adding, at: pct(heat, sinks), add: pct(Math.min(adding, Math.max(0, sinks - heat)), sinks), level: heat + adding > sinks ? 'red' : 'green', over: heat + adding > sinks }; }
   if (!['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type)) return null;
   const heat = num(actor.system?.heat?.value), s = actor.system?.heatSinks ?? {}, sinks = num(s.count) * (s.type === 'double' ? 2 : 1);
   return { heat, sinks, adding, at: pct(heat, 30), add: pct(Math.min(adding, Math.max(0, 30 - heat)), 30), level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30) };
@@ -76,6 +86,7 @@ export function heatGauge(actor, adding = 0) {
 
 /** The weapon rows: name, place, range, heat, rounds, and the number needed against the target. */
 export function weaponRows(actor, chosen = new Set()) {
+  if (isShip(actor)) return shipRows(actor, chosen);
   const toHit = weaponToHitPreview(actor);
   return unitWeapons(actor).map(w => {
     const why = isArtillery(w) ? 'Use Artillery… on the sheet' : weaponBlock(actor, w), hit = toHit[w.id];
@@ -85,22 +96,37 @@ export function weaponRows(actor, chosen = new Set()) {
   });
 }
 
+/** A ship's weapon bays: the same, with the bracket they reach for a range. */
+function shipRows(actor, chosen) {
+  const toHit = bayHits(actor);
+  return (actor.system.weapons ?? []).map(b => {
+    const why = bayBlock(actor, b), hit = toHit[b.id], reach = reachOf(b), { volleys } = volleyOf(b), most = reach ? attackValue(b, 'short') * (b.capital ? 10 : 1) : 0, where = arcLabel(actor, b.arc);
+    return { id: b.id, name: b.name || 'Weapon bay', place: where.split(/[\s-]+/).map(w => w[0]).join('').toUpperCase().slice(0, 3), where, range: reach, heat: num(b.heat), rounds: volleys === Infinity ? null : volleys, hit: why ? '' : hit?.text ?? '', bad: !!hit?.oor,
+      title: `${b.name}. ${[where, most ? `${most} damage at short range` : '', reach ? `reaches ${reach} range` : ''].filter(Boolean).join(', ')}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}` : hit?.title || 'Target a craft to see what it needs to hit'}`, off: !!why, on: !why && chosen.has(b.id) };
+  }).sort((a, b) => rank(a) - rank(b));
+}
+/** Those that can hit the target first, those that can't fire last. */
+const rank = (w) => w.off ? 2 : w.hit && !w.bad ? 0 : 1;
+
 /** Condition words for a unit: Prone, Shut Down … (its owner also sees pending rolls). */
 const states = (actor) => {
   const on = desiredStatuses(actor);
   return [...(on.dead ? ['Destroyed'] : []), ...UNIT_STATUSES.filter(s => on[s.id] && (s.id !== 'mfPSR' || actor.isOwner)).map(s => s.name)];
 };
 
+/** How it flies. (There is no altitude in space.) */
+const flightOf = (actor) => `${airBattle().on && airBattle().space ? 'Velocity' : `Altitude ${altitudeOf(actor)}, velocity`} ${num(actor.system.flight?.velocity)}`;
+
 /** What a player may see of a token's unit. */
 export function readout(token) {
   const actor = token.actor, own = !!actor.isOwner, read = mayRead(actor), doll = read ? unitDoll(actor) : null, mv = OWN.has(actor.type) ? movedThisTurn(actor) : null;
-  const scene = token.document.parent ?? canvas.scene, regions = terrainRegions(scene), hex = regions.length ? hexAt(tokenCenter(token.document), regions) : null;
+  const up = flies(actor) && !landed(actor), scene = token.document.parent ?? canvas.scene, regions = up || token.air ? [] : terrainRegions(scene), hex = regions.length ? hexAt(tokenCenter(token.document), regions) : null;
   const name = mv && MOVE_MODES.find(m => m.key === mv.mode);
   return {
     name: token.document.name || actor.name, own, unread: !read,
     front: dollSVG(doll, { numbers: own }), rear: doll?.rear ? dollSVG(doll, { numbers: own, rear: true }) : '',
     worst: worstOf(doll, 3, { numbers: own }), sound: !!doll && !worstOf(doll, 1).length, states: read ? states(actor) : [],
-    moved: mv ? mv.mp || mv.modeSet ? `${actor.type === 'ground_vehicle' ? name?.vlabel : name?.label} ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}` : 'Hasn\'t moved' : '',
+    moved: up ? flightOf(actor) : mv ? mv.mp || mv.modeSet ? `${actor.type === 'ground_vehicle' ? name?.vlabel : name?.label} ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}` : 'Hasn\'t moved' : '',
     ground: hex ? describeHex(hex) : ''
   };
 }
@@ -121,13 +147,20 @@ async function inPhase(actor, phase) {
 }
 
 class CombatHud {
-  #el = null; #body = null; #drag = null; #count = 0; #unit = null; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
+  #el = null; #body = null; #drag = null; #count = 0; #most = Infinity; #unit = null; #who = ''; #seen = ''; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
 
-  /** The units on the scene that this user owns (for a GM: all of them), those in the encounter first. */
+  /** The units on the scene that this user owns (for a GM: all of them), and those they fly on the air map without a token here; those in the encounter first. */
   units() {
-    const fighting = new Set([...(game.combat?.combatants ?? [])].map(c => c.tokenId)), name = (t) => t.document.name || t.actor.name;
-    return (canvas?.tokens?.placeables ?? []).filter(t => isUnit(t) && t.actor.isOwner)
-      .sort((a, b) => fighting.has(b.document.id) - fighting.has(a.document.id) || name(a).localeCompare(name(b)));
+    const fighting = new Set([...(game.combat?.combatants ?? [])].map(c => c.tokenId)), name = (t) => t.document.name || t.actor.name, first = (t) => !!t.air || fighting.has(t.document.id);
+    const here = (canvas?.tokens?.placeables ?? []).filter(t => isUnit(t) && t.actor.isOwner), known = new Set(here.map(t => t.actor.uuid));
+    const away = game.combat ? airUnits(game.combat).filter(u => u.actor.isOwner && isUnit(u) && !known.has(u.actor.uuid)).map(pieceOf) : [];
+    return [...here, ...away].sort((a, b) => first(b) - first(a) || name(a).localeCompare(name(b)));
+  }
+  /** Bring one up, unless the bar is pinned: whoever is being flown on the air map. */
+  show(actor) {
+    if (get("hudPinned", false)) return;
+    const t = this.units().find(x => x.actor.uuid === actor?.uuid);
+    if (t) { this.#unit = t.document.id; this.#who = t.actor.uuid; this.refresh(); }
   }
 
   /** Shown: while an encounter runs, unless this user has switched it on or off. */
@@ -146,9 +179,14 @@ class CombatHud {
   /** The unit in the bar: the one selected last, unless the bar is pinned to one. */
   token() {
     const units = this.units(), pinned = get("hudPinned", false), selected = controlled().filter(t => units.includes(t));
-    if (!pinned && selected.length === 1) this.#unit = selected[0].document.id;
-    const t = units.find(x => x.document.id === this.#unit) ?? selected[0] ?? units[0] ?? null;
+    // A token counts when it is newly selected: one that has been all along doesn't take the bar from a craft picked on the air map.
+    const one = selected.length === 1 ? selected[0].document.id : '';
+    if (!pinned && one && one !== this.#seen) this.#unit = one;
+    this.#seen = one;
+    // (a craft's token over the battle map comes and goes)
+    const t = units.find(x => x.document.id === this.#unit) ?? units.find(x => x.actor.uuid === this.#who && flies(x.actor)) ?? selected[0] ?? units[0] ?? null;
     this.#unit = t?.document.id ?? null;
+    this.#who = t?.actor.uuid ?? '';
     return t;
   }
 
@@ -175,26 +213,30 @@ class CombatHud {
     this.#el.classList.toggle('folded', get("hudFolded", false));
     this.#body.innerHTML = html;
     this.#count = context.weapons.length;
+    this.#most = isShip(token.actor) ? 8 : Infinity; // (a ship's many bays take a second column, or scroll, before they take half the screen)
     this.place();
     const list = this.#el.querySelector('.mf-hud-weapons');
     if (list) list.scrollTop = scroll;
   }
 
   context(token) {
-    const actor = token.actor, key = token.document.id, chosen = this.#choices.get(key) ?? new Set(), weapons = weaponRows(actor, chosen);
+    const actor = token.actor, key = token.document.id, chosen = this.#choices.get(keyOf(token)) ?? new Set(), weapons = weaponRows(actor, chosen);
     const picked = weapons.filter(w => w.on), heat = picked.reduce((t, w) => t + w.heat, 0), prey = airTarget(actor), target = prey ? airToken(prey) : [...(game.user.targets ?? [])][0] ?? null, units = this.units(), inAir = !!airState(actor);
     let foe = null;
     if (prey) {
       const seen = readout(target), shot = airShot(actor, prey);
-      foe = { ...seen, worst: seen.worst.slice(0, 2), ground: '', moved: `Altitude ${altitudeOf(prey)}, velocity ${num(prey.system.flight?.velocity)}`, far: shot ? `${shot.range} hexes, its ${{ front: 'nose', rear: 'tail', left: 'left side', right: 'right side' }[shot.side]}` : '' };
+      foe = { ...seen, worst: seen.worst.slice(0, 2), ground: '', moved: flightOf(prey), far: shot ? `${shot.range} hexes, its ${{ front: 'nose', rear: 'tail', left: 'left side', right: 'right side' }[shot.side]}` : '' };
     } else if (target?.actor && target !== token) {
-      const m = measureMeters([token.center, target.center])?.meters;
+      const m = token.center && target.center ? measureMeters([token.center, target.center])?.meters : 0;
       const seen = readout(target);
-      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', `${measureHexes(token, target)} hexes`].filter(Boolean).join(' · ') };
+      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', token.center && target.center ? `${measureHexes(token, target)} hexes` : ''].filter(Boolean).join(' · ') };
     }
+    // Over the battle map in the Weapon Attack Phase: its attacks on the ground.
+    const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack' && !isShip(actor), runs = over ? [['strafe', 'Strafe'], ['strike', 'Strike'], ['bomb', 'Bomb']].map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
     return {
-      unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t === token })),
-      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || ['aerospace_fighter', 'small_craft'].includes(actor.type),
+      runs, craft: flies(actor) && !landed(actor), space: airBattle().on && airBattle().space,
+      unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t.document.id === key })),
+      move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || (flies(actor) && !landed(actor)),
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
       more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)
@@ -202,10 +244,10 @@ class CombatHud {
   }
 
   #listen(el) {
-    const choices = () => { const t = this.token(), id = t.document.id; if (!this.#choices.has(id)) this.#choices.set(id, new Set()); return this.#choices.get(id); };
+    const choices = () => { const t = this.token(), id = keyOf(t); if (!this.#choices.has(id)) this.#choices.set(id, new Set()); return this.#choices.get(id); };
     el.addEventListener('change', (ev) => {
       const { hud, id } = ev.target.dataset;
-      if (hud === 'unit') { this.#unit = ev.target.value; ev.target.blur(); const t = this.units().find(x => x.document.id === this.#unit); if (!get("hudPinned", false)) t?.control?.({ releaseOthers: true }); this.refresh(); }
+      if (hud === 'unit') { this.#unit = ev.target.value; ev.target.blur(); const t = this.units().find(x => x.document.id === this.#unit); if (t?.air) { if (AirMap.open) AirMap.instance.pick(t.actor); } else if (!get("hudPinned", false)) t?.control?.({ releaseOthers: true }); this.refresh(); }
       if (hud === 'weapon') { choices()[ev.target.checked ? 'add' : 'delete'](id); this.refresh(); }
     });
     el.addEventListener('focusout', () => { if (this.#waiting) { this.#waiting = false; this.refresh(); } });
@@ -218,15 +260,19 @@ class CombatHud {
         case 'pin': await set("hudPinned", !get("hudPinned", false)); break;
         case 'fold': await set("hudFolded", !get("hudFolded", false)); break;
         case 'close': this.toggle(); ui.notifications.info("Command bar off. Bring it back with the gauge button in the token controls, or Shift+B."); return;
-        case 'all': { const c = choices(), free = weaponRows(actor).filter(w => !w.off); if (free.every(w => c.has(w.id))) c.clear(); else for (const w of free) c.add(w.id); break; }
+        case 'all': { const c = choices(), open = weaponRows(actor).filter(w => !w.off), sure = isShip(actor) ? open.filter(w => w.hit && !w.bad) : [], free = sure.length ? sure : open; if (isShip(actor) ? c.size : free.every(w => c.has(w.id))) { c.clear(); break; } let room = isShip(actor) ? shipSinks(actor) - shipTurn(actor).heat : Infinity; for (const w of free) if (w.heat <= room) { c.add(w.id); room -= w.heat; } break; } // (a ship's: those that can hit, as many as her sinks take)
         case 'sheet': actor.sheet.render(true); return;
-        case 'find': globalThis.canvas.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 }); return;
+        case 'find': if (token.air) { openAirMap(actor); return; } globalThis.canvas.animatePan?.({ x: token.center.x, y: token.center.y, duration: 250 }); return;
         case 'fire': {
           // The Fire window opens with them checked; weapons that can no longer fire are left out.
           if (!await inPhase(actor, 'Weapon Attack')) return;
-          await fireWeapons(actor, weaponRows(actor, choices()).filter(w => w.on).map(w => w.id));
+          const ids = weaponRows(actor, choices()).filter(w => w.on).map(w => w.id), before = shots(actor);
+          if (isShip(actor)) { await openShipFire(actor, ids); break; }
+          await fireWeapons(actor, ids);
+          if (airState(actor)) await AirMap.instance.fired(actor, before);
           break;
         }
+        case 'run': await AirMap.instance.attack(actor, b.dataset.type, weaponRows(actor, choices()).filter(w => w.on).map(w => w.id)); break;
         case 'air': openAirMap(actor); return;
         case 'physical': if (await inPhase(actor, 'Physical Attack')) await physicalAttack(actor); break;
       }
@@ -252,7 +298,7 @@ class CombatHud {
     if (!this.#el) return;
     const own = this.#drag ?? get("hudSize", {}) ?? {}, H = window.innerHeight, { left: L, right: R } = this.#room(isMoved(own)), room = Math.max(300, R - L), folded = this.#el.classList.contains('folded');
     const limit = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
-    const list = this.#count * ROW + 16, most = Math.max(150, H * 0.5), width = Math.round(own.w ? limit(own.w, Math.min(LEAST.w, room), room) : Math.min(room, USUAL));
+    const list = Math.min(this.#count, this.#most) * ROW + 16, most = Math.max(150, H * 0.5), width = Math.round(own.w ? limit(own.w, Math.min(LEAST.w, room), room) : Math.min(room, USUAL));
     const narrow = width < NARROW, least = narrow ? 252 : LEAST.h, high = Math.round(limit(own.h ?? (narrow ? 140 + Math.min(list, 160) : Math.min(list, most)), least, H - 110));
     const x = Math.round(limit(own.x ?? (L + R - width) / 2, L, R - width));
     // The weapons give way first. The gauges help a little, and the dolls, which can't get much smaller, come last.
