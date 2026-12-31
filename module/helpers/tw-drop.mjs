@@ -14,6 +14,7 @@ import { AOEHelper } from "./aoe-helper.mjs";
 import { placeTokens } from "../apps/deploy.mjs";
 import { airBattle, airState, altitudeOf, rowOf, zoneOf } from "./tw-air.mjs";
 import { FACING_AFTER_FALL, fiveGroups, postCard, resolveFall } from "./tw-falls.mjs";
+import { withClearView } from "./clear-view.mjs";
 import { askForm } from "./form-dialog.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { hitChance, resolveDamageAgainst } from "./tw-combat.mjs";
@@ -205,7 +206,7 @@ export async function askDrop(carrier) {
   if (!r.packs && r.who.some(x => x.pack)) return stop(`Without packs or chutes they can't drop: ${r.who.filter(x => x.pack).map(x => x.a.name).join(', ')}.`);
   const big = r.who.filter(x => !TROOPS.includes(x.a.type)).length;
   if (big > doors) return stop(`${big} units, and ${many(doors, 'door')} free this turn.`);
-  const px = sceneHexPixels(scene), point = async (name, hint) => { const p = await AOEHelper._placeRegionInteractive({ name, color: '#59e0d0', shape: { type: 'circle', x: 0, y: 0, radius: 0.5 * px }, hint: `${hint}: click, or right-click to call the drop off.` }); return p && { x: p.x, y: p.y }; };
+  const px = sceneHexPixels(scene), point = async (name, hint) => { const p = await withClearView(() => AOEHelper._placeRegionInteractive({ name, color: '#59e0d0', shape: { type: 'circle', x: 0, y: 0, radius: 0.5 * px }, hint: `${hint}: click, or right-click to call the drop off.` })); return p && { x: p.x, y: p.y }; };
   const picks = [];
   if (r.each) for (const { a } of r.who) {
     for (let ok = false; !ok;) { const p = await point(a.name, `Where ${a.name} comes down (${picks.length + 1} of ${r.who.length})`); if (!p) return null; const why = spotBlock(scene, a, p, picks); if (why) ui.notifications.warn(`${a.name}: ${why}.`); else { picks.push({ actor: a, ...p }); ok = true; } }

@@ -15,6 +15,7 @@
 import { airBattle, airState, siteView } from "./tw-air.mjs";
 import { aeroAttackMods, aeroFireBlock, aeroRangeBracket } from "./tw-aero.mjs";
 import { inArc, weaponArc } from "./tw-facing.mjs";
+import { withClearView } from "./clear-view.mjs";
 import { askForm } from "./form-dialog.mjs";
 import { writeDoc } from "./gm-relay.mjs";
 import { landMission, markShot, spotted } from "./tw-artillery.mjs";
@@ -90,7 +91,7 @@ export async function orbitalFire(ship, side = 0) {
   if (block) return void ui.notifications.warn(block);
   if (!scene || !canvas.ready) return void ui.notifications.warn('Open the battle map first.');
   const { AOEHelper } = await import("./aoe-helper.mjs"), px = sceneHexPixels(scene);
-  const p = await AOEHelper._placeRegionInteractive({ name: 'Orbital fire', color: '#ff4d4d', shape: { type: 'circle', x: 0, y: 0, radius: 4.5 * px }, hint: 'Place the blast, four hexes around the one it strikes: click to confirm, right-click or Escape to cancel.' });
+  const p = await withClearView(() => AOEHelper._placeRegionInteractive({ name: 'Orbital fire', color: '#ff4d4d', shape: { type: 'circle', x: 0, y: 0, radius: 4.5 * px }, hint: 'Place the blast, four hexes around the one it strikes: click to confirm, right-click or Escape to cancel.' }));
   if (!p) return null;
   const above = !(airState(ship) && airBattle().space), lit = [...(scene.tokens ?? [])].some(d => d.actor && taggedThisTurn(d.actor, shipTurn(ship).key) && Math.hypot(tokenCenter(d).x - p.x, tokenCenter(d).y - p.y) <= px / 2), before = spotted(ship, scene, p), start = above ? bestTurn(ship) : null, rowsAt = (angle) => orbitalRows(ship, { tagged: lit, before, angle }).rows.sort((a, b) => !!a.why - !!b.why), { view } = orbitalRows(ship, { angle: start }), turn = shipTurn(ship), room = shipSinks(ship) - turn.heat;
   const WAY = { beam: 'this round', shell: 'next round', missile: 'in 1 to 6 rounds' };

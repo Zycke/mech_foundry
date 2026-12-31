@@ -307,7 +307,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     if (!this.isEditable) return;
     html.on('click', '.ship-up', (ev) => { ev.preventDefault(); askUpFire(this.actor); });
     html.on('click', '.ship-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
-    html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor); });
+    html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor, { turn: true }); });
     html.on('click', '.ship-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
     html.on('click', '.ship-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });
     html.on('click', '.orbital-fire', (ev) => { ev.preventDefault(); orbitalFire(this.actor); });

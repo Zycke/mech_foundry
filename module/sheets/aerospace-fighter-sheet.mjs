@@ -188,7 +188,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
     html.on('click', '.control-roll', (ev) => { ev.preventDefault(); rollPendingControl(this.actor); });
     html.on('click', '.random-move', (ev) => { ev.preventDefault(); randomMovement(this.actor); });
     html.on('click', '.aero-maneuver', (ev) => { ev.preventDefault(); aeroManeuver(this.actor); });
-    html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); if (canvas?.ready && canvas.scene) landShip(this.actor); else aeroLanding(this.actor); });
+    html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); if (canvas?.ready && canvas.scene) landShip(this.actor, { turn: true }); else aeroLanding(this.actor); });
     html.on('click', '.craft-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
     html.on('click', '.craft-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });
     html.on('click', '.aero-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });

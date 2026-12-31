@@ -158,7 +158,7 @@ export async function wingAttacks(entry, attacks) {
 export async function wingStrike(entry, target) {
   const actor = target?.actor, e = quickEntries().find(x => x.id === entry?.id);
   if (!e?.wing || !actor || isAero(actor)) { ui.notifications.warn('Target the ground unit it strikes first.'); return null; }
-  return (await wingAttacks(e, [{ type: 'strike', keys: readyFor(e).map(x => keyOf(e, x)), head: wingHead(wings()[e.id]), doc: target.document.actor ? target.document : Object.assign(Object.create(target.document), { actor, name: target.name }) }]))?.hits ?? null;
+  return (await wingAttacks(e, [{ type: 'strike', keys: readyFor(e).map(x => keyOf(e, x)), head: wingHead(wings()[e.id]), doc: target.document.actor ? target.document : Object.create(target.document, { actor: { value: actor }, name: { value: target.name } }) }]))?.hits ?? null;
 }
 
 /* ---------------- On the map ---------------- */

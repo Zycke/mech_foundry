@@ -18,7 +18,7 @@ export function landingMarks() {
   return { draw, clear };
 }
 
-function picture({ p, px, hull, heading, lane, rings, rear, units }) {
+function picture({ p, px, hull, heading, lane, rings, rear, units, odds }) {
   const root = new PIXI.Container(), g = root.addChild(new PIXI.Graphics()), thin = px / 28;
   root.eventMode = "none"; root.interactiveChildren = false; root.zIndex = 5500;
   const step = (deg, d, from = p) => ({ x: from.x + Math.cos(rad(deg)) * d, y: from.y + Math.sin(rad(deg)) * d });
@@ -54,5 +54,21 @@ function picture({ p, px, hull, heading, lane, rings, rear, units }) {
   const at = canvas.clientCoordinatesFromCanvas?.({ x: p.x, y: p.y }), out = at && at.x > globalThis.innerWidth / 2 ? 1 : -1, side = rear ?? (Math.cos(rad(heading + 90)) * out >= 0 ? heading + 90 : heading - 90);
   for (const q of rings) label(q.dice, step(side, q.outer - px / 2), 0xffd2a0, 0.36);
   if (lane) label(lane.text, step(lane.heading, (lane.need + 1.3) * px), lane.clear < lane.need ? 0xffb0a6 : 0xb8fff6);
+  if (odds) root.addChild(board(p, odds, hull + px * 0.7, lane));
   return root;
+}
+const TONE = { good: 0x8ff0b0, fair: 0xffcf6b, bad: 0xff9a8c, no: 0xff9a8c };
+/** What landing there takes, over the ship or under her: as large on the screen at any zoom. */
+function board(p, { tone, lines }, off, lane) {
+  const k = 1 / (canvas.stage?.scale?.x || 1), box = new PIXI.Container(), back = box.addChild(new PIXI.Graphics()), pad = 9;
+  let y = pad, wide = 0;
+  for (const [i, t] of lines.entries()) {
+    const e = box.addChild(new PIXI.Text(t, { fontFamily: "Signika, Roboto, sans-serif", fontSize: i ? 14 : 21, fontWeight: i ? "500" : "700", fill: i ? 0xe6ebee : TONE[tone] }));
+    e.resolution = 2; e.anchor.set(0.5, 0); e.y = y; y += e.height + (i ? 1 : 3); wide = Math.max(wide, e.width);
+  }
+  back.lineStyle(1.5, TONE[tone], 0.9).beginFill(DARK, 0.9).drawRoundedRect(-wide / 2 - pad, 0, wide + 2 * pad, y + pad - 2, 6).endFill();
+  // Out of the way of the strip, and on the screen.
+  const tall = (y + pad) * k, at = canvas.clientCoordinatesFromCanvas?.({ x: p.x, y: p.y - off - tall }), up = lane ? Math.cos(lane.heading * Math.PI / 180) < 0.4 : true, under = !up || (at && at.y < 60);
+  box.scale.set(k); box.position.set(p.x, under ? p.y + off : p.y - off - tall);
+  return box;
 }

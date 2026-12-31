@@ -61,6 +61,33 @@ console.log('The window');
   reset(); battle(); const v = ship({ shipType: 'dropship_aerodyne' }), ahead = mech('Ahead'), behind = mech('Astern'); await G.touchDown(v, scene, at(0, 0), { heading: 120, there: true }); const sum = (a) => Object.values(a.system.armor).reduce((t, x) => t + x.value, 0); put(ahead, 3, 1.7, 1); put(behind, -3, -1.7, 1); eq(G.strip(scene, at(0, 0), 60, 20, v).length, 20, 'nothing in the way to the upper right'); eq(G.strip(scene, at(0, 0), 120, 20, v).length < 4, true, 'something ahead'); const a0 = sum(ahead), b0 = sum(behind); await freely(() => G.liftOff(v, { along: true })); eq([sum(ahead) === a0, sum(behind) < b0, S.landed(v)], [true, true, null], 'her exhaust goes out behind');
 }
 
+console.log('When, and what is told');
+{
+  reset(); battle(3); const s = ship(), c = game.combat, api = foundry.applications.api, { AOEHelper } = await import('../module/helpers/aoe-helper.mjs'), { PHASE_ACTIONS } = await import('../module/helpers/tw-phase-lock.mjs'); s.flags['mech-foundry'] = {};
+  ok(Object.entries(PHASE_ACTIONS).some(([k, v]) => v === 'Movement' && /\.ship-land\b/.test(k) && /\.ship-lift\b/.test(k)), 'landing and lifting off belong to the Movement Phase');
+  c.flags['mech-foundry'] = { air: { on: true, space: true, mode: 'fly', planet: 8 } }; const flag = (o) => { s.flags['mech-foundry'].air = { combat: 'C', q: 0, r: 4, head: 0, ...o }; };
+  flag({}); ok(/still up in orbit/.test(G.landingBlock(s)), 'not from orbit', G.landingBlock(s)); flag({ r: 10 }); ok(/still up in the atmosphere/.test(G.landingBlock(s)), 'nor from the air on the space map');
+  const { currentTurnKey } = await import('../module/helpers/tw-turn.mjs'); flag({ combat: '', done: currentTurnKey() }); ok(/came down from space this turn/.test(G.landingBlock(s)), 'nor in the turn she came down'); flag({ combat: '', done: 'C:2' }); eq(G.landingBlock(s), '', 'but in the next');
+  flag({}); let placed = 0; AOEHelper._placeRegionInteractive = async (o) => { placed++; o.track?.(at(0, 0)); return at(0, 0); }; const was = api.DialogV2.confirm; let asked = ''; api.DialogV2.confirm = async (o) => { asked = o.content; return false; };
+  eq([await G.landShip(s), placed, /still up in orbit/.test(asked)], [null, 0, true], 'the GM is asked first'); game.user.isGM = false; game.user.can = () => true; asked = ''; await G.landShip(s); eq([placed, asked, /still up in orbit/.test(warnings.at(-1))], [0, '', true], 'a player is told no'); game.user.isGM = true;
+  // Something breaks in the middle: the roll, the token and what went wrong are told all the same.
+  flag({ combat: '', done: '' }); messages.length = 0; put(mech('Near'), 3, 0, 1); const quiet = console.error; console.error = () => {}; let once = 0; const D = Object.getOwnPropertyDescriptor(s, 'update'), up = s.update.bind(s); s.update = async (d) => { if ('system.armor' in d && !once++) throw new Error('no such field'); return up(d); };
+  await freely(() => G.touchDown(s, scene, at(0, 0)), [3]); console.error = quiet; if (D) Object.defineProperty(s, 'update', D); else delete s.update;
+  ok(once && messages.length === 1 && /her damage \(no such field\)/.test(JSON.stringify(cards.at(-1))), 'a part that fails is on the card'); ok(!!G.landedToken(s) && /In her exhaust: Near \(10D6\)/.test(JSON.stringify(cards.at(-1))), 'and the rest is done: her token, her exhaust');
+  api.DialogV2.confirm = was;
+}
+
+console.log('The spot under the pointer');
+{
+  reset(); battle(); const s = ship(), w = ship({ shipType: 'dropship_aerodyne' }), { AOEHelper } = await import('../module/helpers/aoe-helper.mjs'), { withClearView } = await import('../module/helpers/clear-view.mjs'); w.id = w.name = 'Wing'; s.flags['mech-foundry'] = {}; terrain(20, 40, { terrain: 'heavyWoods' }); put(mech('Block'), 0, 6, 1);
+  eq([G.landingOdds(s, scene, at(0, 0)).tn, G.landingOdds(s, scene, at(30, 0)).tn], [8, 9], 'woods are a point harder straight down'); const b = G.bestLanding(w, scene, at(0, 0)); eq([b.short, b.tn, G.landingOdds(w, scene, at(0, 0), { heading: 0 }).tn], [false, 9, 11], 'one with wings is shown the way in with the best odds, not the short strip');
+  eq([/Block is right there/.test(G.spotTaken(s, scene, at(0, 6))), G.spotTaken(s, scene, at(500, 0)), G.spotTaken(s, scene, at(0, 0))], [true, 'That is off the map.', ''], 'where she can\'t come down');
+  // A click on a unit asks again; the windows are away meanwhile and come back.
+  const spots = [at(0, 6), at(0, 0)], app = { rendered: true, hasFrame: true, minimized: false, minimize() { this.minimized = true; }, maximize() { this.minimized = false; } }, small = { ...app, minimized: true }, bar = { ...app, hasFrame: false }, seen = []; foundry.applications.instances = new Map([['a', app], ['b', small], ['c', bar]]);
+  AOEHelper._placeRegionInteractive = async (o) => { const q = spots.shift(); o.track?.(q); seen.push(app.minimized, bar.minimized); return q; }; const wait = foundry.applications.api.DialogV2.wait; foundry.applications.api.DialogV2.wait = async () => 'cancel';
+  await G.landShip(s); eq([spots.length, seen, app.minimized, small.minimized, S.landed(s)], [0, [true, false, true, false], false, true, null], 'asked again; the sheet is out of the way, and back afterwards; what was small stays small'); eq(await withClearView(async () => 5), 5, 'and what was picked comes back'); foundry.applications.api.DialogV2.wait = wait; delete foundry.applications.instances;
+}
+
 console.log('What stands there');
 {
   reset(); const s = ship(), m = mech('Foe'), b = mech('Behind'); battle(1, 'Weapon Attack'); await G.touchDown(s, scene, at(0, 0), { there: true }); const tm = put(m, -6, 0, -1), tb = put(b, 6, 0, -1), t = G.landedToken(s); eq([SC.measureHexes(tm.object, { ...t.object, center: TE.tokenCenter(t) }), MV.isImmobile(s), TE.unitHeight(s)], [5, true, 9], 'measured to her nearest hex; immobile; ten levels high');
