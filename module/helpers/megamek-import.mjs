@@ -671,10 +671,9 @@ function parseAero(b, warnings, type) {
   const { gear } = gearFromNames(other);
   const extras = other.filter(n => !/^(is|cl|clan)?\s*case(\s*ii)?$|targeting\s*computer/i.test(n) && !isSupport(n) && !DROGUE.test(n));
   if (extras.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(extras)].join(', ')}.`);
-  if (first(b, 'UnitType') === 'ConvFighter') warnings.push('Conventional fighter imported as an aerospace fighter.');
   const system = {
       tonnage: tons, weightClass: tons >= 75 ? 'Heavy' : tons >= 50 ? 'Medium' : 'Light', techBase: clan ? 'Clan' : 'Inner Sphere',
-      era: first(b, 'year'), omni: first(b, 'omni') === '1',
+      era: first(b, 'year'), omni: first(b, 'omni') === '1', conventional: ['ConvFighter', 'FixedWingSupport'].includes(first(b, 'UnitType')), vstol: num(first(b, 'vstol')) > 0,
       thrust: { safe, max: Math.ceil(safe * 1.5) }, structuralIntegrity: { value: si, max: si },
       engineType: ENGINE_CODES[num(first(b, 'engine_type'))] ?? '',
       heatSinks: { count: num(first(b, 'heatsinks')), type: num(first(b, 'sink_type')) === 1 ? 'double' : 'single' },

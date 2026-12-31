@@ -40,7 +40,7 @@ console.log('Flight plans');
   p = plan(f, { maneuver: 'hammerhead' }); eq([p.left, p.end.head, p.velocity], [0, 3, 4], 'a hammerhead turns round on the spot');
   p = plan(f, { maneuver: 'loop' }); eq([p.left, p.velocity], [0, 4], 'a loop eats 4 velocity');
   p = plan(f, { moves: ['F', 'SL', 'F', 'F'] }); eq([p.thrust, p.end.head, [p.end.q, p.end.r], p.preset.maneuver], [1, 0, [-1, -3], 'sideSlip'], 'a side-slip keeps its facing');
-  p = plan(f, { velocity: 0 }); ok(p.preset.stalled && /stall/.test(p.warn.join()), 'standing still it stalls');
+  p = plan(f, { velocity: 0 }); eq([p.preset.stalled, p.thrust, /hangs on its drive/.test(p.warn.join())], [false, 6, true], 'standing still it hangs on its drive for 2 thrust'); f.system.conventional = true; p = plan(f, { velocity: 0 }); ok(p.preset.stalled && /stall/.test(p.warn.join()), 'a conventional fighter stalls'); f.system.conventional = false;
   eq([plan(f, { velocity: 4, moves: ['F', 'L', 'L'] }, { space: true }).thrust, plan(f, { moves: ['F', 'F', 'F', 'F'] }, { field: [{ q: 0, r: -2 }] }).over], [4, true], 'in space every turn costs; flying over the battle map is noticed');
   eq(A.stepsTo(f, A.airState(f), { velocity: 4, moves: [] }, { q: 1, r: -3 }), ['F', 'F', 'R', 'F'], 'a click on a hex finds the way there');
 }

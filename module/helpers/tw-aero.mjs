@@ -10,8 +10,9 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
+import { bombCount } from "./tw-bombs.mjs";
 import { shipFuelPerTon } from "./ship-tonnage.mjs";
-import { crewOut, isShip, landed, shipThrust } from "./tw-ship.mjs";
+import { crewOut, isShip, landed, shipThrust, rounded } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -20,6 +21,13 @@ export const AERO_TYPES = new Set(['aerospace_fighter', 'small_craft']);
 export const isAero = (actor) => AERO_TYPES.has(actor?.type);
 /** Anything that flies: fighters, small craft and ships (tw-ship.mjs). */
 export const flies = (actor) => isAero(actor) || isShip(actor);
+/** A conventional fighter: it only flies in an atmosphere, turns sooner, needs a strip unless it has VSTOL gear, and sheds its heat at once (Total Warfare pp. 74, 84, 86-88, 158). */
+export const conventional = (actor) => isAero(actor) && !!actor.system?.conventional;
+export const vstol = (actor) => isAero(actor) && !!actor.system?.vstol;
+/** Can it hang in the air, or land and take off straight up and down, in an atmosphere? */
+export const hangs = (actor) => isShip(actor) ? rounded(actor) : isAero(actor) && (!conventional(actor) || vstol(actor));
+/** Does it build up heat? */
+export const buildsHeat = (actor) => actor?.type === 'mech' || (isAero(actor) && !conventional(actor));
 
 /* ------------------------------------------------------------------ */
 /*  Range                                                               */
@@ -62,7 +70,7 @@ export function aeroRangeBracket(distance, weapon) {
 /* ------------------------------------------------------------------ */
 
 /** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs and external tanks or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
-export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil((num(sys?.bombs) + num(sys?.tanks)) / 5) - num(sys?.derived?.faultThrust));
+export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil((bombCount(sys) + num(sys?.tanks)) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
 /** MP on the ground (Total Warfare p. 88): half the Safe Thrust, for landed craft with wheels; none for round ships. */
@@ -81,7 +89,7 @@ export const fuelTank = (sys) => shipTank(sys) ? Math.max(num(sys.movement.initi
 /** The points in a full external tank: half a ton (Strategic Operations p. 33). `system.tanks` hang under the wings, with `system.tankFuel` in all of them. */
 export const podFuel = (sys) => fuelType(sys).perTon / 2;
 /** What hanging so many bombs or (full) external tanks under the wings writes. */
-export const hang = (sys, field, n) => field === 'tanks' ? { 'system.tanks': num(sys.tanks) + n, 'system.tankFuel': num(sys.tankFuel) + n * podFuel(sys) } : { 'system.bombs': num(sys.bombs) + n };
+export const hang = (sys, field, n) => field === 'tanks' ? { 'system.tanks': num(sys.tanks) + n, 'system.tankFuel': num(sys.tankFuel) + n * podFuel(sys) } : { [`system.${field}`]: num(sys[field]) + n };
 /** What to write to leave it with so many points. */
 export function fuelData(sys, left) {
   const n = Math.max(0, Math.round(num(left) * 100) / 100);
@@ -93,7 +101,7 @@ export function fuelData(sys, left) {
 export const tracksFuel = (sys) => fuelTank(sys) > 0;
 const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
 /** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */
-export const fuelType = (sys) => shipTank(sys) ? { kind: 'ship', perTon: shipFuelPerTon(sys) } : combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
+export const fuelType = (sys) => shipTank(sys) ? { kind: 'ship', perTon: shipFuelPerTon(sys) } : combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: sys?.conventional ? 160 : 80 };
 export function fuelFor(sys, thrust) {
   if (shipTank(sys) && !safeThrust(sys)) return 0; // (station-keeping)
   const safe = Math.min(num(thrust), safeThrust(sys)), over = Math.max(0, num(thrust) - safe);
@@ -221,7 +229,8 @@ export function aeroWeaponMods(weapon, targetActor) {
 export const AIR_TO_GROUND = {
   strafe: { label: 'Strafing', mod: 4 },
   strike: { label: 'Striking', mod: 2 },
-  bomb: { label: 'Bombing', mod: 2 }
+  bomb: { label: 'Bombing', mod: 2 },
+  dive: { label: 'Dive bombing', mod: 2 }
 };
 
 /**

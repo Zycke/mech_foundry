@@ -1,3 +1,4 @@
+import { BOMB_KINDS, bombCount } from "../helpers/tw-bombs.mjs";
 import { askShed, wingsText } from "../helpers/tw-shed.mjs";
 import { askDrop } from "../helpers/tw-drop.mjs";
 import { askDoors, askLiftOff, landShip } from "../helpers/tw-landed.mjs";
@@ -89,6 +90,7 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
 
     // Flight.
     const safe = Number(sys.thrust?.safe) || 0;
+    context.fighter = this.actor.type === 'aerospace_fighter';
     context.landed = landed(this.actor) ? { where: game.scenes?.get?.(landed(this.actor).scene)?.name ?? 'a map', taxi: taxiMP(this.actor), doors: this.actor.type === 'small_craft' } : null;
     context.carries = this.actor.type === 'small_craft';
     context.flight = {
@@ -96,8 +98,11 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       velocity: Number(sys.flight?.velocity) || 0,
       altitude: Number(sys.flight?.altitude) || 0,
       thrustSpent: context.aeroTurn.thrust, // this turn's, in combat
-      fuel: Number(sys.fuel) || 0, fuelMax: Math.max(Number(sys.fuelMax) || 0, Number(sys.fuel) || 0), tankFuel: Number(sys.tankFuel) || 0, wings: wingsText(this.actor), low: tracksFuel(sys) && fuelHeld(sys) < fuelTank(sys)
+      fuel: Number(sys.fuel) || 0, fuelMax: Math.max(Number(sys.fuelMax) || 0, Number(sys.fuel) || 0), tankFuel: Number(sys.tankFuel) || 0, wings: wingsText(this.actor), low: tracksFuel(sys) && fuelHeld(sys) < fuelTank(sys),
+      bombs: BOMB_KINDS.map(k => ({ field: k.field, load: k.load, label: `${k.label} bombs`, tip: k.tip, now: Number(sys[k.field]) || 0, full: Number(sys[k.load]) || 0 }))
     };
+    const hung = bombCount(sys) + (Number(sys.tanks) || 0), room = Math.floor((Number(sys.tonnage) || 0) / 5);
+    Object.assign(context.flight, { tooMany: !!room && hung > room, wingText: `${hung}${room ? ` of ${room}` : ''} place${(room || hung) === 1 ? '' : 's'} under the wings used${hung ? `: Safe Thrust −${Math.ceil(hung / 5)}` : ''}` });
 
     // Critical-hit pip trackers + flags.
     context.aeroCrits = AERO_CRITS.map(def => {

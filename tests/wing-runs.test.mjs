@@ -28,7 +28,7 @@ const [a, b, c] = [jet('Viper 1'), jet('Viper 2'), jet('Viper 3')];
   const plan = await W.planRuns(entry(id), 'strafe', { placeAt: at([0, 0], null) });
   eq([plan.length, plan[0].names, plan[0].what], [1, 'Viper 1', 'Atlas, Bull'], 'a strip for the first, with those it meets; then the user stops');
   plan.push(...await W.planRuns(entry(id), 'strike', { planned: plan, placeAt: at([6, 0], null) })); plan.push(...await W.planRuns(entry(id), 'bomb', { planned: plan, placeAt: at([0, -2]) }));
-  eq(plan.map(r => [r.type, r.keys, r.what]), [['strafe', ['Viper 1'], 'Atlas, Bull'], ['strike', ['Viper 2'], 'Crab'], ['bomb', ['Viper 3'], 'up to 4 bombs']], 'the second strikes, the third bombs');
+  eq(plan.map(r => [r.type, r.keys, r.what]), [['strafe', ['Viper 1'], 'Atlas, Bull'], ['strike', ['Viper 2'], 'Crab'], ['bomb', ['Viper 3'], '4 bombs']], 'the second strikes, the third bombs');
   eq(W.runWhy(entry(id), 'strike', plan), 'Everybody has an attack planned.', 'and nobody is left');
   eq((await W.planRuns(entry(id), 'strafe', { placeAt: at([0, 0, 0], null) }))[0]?.what ?? warnings.at(-1), 'Nobody is in that strip.', 'a strip turned to the east meets nobody');
   // Skill 6. Strafing 8: both lasers, 18 heat with room for 14: 12.4 in 2 groups of 6. All dice are 12, then locations.

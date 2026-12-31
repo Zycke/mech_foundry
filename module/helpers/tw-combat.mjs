@@ -39,17 +39,17 @@ import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
-import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
 import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
 import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
 import { resolveProtoDamage } from "./tw-proto-damage.mjs";
 import { autoAttackMods, hullDownMods, isImmobile, movedThisTurn, pilotUnconscious, rangeDependentMods, terrainMods, vehicleWeaponLocation } from "./tw-movement.mjs";
 import { damagePSRUpdate, pendingPSR, queuePSR, rollsLater, warriorDamage } from "./tw-psr.mjs";
+import { BOMB_KINDS, bombCount, bombWrite } from "./tw-bombs.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
-  airToGroundMods, flies, isAero, isAirToGround
-} from "./tw-aero.mjs";
+  airToGroundMods, flies, isAero, isAirToGround, buildsHeat } from "./tw-aero.mjs";
 import {
   apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, beastOf, twoGroups, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
@@ -1146,11 +1146,11 @@ async function applyAeroCrit(system, c) {
     }
     case 'Gear': crits.landingGear = true; return '';
     case 'Bomb': {
-      const w = c.wings ?? {}, bombs = num(w.bombs), tanks = num(w.tanks);
+      const w = c.wings ?? {}, bombs = bombCount(w), tanks = num(w.tanks), kinds = BOMB_KINDS.filter(k => num(w[k.field]) > 0);
       if (!bombs && !tanks) return 'nothing hangs there';
-      const r = tanks && bombs ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
+      const r = kinds.length + (tanks ? 1 : 0) > 1 ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
       if (r) c.rolls.push(r);
-      if (r ? r.total <= bombs : bombs) { w.bombs = bombs - 1; return 'a bomb is useless'; }
+      if (r ? r.total <= bombs : bombs) { let at = r?.total ?? 1; const k = kinds.find(x => (at -= num(w[x.field])) <= 0) ?? kinds[0]; w[k.field] = num(w[k.field]) - 1; return `a ${k.short} is useless`; }
       const fuel = Math.round(num(w.tankFuel) / tanks);
       w.tanks = tanks - 1; w.tankFuel = Math.max(0, num(w.tankFuel) - fuel);
       return `an external tank is lost, and ${fuel} points of fuel with it`;
@@ -1245,7 +1245,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const conditions = foundry.utils.deepClone(target.system.conditions || {});
   const crew = foundry.utils.deepClone(target.system.crew || {});
   const weapons = foundry.utils.deepClone(target.system.weapons || []), weaponsBefore = JSON.stringify(weapons);
-  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { bombs = 0, tanks = 0, tankFuel = 0 } = target.system, wings = { bombs, tanks, tankFuel };
+  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { tanks = 0, tankFuel = 0 } = target.system, hung = Object.fromEntries(BOMB_KINDS.map(k => [k.field, num(target.system[k.field])])), wings = { ...hung, tanks, tankFuel };
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
@@ -1319,7 +1319,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const applied = await writeUnit(target, {
     ...(big && turnNow ? { 'flags.mech-foundry.capitalScale': { key: turnNow, by, at: soFar } } : {}), ...(big && num(kf.max) ? { 'system.kfDrive': kf } : {}),
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, ...(JSON.stringify(weapons) === weaponsBefore ? {} : { 'system.weapons': weapons }),
-    ...(wings.bombs !== bombs ? { 'system.bombs': wings.bombs, 'system.bombLoad': Math.max(num(target.system.bombLoad), num(bombs)) } : {}), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
+    ...bombWrite(target.system, Object.fromEntries(BOMB_KINDS.map(k => [k.key, hung[k.field] - wings[k.field]]))), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
@@ -1620,6 +1620,12 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   if (sameSpot && groupSizes.length > 1) {
     if (tt === 'mech') locationRoller = oneSpot(locationRoller);
     else groupSizes = [groupSizes.reduce((a, b) => a + b, 0)];
+  }
+  // Falling: groups of five, each on any side; there is nothing to fall from (Strategic Operations p. 20).
+  if (kind !== 'fall' && fallingOf(targetActor) && !['infantry', 'battle_armor'].includes(tt)) {
+    groupSizes = groupSizes.flatMap(g => [...Array(Math.floor(g / 5)).fill(5), ...(g % 5 ? [g % 5] : [])]); noPSR = true;
+    const any = async () => { const r = await new Roll("1d6").evaluate(); rolls.push(r); return ['front', 'front', 'left', 'right', 'rear', 'rear'][r.total - 1]; };
+    if (tt === 'mech') locationRoller = async () => await rollMechLocation(await any()); else direction = await any();
   }
   if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls, { pierce: specialCrit && !specialCrit.always ? num(specialCrit.mod) : null });
   if (tt === 'battle_armor') return await resolveBattleArmorDamage(targetActor, groupSizes, rolls, { areaEffect, kind, pierce: specialCrit === TANDEM });
@@ -2793,7 +2799,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
   if (!shot) await animateVolley(attackerToken, target, fired);
   // One condensed card for the whole volley (tw-cards.mjs / tw-volley.hbs).
   const dir = dirList.find(d => d.key === result.direction)?.label;
-  const tracksHeat = actor.type === 'mech' || isAero(actor);
+  const tracksHeat = buildsHeat(actor);
   const card = volleyCard({
     title: run ? { strafe: 'Strafing Run', strike: 'Strike' }[run.type] ?? 'Attack Run' : shots.length === 1 ? `${shots[0].weaponName} Attack` : 'Weapons Fire',
     icon: 'fa-crosshairs',
@@ -3201,7 +3207,7 @@ export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
 
 /** One weapon of a landed DropShip against a target (tw-landed.mjs): what resolveWeaponShot returns. Her bays see to rounds and heat. */
 export function groundShot(actor, weapon, target, { range, side, map = null, auto = [], other = 0, strike = false }, rolls = []) {
-  return resolveWeaponShot(actor, weapon, target, { mode: strike ? 'a2g' : 'ground', a2gType: 'strike', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
+  return resolveWeaponShot(actor, weapon, target, { mode: strike ? 'a2g' : 'ground', a2gType: strike || 'strike', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
     terrain: map ? { lightWoods: map.lightWoods, heavyWoods: map.heavyWoods, targetWoods: map.targetWoods, partialCover: map.partialCover, solidCover: map.solidCover, secondary: 'none', inOpen: map.inOpen, extras: map.extras ?? [], extra: null, targetFortified: !!map.targetFortified } : {} }, rolls);
 }
 /** What it needs: { tn, oor, bracket, chance }; `extra`: what every weapon shares. */
@@ -3339,6 +3345,11 @@ export async function infernoHit(actor, weapon, target, result, rolls, notes) {
     // 2 heat a missile, wherever it strikes (no hit location: cover doesn't help).
     const h = await enemyHeat(targetActor, 2 * missiles, 'Infernos', notes);
     return { ...base, special: 'heat', heat: h.heat, applied: h.applied, note: missiles ? h.note : `No inferno missiles reach ${targetName}.` };
+  }
+  // A conventional fighter: a point of its structure for every three missiles (Total Warfare p. 142).
+  if (targetActor.system.conventional) {
+    const si = targetActor.system.structuralIntegrity ?? {}, lost = Math.floor(missiles / 3), value = Math.max(0, num(si.value) - lost), applied = lost ? await writeUnit(targetActor, { 'system.structuralIntegrity': { ...si, value } }) : true;
+    return { ...base, special: 'heat', heat: 0, applied, note: `${missiles} inferno missile${missiles === 1 ? '' : 's'}: ${lost} off ${targetName}'s Structural Integrity${lost && !value ? ', and it breaks up' : ''}.` };
   }
   if (tt === 'ground_vehicle') {
     notes.push(`Infernos: ${missiles} critical roll${missiles === 1 ? '' : 's'} at −2 against ${targetName}.`);

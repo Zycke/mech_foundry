@@ -54,7 +54,7 @@ export const membersOf = (w) => (w?.members ?? []).map(docOf).filter(Boolean);
 export const wingWith = (combat, actor) => Object.values(wingsOf(combat)).find(w => w?.uuid && !w.home && w.members?.includes(actor?.uuid)) ?? null;
 
 /** Put a squadron over the battle map (GM), or move it there: along its heading through the middle, or through `at`. */
-export async function placeWing(combat, id, at = null) {
+export async function placeWing(combat, id, at = null, { altitude = null } = {}) {
   const w = wingsOf(combat)[id], type = docOf(w?.uuid);
   if (!game.user.isGM || !type || !isAero(type)) return null;
   const near = [...(combat.combatants ?? [])].map(c => c.token).find(t => t?.parent), scene = near?.parent ?? combat.scene ?? globalThis.canvas?.scene;
@@ -69,7 +69,7 @@ export async function placeWing(combat, id, at = null) {
   const there = docOf(w.token);
   if (there) {
     await there.update(spot, { mfSystem: true });
-    await there.actor?.update({ 'flags.mech-foundry.air': air });
+    await there.actor?.update({ 'flags.mech-foundry.air': air, ...(altitude ? { 'system.flight.altitude': altitude } : {}) });
     return there;
   }
   const si = type.system.structuralIntegrity ?? {};
@@ -77,7 +77,7 @@ export async function placeWing(combat, id, at = null) {
     ...proto, ...spot, width, height, name: w.name, actorId: type.id, actorLink: false, hidden: false, disposition: num(w.side) < 0 ? -1 : 1, displayName: 30, // (its name when pointed at)
     ...(near?.level !== undefined ? { level: near.level } : {}), // (the scene level the others are on)
     delta: {
-      system: { flight: { altitude: RUN_ALTITUDE, inAtmosphere: true }, structuralIntegrity: { value: num(si.max) || 1 }, conditions: { shutdown: false, outOfControl: false } },
+      system: { flight: { altitude: altitude ?? RUN_ALTITUDE, inAtmosphere: true }, structuralIntegrity: { value: num(si.max) || 1 }, conditions: { shutdown: false, outOfControl: false } },
       flags: { 'mech-foundry': { wing: id, air, flak: { list: [] } } }
     }
   }], { mfSystem: true });
@@ -104,7 +104,7 @@ export async function flakChecks(combat) {
     if (!list.length) continue;
     const e = quickEntries(combat).find(x => x.id === id), rolls = [], notes = [];
     let marks = null;
-    if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space, firstMark }); notes.push(...r.notes); marks = r.marks; }
+    if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space && !w.low, firstMark }); notes.push(...r.notes); marks = r.marks; }
     beginRecording();
     await actor.update({ 'flags.mech-foundry.flak': { list: [] } });
     if (!e || !(marks ?? e.list).length) continue;

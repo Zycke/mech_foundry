@@ -20,3 +20,9 @@ export function currentPhaseKey() {
 
 /** Did this unit come down from the sky this turn (tw-drop.mjs)? It can't move or attack, and is 3 harder to hit. */
 export const justDropped = (actor) => { const key = currentTurnKey(); return !!key && actor?.flags?.['mech-foundry']?.dropped?.key === key; };
+
+/** Is it falling from a carrier in the air (tw-drop.mjs)? { altitude, id }: three altitudes lower every turn; null when it isn't, or is still too high up to matter. */
+export function fallingOf(actor, combat = globalThis.game?.combat) {
+  const list = combat?.flags?.['mech-foundry']?.drops, d = actor?.uuid && Array.isArray(list) ? list.find(x => x.uuid === actor.uuid) : null;
+  return d && Number(d.alt) > 0 ? { id: d.id, altitude: Math.max(1, Number(d.alt) - 3 * Math.max(0, (Number(combat.round) || 0) - (Number(d.since) || 0))) } : null;
+}

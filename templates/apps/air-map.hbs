@@ -14,7 +14,7 @@
       <h5>{{title}}</h5>
       {{#each list}}
       <div class="mf-air-entry{{#if lost}} lost{{/if}}{{#if through}} through{{/if}}">
-        <div class="top"><b>{{name}}</b>{{#if planes}}<span>{{planes}}</span>{{/if}}{{#if away}}<i class="away">{{away}}</i>{{/if}}{{#if through}}<em>over the battle map</em>{{/if}}{{#if wing}}{{#if gm}}<button type="button" class="thin" data-action="unwing" data-id="{{id}}" title="Take this squadron out of the battle" aria-label="Remove {{name}}"><i class="fas fa-xmark"></i></button>{{/if}}{{/if}}</div>
+        <div class="top"><b>{{name}}</b>{{#if planes}}<span>{{planes}}</span>{{/if}}{{#if away}}<i class="away">{{away}}</i>{{/if}}{{#if going}}<i class="away">{{going}}</i>{{/if}}{{#if through}}<em>over the battle map</em>{{/if}}{{#if wing}}{{#if gm}}<button type="button" class="thin" data-action="unwing" data-id="{{id}}" title="Take this squadron out of the battle" aria-label="Remove {{name}}"><i class="fas fa-xmark"></i></button>{{/if}}{{/if}}</div>
         <small title="{{lineTip}}">{{line}}</small>
         {{#if fuel}}<small class="fuel{{#if dry}} low{{/if}}"><i class="fas fa-gas-pump"></i> {{fuel}}</small>{{/if}}
         {{#if heat}}<small class="heat {{heat.cls}}" title="{{heat.tip}}"><i class="fas fa-fire"></i> {{heat.text}}</small>{{/if}}
@@ -28,12 +28,14 @@
         {{#if advice}}<p class="advice"><i class="fas fa-flag"></i> {{advice}}</p>{{/if}}
         {{#with ground}}<div class="mf-air-ground">
           <h6>Attack the ground <small>{{#if some}}{{left}} still to attack{{else}}{{#if n}}everybody has an attack{{else}}all have attacked{{/if}}{{/if}}</small></h6>
-          {{#if some}}<div class="row">{{#each kinds}}<button type="button" data-action="plan" data-type="{{type}}" data-id="{{../../id}}" {{#if why}}disabled title="{{why}}"{{else}}title="Place one after the other on the battle map; right-click stops"{{/if}}>{{label}}</button>{{/each}}</div>
+          {{#if some}}<div class="row">{{#each kinds}}<button type="button" data-action="plan" data-type="{{type}}" data-id="{{../../id}}" {{#if why}}disabled title="{{why}}"{{else}}title="Place one after the other on the battle map; right-click stops"{{/if}}>{{label}}{{#if n}} ({{n}}){{/if}}</button>{{/each}}</div>
           {{#if many}}<div class="step"><span>Fighters at each place</span><button type="button" data-action="each" data-by="-1" data-id="{{../id}}">−</button><b>{{apiece}}</b><button type="button" data-action="each" data-by="1" data-id="{{../id}}">+</button></div>{{/if}}{{/if}}
+          {{#if some}}{{#if loads}}<select data-quick="load" data-id="{{../id}}" aria-label="Which bombs">{{#each loads}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}{{#if hexes}}<div class="step" title="Level flight: a row of up to ten hexes the way it flies, one or two bombs in each. One hex: up to four"><span>Hexes in a row</span><button type="button" data-action="hexes" data-by="-1">−</button><b>{{hexes}}</b><button type="button" data-action="hexes" data-by="1">+</button></div>{{/if}}{{/if}}
           {{#each plan}}<div class="line plan"><span><b>{{what}}</b> {{names}}<small>{{aim}}</small></span><button type="button" class="thin" data-action="unplan" data-at="{{at}}" data-id="{{../../id}}" title="Take it back" aria-label="Take back this attack"><i class="fas fa-xmark"></i></button></div>{{/each}}
           {{#if n}}<div class="row"><button type="button" class="go" data-action="attack" data-id="{{../id}}"><i class="fas fa-crosshairs"></i> Make {{#if (eq n 1)}}the attack{{else}}these {{n}} attacks{{/if}}</button></div>{{/if}}
         </div>{{/with}}
-        {{#if withdraw}}<div class="row leave"><button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="withdraw" data-id="{{id}}" title="Out of the battle and home, as it is">Withdraw</button>{{#if lame}}<button type="button" class="thin" data-action="withdraw" data-only="1" data-id="{{id}}" title="Half the structure, heavy engine or fire control damage, a quarter of the armor, or no gun left">Send {{lame}} crippled home</button>{{/if}}</div>{{/if}}
+        {{#if hexes}}<div class="step" title="Level flight: a row of up to ten hexes the way it flies, one or two bombs in each. One hex: up to four"><span>Hexes in a row</span><button type="button" data-action="hexes" data-by="-1">−</button><b>{{hexes}}</b><button type="button" data-action="hexes" data-by="1">+</button></div>{{/if}}
+        {{#if withdraw}}<div class="row leave"><button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="withdraw" data-id="{{id}}" title="Out of the battle and home, as it is">Withdraw</button>{{#if lame}}<button type="button" class="thin" data-action="withdraw" data-only="1" data-id="{{id}}" title="Half the structure, heavy engine or fire control damage, a quarter of the armor, or no gun left">Send {{lame}} crippled home</button>{{/if}}{{#if goes}}<button type="button" class="thin" data-action="goes" data-id="{{id}}" title="{{goes.tip}}"><i class="fas {{#if goes.on}}fa-rotate-left{{else}}fa-up-down{{/if}}"></i> {{goes.label}}</button>{{/if}}</div>{{/if}}
       </div>
       {{else}}<p class="hint">Nobody.</p>{{/each}}
     </section>
@@ -41,9 +43,11 @@
   </div>
   <aside class="mf-air-side">
     <div class="mf-air-now">{{now}}</div>
-    <p class="hint">{{#if fleet}}Give everyone a job. Fighters settle their business first; those sent at a ship who get through attack her while all ships fire.{{else}}Give everyone a job. Escorts fire first, then interceptors; attack runs that get through go on to the battle map, where ground units can fire at them.{{/if}}</p>
+    {{#if layers}}<div class="mf-air-mode layers" role="group" aria-label="Which map">{{#each layers}}<button type="button" class="{{#if on}}on{{/if}}" data-action="layer" data-layer="{{key}}" title="{{tip}}" aria-pressed="{{#if on}}true{{else}}false{{/if}}">{{label}}{{#if n}} ({{n}}){{/if}}</button>{{/each}}</div>{{/if}}
+    {{#if both}}<p class="hint">Both maps are fought in the same round, each for itself.</p>{{/if}}
+    <p class="hint">{{#if fleet}}Give everyone a job. Fighters settle their business first; those sent at a ship who get through attack her while all ships fire.{{else if space}}Give everyone a job: intercept, or escort those who are to attack a ship.{{else}}Give everyone a job. Escorts fire first, then interceptors; attack runs that get through go on to the battle map, where ground units can fire at them.{{/if}}</p>
     {{#if gm}}
-    <div class="row"><span class="mf-air-k">Damage</span><div class="mf-air-mode"><button type="button" class="{{#unless detail}}on{{/unless}}" data-action="detail" data-detail="0" {{#if fleet}}disabled{{/if}} title="{{#if fleet}}Ships are always fought weapon by weapon. {{/if}}A few rolls a fighter: damage groupings and Destroy Checks">Simple</button><button type="button" class="{{#if detail}}on{{/if}}" data-action="detail" data-detail="1" title="Every weapon fired, every hit on armor, structure and systems, with Control Rolls and heat. They open at long range; faster fighters are close in sooner">Detailed</button></div></div>
+    <div class="row"><span class="mf-air-k">Damage</span><div class="mf-air-mode"><button type="button" class="{{#unless detail}}on{{/unless}}" data-action="detail" data-detail="0" {{#if ships}}disabled{{/if}} title="{{#if ships}}Ships are always fought weapon by weapon. {{/if}}A few rolls a fighter: damage groupings and Destroy Checks">Simple</button><button type="button" class="{{#if detail}}on{{/if}}" data-action="detail" data-detail="1" title="Every weapon fired, every hit on armor, structure and systems, with Control Rolls and heat. They open at long range; faster fighters are close in sooner">Detailed</button></div></div>
     <div class="row"><select data-quick="retreat" aria-label="When fighters leave" title="After new losses a squadron that is down by a quarter or more rolls 2D6 to stay: 3, +1 for every tenth of it gone, better with better pilots. The GM decides: a failure is only advice, and a fight to the end stops for it. By the dice: it leaves, and so do crippled fighters">{{#each retreat}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
     <button type="button" class="go" data-action="resolve"><i class="fas fa-dice"></i> {{#if fought}}Fight another round{{else}}Fight this round{{/if}}</button>
     <div class="row"><button type="button" class="thin" data-action="finish" title="Round after round until one side is out of the air: for battles nobody is playing">Fight to the end</button><button type="button" class="thin" data-action="wing"><i class="fas fa-plus"></i> Squadron</button></div>
@@ -123,7 +127,8 @@
     {{#if fire.run}}<h5>Attack the ground</h5>
     <div class="row">{{#each fire.run.kinds}}<button type="button" data-action="run" data-type="{{type}}" {{#if why}}disabled{{else if @root.locked}}disabled{{/if}} title="{{#if why}}{{why}}{{else}}{{tip}}{{/if}}">{{label}}</button>{{/each}}</div>
     {{#each fire.run.reasons}}<p class="hint">{{this}}</p>{{/each}}
-    {{#if fire.run.bombs}}<div class="step"><span>Bombs to drop</span><button type="button" data-action="bombs" data-by="-1">−</button><b>{{fire.run.drop}}</b><button type="button" data-action="bombs" data-by="1">+</button><em>of {{fire.run.bombs}}</em></div>{{/if}}
+    {{#each fire.run.loads}}<div class="step" title="{{tip}}"><span>{{label}}</span><button type="button" data-action="bombs" data-kind="{{key}}" data-by="-1">−</button><b>{{n}}</b><button type="button" data-action="bombs" data-kind="{{key}}" data-by="1">+</button><em>of {{of}}</em></div>{{/each}}
+    {{#if fire.run.bombs}}<div class="step" title="Level flight: a row of up to ten hexes the way it flies, one or two bombs in each. One hex: up to four"><span>Hexes in a row</span><button type="button" data-action="hexes" data-by="-1">−</button><b>{{fire.run.hexes}}</b><button type="button" data-action="hexes" data-by="1">+</button><em></em></div><p class="hint">{{fire.run.row}}</p>{{/if}}
     {{#if fire.run.wait}}<p class="warn">{{fire.run.wait}}</p>{{/if}}{{/if}}
     <h5>Targets</h5>
     <div>{{#each fire.targets}}<button type="button" class="aim {{#if on}}on{{/if}}" data-action="aim" data-uuid="{{uuid}}" {{#if why}}title="{{why}}"{{/if}}><span>{{name}}<small>{{text}}</small></span><b>{{number}}</b></button>{{else}}<p class="hint">No enemy on the map.</p>{{/each}}</div>
@@ -173,7 +178,6 @@
     {{#if gm}}
     <div class="mf-air-gm">
       <div class="mf-air-mode"><button type="button" class="on" disabled>Fly it</button><button type="button" data-action="mode" data-mode="quick" title="Jobs and a few rolls a round, whole squadrons too: for large battles, or those nobody is playing">Quick</button></div>
-      <label class="chk" title="No altitude, no air: velocity is kept, and every turn costs thrust"><input type="checkbox" data-air="space" {{checked deep}}> Space</label>
       <button type="button" class="thin" data-action="stop" title="Take everybody off the map">End</button>
     </div>
     {{#if planets}}<div class="row"><select data-air="planet" aria-label="Planet" title="Gravity, the edge of its atmosphere, and air below it">{{#each planets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}

@@ -21,7 +21,7 @@ import { landed } from "./tw-ship.mjs";
 import { PHYSICAL_WEAPONS, carriedMelee, hasClaw, hasTalons } from "./tw-melee.mjs";
 import { ANYWHERE, canEnter, carryOut, compass, displaceOn, displacement, displacementCards, mapOf, preferredDisplacement } from "./tw-displace.mjs";
 import { armorLine } from "./tw-armor.mjs";
-import { currentTurnKey, justDropped } from "./tw-turn.mjs";
+import { currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import {
   actuatorsInSlots, autoAttackMods, destroyedActuators, isImmobile, locationDestroyed, movedThisTurn,
@@ -159,6 +159,7 @@ export function armActuators(actor, arm) {
 export function physicalBlock(actor, type, { arm = null, weaponKey = null, target = null, levelDiff = null } = {}) {
   const sys = actor.system;
   const isMech = actor.type === 'mech';
+  if (fallingOf(actor)) return `${actor.name} is falling.`;
   if (justDropped(actor)) return `${actor.name} has only just come down and can't attack this turn.`;
   if (actor.type === 'protomech' ? type !== 'frenzy' : type === 'frenzy' || (!isMech && !(actor.type === 'ground_vehicle' && type === 'charge'))) return "Only BattleMechs make these attacks (vehicles may charge, ProtoMechs have their frenzy).";
   if (taserDown(actor)) return `${actor.name} is shut down by a taser.`;
@@ -176,6 +177,7 @@ export function physicalBlock(actor, type, { arm = null, weaponKey = null, targe
   if (isMech && sys.conditions?.hullDown && type === 'kick') return `${actor.name} is hull down: it can't kick.`;
 
   const tt = target?.type;
+  if (fallingOf(target)) return 'It is still falling: out of reach.';
   if (tt && ['aerospace_fighter', 'small_craft', 'naval_ship'].includes(tt) && !landed(target)) return 'Aerospace units can only be struck when they have landed.';
   if (target && untargetableReason(target)) return untargetableReason(target);
   // Units no taller than one level: ProtoMechs too.

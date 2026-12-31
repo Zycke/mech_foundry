@@ -16,6 +16,7 @@ import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
 import { beginUnsaved, endUnsaved, writeUnit } from "../helpers/tw-shield.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
+import { askForm } from "../helpers/form-dialog.mjs";
 import { roundLabel, summaryContext, volleyCard, volleySummary, withSummary } from "../helpers/tw-cards.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 
@@ -155,28 +156,45 @@ function listHTML(actor, rows, on) {
 }
 
 /** From the ground: fire these bays, every weapon by itself. Returns the shots. */
-export async function fireLanded(actor, target, ids, { other = 0 } = {}) {
+/** `type`: from the air, 'strike' or 'strafe'; `again`: the same bays at the next in the strip, their heat and rounds spent already. */
+export async function fireLanded(actor, target, ids, { other = 0, type = 'strike', again = false } = {}) {
   const strike = !landed(actor);
-  const g = groundRows(actor, target, { other }), picked = g.rows.filter(r => ids.includes(r.id) && !r.why), turn = shipTurn(actor), heat = picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
+  const g = groundRows(actor, target, { other, type }), picked = g.rows.filter(r => ids.includes(r.id) && (!r.why || (again && r.why === 'has fired this turn'))), turn = shipTurn(actor), heat = again ? 0 : picked.reduce((t, r) => t + r.heat, 0), room = shipSinks(actor) - turn.heat;
   if (!picked.length) return [];
   if (heat > room) { ui.notifications.warn(`${actor.name} can take ${Math.max(0, room)} more heat this turn, and these bays make ${heat}.`); return []; }
   const rolls = [];
   let shots = [], recorded = {};
   beginUnsaved(beginRecording());
-  try { await spendBays(actor, picked); shots = await shootGround(actor, target, picked, g, rolls); } finally { endUnsaved(); recorded = endRecording(); }
-  const card = volleyCard({ title: strike ? 'Strike' : 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [strike ? `From altitude ${altitudeOf(actor)}` : `Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
+  try { if (!again) await spendBays(actor, picked); shots = await shootGround(actor, target, picked, g, rolls); } finally { endUnsaved(); recorded = endRecording(); }
+  const card = volleyCard({ title: strike ? type === 'strafe' ? 'Strafing Run' : 'Strike' : 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [strike ? `From altitude ${altitudeOf(actor)}` : `Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
   await ChatMessage.create({
     flags: { 'mech-foundry': withSummary(recorded, volleySummary(card, { ...summaryContext(), kind: 'fire', attacker: actor, target: target.actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: card.title,
     content: await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-volley.hbs", card), rolls
   });
   return shots;
 }
+const cameLow = (actor, down) => writeUnit(actor, { ...(down ? { 'system.flight.altitude': Math.max(1, altitudeOf(actor) - down) } : {}), 'flags.mech-foundry.aeroTurn': { ...aeroTurnState(actor), airToGround: true, key: currentTurnKey() } });
+const spentAlready = (actor) => shipTurn(actor).fired.size ? (ui.notifications.warn(`${actor.name} has fired this turn: an attack on the ground is all she does in a turn.`), true) : false;
 /** From the air at one unit on the ground: she comes down an altitude doing it, and is an easier target for fighters. */
 export async function openStrike(actor, target) {
-  if (shipTurn(actor).fired.size) return void ui.notifications.warn(`${actor.name} has fired this turn: a strike is all she does in a turn.`);
+  if (spentAlready(actor)) return null;
   const shots = await openLandedFire(actor, [], [target]);
   if (!shots?.length) return null;
-  await writeUnit(actor, { 'system.flight.altitude': Math.max(1, altitudeOf(actor) - 1), 'flags.mech-foundry.aeroTurn': { ...aeroTurnState(actor), airToGround: true, key: currentTurnKey() } });
+  await cameLow(actor, 1);
+  return shots;
+}
+/** Everybody in the strip, friend or foe, with the same energy weapons; their heat counts once. */
+export async function openStrafe(actor, targets) {
+  if (spentAlready(actor)) return null;
+  const all = targets.map(t => ({ t, rows: groundRows(actor, t, { type: 'strafe' }).rows })), bays = all[0].rows.filter(r => all.some(x => !x.rows.find(y => y.id === r.id)?.why)), best = bestBays(bays, shipSinks(actor) - shipTurn(actor).heat), low = (rows) => { const l = rows.filter(r => !r.why).map(r => r.tn); return l.length ? `${Math.max(2, Math.min(...l))}+` : '—'; };
+  if (!bays.length) return void ui.notifications.warn('No energy weapon of hers can hit anybody in that strip.');
+  const ids = await askForm({ title: `Strafing run: ${actor.name}`, label: 'Make the run', icon: 'fa-solid fa-plane', content: `<div class="tw-attack-dialog"><p>Every weapon attacks everyone in the strip, friends too.</p>
+      <ul class="tw-run-list">${all.map(x => `<li><b>${esc(x.t.name)}</b> <strong>${low(x.rows)}</strong></li>`).join('')}</ul>
+      ${bays.map((b, i) => `<div class="form-group"><label>${esc(b.name)} <span class="tw-hint">${esc(arcLabel(actor, b.arc))}, ${b.heat} heat</span></label><input type="checkbox" name="bay_${i}" ${best.has(b.id) ? 'checked' : ''} /></div>`).join('')}</div>`, read: (f) => bays.filter((_b, i) => f[`bay_${i}`]?.checked).map(b => b.id) });
+  if (!ids?.length) return null;
+  let shots = [], n = 0;
+  for (const { t } of all) { const made = await fireLanded(actor, t, ids, { type: 'strafe', again: n > 0 }); if (!n && !made.length && !shipTurn(actor).fired.size) return null; n++; shots = [...shots, ...made]; }
+  await cameLow(actor, 0);
   return shots;
 }
 /** The window of a DropShip against the ground: whom, and with which bays. */

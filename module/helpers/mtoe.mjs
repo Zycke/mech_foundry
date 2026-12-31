@@ -166,6 +166,7 @@ export function mtoeChart(company, { selected = null, collapsed = new Set() } = 
       stack: n > 1, badge: even ? (each > 1 ? `×${each}` : '') : `×${n} in all`,
       call: calls.length > 4 ? `${calls.slice(0, 3).join(' · ')} +${calls.length - 3}` : calls.join(' · '),
       meta: same ? `${sums[0].text}${n > 1 && sums[0].people ? ' each' : ''}` : people(sums.reduce((s, x) => s + x.people, 0)),
+      commander: [...new Set(list.map(b => globalThis.game?.users?.get?.(b.commander)?.name).filter(Boolean))].join(', '),
       veterancy: vets.length > 1 ? `${vets[0]}–${vets.at(-1)}` : vets[0],
       level: status.level, warn: warnings.join('; '),
       title: [def.label, n > 1 ? `${n} units in all` : '', status.key, vets.join('–'), ...warnings].filter(Boolean).join(' · '),

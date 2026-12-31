@@ -361,7 +361,7 @@ export function targetingMods(w, mode, { computer = false, aim = '', immobile = 
 
 /** Does this unit track heat (flamer heat mode, external heat)? */
 export function tracksHeat(actor) {
-  return ['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type);
+  return ['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type) && !actor.system?.conventional; // (a conventional fighter sheds it at once)
 }
 
 /** Heat a flamer adds to a unit that tracks it: as much as its damage (ER flamers 1). */

@@ -27,6 +27,7 @@ import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
 import { UNIT_STATUSES, readiness, findNode, mtoeChart, crewRating, crewsOf, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
+import { candidates, commandersOf } from '../helpers/command.mjs';
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
 const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle'];
@@ -416,7 +417,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     const cover = coverOf(all, box), suit = def.loadout && troopActors(box).find(a => a.type === 'battle_armor'), missing = lacking(this.actor, box.id);
     const base = game.actors.get(boxBase(box)), listed = (this.actor.system.locations || []).some(l => l.actorId === box.locationId);
     const spare = troop ? reserves(this.actor)[troop.key] : 0;
+    const userName = (id) => game.users?.get?.(id)?.name ?? '', above = commandersOf(this.actor, box.id).filter(id => id !== box.commander).map(userName).filter(Boolean).join(', ');
     return {
+      commander: box.commander ?? '', commanderName: userName(box.commander), above, mayAppoint: game.user.isGM && this.isEditable, candidates: candidates(),
       id: box.id, name: box.name || 'Unit', callsign: box.callsign || '', type: def.key, typeLabel: def.label,
       troopLabel: troop?.label ?? '', paired: !!def.paired, command: !!def.command, ships: def.key === 'naval', anchored: !!boxAnchor(box),
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
@@ -773,6 +776,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
     html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('change', '.mtoe-box-name', this._onBoxNameChange.bind(this));
+    html.on('change', '.mtoe-commander', async (ev) => { if (!game.user.isGM) return; const { boxId } = ev.currentTarget.dataset, value = ev.currentTarget.value; await this._updateBox(boxId, box => { box.commander = value; }); });
     html.on('change', '.mtoe-callsign', this._onBoxCallsignChange.bind(this));
     html.on('click', '.mtoe-gm-options', (ev) => { ev.preventDefault(); this.#gmEdit = !this.#gmEdit; this.render(false); });
     html.on('change', '.person-field', this._onPersonFieldChange.bind(this));
@@ -951,7 +955,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       copyId = ids.get(boxId);
       for (const b of tree) {
         const copy = {
-          ...foundry.utils.deepClone(b), id: ids.get(b.id), parentId: ids.get(b.parentId) ?? b.parentId, callsign: '', xp: 0, units: [], personnel: [],
+          ...foundry.utils.deepClone(b), id: ids.get(b.id), parentId: ids.get(b.parentId) ?? b.parentId, callsign: '', xp: 0, units: [], personnel: [], commander: '',
           locationId: boxBase(b) && !boxAnchor(b) ? b.locationId : ''
         };
         boxes.push(copy);

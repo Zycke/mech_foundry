@@ -23,7 +23,7 @@ import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
 import { airBattle, airShot, airState, airTarget, airToken, airUnits, altitudeOf, inSpace } from "../helpers/tw-air.mjs";
-import { arcLabel, attackValue, bayBlock, isShip, landed, reachOf, shipSinks, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
+import { arcLabel, attackValue, bayBlock, isShip, landed, reachOf, rounded, shipSinks, shipTurn, volleyOf } from "../helpers/tw-ship.mjs";
 import { runBlock } from "../helpers/tw-air-runs.mjs";
 import { bayHits, openShipFire } from "./ship-fire.mjs";
 import { AirMap, openAirMap, shots } from "./air-map.mjs";
@@ -232,7 +232,7 @@ class CombatHud {
       foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', token.center && target.center ? `${measureHexes(token, target)} hexes` : ''].filter(Boolean).join(' · ') };
     }
     // Over the battle map in the Weapon Attack Phase: its attacks on the ground.
-    const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack', runs = over ? (isShip(actor) ? [['strike', 'Strike']] : [['strafe', 'Strafe'], ['strike', 'Strike'], ['bomb', 'Bomb']]).map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
+    const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack', runs = over ? [...(rounded(actor) ? [] : [['strafe', 'Strafe']]), ['strike', 'Strike'], ...(isShip(actor) ? [] : [['bomb', 'Bomb'], ['dive', 'Dive']])].map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
     return {
       runs, craft: flies(actor) && !landed(actor), space: airBattle().on && inSpace(actor),
       unit: { ...readout(token), id: key }, units: units.map(t => ({ id: t.document.id, name: t.document.name || t.actor.name, on: t.document.id === key })),
