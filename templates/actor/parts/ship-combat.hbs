@@ -8,6 +8,7 @@
     <div title="She fires no more than her heat sinks take"><span>Heat this turn</span><b>{{c.heat}} <i>of {{c.sinks}}</i></b><div class="bar"><i style="width: {{c.heatPct}}%"></i></div></div>
     <div title="{{c.thrustWhy}}"><span>Safe / max thrust</span><b>{{c.safe}} <i>/ {{c.max}}</i></b></div>
     {{#if editable}}<button type="button" class="fire-weapons" {{#if c.block}}disabled title="{{c.block}}"{{/if}}><i class="fas fa-crosshairs"></i> Fire…</button>{{/if}}
+    {{#if c.bigGuns}}{{#if editable}}<button type="button" class="orbital-fire" title="{{#if c.orbitalWhy}}{{c.orbitalWhy}}{{else}}Her capital weapons at a hex of the battle map{{/if}}" {{#if c.orbitalWhy}}disabled{{/if}}><i class="fas fa-satellite"></i> From orbit…</button>{{/if}}{{/if}}
   </div>
   <div class="now">
     <button type="button" class="ship-map" title="Fly, shoot and launch fighters on hexes of 18 km"><i class="fas fa-shuttle-space"></i> Space map</button>

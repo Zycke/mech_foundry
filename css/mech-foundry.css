@@ -7395,3 +7395,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-air-board.deep { background: #05070c url("../assets/space/deep-space.webp") -200px -300px / 1600px 1200px; }
 .mf-air-map .missile { fill: #ffd27a; stroke: #1a1207; stroke-width: 1; }
 .mf-air-map .foe .missile { fill: #ff8d7c; }
+.mf-air-map .planet .site circle { fill: #ffa62b; fill-opacity: 0.25; stroke: #ffa62b; stroke-width: 2; }
+.mf-air-map .planet .site path { stroke: #ffa62b; stroke-width: 1.5; }
+.mf-air-map .planet .site text { font-size: 12px; font-weight: 700; fill: #ffcf87; }
+.mf-orbital tr.off { opacity: 0.5; }

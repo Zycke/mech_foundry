@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { orbitalBlock, orbitalFire } from "../helpers/tw-orbital.mjs";
 import { flyMissile, launchMissile, preyAt, strikeNumber, teleBays, unguided } from "../helpers/tw-missiles.mjs";
 import { placeText } from "../helpers/tw-planet.mjs";
 import { AIMS, ODDS, boardingOf, boardingTargets, fighters, oddsColumn, points, shipMod, startBoarding, withdrawBoarders } from "../helpers/tw-boarding.mjs";
@@ -12,7 +13,7 @@ import { DOCK_TIMES, castOff, declareRam, dockMods, dockTargets, dockedTo, ramTa
 import { controlRollMods } from "../helpers/tw-aero-flight.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { aboard, landIn, landingAt, launchFrom, launchState, layScreen, screenBays } from "../helpers/tw-space.mjs";
-import { isDropShip, isShip, shipSinks, shipTurn } from "../helpers/tw-ship.mjs";
+import { isDefensive, isDropShip, isShip, shipSinks, shipTurn } from "../helpers/tw-ship.mjs";
 import { openShipFire, shipNumber } from "./ship-fire.mjs";
 import { SPECIAL_MANEUVERS } from "../helpers/tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurnState, flies, isAero, safeThrust } from "../helpers/tw-aero.mjs";
@@ -77,6 +78,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       undo_dock: async function () { const a = this.actor; if (a) { await stopDocking(a); this.render(); } },
       party: function (_e, el) { return this.#boardShip(this.#find(el.dataset.uuid)?.actor); },
       recall: async function (_e, el) { const t = this.#find(el.dataset.uuid)?.actor; if (t) { await withdrawBoarders(t); this.render(); } },
+      bombard: async function () { const a = this.actor; if (a && await inPhase(a, 'Weapon Attack')) { await orbitalFire(a, this.#find(a.uuid)?.side); this.render(); } },
       tele: async function (_e, el) { const a = this.actor; if (a && await inPhase(a, 'Weapon Attack') && await launchMissile(a, el.dataset.id)) this.render(); },
       screen: function (_e, el) { this.#laying = this.#laying === el.dataset.id ? null : el.dataset.id; this.render(); },
       late: function (_e, el) { this.#change(p => { p.late = el.dataset.late === '1'; p.moves = []; }); },
@@ -393,7 +395,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (isShip(actor)) {
       const block = aeroFireBlock(actor), turn = shipTurn(actor), sinks = shipSinks(actor), prey = airTarget(actor);
       const targets = units.filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) !== (me.side < 0)).map(u => { const s = airShot(actor, u.actor), n = this.#best(actor, u.actor, s, {}); return { uuid: u.actor.uuid, name: u.name, on: u.actor === prey, text: `${s.range} hexes, ${SIDE_TEXT[s.side]}`, number: n === null ? '—' : `${Math.max(2, n)}+` }; });
-      return { targets, tele: teleBays(actor).map(b => ({ ...b, label: `${b.kind[0]}-T${b.n > 1 ? ` ×${b.n}` : ''}: ${b.left} left`, tip: b.why || `${b.kind[1] * Math.max(1, b.n) * 10} damage, ${b.heat} heat. You fly it from the next Movement Phase${b.out ? '; the one it has out flies on by itself' : ''}` })), screens: screenBays(actor).map(b => ({ ...b, on: this.#laying === b.id })), laying: !!this.#laying && screenBays(actor).some(b => b.id === this.#laying), weapons: null, ready: !block && targets.length > 0, mods: [...(block ? [{ label: block, value: '', cls: 'bad' }] : []), { label: 'Heat this turn', value: `${turn.heat} of ${sinks}`, cls: '' }] };
+      const guns = airBattle().planet !== null && (actor.system.weapons ?? []).some(b => b.capital && !isDefensive(b));
+      return { targets, orbital: guns ? { why: orbitalBlock(actor) } : null, tele: teleBays(actor).map(b => ({ ...b, label: `${b.kind[0]}-T${b.n > 1 ? ` ×${b.n}` : ''}: ${b.left} left`, tip: b.why || `${b.kind[1] * Math.max(1, b.n) * 10} damage, ${b.heat} heat. You fly it from the next Movement Phase${b.out ? '; the one it has out flies on by itself' : ''}` })), screens: screenBays(actor).map(b => ({ ...b, on: this.#laying === b.id })), laying: !!this.#laying && screenBays(actor).some(b => b.id === this.#laying), weapons: null, ready: !block && targets.length > 0, mods: [...(block ? [{ label: block, value: '', cls: 'bad' }] : []), { label: 'Heat this turn', value: `${turn.heat} of ${sinks}`, cls: '' }] };
     }
     const aim = airTarget(actor), gunnery = gunneryFor(actor), heat = heatToHitMod(actor), weapons = unitWeapons(actor), ready = (w) => !weaponBlock(actor, w);
     const targets = units.filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) !== (me.side < 0)).map(u => {
@@ -425,9 +428,9 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (planet === null) return '';
     const R = U / Math.sqrt(3), wide = 70, step = U * Math.sqrt(3) / 2;
     const top = (row) => { const l = []; for (let q = -wide; q <= wide; q++) { const x = q * step, y = (row + (q % 2 ? 0.5 : 0) - 0.5) * U; l.push([x - R / 2, y], [x + R / 2, y]); } return l; };
-    const text = (l) => l.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L'), band = (from, to, cls) => `<path class="${cls}" d="M${text(top(from))}L${text(top(to).reverse())}Z"/>`, note = (row, words) => [-14, 0, 14].map(q => `<text class="zone" x="${q * step}" y="${(row + 0.1) * U}">${words}</text>`).join('');
+    const text = (l) => l.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L'), band = (from, to, cls) => `<path class="${cls}" d="M${text(top(from))}L${text(top(to).reverse())}Z"/>`, note = (row, words) => (words === 'Ground' ? [-14, 14] : [-14, 0, 14]).map(q => `<text class="zone" x="${q * step}" y="${(row + 0.1) * U}">${words}</text>`).join('');
     const bands = [1, 2, 3, 4].map(n => band(planet + n, planet + n + 1, `sky sky-${n}`)).join('');
-    return `<g class="planet"><defs><linearGradient id="mf-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6e8"/><stop offset="0.04" stop-color="#3f79ad"/><stop offset="0.3" stop-color="#17395c"/><stop offset="1" stop-color="#091a2c"/></linearGradient></defs><path class="pull" d="M${text(top(planet - 10))}"/>${note(planet - 10, 'Gravity: a hex a turn from here down')}${band(planet, planet + 1, 'edge')}${bands}<path fill="url(#mf-ground)" d="M${text(top(planet + 5))}L${wide * step} ${(planet + 45) * U}L${-wide * step} ${(planet + 45) * U}Z"/>${note(planet, 'Edge of the atmosphere')}${note(planet + 5, 'Ground')}</g>`;
+    return `<g class="planet"><defs><linearGradient id="mf-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6e8"/><stop offset="0.04" stop-color="#3f79ad"/><stop offset="0.3" stop-color="#17395c"/><stop offset="1" stop-color="#091a2c"/></linearGradient></defs><path class="pull" d="M${text(top(planet - 10))}"/>${note(planet - 10, 'Gravity: a hex a turn from here down')}${band(planet, planet + 1, 'edge')}${bands}<path fill="url(#mf-ground)" d="M${text(top(planet + 5))}L${wide * step} ${(planet + 45) * U}L${-wide * step} ${(planet + 45) * U}Z"/>${note(planet, 'Edge of the atmosphere')}${note(planet + 5, 'Ground')}<g class="site" transform="translate(0 ${(planet + 5.05) * U})"><circle r="9"/><path d="M-14 0H14M0 -14V14"/><text y="27">The battle</text></g></g>`;
   }
 
   /** The map: hexes, the battle map, everyone's flight and, for the fighter in the panel, its arc and plan. */

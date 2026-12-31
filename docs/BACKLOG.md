@@ -572,9 +572,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Not in: screens, docking, ramming and a planet's pull in quick rounds; companies of ships as one entry.
 - [x] **Tele-operated missiles** (0.10.114, `helpers/tw-missiles.mjs`, `tests/missiles.test.mjs`; Total Warfare p. 251): pieces on the space map, kept in the combat
       flag `air.missiles`; a bay's missiles fly as one. In quick battles and without the map they are fired like ordinary ones.
-- [ ] Ships, next: orbital bombardment; landed DropShips on the battle map.
+- [x] **Orbital bombardment** (0.10.115, `helpers/tw-orbital.mjs`, `tests/orbital.test.mjs`; Strategic Operations pp. 91-95): lands through the artillery code. Not
+      in: fire up from the ground and between the ground and the air (pp. 95-97), hills and buildings that stop the blast, craters, Naval C3.
+- [ ] Ships, next: landed DropShips on the battle map.
 - [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
-      bar for ships; the same ship twice needs two actors; orbital bombardment (Strategic Operations p. 91).
+      bar for ships; the same ship twice needs two actors.
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.

@@ -235,7 +235,6 @@ export function parseShip(b, warnings) {
   const decks = (b.grav_decks ?? []).flatMap(l => l.split(/\s+/)).map(num).filter(Boolean);
   const oldDecks = num(first(b, 'grav_deck')) + num(first(b, 'grav_deck_large')) + num(first(b, 'grav_deck_huge'));
   const bio = blkBio(b) + (transport.quarters.length ? `<h3>Quarters</h3><p>${transport.quarters.join(', ')}.</p>` : '');
-  warnings.push('Naval ships have a full record sheet, but their attacks and damage are not automated yet.');
 
   const system = {
       shipType: type, tonnage: tons, vessel: { class: first(b, 'Name'), role },

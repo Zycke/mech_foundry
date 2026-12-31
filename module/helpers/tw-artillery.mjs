@@ -111,11 +111,19 @@ async function clearMarks(scene, test) {
   if (ids.length) await scene.deleteEmbeddedDocuments("Region", ids);
 }
 
+/** Mark where a shot is headed, for the GM. */
+export const markShot = (scene, m) => mark(scene, { x: m.x, y: m.y, hexes: m.kind.radius, kind: 'aim', id: m.id, label: `${m.weapon}, round ${m.lands}` });
+/** How much easier a ship's next orbital shot at that point is, by those seen from the ground before. */
+export const spotted = (actor, scene, p) => num((actor.flags?.['mech-foundry']?.orbitalLog ?? []).find(e => e.scene === scene.id && near(e, p, sceneHexPixels(scene)))?.adjust);
+
 /* -------------------------------------------- */
 /*  Blast                                       */
 /* -------------------------------------------- */
 
-const BLASTED = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
+const BLASTED = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft', 'naval_ship']);
+/** A shot from above: the special 'Mech hit location table (Total Warfare p. 175). */
+const FROM_ABOVE = [['la', 'Left Arm'], ['lt', 'Left Torso'], ['ct', 'Center Torso'], ['rt', 'Right Torso'], ['ra', 'Right Arm'], ['head', 'Head']];
+const aboveRoller = async () => { const roll = await new Roll("1d6").evaluate(), [loc, label] = FROM_ABOVE[roll.total - 1]; return { roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label, crit: false, rear: false }; };
 /** Is it in the air, out of reach of a blast on the ground? */
 const airborne = (actor, doc) => num(actor.system?.flight?.altitude) > 0 || (flies(actor) && unitElevation(actor, doc) > 0);
 
@@ -127,7 +135,7 @@ const airborne = (actor, doc) => num(actor.system?.flight?.altitude) > 0 || (fli
  */
 export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) {
   const px = sceneHexPixels(scene), regions = terrainRegions(scene), collapses = [], hit = [];
-  const at = (d) => { const ring = Math.max(0, Math.ceil(d / px - 0.5)); return ring > kind.radius ? 0 : Math.max(0, kind.damage - kind.falloff * ring); };
+  const at = (d) => { const ring = Math.max(0, Math.ceil(d / px - 0.5)); return ring > kind.radius ? 0 : Math.max(0, Math.round(kind.damage - kind.falloff * ring)); };
   // Buildings first: they shelter whoever is inside with the CF they had.
   const cover = new Map();
   for (const rec of regions.filter(r => r.terrain === 'building' && currentCF(r) > 0)) {
@@ -135,7 +143,7 @@ export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) 
     for (let deg = 0; deg < 360 && dmg < at(0); deg += 30) for (let k = 0; k <= kind.radius; k++) if (regionHas(rec.region, k ? stepPoint(p, deg, k, px) : p)) dmg = Math.max(dmg, at(k * px));
     if (!dmg) continue;
     const cf = currentCF(rec);
-    cover.set(rec.behavior?.uuid, Math.ceil(cf / 10));
+    if (!kind.noShelter) cover.set(rec.behavior?.uuid, Math.ceil(cf / 10));
     const b = await damageBuilding(rec, dmg);
     notes.push(`${rec.region?.name || 'A building'} takes ${b.dealt} (CF ${b.before} → ${b.after}).`);
     if (b.collapsed) collapses.push({ uuid: rec.behavior?.uuid, cfBefore: b.before });
@@ -157,7 +165,7 @@ export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) 
     } else {
       const groups = fiveGroups(dmg).map(g => g - inside).filter(g => g > 0);
       const side = d < px / 2 ? 'front' : attackSide(actor, tokenFacing(doc), c, p);
-      frag = groups.length ? await resolveDamageAgainst(actor, side, groups, rolls, name, { areaEffect: true, noIntercept: false }) : null;
+      frag = groups.length ? await resolveDamageAgainst(actor, side, groups, rolls, name, { areaEffect: true, noIntercept: false, ...(kind.fromAbove && d < px / 2 && actor.type === 'mech' ? { locationRoller: aboveRoller } : {}) }) : null;
     }
     hit.push({ actor, name, damage: dmg });
     if (inAmbush(doc) && game.user.isGM) await reveal(doc, { how: 'the blast lays it bare' });
@@ -193,15 +201,15 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
   if (m.munition === 'homing') return landHoming(actor, m, scene);
   beginRecording();
   const rolls = [], notes = [], frags = [], px = sceneHexPixels(scene), aim = { x: m.x, y: m.y };
-  const log = [...(actor.flags?.['mech-foundry']?.artilleryLog ?? [])], known = m.direct ? null : log.find(e => e.scene === scene.id && near(e, aim, px));
+  const LOG = m.orbital ? 'orbitalLog' : 'artilleryLog', log = [...(actor.flags?.['mech-foundry']?.[LOG] ?? [])], known = m.direct ? null : log.find(e => e.scene === scene.id && near(e, aim, px));
   const mods = [...m.mods], eyes = m.direct ? null : artillerySpotter(scene, m.side, aim);
-  if (known?.adjust) {
+  if (known?.adjust && !m.orbital) {
     mods.push({ label: 'Adjusted fire', value: -known.adjust });
     const g = eyes ? Math.trunc((eyes.gunnery - 4) / 2) : 0;
     if (g) mods.push({ label: `Spotter's Gunnery (${eyes.name})`, value: g });
   }
   const res = { label: `${m.weapon} at its hex`, mods, tn: sum(mods) };
-  if (known?.hit) Object.assign(res, { auto: 'this unit has hit that hex before — automatic hit', success: true });
+  if (known?.hit && !m.orbital) Object.assign(res, { auto: 'this unit has hit that hex before — automatic hit', success: true });
   else {
     const roll = await new Roll("2d6").evaluate();
     rolls.push(roll);
@@ -210,17 +218,17 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
   let at = { p: aim, n: 0, onMap: true };
   if (!res.success) {
     const off = res.tn - res.total;
-    at = await scatter(scene, aim, m.near ? Math.ceil(off / 2) : off, rolls);
+    at = await scatter(scene, aim, m.spread ? off * m.spread : m.near ? Math.ceil(off / 2) : off, rolls);
     notes.push(at.onMap ? `It scatters ${inHexes(at.n)}.` : 'It scatters off the map.');
   }
   if (!m.direct) {
     const entry = known ?? { scene: scene.id, x: aim.x, y: aim.y, adjust: 0, hit: false };
     if (!known) log.push(entry);
     const i = log.indexOf(entry), next = { ...entry };
-    if (res.success) next.hit = true;
+    if (res.success && !m.orbital) next.hit = true;
     else if (eyes) { next.adjust += 1; notes.push(`${eyes.name} reports where it fell: ${actor.name}'s next shot at that hex is ${next.adjust} easier.`); }
     log[i] = next;
-    await writeDoc(actor, { 'flags.mech-foundry.artilleryLog': log.slice(-20) });
+    await writeDoc(actor, { [`flags.mech-foundry.${LOG}`]: log.slice(-20) });
   }
   let collapses = [];
   if (at.onMap) {
@@ -284,7 +292,7 @@ export async function landArtillery(combat, { homing = false } = {}) {
   if (!game.user.isGM || !combat) return;
   const scene = combat.scene ?? canvas.scene, seen = new Set(), due = [];
   if (!homing) await clearMarks(scene, f => f.mark === 'blast');
-  for (const a of [...[...(combat.combatants ?? [])].map(c => c.actor), ...[...(scene?.tokens ?? [])].map(d => d.actor)]) {
+  for (const a of [...[...(combat.combatants ?? [])].map(c => c.actor), ...[...(scene?.tokens ?? [])].map(d => d.actor), ...(game.actors?.filter?.(a => a.type === 'naval_ship' && a.flags?.['mech-foundry']?.fireMissions?.length) ?? [])]) {
     if (!a || seen.has(a.uuid)) continue;
     seen.add(a.uuid);
     const list = a.flags?.['mech-foundry']?.fireMissions ?? [], now = list.filter(m => m.combat === combat.id && num(m.lands) <= combat.round && (m.munition === 'homing') === homing);
