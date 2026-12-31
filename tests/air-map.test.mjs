@@ -55,9 +55,9 @@ console.log('Flying');
   await A.airEndPhase(game.combat);
   eq(f.system.flight.velocity, 2, 'velocity halves in the End Phase');
   battle([f], { round: 2 });
-  dice.push(2, 3); // the Control Roll for the dive, and 1D6 altitudes
+  dice.push(2, 3, ...Array(80).fill(7)); // the Control Roll for the dive, 1D6 altitudes, and the crash (tests/drop.test.mjs)
   await A.flyPlan(f, { velocity: 2, altitude: 1, moves: ['F', 'F'] });
-  eq([f.system.conditions.outOfControl, f.system.flight.altitude, f.system.structuralIntegrity.value, dice.length], [true, 0, 0, 0], 'a failed Control Roll drops it, here into the ground');
+  eq([f.system.flight.altitude, f.system.structuralIntegrity.value, A.airState(f), dice.length < 80], [0, 0, null, true], 'a failed Control Roll drops it, here into the ground: 140 points are too much'); dice.length = 0;
   const g = fighter('Tumbler', 1); g.system.conditions.outOfControl = true; g.system.flight.velocity = 2; battle([g]);
   await A.flyRandom(g); eq([A.airState(g).q, A.airState(g).r, A.airState(g).head], [0, -2, 0], 'out of control: straight on, no dice (Total Warfare p. 93)'); g.flags['mech-foundry'].tumble = true; Object.assign(g.flags['mech-foundry'].air, { q: 0, r: 0, head: 0, done: '' });
   dice.push(1, 5); await A.flyRandom(g);

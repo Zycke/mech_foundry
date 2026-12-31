@@ -15,12 +15,12 @@ import { shipArcs } from "./ship-arcs.mjs";
 import { putIn, takeOut } from "./stores.mjs";
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, payroll, transferPlan } from "./locations.mjs";
-import { fuelTank } from "./tw-aero.mjs";
+import { fuelData, fuelHeld, fuelType, hang } from "./tw-aero.mjs";
 import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, hopeless, jobMinutes, prepareWork, refurbish, recordOf, refitMods, refitPlace, timeOf, worseQuality, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, salvageMinutes, salvageOf, searchField, strip, upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
 import { cargoCapacity, cargoLimit, cargoUsed } from "./cargo.mjs";
 import { randomName } from "../data/names.mjs";
-import { ammoNeeds, ammoTons, keepLoad, sameRound } from "./tw-supplies.mjs";
+import { ammoNeeds, ammoTons, loadRound, sameRound } from "./tw-supplies.mjs";
 
 /** A relayed request older than this is refused: the player was told it failed (relay timeout: 10 s). */
 const VALID_MS = 8000;
@@ -223,6 +223,16 @@ async function applyTransfer({ uuid, from, to, what }, user) {
   });
 }
 
+/** The fuel a leg of a journey takes from a ship's tank: a line for the calendar. */
+async function burnJourney({ uuid, tons }) {
+  const ship = await fromUuid(uuid), sys = ship?.system;
+  if (!sys || !(tons > 0)) return '';
+  const { perTon } = fuelType(sys), had = fuelHeld(sys), need = tons * perTon, left = Math.max(0, had - need);
+  await ship.update(fuelData(sys, left));
+  return `${ship.name} has burned ${Math.round(Math.min(had, need) / perTon * 100) / 100} t of fuel, ${Math.floor(left).toLocaleString()} points left.${need > had + 0.5 ? ` It took ${tons} t: she ran dry on the way.` : ''}`;
+}
+/** One update for each actor: a ship fills her tank from her own holds. */
+const byActor = (list) => { const m = new Map(); for (const u of list) m.set(u._id, { ...m.get(u._id), ...u }); return [...m.values()]; };
 async function applyRefuel({ uuid, units }, user) {
   const store = await ownedActor(uuid, user), actors = [];
   for (const u of [...new Set(Array.isArray(units) ? units : [])]) actors.push(await ownedActor(u, user));
@@ -234,15 +244,15 @@ async function applyRefuel({ uuid, units }, user) {
       const { points, kind, perTon } = fuelNeed(a), got = Math.min(points, Math.floor(held[kind] * perTon + 1e-6));
       if (!points) continue;
       if (!got) { out.push(`${a.name}: no ${kind} fuel left`); continue; }
-      const tons = Math.min(held[kind], fuelTons(got, perTon)), fuel = (Number(a.system.fuel) || 0) + got;
+      const tons = Math.min(held[kind], fuelTons(got, perTon)), fuel = fuelHeld(a.system) + got;
       held[kind] = Math.round((held[kind] - tons) * 100) / 100;
       spent.add(kind);
-      writes.push({ a, data: { 'system.fuel': fuel, 'system.fuelMax': fuelTank(a.system) } });
+      writes.push({ a, data: fuelData(a.system, fuel) });
       out.push(`${a.name}: ${got} points (${tons} t)${got < points ? `, ${points - got} short of full` : ''}`);
     }
     if (!writes.length) throw new Error(out.length ? `${store.name} has no fuel for them.` : "Their tanks are full.");
     // One request, so no fuel is lost or made; the unit of an unlinked token is written by itself.
-    await Actor.updateDocuments([{ _id: store.id, ...Object.fromEntries([...spent].map(k => [`system.cargoSupplies.${k}.fuel`, held[k]])) }, ...writes.filter(w => !w.a.isToken).map(w => ({ _id: w.a.id, ...w.data }))]);
+    await Actor.updateDocuments(byActor([{ _id: store.id, ...Object.fromEntries([...spent].map(k => [`system.cargoSupplies.${k}.fuel`, held[k]])) }, ...writes.filter(w => !w.a.isToken).map(w => ({ _id: w.a.id, ...w.data }))]));
     for (const w of writes) if (w.a.isToken) await w.a.update(w.data);
     return [...out, `Left: ${[...spent].map(k => `${held[k]} t of ${k} fuel`).join(', ')}`];
   });
@@ -471,8 +481,8 @@ async function applyRearm({ uuid, units }, user, clock = null) {
         need.missing -= shots;
         // A ton or part of one at a time; a bomb takes a quarter (Campaign Operations p. 209).
         loads += need.weaponId ? Math.ceil(shots / ton - 1e-9) : shots / 4;
-        if (need.weaponId) { const w = keepLoad(weapons.find(x => x.id === need.weaponId)); w.load[need.field] = Math.max(Number(w.load[need.field]) || 0, need.full); w[need.field] = (Number(w[need.field]) || 0) + shots; data['system.weapons'] = weapons; }
-        else data['system.bombs'] = (Number(actor.system.bombs) || 0) + shots;
+        if (need.weaponId) { loadRound(weapons.find(x => x.id === need.weaponId), need, shots); data['system.weapons'] = weapons; }
+        else Object.assign(data, hang(actor.system, need.field, shots));
         got.push(`${need.name} ×${shots} (${tons} t)`);
       }
       if (got.length) out.push(`${actor.name}: ${got.join(', ')}`);
@@ -481,7 +491,7 @@ async function applyRearm({ uuid, units }, user, clock = null) {
     if (!writes.length) throw new Error(`${store.name} has nothing for them.`);
     const crew = teamsAt(store).sort((a, b) => (b.left > 0) - (a.left > 0) || b.rank - a.rank)[0], minutes = Math.ceil(loads * RANKS[crew?.rank ?? 1].rearm);
     if (!clock) out.push(`Time: ${hours(minutes)}${crew ? ` (${crew.name}, ${RANKS[crew.rank].label})` : ''}`);
-    await Actor.updateDocuments([{ _id: store.id, ...(crew && !clock ? { 'flags.mech-foundry.workshop': bookTime(store, crew.id, minutes) } : {}), ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]);
+    await Actor.updateDocuments(byActor([{ _id: store.id, ...(crew && !clock ? { 'flags.mech-foundry.workshop': bookTime(store, crew.id, minutes) } : {}), ...Object.fromEntries(Object.entries(lists).map(([g, l]) => [`system.cargoSupplies.${g}`, l])) }, ...writes.filter(w => !w.actor.isToken).map(w => ({ _id: w.actor.id, ...w.data }))]));
     for (const w of writes) if (w.actor.isToken) await w.actor.update(w.data);
     return out;
   });
@@ -689,7 +699,7 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
   }, mark);
   for (const c of cards.values()) await postCard(c.actor, c.title, { results: c.results, notes: [...c.notes, to - from >= DAY || c.at !== to ? `${whenText(c.at)}.` : ''].filter(Boolean), icon: c.icon }, c.rolls);
   // Pay days, and what the calendar says.
-  const { notesBetween, payDays } = await import("./tw-dates.mjs"), esc = foundry.utils.escapeHTML;
+  const { allNotes, notesBetween, payDays, saveNotes } = await import("./tw-dates.mjs"), esc = foundry.utils.escapeHTML;
   for (const company of [...game.actors].filter(a => a.type === 'company')) for (const t of payDays(company, from, to)) {
     const due = payroll(company);
     if (!due) continue;
@@ -708,7 +718,10 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
     }
     if (!list.length && next !== null && company.flags?.['mech-foundry']?.spirit?.next !== next) await company.update({ 'flags.mech-foundry.spirit.next': next });
   }
-  const notes = notesBetween(from, to), card = (list) => `<div class="mech-foundry chat-card"><h3><i class="fas fa-calendar-days"></i> Calendar</h3><div class="roll-details">${list.map(({ t, note }) => `<div><strong>${esc(whenText(t, { time: !!note.time }))}</strong> ${esc(note.title)}${note.text ? `<br><em>${esc(note.text)}</em>` : ''}</div>`).join('')}</div></div>`;
+  const notes = notesBetween(from, to), burns = notes.filter(({ note }) => note.burn?.uuid && !note.burn.done);
+  for (const { note } of burns) { const line = await burnJourney(note.burn); if (line) note.text = [note.text, line].filter(Boolean).join(' '); }
+  if (burns.length) { const done = new Set(burns.map(b => b.note.id)); await saveNotes(allNotes().map(n => done.has(n.id) ? { ...n, burn: { ...n.burn, done: true } } : n)); }
+  const card = (list) => `<div class="mech-foundry chat-card"><h3><i class="fas fa-calendar-days"></i> Calendar</h3><div class="roll-details">${list.map(({ t, note }) => `<div><strong>${esc(whenText(t, { time: !!note.time }))}</strong> ${esc(note.title)}${note.text ? `<br><em>${esc(note.text)}</em>` : ''}</div>`).join('')}</div></div>`;
   const open = notes.filter(n => !n.note.secret), secret = notes.filter(n => n.note.secret);
   if (open.length) await ChatMessage.create({ content: card(open) });
   if (secret.length) await ChatMessage.create({ content: card(secret), whisper: [...game.users].filter(u => u.isGM).map(u => u.id) });

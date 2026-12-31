@@ -24,6 +24,11 @@ console.log('Journeys');
   eq(Math.round(D.journey({ jumps: 1, start: 0, charged: false }).days * 100) / 100, Math.round((9.12 * 2 + 183 / 24) * 100) / 100, 'with a drive that is empty');
 }
 
+console.log('Fuel on the way');
+{
+  const legs = D.journey({ from: 'G2', to: 'K5', jumps: 1, start: 0, perDay: 1.84 }).legs, notes = D.journeyNotes({ from: 'G2', to: 'K5', jumps: 1, start: 0, perDay: 1.84, ship: 'Actor.x' }); eq(legs.map(l => l.tons ?? 0), [0, Math.round(9.12 * 184) / 100, Math.round(D.STARS.find(s => s.key === 'K5').days * 184) / 100], 'the days under way at 1.84 t each: out to the jump point, and in again'); eq(notes.map(n => n.burn?.tons ?? 0), legs.map(l => l.tons ?? 0), 'kept with the notes'); eq(D.journey({ start: 0 }).legs.some(l => l.tons), false, 'not counted without a ship');
+}
+
 console.log('As time passes');
 {
   docs.clear(); const base = new Doc({ id: 'Base', type: 'installation', name: 'Base', system: { ...templateData('Actor', 'installation'), personnel: { bayTechs: 7 } } }), co = new Doc({ id: 'Co', type: 'company', name: 'Kestrels', system: { ...templateData('Actor', 'company'), cbills: 12000, locations: [{ actorId: 'Base' }], mtoe: [] }, flags: { 'mech-foundry': { payday: { on: true, day: 1 }, spirit: { on: false } } } });
@@ -33,5 +38,7 @@ console.log('As time passes');
   eq([messages.filter(m => /Contract ends/.test(m.content)).length, messages.find(m => /The ambush/.test(m.content))?.whisper?.length > 0, said], [1, true, [2]], 'notes are told, the GM\'s only to the GM');
   await T.advance(50 * T.DAY); eq([co.system.cbills, cards.filter(c => /Nobody has been paid/.test(JSON.stringify(c.context))).length], [800, 1], 'without the money nobody is paid, and it is told');
   await T.advance(60); eq(said.length, 1, 'nothing twice');
+  // A leg of a journey takes its fuel, once.
+  const ship = new Doc({ id: 'Hope', type: 'naval_ship', name: 'Hope', system: { ...templateData('Actor', 'naval_ship'), shipType: 'dropship_spheroid', tonnage: 3600, movement: { safeThrust: 3, initialFuel: 6000, currentFuel: 700 } } }), day = T.isoOf(T.clockNow() + 2 * T.DAY).date; globalThis.fromUuid = async (u) => [...docs.values()].find(d => d.uuid === u) ?? null; settings.calendarNotes = [note(day, '', { time: '10:00', title: 'At the jump point', kind: 'travel', burn: { uuid: ship.uuid, tons: 16.78 } })]; await T.advance(3 * T.DAY); eq([Math.round(ship.system.movement.currentFuel * 100) / 100, settings.calendarNotes[0].burn.done, /16.78 t of fuel, 196 points left/.test(messages.at(-1).content)], [196.6, true, true], '16.78 t at 30 points each, and the calendar says so'); await T.advance(-3 * T.DAY).catch?.(() => null); await T.advance(3 * T.DAY); eq(Math.round(ship.system.movement.currentFuel * 100) / 100, 196.6, 'never twice');
 }
 done('date');

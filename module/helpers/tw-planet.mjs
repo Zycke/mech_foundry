@@ -66,7 +66,7 @@ export async function afterAir(actor) {
     if (!r.success) { await writeDoc(actor, { 'system.conditions': { ...actor.system.conditions, outOfControl: true }, 'flags.mech-foundry.tumble': r.mof >= 5 }); notes.push('She is out of control.'); }
   }
   if (notes.length || results.length) await postCard(actor, 'Atmosphere', { results, notes, frags, icon: 'fa-meteor' }, rolls);
-  if (zone === 'ground' && !unitDestroyed(actor)) { if (actor.system.shipType === 'warship') await lose(actor, `${actor.name} comes down like a mountain, and is lost.`); else await goDown(actor); }
+  if (zone === 'ground' && !unitDestroyed(actor)) { if (actor.system.shipType === 'warship') await lose(actor, `${actor.name} comes down like a mountain, and is lost.`); else if (actor.system.conditions?.outOfControl) await (await import("./tw-crash.mjs")).crash(actor); else await goDown(actor); }
 }
 
 /** End Phase (GM): gravity, and the air slows everybody down. */

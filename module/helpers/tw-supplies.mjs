@@ -9,9 +9,16 @@ import { weaponFaults } from "./tw-faults.mjs";
 import { MUNITIONS, ammoPools } from "./tw-weapons.mjs";
 
 const num = (v) => Number(v) || 0;
+/** A ship's bay keeps its rounds as text: "Gauss Rifle ×16, LRM 20 ×12". */
+const LOAD = /\s*×\s*(\d+)\s*$/;
+export const loadsOf = (text) => String(text ?? '').split(/,\s*/).filter(Boolean).map(t => ({ name: t.replace(LOAD, '').trim(), n: LOAD.test(t) ? num(LOAD.exec(t)[1]) : 0 }));
+export const loadText = (loads) => loads.map(l => `${l.name} ×${l.n}`).join(', ');
+/** The catalog's look-up of ammunition by name (megamek-import.mjs, which needs this file itself). */
+var findAmmo;
+export function setAmmoLookup(f) { findAmmo = f; }
 const tracked = (w) => !!String(w?.ammoType ?? '').trim() && !w.oneShot;
 /** The units that carry ammunition in bins. */
-export const ARMED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft']);
+export const ARMED = new Set(['mech', 'protomech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'naval_ship']);
 
 /** What a weapon's rounds are called: "SRM 6 Inferno". */
 export const roundName = (w, key = null) => `${w.ammoType || w.name}${key === 'cluster' ? ' Cluster' : key ? ` ${MUNITIONS[key].label}` : ''}`;
@@ -24,10 +31,18 @@ export function keepLoad(w) { if (tracked(w) && !w.load) w.load = loadOf(w); ret
 /** A bin that isn't quite right holds half. */
 const halved = (actor, w) => weaponFaults(actor, w.id)?.half ? 0.5 : 1;
 
-/** What fills a unit's bins: [{ weaponId ('' for bombs), field, name (the round), weapon, have, full, missing, perTon }]. */
+/** What fills a unit's bins: [{ weaponId ('' for bombs and tanks), field, name (the round), weapon, have, full, missing, perTon }]. */
 export function ammoNeeds(actor) {
   const sys = actor?.system ?? {}, out = [];
   if (!ARMED.has(actor?.type)) return out;
+  // A ship's bays: rounds as text, "Gauss Rifle ×16", and `ammoMax` when they were full.
+  if (actor.type === 'naval_ship') {
+    for (const w of sys.weapons ?? []) if (w.ammoMax && w.ammoMax !== w.ammo && !w.destroyed) {
+      const now = loadsOf(w.ammo);
+      for (const l of loadsOf(w.ammoMax)) { const have = num(now.find(x => x.name === l.name)?.n), a = findAmmo?.(l.name); if (l.n > have) out.push({ weaponId: w.id, field: l.name, name: l.name, weapon: w.name, have, full: l.n, missing: l.n - have, perTon: a?.shots ? a.shots / (num(a.tons) || 1) : 0 }); }
+    }
+    return out;
+  }
   for (const w of sys.weapons ?? []) {
     if (!tracked(w) || w.destroyed) continue;
     const pools = ammoPools(w), empty = pools.every(p => !p.shots);
@@ -38,7 +53,17 @@ export function ammoNeeds(actor) {
   }
   const bombs = num(sys.bombLoad) - num(sys.bombs);
   if (bombs > 0) out.push({ weaponId: '', field: 'bombs', name: 'Bomb', weapon: 'Under the wings', have: num(sys.bombs), full: num(sys.bombLoad), missing: bombs, perTon: 1 });
+  const tanks = num(sys.tankLoad) - num(sys.tanks);
+  if (tanks > 0) out.push({ weaponId: '', field: 'tanks', name: 'External Fuel Tank', weapon: 'Under the wings', have: num(sys.tanks), full: num(sys.tankLoad), missing: tanks, perTon: 2 });
   return out;
+}
+/** Put rounds (`need`: a line of ammoNeeds) into a weapon or a ship's bay; changes it. */
+export function loadRound(w, need, shots) {
+  if (w.ammoMax !== undefined && typeof w.ammoMax === 'string') { const now = loadsOf(w.ammo); w.ammo = loadText(loadsOf(w.ammoMax).map(l => ({ name: l.name, n: num(now.find(x => x.name === l.name)?.n) + (l.name === need.field ? num(shots) : 0) }))); return w; }
+  keepLoad(w);
+  w.load[need.field] = Math.max(num(w.load[need.field]), num(need.full));
+  w[need.field] = num(w[need.field]) + num(shots);
+  return w;
 }
 /** Tons of ammunition for that many shots, to a hundredth. */
 export const ammoTons = (shots, ton) => ton > 0 ? Math.ceil(shots / ton * 100 - 1e-6) / 100 : 0;

@@ -14,7 +14,7 @@
  * there regardless.
  */
 import { HEXSIDE, facingAfter, hexsideTurns, relativeAngle, tokenFacing, turnsCostMP } from "./tw-facing.mjs";
-import { TRACKED_TYPES, mayMoveOutOfPhase, moveCounts, moveRecord, movedThisTurn, setMovement, turnsFree } from "./tw-movement.mjs";
+import { tracks, mayMoveOutOfPhase, moveCounts, moveRecord, movedThisTurn, setMovement, turnsFree } from "./tw-movement.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { costText, movePreview, pathInReach } from "./tw-range.mjs";
 import { GROUND_HEX_M, measureMeters, metersToHexes } from "./tw-scale.mjs";
@@ -63,7 +63,7 @@ function wholePath(doc, movement) {
  */
 export function pathRefusal(doc, path) {
   const actor = doc?.actor;
-  if (!TRACKED_TYPES.has(actor?.type) || path.slice(1).every(p => p.free)) return null;
+  if (!tracks(actor) || path.slice(1).every(p => p.free)) return null;
   if (actor.type === 'mech' && actor.system?.conditions?.prone) return { key: 'prone', why: "is prone: it can only turn, or stand up first" };
   const facing = tokenFacing(doc._source ?? doc), rec = currentTurnKey() ? moveRecord(actor) : null, jumped = !!rec?.modeSet && rec.mode === 'jumped';
   if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (Q / E), then move" };

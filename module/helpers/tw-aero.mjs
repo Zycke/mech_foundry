@@ -10,6 +10,7 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
+import { shipFuelPerTon } from "./ship-tonnage.mjs";
 import { crewOut, isShip, landed, shipThrust } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
@@ -60,36 +61,54 @@ export function aeroRangeBracket(distance, weapon) {
 /*  Per-turn state                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
-export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil(num(sys?.bombs) / 5) - num(sys?.derived?.faultThrust));
+/** Safe Thrust with what hangs under the wings: 1 less for every 5 bombs and external tanks or part of them, and what engine hits (2 each on a fighter, 1 on a small craft; p. 240) and faulty repairs take (derived.faultThrust, documents/actor.mjs). */
+export const safeThrust = (sys) => sys?.movement && 'safeThrust' in sys.movement ? shipThrust(sys) : Math.max(0, num(sys?.thrust?.safe) - Math.ceil((num(sys?.bombs) + num(sys?.tanks)) / 5) - num(sys?.derived?.faultThrust));
 
 /** A fighter's Thrust value in the quick battle and against fire from the ground at squadrons (3 for a Safe Thrust of 10, 1 for 5). */
+/** MP on the ground (Total Warfare p. 88): half the Safe Thrust, for landed craft with wheels; none for round ships. */
+export const taxiMP = (actor) => landed(actor) && (!isShip(actor) || actor.system.shipType === 'dropship_aerodyne') ? Math.floor(safeThrust(actor.system) / 2) : 0;
 export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1) / 3));
 
 /**
  * Fuel (as MegaMek's getFuelUsed): a point for each point of thrust, two for each above
  * Safe Thrust; an internal combustion engine burns half as much. `system.fuel` is what is left,
- * `system.fuelMax` a full tank; a fighter with neither isn't tracked.
+ * `system.fuelMax` a full tank; a fighter with neither isn't tracked. A ship keeps hers in `system.movement` (currentFuel, initialFuel).
  */
-export const fuelTank = (sys) => Math.max(num(sys?.fuelMax), num(sys?.fuel));
+const shipTank = (sys) => !!sys?.movement && 'initialFuel' in sys.movement;
+/** The points it has left. */
+export const fuelHeld = (sys) => shipTank(sys) ? num(sys.movement.currentFuel) : num(sys?.fuel) + num(sys?.tankFuel);
+export const fuelTank = (sys) => shipTank(sys) ? Math.max(num(sys.movement.initialFuel), num(sys.movement.currentFuel)) : Math.max(num(sys?.fuelMax), num(sys?.fuel)) + num(sys?.tanks) * podFuel(sys);
+/** The points in a full external tank: half a ton (Strategic Operations p. 33). `system.tanks` hang under the wings, with `system.tankFuel` in all of them. */
+export const podFuel = (sys) => fuelType(sys).perTon / 2;
+/** What hanging so many bombs or (full) external tanks under the wings writes. */
+export const hang = (sys, field, n) => field === 'tanks' ? { 'system.tanks': num(sys.tanks) + n, 'system.tankFuel': num(sys.tankFuel) + n * podFuel(sys) } : { 'system.bombs': num(sys.bombs) + n };
+/** What to write to leave it with so many points. */
+export function fuelData(sys, left) {
+  const n = Math.max(0, Math.round(num(left) * 100) / 100);
+  if (shipTank(sys)) return { 'system.movement.currentFuel': n, 'system.movement.initialFuel': fuelTank(sys) };
+  // The external tanks are emptied first, and filled last.
+  const own = num(sys.fuel), size = Math.max(num(sys.fuelMax), own), more = n - fuelHeld(sys), fuel = more > 0 ? Math.min(size, own + more) : Math.min(own, n), rest = Math.round((n - fuel) * 100) / 100;
+  return { 'system.fuel': fuel, 'system.fuelMax': size, ...(num(sys.tanks) || num(sys.tankFuel) ? { 'system.tankFuel': rest } : {}) };
+}
 export const tracksFuel = (sys) => fuelTank(sys) > 0;
 const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
 /** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */
-export const fuelType = (sys) => combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
+export const fuelType = (sys) => shipTank(sys) ? { kind: 'ship', perTon: shipFuelPerTon(sys) } : combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
 export function fuelFor(sys, thrust) {
+  if (shipTank(sys) && !safeThrust(sys)) return 0; // (station-keeping)
   const safe = Math.min(num(thrust), safeThrust(sys)), over = Math.max(0, num(thrust) - safe);
   return combustion(sys) ? Math.floor(safe / 2) + over : safe + 2 * over;
 }
 /** What a round of the quick battle burns: a turn at Safe Thrust. */
 export const roundFuel = (sys) => Math.max(1, fuelFor(sys, safeThrust(sys)));
 /** The rounds of the quick battle there is fuel for, or null when it isn't tracked. */
-export const fuelRounds = (sys, fuel = num(sys?.fuel)) => tracksFuel(sys) ? Math.ceil(fuel / roundFuel(sys)) : null;
+export const fuelRounds = (sys, fuel = fuelHeld(sys)) => tracksFuel(sys) ? Math.ceil(fuel / roundFuel(sys)) : null;
 /** This turn's thrust paid in fuel: { update (fields to write), burned, left }, or null. Declared again, it replaces what was paid. */
 export function burnFuel(actor, thrust) {
   const sys = actor.system;
   if (!tracksFuel(sys)) return null;
-  const paid = currentTurnKey() ? num(aeroTurnState(actor).burned) : 0, had = num(sys.fuel) + paid, burned = Math.min(had, fuelFor(sys, thrust));
-  return { burned, left: had - burned, update: { 'system.fuel': had - burned, ...(num(sys.fuelMax) ? {} : { 'system.fuelMax': fuelTank(sys) }) } };
+  const paid = currentTurnKey() ? num(aeroTurnState(actor).burned) : 0, had = fuelHeld(sys) + paid, burned = Math.min(had, fuelFor(sys, thrust));
+  return { burned, left: had - burned, update: fuelData(sys, had - burned) };
 }
 
 /** This turn's aerospace state: { evading, airToGround, thrust }. */
@@ -121,8 +140,15 @@ export function targetEvasiveMod(actor) {
   return 0;
 }
 
+/** What holds a craft on a fuel line (tw-refuel.mjs): why it neither thrusts nor fires, or ''. */
+var fuelLines;
+export function setFuelLines(fn) { fuelLines = fn; }
+export const onFuelLine = (actor) => fuelLines?.(actor) || '';
+
 /** Why an aerospace unit can't fire right now, or null. */
 export function aeroFireBlock(actor) {
+  const line = (isShip(actor) || isAero(actor)) && onFuelLine(actor);
+  if (line) return `${line}: no shots until the turn is over.`;
   const ram = actor?.flags?.['mech-foundry']?.ram;
   if (ram?.uuid && ram.key === currentTurnKey()) return `${actor.name} is going to ram: it can't fire.`;
   if (isShip(actor)) return crewOut(actor) ? `${actor.name}'s crew is out of action.` : num(actor.system?.crits?.fcs) >= 3 ? `${actor.name}'s fire control is destroyed: it can't fire weapons.` : actor.system?.conditions?.shutdown ? `${actor.name} is shut down.` : null;

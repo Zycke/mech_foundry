@@ -1,9 +1,11 @@
+import { rearmUnit, refuelUnit } from "../helpers/refuel.mjs";
+import { askDrop } from "../helpers/tw-drop.mjs";
 import { askUpFire, upGuns } from "../helpers/tw-upfire.mjs";
 import { askDoors, askLiftOff, landShip, unitDoors } from "../helpers/tw-landed.mjs";
 import { orbitalBlock, orbitalFire } from "../helpers/tw-orbital.mjs";
 import { openAirMap } from "../apps/air-map.mjs";
 import { openShipFire } from "../apps/ship-fire.mjs";
-import { aeroFireBlock, aeroTurnState, safeThrust, setAeroTurn } from "../helpers/tw-aero.mjs";
+import { aeroFireBlock, aeroTurnState, safeThrust, setAeroTurn, burnFuel, fuelHeld, fuelTank, tracksFuel } from "../helpers/tw-aero.mjs";
 import { rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
@@ -289,7 +291,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     const armor = (dropship ? ARC_FIELDS : BIG_SHIP_ARC_FIELDS).map(f => ({ label: f.label, path: `system.armor.${f.key}.value`, slot: s.armor?.[f.key], threshold: shipThreshold(s.armor?.[f.key]) })).concat({ label: 'Structural Integrity', path: 'system.structuralIntegrity.value', slot: s.structuralIntegrity, threshold: '' });
     return {
       gunnery: shipSkill(actor, 'gunnery'), piloting: shipSkill(actor, 'piloting'), heat: turn.heat, sinks, heatPct: sinks ? Math.min(100, Math.round(turn.heat / sinks * 100)) : 0, safe, max: Math.ceil(safe * 1.5), thrustWhy: n(crits.engine) ? `Engine hits: ${n(crits.engine)}` : '',
-      block: aeroFireBlock(actor) ?? '', bigGuns: bays.some(w => w.capital && !isDefensive(w)), orbitalWhy: orbitalBlock(actor), dropship, landed: landed(actor) ? { where: game.scenes?.get?.(landed(actor).scene)?.name ?? 'a map', doors: unitDoors(actor), up: upGuns(actor).length > 0 } : null, destroyed: unitDestroyed(actor), pending: pendingPSR(actor)?.reasons.map(r => r.label).join(', ') ?? '', velocity: n(s.flight?.velocity), inAtmosphere: !!s.flight?.inAtmosphere, inCombat: !!turn.key, thrust: t.thrust, evading: t.evading, conditions: s.conditions ?? {},
+      fuel: tracksFuel(s) ? { held: Math.floor(fuelHeld(s)).toLocaleString(), tank: Math.floor(fuelTank(s)).toLocaleString(), low: fuelHeld(s) < fuelTank(s), dry: fuelHeld(s) < fuelTank(s) / 10 } : null, block: aeroFireBlock(actor) ?? '', bigGuns: bays.some(w => w.capital && !isDefensive(w)), orbitalWhy: orbitalBlock(actor), dropship, landed: landed(actor) ? { where: game.scenes?.get?.(landed(actor).scene)?.name ?? 'a map', doors: unitDoors(actor), up: upGuns(actor).length > 0 } : null, destroyed: unitDestroyed(actor), pending: pendingPSR(actor)?.reasons.map(r => r.label).join(', ') ?? '', velocity: n(s.flight?.velocity), inAtmosphere: !!s.flight?.inAtmosphere, inCombat: !!turn.key, thrust: t.thrust, evading: t.evading, conditions: s.conditions ?? {},
       armor: armor.map(({ slot, ...a }) => ({ ...a, value: n(slot?.value), max: n(slot?.max), pct: n(slot?.max) ? Math.round(n(slot.value) / n(slot.max) * 100) : 0, tone: tone(n(slot?.value), n(slot?.max)) })),
       crits: [...SHIP_CRITS.map(c => ({ ...c, path: `crits.${c.key}`, hits: n(crits[c.key]) })), { label: 'Crew', max: CREW_BOXES, does: '+1 to hit and on Control Rolls each; at 6 they are out of action', path: 'crew.hits', hits: n(s.crew?.hits) }].map(c => ({ ...c, hurt: c.hits > 0, pips: Array.from({ length: c.max }, (_x, i) => i < c.hits) })),
       flags: SHIP_FLAGS.map(f => ({ ...f, on: !!crits[f.key] })), lostSinks: n(crits.heatSinks), doors: n(crits.doors), refill: bays.some(w => w.ammoMax && w.ammoMax !== w.ammo),
@@ -304,6 +306,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
     html.on('click', '.ship-up', (ev) => { ev.preventDefault(); askUpFire(this.actor); });
+    html.on('click', '.ship-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
     html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor); });
     html.on('click', '.ship-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
     html.on('click', '.ship-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });
@@ -311,11 +314,12 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('click', '.fire-weapons', (ev) => { ev.preventDefault(); openShipFire(this.actor); });
     html.on('click', '.control-roll', (ev) => { ev.preventDefault(); rollPendingControl(this.actor); });
     html.on('change', '.ship-evading', (ev) => setAeroTurn(this.actor, { evading: ev.currentTarget.checked }));
-    html.on('change', '.ship-thrust', (ev) => setAeroTurn(this.actor, { thrust: Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0) }));
+    html.on('change', '.ship-thrust', async (ev) => { const thrust = Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0), fuel = burnFuel(this.actor, thrust); await setAeroTurn(this.actor, { thrust, burned: fuel?.burned ?? 0 }); if (fuel) await this.actor.update(fuel.update); });
     html.on('click', '.ship-pip', (ev) => { ev.preventDefault(); const { path, level } = ev.currentTarget.dataset, now = Number(foundry.utils.getProperty(this.actor.system, path)) || 0, to = Number(level); this.actor.update({ [`system.${path}`]: now === to ? to - 1 : to }); });
     html.on('change', '.ship-bay-out', (ev) => { const { id } = ev.currentTarget.dataset, out = !ev.currentTarget.checked; this._updateList('weapons', (list) => { const w = list.find(x => x.id === id); if (!w) return false; w.destroyed = out; }); });
     html.on('change', '.ship-bay-pd', (ev) => { const { id } = ev.currentTarget.dataset, on = ev.currentTarget.checked; if (on && shipTurn(this.actor).fired.has(id)) ui.notifications.info('It has fired this turn: point defense from the next one.'); this._updateList('weapons', (list) => { const w = list.find(x => x.id === id); if (!w) return false; w.pd = on; }); });
-    html.on('click', '.ship-refill', (ev) => { ev.preventDefault(); this._updateList('weapons', (list) => { for (const w of list) if (w.ammoMax) w.ammo = w.ammoMax; }); });
+    html.on('click', '.ship-refill', (ev) => { ev.preventDefault(); rearmUnit(this.actor); });
+    html.on('click', '.ship-refuel', (ev) => { ev.preventDefault(); refuelUnit(this.actor); });
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
     html.on('click', '.duplicate-weapon', this._onDuplicateWeapon.bind(this));

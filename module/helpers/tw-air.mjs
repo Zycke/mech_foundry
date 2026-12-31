@@ -27,7 +27,7 @@
  * 'quick': tw-air-quick.mjs), space }.
  */
 import { isShip, landed } from "./tw-ship.mjs";
-import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelFor, fuelTank, isAero, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
+import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
 import { arcCheck, attackSide, bearing, facingRotation } from "./tw-facing.mjs";
 import { AERO_HEX_M, pixelsPerMeter } from "./tw-scale.mjs";
@@ -197,7 +197,9 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   if (thrust > max && sys.missile) error ||= `${thrust} thrust, and it has ${max} fuel.`;
   if (thrust > max && spent) error ||= 'Getting out of the way took all its thrust: it can only fly on.';
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
-  const fuel = tracksFuel(sys) ? num(sys.fuel) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
+  const line = thrust > 0 && !sys.missile ? onFuelLine(actor) : '';
+  if (line) error ||= `${line}: no thrust this turn, or break off first.`;
+  const fuel = tracksFuel(sys) ? fuelHeld(sys) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
   if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only coast.';
   if (!space && aEnd < 1) error ||= 'It would fly into the ground.';
   if (!space && aEnd > CEILING) error ||= `Altitude ${CEILING} is the highest.`;
@@ -346,7 +348,7 @@ export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid
 
 /** A fighter joins the air map: its side's edge, nose to the battle map, until it is placed somewhere else (`entering`). */
 export async function launch(actor, { side = 0, index = 0, combat = game.combat } = {}) {
-  if (tracksFuel(actor.system) && !num(actor.system.fuel)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
+  if (tracksFuel(actor.system) && !fuelHeld(actor.system)) { ui.notifications.warn(`${actor.name} has no fuel: refuel it on its sheet.`); return; }
   if (landed(actor)) { ui.notifications.warn(`${actor.name} is on the ground: it takes off from its sheet.`); return; }
   const wing = wingWith(combat, actor);
   if (wing) { ui.notifications.warn(`${actor.name} is flying with ${wing.name} in the quick battle.`); return; }
@@ -365,12 +367,6 @@ export async function launch(actor, { side = 0, index = 0, combat = game.combat 
 
 /** Its token goes where its flight takes it on the battle map (tw-air-runs.mjs). */
 const settle = (actor) => airBattle().space ? null : import("./tw-air-runs.mjs").then(m => m.settleToken(actor)).catch(e => console.warn('mech-foundry | could not place the fighter on the battle map', e));
-
-/** It hits the ground: the fighter is lost. */
-export async function airCrash(actor, why = '') {
-  await writeDoc(actor, { 'system.flight.altitude': 0, 'system.structuralIntegrity': { ...actor.system.structuralIntegrity, value: 0 } });
-  await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane-slash"></i> ${foundry.utils.escapeHTML?.(actor.name) ?? actor.name} flies into the ground${why ? ` ${why}` : ''} and is lost.</div>` });
-}
 
 /** Fly a plan: position, altitude, velocity and the Control Rolls. Returns the plan as flown, or null (with a warning). */
 export async function flyPlan(actor, plan, { space = airBattle().space, field = fieldHexes(), run = false } = {}) {
@@ -393,7 +389,7 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
   await aeroManeuver(actor, { ...f.preset, velocity: f.velocity });
   if (airBattle().planet !== null && space) await (await import("./tw-planet.mjs")).afterAir(actor);
   if (run && f.over) await writeDoc(actor, { 'flags.mech-foundry.aeroTurn': { ...(actor.flags['mech-foundry'].aeroTurn ?? {}), airToGround: true, key } });
-  if (!space && altitudeOf(actor) <= 0) await airCrash(actor);
+  if (!space && altitudeOf(actor) <= 0) await (await import("./tw-crash.mjs")).crash(actor);
   await along(actor, f.thrust);
   await settle(actor);
   return f;
@@ -469,9 +465,9 @@ export async function airEndPhase(combat) {
   for (const { actor, state, lost, name } of airUnits(combat)) {
     if (!state || lost) continue;
     const v = num(actor.system.flight?.velocity), sys = actor.system;
-    const left = rounds && tracksFuel(sys) && !num(aeroTurnState(actor).burned) ? Math.max(0, num(sys.fuel) - rounds * roundFuel(sys)) : null;
+    const left = rounds && tracksFuel(sys) && !num(aeroTurnState(actor).burned) ? Math.max(0, fuelHeld(sys) - rounds * roundFuel(sys)) : null;
     await actor.update({ 'flags.mech-foundry.air': { ...state, run: false, over: false, line: null }, ...(battle.mode === 'fly' && !battle.space && v ? { 'system.flight.velocity': Math.floor(v / 2) } : {}),
-      ...(left === null ? {} : { 'system.fuel': left, 'system.fuelMax': fuelTank(sys) }) });
+      ...(left === null ? {} : fuelData(sys, left)) });
     if (state.over) await settle(actor);
     if (left === 0) { home.push(name); await actor.update({ 'flags.mech-foundry.air': { combat: '' } }); }
   }
@@ -482,9 +478,9 @@ export async function airEndPhase(combat) {
     if (w.members) {
       let dry = false;
       for (const a of w.home || !rounds ? [] : membersOf(w).filter(x => !unitDestroyed(x) && !w.away?.includes(x.id) && tracksFuel(x.system))) {
-        const left = Math.max(0, num(a.system.fuel) - rounds * roundFuel(a.system));
+        const left = Math.max(0, fuelHeld(a.system) - rounds * roundFuel(a.system));
         dry ||= !left;
-        await a.update({ 'system.fuel': left, 'system.fuelMax': fuelTank(a.system) });
+        await a.update(fuelData(a.system, left));
       }
       wings[id] = { ...w, through: false, struck: false, home: !!w.home || dry };
       if (dry) home.push(w.name);

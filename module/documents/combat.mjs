@@ -1,3 +1,6 @@
+import { shedEndPhase } from "../helpers/tw-shed.mjs";
+import { refuelEndPhase } from "../helpers/tw-refuel.mjs";
+import { landDrops } from "../helpers/tw-drop.mjs";
 import { landUpshots } from "../helpers/tw-upfire.mjs";
 import { missilesStrike } from "../helpers/tw-missiles.mjs";
 import { gravityEndPhase } from "../helpers/tw-planet.mjs";
@@ -98,7 +101,7 @@ export class MechFoundryCombat extends Combat {
   async _nextPhase() {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
-    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); await missilesStrike(this); }
+    if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); await missilesStrike(this); await landDrops(this); }
     await consciousnessChecks(this);
     if (airBattle(this).on) await flakChecks(this);
     if (airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Weapon Attack') await resolveRams(this);
@@ -118,7 +121,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await dockingEndPhase(this); await boardingEndPhase(this); await gravityEndPhase(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await refuelEndPhase(this); await shedEndPhase(this); await dockingEndPhase(this); await boardingEndPhase(this); await gravityEndPhase(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
   }
 
   /** Twisted torsos come back in line with the legs. */

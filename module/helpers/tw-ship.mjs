@@ -13,6 +13,7 @@
  *
  * This turn: flag `shipTurn` { key, heat, fired: [bay ids] }. A bay keeps its rounds as text ("Gauss Rifle ×16"), what is left; `ammoMax`: when full.
  */
+import { loadText, loadsOf } from "./tw-supplies.mjs";
 import { inArc, weaponArc } from "./tw-facing.mjs";
 import { departmentType } from "./locations.mjs";
 import { veterancy } from "./mtoe.mjs";
@@ -66,10 +67,7 @@ export function shipTurn(actor) { const key = currentTurnKey(), f = actor?.flags
 
 /* ---------------- Weapon bays ---------------- */
 
-const LOAD = /\s*×\s*(\d+)\s*$/;
-/** The rounds of a bay: [{ name, n }]. */
-export const loadsOf = (text) => String(text ?? '').split(/,\s*/).filter(Boolean).map(t => ({ name: t.replace(LOAD, '').trim(), n: LOAD.test(t) ? num(LOAD.exec(t)[1]) : 0 }));
-const loadText = (loads) => loads.map(l => `${l.name} ×${l.n}`).join(', ');
+export { loadsOf };
 /** Its weapons: [{ name, count, uses (rounds a volley, each) }]. */
 export const weaponsOf = (bay) => String(bay?.name ?? '').split(/,\s*/).filter(Boolean).map(t => { const m = /^(\d+)\s*[×x]\s*(.+)$/.exec(t.trim()), name = (m ? m[2] : t).trim(); return { name, count: m ? num(m[1]) : 1, uses: /^ultra/i.test(name) ? 2 : /rotary|\brac\b/i.test(name) ? 6 : 1 }; });
 /** A weapon and its ammunition are not always called the same. */

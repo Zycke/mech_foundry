@@ -17,3 +17,6 @@ export function currentPhaseKey() {
   const phase = c.getFlag?.('mech-foundry', 'phase') ?? 0;
   return `${c.id}:${c.round}:${phase}`;
 }
+
+/** Did this unit come down from the sky this turn (tw-drop.mjs)? It can't move or attack, and is 3 harder to hit. */
+export const justDropped = (actor) => { const key = currentTurnKey(); return !!key && actor?.flags?.['mech-foundry']?.dropped?.key === key; };

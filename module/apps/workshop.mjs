@@ -1,3 +1,4 @@
+import { fuelHeld } from "../helpers/tw-aero.mjs";
 import { SUPPORT, supportAt } from "../helpers/support-gear.mjs";
 import { startFaults } from "../helpers/tw-faults.mjs";
 import { FITS, binsFor, fitted, freeSlots, noFit, placeName, placesFor, refit } from "../helpers/tw-components.mjs";
@@ -312,11 +313,11 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
     const list = this.#thirsty(), rows = list.map(f => {
       const on = !this.#off.has(f.id);
       if (on) picked[f.kind] += f.tons;
-      return { actor: f.a.id, name: f.a.name, what: 'fuel', lines: [{ id: f.id, on, off: held[f.kind] <= 0, name: `${f.kind === 'ship' ? 'Ship' : 'Ground'} fuel`, have: `${num(f.a.system.fuel)} of ${num(f.a.system.fuel) + f.points}`, need: `${f.points} points`, tons: `${f.tons} t`, held: held[f.kind] > 0 ? `${cents(held[f.kind])} t in store` : 'none in store' }] };
+      return { actor: f.a.id, name: f.a.name, what: 'fuel', lines: [{ id: f.id, on, off: held[f.kind] <= 0, name: `${f.kind === 'ship' ? 'Ship' : 'Ground'} fuel`, have: `${Math.floor(fuelHeld(f.a.system)).toLocaleString()} of ${Math.floor(fuelHeld(f.a.system) + f.points).toLocaleString()}`, need: `${f.points} points`, tons: `${f.tons} t`, held: held[f.kind] > 0 ? `${cents(held[f.kind])} t in store` : 'none in store' }] };
     });
     const kinds = [['ship', 'Ship fuel'], ['ground', 'Ground fuel']], short = kinds.filter(([k]) => picked[k] > held[k] + 1e-6 && held[k] > 0);
     return {
-      fuel: true, rows, empty: 'Every tank here is full.', stores: kinds.map(([k, label]) => ({ label, tons: cents(held[k]) })), note: '80 points a ton of ship fuel, 160 of ground fuel, which combustion engines burn.',
+      fuel: true, rows, empty: 'Every tank here is full.', stores: kinds.map(([k, label]) => ({ label, tons: cents(held[k]) })), note: 'Fighters and small craft get 80 points from a ton of ship fuel, larger ships fewer; combustion engines 160 from a ton of ground fuel.',
       n: list.filter(f => !this.#off.has(f.id) && held[f.kind] > 0).length, tons: cents(Math.min(picked.ship, held.ship) + Math.min(picked.ground, held.ground)), what: 'of fuel', short: short.length ? 'not enough for all: the first in the list go first' : '', button: 'Refuel them', ready: list.some(f => !this.#off.has(f.id) && held[f.kind] > 0) && !this.#busy
     };
   }

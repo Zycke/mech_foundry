@@ -94,7 +94,7 @@ export function hexsideTurns(from, to) {
 
 /** Do facing changes cost this unit MP? ('Mechs and ground vehicles; not when jumping.) */
 export function turnsCostMP(actor, mode = '') {
-  return ['mech', 'protomech', 'ground_vehicle'].includes(actor?.type) && mode !== 'jumped';
+  return (['mech', 'protomech', 'ground_vehicle'].includes(actor?.type) || !!actor?.flags?.['mech-foundry']?.landed?.scene) && mode !== 'jumped';
 }
 
 /**

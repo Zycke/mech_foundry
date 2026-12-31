@@ -1,11 +1,13 @@
-import { askLiftOff, landShip } from "../helpers/tw-landed.mjs";
+import { askShed, wingsText } from "../helpers/tw-shed.mjs";
+import { askDrop } from "../helpers/tw-drop.mjs";
+import { askDoors, askLiftOff, landShip } from "../helpers/tw-landed.mjs";
 import { landed } from "../helpers/tw-ship.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
 import { actorSkillRating, applyCrewDamage, CREW_DAMAGE, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS } from "../helpers/atow-conversion.mjs";
 import { heatResolvedThisTurn } from "../helpers/tw-combat.mjs";
 import { wakeRoll } from "../helpers/tw-falls.mjs";
-import { setAeroTurn, burnFuel, fuelTank, safeThrust, tracksFuel } from "../helpers/tw-aero.mjs";
+import { setAeroTurn, burnFuel, fuelHeld, fuelTank, podFuel, taxiMP, tracksFuel } from "../helpers/tw-aero.mjs";
 import { refuelUnit } from "../helpers/refuel.mjs";
 import { AERO_HEAT, aeroLanding, aeroManeuver, avoidFor, randomMovement, resolveAeroHeat, rollPendingControl } from "../helpers/tw-aero-flight.mjs";
 import { pendingPSR } from "../helpers/tw-psr.mjs";
@@ -87,13 +89,14 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
 
     // Flight.
     const safe = Number(sys.thrust?.safe) || 0;
-    context.landed = landed(this.actor) ? { where: game.scenes?.get?.(landed(this.actor).scene)?.name ?? 'a map', taxi: Math.floor(safeThrust(sys) / 2) } : null;
+    context.landed = landed(this.actor) ? { where: game.scenes?.get?.(landed(this.actor).scene)?.name ?? 'a map', taxi: taxiMP(this.actor), doors: this.actor.type === 'small_craft' } : null;
+    context.carries = this.actor.type === 'small_craft';
     context.flight = {
       safe, max: Math.ceil(safe * 1.5),
       velocity: Number(sys.flight?.velocity) || 0,
       altitude: Number(sys.flight?.altitude) || 0,
       thrustSpent: context.aeroTurn.thrust, // this turn's, in combat
-      fuel: Number(sys.fuel) || 0, fuelMax: fuelTank(sys), low: tracksFuel(sys) && (Number(sys.fuel) || 0) < fuelTank(sys)
+      fuel: Number(sys.fuel) || 0, fuelMax: Math.max(Number(sys.fuelMax) || 0, Number(sys.fuel) || 0), tankFuel: Number(sys.tankFuel) || 0, wings: wingsText(this.actor), low: tracksFuel(sys) && fuelHeld(sys) < fuelTank(sys)
     };
 
     // Critical-hit pip trackers + flags.
@@ -173,6 +176,8 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
       await setAeroTurn(this.actor, { thrust, burned: fuel?.burned ?? 0 });
       if (fuel) await this.actor.update(fuel.update);
     });
+    html.on('change', '.ext-tanks', (ev) => { const n = Math.max(0, Math.trunc(Number(ev.currentTarget.value)) || 0), s = this.actor.system, was = Number(s.tanks) || 0, pod = podFuel(s); this.actor.update({ 'system.tanks': n, 'system.tankFuel': Math.min(n * pod, (Number(s.tankFuel) || 0) + Math.max(0, n - was) * pod), 'system.tankLoad': Math.max(Number(s.tankLoad) || 0, n) }); }); // (new ones are full)
+    html.on('click', '.shed', (ev) => { ev.preventDefault(); askShed(this.actor); });
     html.on('click', '.refuel', (ev) => { ev.preventDefault(); refuelUnit(this.actor); });
     html.on('click', '.wake-roll', (ev) => { ev.preventDefault(); wakeRoll(this.actor); });
     html.on('click', '.resolve-heat', (ev) => {
@@ -184,6 +189,8 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
     html.on('click', '.random-move', (ev) => { ev.preventDefault(); randomMovement(this.actor); });
     html.on('click', '.aero-maneuver', (ev) => { ev.preventDefault(); aeroManeuver(this.actor); });
     html.on('click', '.aero-landing', (ev) => { ev.preventDefault(); if (canvas?.ready && canvas.scene) landShip(this.actor); else aeroLanding(this.actor); });
+    html.on('click', '.craft-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
+    html.on('click', '.craft-doors', (ev) => { ev.preventDefault(); askDoors(this.actor); });
     html.on('click', '.aero-lift', (ev) => { ev.preventDefault(); askLiftOff(this.actor); });
   }
 

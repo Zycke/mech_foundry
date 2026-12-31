@@ -38,7 +38,7 @@ import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
-import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
 import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
 import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
@@ -1142,6 +1142,16 @@ async function applyAeroCrit(system, c) {
       return 'the engine is destroyed';
     }
     case 'Gear': crits.landingGear = true; return '';
+    case 'Bomb': {
+      const w = c.wings ?? {}, bombs = num(w.bombs), tanks = num(w.tanks);
+      if (!bombs && !tanks) return 'nothing hangs there';
+      const r = tanks && bombs ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
+      if (r) c.rolls.push(r);
+      if (r ? r.total <= bombs : bombs) { w.bombs = bombs - 1; return 'a bomb is useless'; }
+      const fuel = Math.round(num(w.tankFuel) / tanks);
+      w.tanks = tanks - 1; w.tankFuel = Math.max(0, num(w.tankFuel) - fuel);
+      return `an external tank is lost, and ${fuel} points of fuel with it`;
+    }
     case 'Life Support': crits.lifeSupport = true; return '';
     case 'Crew':
       if (!ship) { c.crewEvents.push(CREW_DAMAGE.pilotHit); return ''; } // hit ladder + consciousness after the loop
@@ -1175,7 +1185,8 @@ async function applyAeroCrit(system, c) {
     case 'Cargo': {
       const r = await new Roll("1d6").evaluate(), pct = Math.min(100, Math.ceil(c.damage / (2 * Math.max(1, num(c.si.value))) * 100));
       c.rolls.push(r);
-      return `${pct}% of ${r.total <= 3 ? 'its general cargo' : 'the units in its bays'} is lost (rolled ${r.total}): take it off by hand`;
+      crits.cargoHit = `${pct}:${r.total <= 3 ? 'general' : 'units'}:${foundry.utils.randomID()}`; // (tw-crash.mjs askCargo)
+      return `${pct}% of ${r.total <= 3 ? 'its general cargo' : 'the units in its bays'} is lost (rolled ${r.total}): the GM is asked which`;
     }
     default: break;
   }
@@ -1231,7 +1242,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const conditions = foundry.utils.deepClone(target.system.conditions || {});
   const crew = foundry.utils.deepClone(target.system.crew || {});
   const weapons = foundry.utils.deepClone(target.system.weapons || []), weaponsBefore = JSON.stringify(weapons);
-  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value);
+  const armorBefore = foundry.utils.deepClone(armor), siBefore = num(si.value), { bombs = 0, tanks = 0, tankFuel = 0 } = target.system, wings = { bombs, tanks, tankFuel };
 
   const groups = [], critResults = [], crewEvents = [];
   let destroyed = false;
@@ -1264,7 +1275,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
       const r = await new Roll("2d6").evaluate();
       rolls.push(r);
       if (r.total < need) { notes.push(`${why}: rolled ${r.total}, no critical hit (${need}+)`); continue; }
-      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
+      const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, wings, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
       // A fuel tank goes up on a 10+.
       if (system === 'Fuel') {
         crit.system = 'Fuel tank';
@@ -1305,6 +1316,7 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
   const applied = await writeUnit(target, {
     ...(big && turnNow ? { 'flags.mech-foundry.capitalScale': { key: turnNow, by, at: soFar } } : {}), ...(big && num(kf.max) ? { 'system.kfDrive': kf } : {}),
     'system.armor': armor, 'system.structuralIntegrity': si, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, ...(JSON.stringify(weapons) === weaponsBefore ? {} : { 'system.weapons': weapons }),
+    ...(wings.bombs !== bombs ? { 'system.bombs': wings.bombs, 'system.bombLoad': Math.max(num(target.system.bombLoad), num(bombs)) } : {}), ...(wings.tanks !== tanks ? { 'system.tanks': wings.tanks, 'system.tankFuel': wings.tankFuel, 'system.tankLoad': Math.max(num(target.system.tankLoad), num(tanks)) } : {}),
     ...(controlReasons.length && !destroyed ? { 'flags.mech-foundry.psr': queuePSR(target, controlReasons) } : {})
   });
   if (applied && linked) for (const ev of crewEvents) await applyCrewDamage(linked, ev);
@@ -2047,7 +2059,11 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   } else if (tt === 'ground_vehicle') {
     return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isShip(targetActor)) {
-    return await resolveAeroAttack(targetActor, direction, groupSizes, rolls, { kind, ...air });
+    // On a fuel line a hit may strike another of them (tw-refuel.mjs).
+    const other = air.by && !air.crush && game.combat?.flags?.['mech-foundry']?.air?.on ? await (await import("./tw-refuel.mjs")).strayShot(targetActor, rolls) : null;
+    const out = await resolveAeroAttack(other ?? targetActor, direction, groupSizes, rolls, { kind, ...air });
+    if (other) out.warriorLines.unshift(`On a 6 the shot strikes ${other.name} instead of ${targetActor.name}: they are on a fuel line.`);
+    return out;
   }
   return {
     isMech: false, groups: groupSizes.map(g => ({ damage: g })),
@@ -2127,6 +2143,7 @@ function blockOf(actor, weapon) {
     const why = protoWeaponBlock(actor, weapon, Object.keys(firedThisTurn(actor)));
     if (why) return why;
   }
+  if (justDropped(actor)) return `${actor.name} has only just come down and can't attack this turn.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't attack.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey()) {
     return `${actor.name} made an anti-'Mech attack this turn instead of weapon attacks.`;

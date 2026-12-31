@@ -10,6 +10,7 @@
  */
 
 // Import document classes
+import { registerCrashes } from "./helpers/tw-crash.mjs";
 import { MechFoundryActor } from "./documents/actor.mjs";
 import { MechFoundryItem } from "./documents/item.mjs";
 import { MechFoundryCombat, MechFoundryCombatant } from "./documents/combat.mjs";
@@ -661,6 +662,7 @@ registerMinefieldDisplay();
 registerTerrainPainter();
 // Token status icons mirror unit conditions (prone, shut down, PSR pending…).
 registerUnitStatuses();
+registerCrashes();
 // Roll PSR / Apply / Undo buttons on combat chat cards.
 registerCombatChat();
 // Apply Damage and Block / Both Deal Damage on personal combat cards.

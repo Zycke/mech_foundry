@@ -6,7 +6,7 @@
  */
 import { costText, movePreview } from "./tw-range.mjs";
 import { headingRuleOn, pathRefusal } from "./tw-heading.mjs";
-import { TRACKED_TYPES } from "./tw-movement.mjs";
+import { tracks } from "./tw-movement.mjs";
 import { tokenFacing } from "./tw-facing.mjs";
 import { tokenCenter } from "./tw-terrain.mjs";
 
@@ -17,7 +17,7 @@ const SHORT = { prone: 'Prone: stand up first', sideways: "Can't go sideways: tu
 /** The label's lines for a path: { mode, lines }, or null for a token whose movement isn't tracked. */
 export function moveLabel(doc, path) {
   const actor = doc?.actor;
-  if (!TRACKED_TYPES.has(actor?.type)) return null;
+  if (!tracks(actor)) return null;
   const p = movePreview(actor, path, { scene: doc.parent, facing: tokenFacing(doc._source ?? doc) });
   if (!p) return null;
   const no = headingRuleOn() ? pathRefusal(doc, path) : null, wrong = no && no.key !== 'range';
@@ -40,7 +40,7 @@ export function moveRuler(Base) {
     /** The planned path up to a waypoint, centre to centre from where the token stands; null for others. */
     #upTo(waypoint) {
       const doc = this.token?.document;
-      if (waypoint?.stage !== 'planned' || !doc?.actor?.isOwner || !TRACKED_TYPES.has(doc.actor.type)) return null;
+      if (waypoint?.stage !== 'planned' || !doc?.actor?.isOwner || !tracks(doc.actor)) return null;
       const out = [];
       for (let w = waypoint; w && w.stage === 'planned'; w = w.previous) out.unshift({ x: w.center.x, y: w.center.y, free: w.action === 'displace' });
       const start = tokenCenter(doc, doc._source ?? doc), path = [start];

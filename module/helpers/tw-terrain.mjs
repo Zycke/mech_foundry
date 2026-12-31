@@ -464,7 +464,7 @@ export function motiveOf(actor) {
   if (t === "protomech") return actor.system?.chassis === "glider" ? "wige" : "proto";
   if (t === "ground_vehicle") return actor.system?.movementType || "tracked";
   if (t === "infantry" || t === "battle_armor") return aloft(actor) ? "vtol" : num(actor.system?.movement?.umu) > 0 ? "umu" : "infantry";
-  return "aero";
+  return landed(actor) ? "wheeled" : "aero"; // (taxiing)
 }
 
 /** MP to enter a building by class (MegaMek BuildingType.getTypeValue). */

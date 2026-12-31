@@ -2,6 +2,7 @@
  * The calendar: the date and time of the campaign, what is under way at the bases day by day, and, for the GM, the controls that
  * move the clock on (helpers/tw-clock.mjs). Players see it too, with what goes on at their own places.
  */
+import { fuelHeld, fuelType } from "../helpers/tw-aero.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { payroll } from "../helpers/locations.mjs";
@@ -112,15 +113,15 @@ export class CalendarApplication extends HandlebarsApplicationMixin(ApplicationV
   /** Plan a journey: its legs become notes. */
   async #trip() {
     const start = Math.max(clockNow(), this.#day ?? 0), at = isoOf(start), stars = (on) => STARS.map(s => `<option value="${s.key}" ${s.key === on ? 'selected' : ''}>${s.key}: ${s.days} days</option>`).join('');
-    const read = (f) => ({ name: f.ship.value.trim(), place: f.place.value.trim(), from: f.from.value, to: f.to.value, jumps: f.jumps.value, hours: f.hours.value, charged: f.charged.checked, start: timeOfIso(f.date.value, f.time.value) ?? start, secret: f.secret.checked });
+    const ships = [...game.actors].filter(a => a.type === 'naval_ship' && a.isOwner && Number(a.system.movement?.tonsBurnDay) > 0), read = (f) => { const own = ships.find(a => a.uuid === f.own?.value); return { ship: own?.uuid ?? '', perDay: own ? Number(own.system.movement.tonsBurnDay) : 0, name: f.ship.value.trim() || (own?.name ?? ''), place: f.place.value.trim(), from: f.from.value, to: f.to.value, jumps: f.jumps.value, hours: f.hours.value, charged: f.charged.checked, start: timeOfIso(f.date.value, f.time.value) ?? start, secret: f.secret.checked }; };
     const pick = await askForm({
       title: 'Plan a journey', label: 'Put it in the calendar', icon: 'fa-solid fa-rocket',
-      content: `<div class="tw-attack-dialog mf-setdate"><div class="form-group"><label>Ship</label><input type="text" name="ship" placeholder="The ship" autofocus /></div><div class="form-group"><label>To</label><input type="text" name="place" placeholder="Galatea" /></div>
+      content: `<div class="tw-attack-dialog mf-setdate"><div class="form-group"><label>Ship</label><input type="text" name="ship" placeholder="The ship" autofocus /></div>${ships.length ? `<div class="form-group"><label title="Strategic Operations p. 32: its tons a burn day, for the days under way at 1 G">Takes its fuel from</label><select name="own"><option value="">Nobody: not counted</option>${ships.map(a => `<option value="${a.uuid}">${foundry.utils.escapeHTML(a.name)}: ${a.system.movement.tonsBurnDay} t a day</option>`).join('')}</select></div>` : ''}<div class="form-group"><label>To</label><input type="text" name="place" placeholder="Galatea" /></div>
         <div class="form-group"><label>Leaves</label><input type="date" name="date" value="${at.date}" /><input type="time" name="time" value="${at.time}" /></div>
         <div class="form-group"><label title="Days between the planet and the jump point at 1 G">Star it leaves</label><select name="from">${stars('G2')}</select></div><div class="form-group"><label title="Days between the jump point and the planet at 1 G">Star it goes to</label><select name="to">${stars('G2')}</select></div>
         <div class="form-group"><label title="Up to 30 light years each">Jumps</label><input type="number" name="jumps" value="1" min="0" max="99" /></div><div class="form-group"><label title="By sail: 161 (hot stars) to 210 (red dwarfs)">Recharging, hours for each</label><input type="number" name="hours" value="183" min="0" /></div>
         <label class="chk"><input type="checkbox" name="charged" checked /> The jump drive is charged when it leaves</label><label class="chk"><input type="checkbox" name="secret" /> Only for the GM</label><p class="mf-trip" role="status"></p></div>`,
-      wire: (root) => { const form = root.querySelector('form') ?? root, tell = () => { const j = journey(read(form.elements ?? form)); root.querySelector('.mf-trip').textContent = `Arrives ${whenText(j.end)}, after ${Math.round(j.days * 10) / 10} days.`; }; form.addEventListener?.('input', tell); try { tell(); } catch { /* shown once something is changed */ } },
+      wire: (root) => { const form = root.querySelector('form') ?? root, tell = () => { const p = read(form.elements ?? form), j = journey(p), own = ships.find(a => a.uuid === p.ship), tons = Math.round(j.legs.reduce((t, l) => t + (l.tons ?? 0), 0) * 100) / 100, has = own ? Math.round(fuelHeld(own.system) / fuelType(own.system).perTon * 100) / 100 : 0; root.querySelector('.mf-trip').textContent = `Arrives ${whenText(j.end)}, after ${Math.round(j.days * 10) / 10} days.${own ? ` ${tons} t of fuel, of ${has} t in the tank${tons > has ? ': NOT ENOUGH' : ''}.` : ''}`; }; form.addEventListener?.('input', tell); try { tell(); } catch { /* shown once something is changed */ } },
       read
     });
     if (!pick) return;

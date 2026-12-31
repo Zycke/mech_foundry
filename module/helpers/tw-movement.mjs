@@ -14,13 +14,14 @@
  * value is an array: Foundry merges objects in an update, which would leave
  * last turn's entries behind.
  */
+import { taxiMP } from "./tw-aero.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultEffects, stabilizerFault } from "./tw-faults.mjs";
 import { faultMods } from "./tw-workshop.mjs";
 import { armorAt } from "./tw-armor.mjs";
 import { ambushTarget, phaseRuleOn } from "./tw-phase-lock.mjs";
-import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
+import { currentPhaseKey, currentTurnKey, justDropped } from "./tw-turn.mjs";
 import { narcPods } from "./tw-weapons.mjs";
 import { taserDown, taserState } from "./tw-taser.mjs";
 import { beastOf, concealmentMods, infantryMP, isInfantry, ridersOf } from "./tw-infantry.mjs";
@@ -38,7 +39,9 @@ import { boostArmed, boostedRun, hasAES, tsmActive, unitGear } from "./tw-gear.m
 const num = (v) => Number(v) || 0;
 
 /** Actor types whose movement is tracked (ground units). */
-export const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
+const TRACKED_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry']);
+/** Is what this unit moves on the map counted? Ground units, and aerospace units that have landed. */
+export const tracks = (actor) => TRACKED_TYPES.has(actor?.type) || !!landed(actor);
 
 export const MOVE_MODES = [
   { key: 'stationary', label: 'Stationary', vlabel: 'Stationary', mod: 0 },
@@ -131,6 +134,7 @@ function walkMP(actor) {
   if (actor?.type === 'mech') return mechEffectiveMP(actor).walk;
   if (isProto(actor)) return protoEffectiveMP(actor).walk;
   if (isInfantry(actor)) return infantryMP(actor).ground;
+  if (landed(actor)) return taxiMP(actor);
   return num(mv.walk);
 }
 
@@ -394,7 +398,7 @@ export function registerMovementTracking() {
     const movement = options.movement?.[doc.id];
     const moved = 'x' in changes || 'y' in changes || !!movement?.waypoints?.length;
     const rotated = 'rotation' in changes;
-    if (!FACING_TYPES.has(actor?.type) || (!moved && !rotated)) return;
+    if (!faces(actor) || (!moved && !rotated)) return;
     const at = place(doc._source);
     const to = { x: changes.x ?? at.x, y: changes.y ?? at.y };
     (options.mfMove ??= {})[doc.id] = { ...at, turnOnly: !moved };
@@ -409,14 +413,14 @@ export function registerMovementTracking() {
 
   // Without this the token swings round on every screen while it moves, then snaps back.
   Hooks.on("preMoveToken", (doc, movement, options) => {
-    if (options?.mfDisplaced || FACING_TYPES.has(doc.actor?.type)) movement.autoRotate = false;
+    if (options?.mfDisplaced || faces(doc.actor)) movement.autoRotate = false;
   });
 
   Hooks.on("moveToken", (doc, movement, options, user) => {
     if ((user?.id ?? user) !== game.user.id || options.mfSystem) return;
     const actor = doc.actor;
     const start = options.mfMove?.[doc.id] ?? { ...place(movement.origin), rotation: place(doc._source).rotation };
-    if (start.turnOnly || !FACING_TYPES.has(actor?.type)) return;
+    if (start.turnOnly || !faces(actor)) return;
     const end = place(doc._source);
     if (undoing(doc, options, movement)) return tracked(actor) ? inOrder(actor, () => refund(actor, doc.id, start, end)) : undefined;
     if (!moveCounts(actor)) return;
@@ -449,7 +453,7 @@ export function registerMovementTracking() {
   });
 }
 
-const tracked = (actor) => !!currentTurnKey() && TRACKED_TYPES.has(actor?.type) && (actor.isOwner || game.user.isGM);
+const tracked = (actor) => !!currentTurnKey() && tracks(actor) && (actor.isOwner || game.user.isGM);
 
 /** Add a move (or a turn in place) to this turn's record and log what it cost. Returns the terrain it passed, if any. */
 async function charge(actor, { token, from, to, turns, backward, key, points = null, scene = null, slick = false, muddy = false }) {
@@ -756,6 +760,7 @@ async function terrainAftermath(actor, t, { backward = false, doc = null } = {})
 
 /** Unit types whose tokens face one of the six hexsides. */
 const FACING_TYPES = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft']);
+function faces(actor) { return FACING_TYPES.has(actor?.type) || !!landed(actor); }
 
 /* ------------------------------------------------------------------ */
 /*  Attack Modifiers Table                                              */
@@ -865,7 +870,7 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   const add = (key, label, value, hint = '') => mods.push({ key, label, value, hint });
 
   // Attacker movement (ground units only; infantry never add it).
-  if (TRACKED_TYPES.has(attacker?.type) && !isInfantry(attacker)) {
+  if (tracks(attacker) && !isInfantry(attacker)) {
     const mv = movedThisTurn(attacker);
     const m = MOVE_MODES.find(x => x.key === mv.mode);
     const lbl = attacker.type === 'ground_vehicle' ? m.vlabel : m.label;
@@ -920,10 +925,11 @@ export function autoAttackMods(attacker, weapon, targetActor) {
   if (targetActor) {
     // What it moved this turn still counts once it is immobile (core rulebook p. 64).
     if (isImmobile(targetActor)) add('immobile', 'Target immobile', -4, '');
-    if (TRACKED_TYPES.has(targetActor.type)) {
+    if (tracks(targetActor)) {
       const mv = movedThisTurn(targetActor);
       const v = targetMoveMod(mv.hexes) + (mv.mode === 'jumped' ? 1 : 0);
-      if (ambushTarget(attacker) === targetActor.uuid) add('targetMove', 'Point-blank from ambush: its movement doesn\'t count', 0, '');
+      if (justDropped(targetActor)) add('targetMove', 'Has only just come down', 3, '');
+      else if (ambushTarget(attacker) === targetActor.uuid) add('targetMove', 'Point-blank from ambush: its movement doesn\'t count', 0, '');
       else if (v || !isImmobile(targetActor)) add('targetMove', `Target moved ${mv.hexes} hex${mv.hexes === 1 ? '' : 'es'}${mv.mode === 'jumped' ? ', jumped' : ''}`, v, hexText(mv));
     }
     if (targetActor.type === 'mech' && num(targetActor.system?.tonnage) > 100) add('largeTarget', 'Large target', -1, 'superheavy');
