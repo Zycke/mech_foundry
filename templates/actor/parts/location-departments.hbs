@@ -1,0 +1,32 @@
+{{!-- Departments of a ship or installation: who works in them, how many they need, their veterancy. Context: l (context.location), editable. --}}
+<div class="mf-departments">
+  <div class="items-header weapons-bar">
+    <h3>Departments</h3>
+    {{#if editable}}
+    {{#if l.dept.staffed}}<button type="button" class="ship-dept-award" title="Give the same XP to several departments at once"><i class="fas fa-medal"></i> Give XP…</button>{{/if}}
+    <select class="add-ship-dept" aria-label="Add a department"><option value="">Add a department…</option>{{#each l.dept.types}}<option value="{{key}}">{{label}} ({{crew}})</option>{{/each}}</select>
+    {{/if}}
+  </div>
+  {{#if l.dept.rows.length}}
+  <table class="ship-depts">
+    <thead><tr><th>Department</th><th title="Working there / needed">Crew</th><th title="Working there / needed">Officers</th><th>Veterancy</th><th title="100 XP for each grade: Regular 100, Veteran 200, Elite 300">XP</th>{{#if editable}}<th></th>{{/if}}</tr></thead>
+    <tbody>
+      {{#each l.dept.rows}}
+      <tr>
+        <td class="dept-name"><select class="ship-dept-type" data-dept-id="{{id}}" aria-label="Department" {{#unless ../editable}}disabled{{/unless}}>{{#each types}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><small>{{primaryLabel}}</small></td>
+        {{#each slots}}
+        <td class="dept-slot {{#if short}}short{{/if}}"><input type="number" min="0" class="ship-dept-assign" data-dept-id="{{../id}}" data-field="{{assignField}}" value="{{assigned}}" aria-label="{{label}} working there" {{#unless ../../editable}}disabled{{/unless}} /><span>/</span><input type="number" min="0" class="ship-dept-req" data-dept-id="{{../id}}" data-field="{{requireField}}" value="{{required}}" aria-label="{{label}} needed" {{#unless ../../editable}}disabled{{/unless}} /></td>
+        {{/each}}
+        <td class="dept-vet"><span class="vet-badge vet-{{vet.label}}">{{vet.label}}</span><span class="xp-track" title="{{next}}"><span class="xp-fill" style="width:{{vet.pct}}%"></span></span></td>
+        <td class="dept-xp"><input type="number" min="0" class="ship-dept-req" data-dept-id="{{id}}" data-field="xp" value="{{vet.xp}}" title="{{next}}" aria-label="XP" {{#unless ../editable}}disabled{{/unless}} /></td>
+        {{#if ../editable}}<td><a class="remove-ship-dept" data-dept-id="{{id}}" title="Remove" aria-label="Remove"><i class="fas fa-trash"></i></a></td>{{/if}}
+      </tr>
+      {{/each}}
+      <tr class="dept-total-row"><td>Together</td><td>{{l.dept.totals.assignedPrimary}} / {{l.dept.totals.requiredPrimary}}</td><td>{{l.dept.totals.assignedOfficers}} / {{l.dept.totals.requiredOfficers}}</td>
+        <td class="dept-vet">{{#with l.dept.crew}}<span class="vet-badge vet-{{label}}" title="{{title}}">{{label}}</span>{{else}}—{{/with}}</td><td title="{{l.dept.crew.title}}">{{#if l.dept.crew}}{{l.dept.crew.xp}}{{else}}—{{/if}}</td>{{#if editable}}<td></td>{{/if}}</tr>
+    </tbody>
+  </table>
+  {{else}}
+  <p class="empty-notice">No departments yet.{{#if l.dept.setUp}} <button type="button" class="ship-dept-setup"><i class="fas fa-users-gear"></i> Set them up from the crew here</button>{{/if}}</p>
+  {{/if}}
+</div>

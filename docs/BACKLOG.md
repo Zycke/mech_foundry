@@ -446,6 +446,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Force quality** (0.10.104, `qualityOf` in `helpers/spirit.mjs`): at the top of the company sheet, and for the weekly morale checks. Decided:
       by the Force Experience Rating Table (p. 34, .5 rounds down), which fits the MTOE's grades, not the morale rules' own (p. 216); linked
       characters count with their own skills.
+- [x] **Departments and their veterancy** (0.10.105, `crewRating` in `helpers/mtoe.mjs`, `parts/location-departments.hbs`, `tests/departments.test.mjs`): ships
+      and now installations have departments (Base Operations for the installation crew), a grade for each. Decided: the whole crew's is the
+      average XP of the departments by the people in each; it is also the XP of the MTOE unit that stands for the ship. After a battle:
+      technicians, engineers and doctors by the book, the other departments the XP for units that fought when their ship was one.
+- [ ] Departments' grades in play: Gunnery in naval combat; new recruits don't lower a department's XP.
 - [ ] Technicians: a team that lost people and is brought up to strength starts its count of battles again (p. 211).
 - [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
       breakthrough battle against mutineers; morale checks during a battle (Tactical Operations).

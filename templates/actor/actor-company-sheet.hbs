@@ -71,6 +71,7 @@
               <span class="location-name">{{this.name}}</span>
               <span class="location-type">{{this.typeLabel}}{{#unless this.exists}} — actor deleted{{/unless}}</span>
             </div>
+            {{#if this.crew}}<span class="vet-badge vet-{{this.crew.label}}" title="{{this.crew.title}}">{{this.crew.label}}</span>{{/if}}
             {{#if this.departments.length}}<span class="loc-sum" title="Crew in departments / required"><i class="fas fa-users-gear"></i> {{this.crewAssignedTotal}}/{{this.crewRequiredTotal}}</span>{{/if}}
             <span class="loc-sum" title="People here"><i class="fas fa-users"></i> {{this.peopleTotal}}</span>
             <span class="loc-sum" title="Current armor / max armor"><i class="fas fa-shield-halved"></i> {{this.armorValue}}/{{this.armorMax}}</span>
@@ -132,7 +133,7 @@
             {{/each}}
             {{#unless this.departments.length}}
             {{#if this.deptSupported}}
-            <p class="empty-notice small">No departments defined on this vessel yet — add them on its actor sheet.</p>
+            <p class="empty-notice small">No departments yet: add them on its own sheet.</p>
             {{else}}
             <p class="empty-notice small">It has no departments.</p>
             {{/if}}

@@ -4,7 +4,7 @@
  */
 import { askForm } from "../helpers/form-dialog.mjs";
 import { companyLocations } from "../helpers/locations.mjs";
-import { veterancy } from "../helpers/mtoe.mjs";
+import { crewsOf, veterancy } from "../helpers/mtoe.mjs";
 import { updateRoster } from "../helpers/roster.mjs";
 import { MORALE, afterBattle, fatigueOf, spiritOf, supportXP } from "../helpers/spirit.mjs";
 import { postCard } from "../helpers/tw-falls.mjs";
@@ -34,8 +34,10 @@ export async function debrief(company, { losses = 0, boxes = [], rounds = '' } =
 export async function applyDebrief(company, o) {
   const rolls = [], r = await afterBattle(company, o, clockNow(), rolls), notes = [...r.notes];
   await company.update({ 'flags.mech-foundry.spirit': r.spirit });
-  if (o.xp && o.boxes?.length) { await updateRoster(company, ({ boxes }) => { for (const b of boxes) if (o.boxes.includes(b.id)) b.xp = num(b.xp) + o.xp; }); notes.push(`${o.xp} XP for ${o.boxes.length} unit${o.boxes.length === 1 ? '' : 's'}.`); }
-  if (o.support) for (const place of companyLocations(company)) { const x = supportXP(place, veterancy); if (Object.keys(x.data).length) await place.update(x.data); for (const u of x.up) notes.push(`${u} now.`); }
+  // A ship's or installation's XP is its departments'.
+  const crews = new Set((company.system.mtoe ?? []).filter(b => o.xp && o.boxes?.includes(b.id)).flatMap(crewsOf)), places = [...new Set([...companyLocations(company), ...crews])];
+  if (o.xp && o.boxes?.length) { await updateRoster(company, ({ boxes }) => { for (const b of boxes) if (o.boxes.includes(b.id) && !crewsOf(b).length) b.xp = num(b.xp) + o.xp; }); notes.push(`${o.xp} XP for ${o.boxes.length} unit${o.boxes.length === 1 ? '' : 's'}.`); }
+  for (const place of places) { const x = supportXP(place, veterancy, { support: !!o.support, extra: crews.has(place) ? o.xp : 0 }); if (Object.keys(x.data).length) await place.update(x.data); for (const u of x.up) notes.push(`${u} now.`); }
   await postCard(company, 'After the Battle', { results: r.results, notes, icon: 'fa-flag-checkered' }, rolls);
   return r;
 }

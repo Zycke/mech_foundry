@@ -4,12 +4,13 @@
     <img class="profile-img" src="{{actor.img}}" data-action="editImage" data-edit="img" title="{{actor.name}}" height="70" width="70" />
     <div class="header-fields">
       <h1><input name="name" type="text" value="{{actor.name}}" placeholder="Installation Name" {{#unless editable}}disabled{{/unless}} /></h1>
+      {{> "systems/mech-foundry/templates/actor/parts/crew-rating.hbs" location}}
     </div>
   </header>
 
   <nav class="sheet-tabs tabs">
     <a class="item" data-tab="logistics">Logistics</a>
-    <a class="item" data-tab="personnel">Personnel</a>
+    <a class="item" data-tab="personnel">Crew &amp; Departments</a>
     <a class="item" data-tab="notes">Notes</a>
   </nav>
 
@@ -19,6 +20,7 @@
     </div>
     <div class="tab" data-tab="personnel">
       {{> "systems/mech-foundry/templates/actor/parts/location-personnel.hbs" l=location editable=editable}}
+      {{> "systems/mech-foundry/templates/actor/parts/location-departments.hbs" l=location editable=editable}}
       <h4 class="category-title">Units based here</h4>
       {{> "systems/mech-foundry/templates/actor/parts/location-units.hbs" l=location}}
     </div>

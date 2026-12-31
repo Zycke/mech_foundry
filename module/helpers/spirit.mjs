@@ -136,21 +136,24 @@ export function weeksDue(company, from, to) { const s = spiritOf(company); if (!
 
 /** XP for a battle, on the 100 to the next grade: 5, 10 and 20 of them (p. 212). */
 export const SCENARIO_XP = [20, 10, 5, 0];
-/** The writes that give the support people at a place a battle's experience: { data, up: [who is a grade better] }. `level(xp)`: veterancy. */
-export function supportXP(place, level) {
+/**
+ * The writes that give the crew at a place a battle's experience: { data, up: [who is a grade better] }. `level(xp)`: veterancy. Those who support
+ * (technicians, engineers, doctors) by the table above, unless `support` is false; every other department `extra`, when their ship fought.
+ */
+export function supportXP(place, level, { support = true, extra = 0 } = {}) {
   const data = {}, up = [], names = ['Green', 'Regular', 'Veteran', 'Elite'], ws = place.flags?.["mech-foundry"]?.workshop ?? {};
   const depts = foundry.utils.deepClone(place.system.departments ?? []);
   let any = false;
   for (const d of depts) {
     const type = departmentType(d.type);
-    if (!(type.primary === 'bayTechs' || ['medical', 'engineering'].includes(type.key)) || !(num(d.assignedPrimary) + num(d.assignedOfficers))) continue;
-    const was = level(d.xp).index;
-    if (!SCENARIO_XP[was]) continue;
-    d.xp = num(d.xp) + SCENARIO_XP[was]; any = true;
-    if (level(d.xp).index > was) up.push(`${type.label ?? 'A department'} at ${place.name}: ${names[was + 1]}`);
+    if (!(num(d.assignedPrimary) + num(d.assignedOfficers))) continue;
+    const was = level(d.xp).index, gain = support && (type.primary === 'bayTechs' || ['medical', 'engineering'].includes(type.key)) ? SCENARIO_XP[was] : extra;
+    if (!gain) continue;
+    d.xp = num(d.xp) + gain; any = true;
+    if (level(d.xp).index > was) up.push(`${type.label ?? 'A department'} at ${place.name}: ${names[level(d.xp).index]}`);
   }
   if (any) data['system.departments'] = depts;
-  const loose = (n, key, rank, label) => { if (!n || !SCENARIO_XP[rank]) return; const xp = num(ws[`${key}XP`]) + SCENARIO_XP[rank]; if (xp >= 100) { up.push(`${label} at ${place.name}: ${names[rank + 1]}`); data[`flags.mech-foundry.workshop.${key}XP`] = 0; if (key === 'tech') data['flags.mech-foundry.workshop.rank'] = rank + 1; else data['flags.mech-foundry.workshop.medics'] = { ...ws.medics, rank: rank + 1 }; } else data[`flags.mech-foundry.workshop.${key}XP`] = xp; };
+  const loose = (n, key, rank, label) => { if (!support || !n || !SCENARIO_XP[rank]) return; const xp = num(ws[`${key}XP`]) + SCENARIO_XP[rank]; if (xp >= 100) { up.push(`${label} at ${place.name}: ${names[rank + 1]}`); data[`flags.mech-foundry.workshop.${key}XP`] = 0; if (key === 'tech') data['flags.mech-foundry.workshop.rank'] = rank + 1; else data['flags.mech-foundry.workshop.medics'] = { ...ws.medics, rank: rank + 1 }; } else data[`flags.mech-foundry.workshop.${key}XP`] = xp; };
   loose(num(place.system.personnel?.bayTechs) - depts.filter(d => departmentType(d.type).primary === 'bayTechs').reduce((t, d) => t + num(d.assignedPrimary), 0) > 0, 'tech', Number.isInteger(ws.rank) ? ws.rank : 1, 'Technicians');
   loose(num(ws.medics?.n) > 0, 'medic', Number.isInteger(ws.medics?.rank) ? ws.medics.rank : 1, 'Doctors');
   return { data, up };

@@ -24,7 +24,7 @@ import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
 import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
 import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
-import { UNIT_STATUSES, readiness, findNode, mtoeChart, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
+import { UNIT_STATUSES, readiness, findNode, mtoeChart, crewRating, crewsOf, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
@@ -309,7 +309,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
           label: t.label, here: here[t.key], isStaff: t.key in posted && !!actor.system.departments, free: here[t.key] - (posted[t.key] ?? 0), short: posted[t.key] > here[t.key]
         })).filter(a => a.here || a.short) : [],
         peopleTotal: Object.values(here).reduce((t, n) => t + n, 0),
-        deptSupported: hasDeptSupport,
+        deptSupported: hasDeptSupport, crew: crewRating(actor),
         expanded: this.#locExpanded.has(loc.id),
         armorValue, armorMax,
         crewAssignedTotal: departments.reduce((s, d) => s + d.assignedTotal, 0),
@@ -428,7 +428,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       ranks: troopActors(box).map(a => ({ id: a.id, name: a.name, text: strengthText(a) })), partOf: cover && cover !== box ? cover.callsign || cover.name || 'Unit' : '',
       muster: missing.length ? { people: missing.reduce((t, x) => t + x.people, 0), own: missing.length === 1 && missing[0].box === box, some: troopActors(box).length > 0, units: missing.length, may: mayMuster() } : null,
       supplyChips: [...ammo],
-      vet: veterancy(unitXP(all, box)),
+      vet: veterancy(unitXP(all, box)), crewed: crewsOf(box).length > 0,
       // Camouflage: the unit's own or taken from above, and how many of its actors don't wear it.
       camo: boxCamo(all, box.id)?.name ?? '', canPaint: boxActors(this.actor, box.id).some(paintable),
       camoDue: camoDue(this.actor, box.id).reduce((n, d) => n + d.actors.length, 0),

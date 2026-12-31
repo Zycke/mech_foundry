@@ -1,8 +1,8 @@
 import {
   SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, blankCargoSupplies, cargoCapacity, cargoLimit, cargoUsed, spaceLacking
 } from "../helpers/cargo.mjs";
-import { STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, isLocation, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
-import { UNIT_STATUSES, readiness, blockSummary, unitXP, veterancy } from "../helpers/mtoe.mjs";
+import { DEPARTMENT_TYPES, STAFF_TYPES, TROOP_TYPES, blockType, companiesOf, departmentType, isLocation, lackingText, personnelAt, staffPosted, unitsAt } from "../helpers/locations.mjs";
+import { UNIT_STATUSES, readiness, blockSummary, crewRating, unitXP, veterancy } from "../helpers/mtoe.mjs";
 import { inTurn, stowItem } from "../helpers/shared-writes.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { openWorkshop } from "../apps/workshop.mjs";
@@ -15,10 +15,12 @@ import { askForm } from "../helpers/form-dialog.mjs";
 import { KINDS } from "../helpers/tw-components.mjs";
 
 /** The partials a location sheet's template uses. */
-export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-units'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
+export const LOCATION_PARTIALS = ['location-supplies', 'location-personnel', 'location-units', 'location-departments', 'crew-rating'].map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 const TYPE_NAMES = { weapon: 'Weapon', armor: 'Armor', ammo: 'Ammunition', electronics: 'Electronics', healthcare: 'Medical', prosthetics: 'Prosthetics', drugpoison: 'Drugs', fuel: 'Fuel', supplies: 'Gear', vehicle: 'Vehicle', component: 'Component' };
 
+/** "40 XP to Veteran". */
+const nextGrade = (vet) => vet.index === 3 ? 'the best there is' : `${100 - vet.into} XP to ${veterancy((vet.index + 1) * 100).label}`;
 const totalText = (kg) => !kg ? '—' : kg < 100 ? `${Math.round(kg * 100) / 100} kg` : `${Math.round(kg / 10) / 100} t`;
 
 /** Supplies stored on an actor, laid out for a template. */
@@ -45,12 +47,25 @@ export function supplyContext(actor) {
  */
 export const LocationSheetMixin = (Base) => class extends Base {
 
+  /** The departments of a ship or installation for the template, or null for what has none. */
+  _departments() {
+    const { departments } = this.actor.system, n = (v) => Math.max(0, Number(v) || 0), crewOf = (t) => STAFF_TYPES.find(x => x.key === t.primary)?.label ?? '';
+    if (!Array.isArray(departments)) return null;
+    const types = DEPARTMENT_TYPES.filter(t => !t.only || t.only === this.actor.type), sum = (k) => departments.reduce((t, d) => t + n(d[k]), 0), crew = crewRating(this.actor), here = this.actor.system.personnel ?? {};
+    const rows = departments.map(d => {
+      const type = departmentType(d.type), primaryLabel = crewOf(type), vet = veterancy(d.xp);
+      const slot = (label, assignField, requireField) => ({ label, assignField, requireField, assigned: n(d[assignField]), required: n(d[requireField]), short: n(d[assignField]) < n(d[requireField]) });
+      return { id: d.id, primaryLabel, vet, next: nextGrade(vet), types: (types.includes(type) ? types : [...types, type]).map(t => ({ key: t.key, label: t.label, selected: t === type })), slots: [slot(primaryLabel, 'assignedPrimary', 'requiredPrimary'), slot('Officers', 'assignedOfficers', 'requiredOfficers')] };
+    });
+    return { rows, crew, staffed: !!crew, types: types.map(t => ({ key: t.key, label: t.label, crew: crewOf(t) })), totals: Object.fromEntries(['assignedPrimary', 'requiredPrimary', 'assignedOfficers', 'requiredOfficers'].map(k => [k, sum(k)])), setUp: this.isEditable && types.some(t => n(here[t.primary])) };
+  }
+
   _prepareLocation(context) {
     const here = personnelAt(this.actor), posted = staffPosted(this.actor);
     const lacking = spaceLacking(this.actor, unitsAt(this.actor).map(u => u.box));
     context.location = {
       supplies: supplyContext(this.actor),
-      departments: Array.isArray(this.actor.system.departments),
+      departments: Array.isArray(this.actor.system.departments), dept: this._departments(),
       crew: STAFF_TYPES.map(t => ({ key: t.key, label: t.label, here: here[t.key], posted: posted[t.key], free: here[t.key] - posted[t.key], short: posted[t.key] > here[t.key] })),
       troops: TROOP_TYPES.map(t => ({ label: t.label, here: here[t.key] })).filter(t => t.here),
       units: this._unitsHere(), problem: lacking.length ? `No space for all of them: it ${lackingText(lacking)}.` : '',
@@ -147,6 +162,13 @@ export const LocationSheetMixin = (Base) => class extends Base {
       const e = this.actor.system.cargoSupplies?.items?.find(x => x.id === ev.currentTarget.dataset.id);
       if (e && await confirmRemove(`${e.qty} × ${e.name}`)) await stowItem(this.actor, { do: 'set', id: e.id, qty: 0 });
     });
+    html.on('change', '.add-ship-dept', this._onAddDept.bind(this));
+    html.on('click', '.ship-dept-setup', this._onSetUpDepts.bind(this));
+    html.on('click', '.ship-dept-award', this._onAwardDepts.bind(this));
+    html.on('click', '.remove-ship-dept', this._onRemoveDept.bind(this));
+    html.on('change', '.ship-dept-type', this._onDeptTypeChange.bind(this));
+    html.on('change', '.ship-dept-req', this._onDeptReqChange.bind(this));
+    html.on('change', '.ship-dept-assign', this._onDeptAssignChange.bind(this));
     html.on('change', '.supply-amount', this._onSupplyChange.bind(this));
     html.on('click', '.supply-ammo-add', this._onSupplyAmmoAdd.bind(this));
     html.on('click', '.supply-ammo-remove', this._onSupplyAmmoRemove.bind(this));
@@ -217,6 +239,107 @@ export const LocationSheetMixin = (Base) => class extends Base {
       const ammo = list.find(a => a.id === ammoId);
       if (!ammo) return false;
       ammo[field] = field === 'value' ? this._capSupply(Number(ammo.value) || 0, typed) : typed;
+    });
+  }
+
+  /**
+   * Change one of the actor's stored lists (`weapons` or `departments`)
+   * through a mutator (return false to cancel). Changes take turns, so a quick
+   * second edit starts from the result of the first instead of undoing it.
+   */
+  _updateList(field, mutator) {
+    return inTurn(this.actor, async () => {
+      const list = foundry.utils.deepClone(this.actor.system[field] || []);
+      if (mutator(list) === false) return;
+      await this.actor.update({ [`system.${field}`]: list });
+    });
+  }
+
+  /* -------------------------------------------- */
+  /*  Departments                                 */
+  /* -------------------------------------------- */
+
+  /** A new department. The first of an installation's technicians is as good as they were without one (the workshop's `rank`). */
+  _newDept(type, more = {}) {
+    const st = this.actor.flags?.['mech-foundry']?.workshop ?? {}, old = this.actor.type === 'installation' && departmentType(type).primary === 'bayTechs' && !(this.actor.system.departments || []).some(d => departmentType(d.type).primary === 'bayTechs');
+    return { id: foundry.utils.randomID(), type, requiredPrimary: 0, requiredOfficers: 0, assignedPrimary: 0, assignedOfficers: 0, xp: old ? (Number.isInteger(st.rank) ? st.rank : 1) * 100 + Math.min(99, Number(st.techXP) || 0) : 0, ...more };
+  }
+
+  async _onAddDept(event) {
+    const type = event.currentTarget.value;
+    if (type) await this._updateList('departments', departments => { departments.push(this._newDept(type)); });
+  }
+
+  /** A department for each kind of crew here, with all of them in it; the officers in the first. */
+  async _onSetUpDepts(event) {
+    event.preventDefault();
+    await this._updateList('departments', departments => {
+      if (departments.length) return false;
+      const here = (key) => Math.max(0, Math.trunc(Number(this.actor.system.personnel?.[key]) || 0));
+      for (const type of ['operations', 'engineering', 'gunnery', 'bayMaintenance']) { const t = departmentType(type), n = here(t.primary); if (n && !(t.only && t.only !== this.actor.type)) departments.push(this._newDept(type, { assignedPrimary: n })); }
+      if (!departments.length) return false;
+      departments[0].assignedOfficers = here('officers');
+    });
+  }
+
+  /** The same XP for several departments. */
+  async _onAwardDepts(event) {
+    event.preventDefault();
+    const rows = (this.actor.system.departments || []).filter(d => (Number(d.assignedPrimary) || 0) + (Number(d.assignedOfficers) || 0) > 0), esc = foundry.utils.escapeHTML;
+    const pick = await askForm({
+      title: `Give XP: ${this.actor.name}`, label: 'Give it', icon: 'fa-solid fa-medal',
+      content: `<div class="tw-attack-dialog mf-debrief"><div class="form-group"><label>XP for each</label><input type="number" name="xp" min="0" value="10" autofocus /></div>${rows.map(d => { const v = veterancy(d.xp); return `<label class="chk"><input type="checkbox" name="to" value="${esc(d.id)}" checked /> ${departmentType(d.type).label} <small>${v.label}, ${nextGrade(v)}</small></label>`; }).join('')}</div>`,
+      read: (f) => ({ xp: Math.max(0, Math.trunc(Number(f.xp.value) || 0)), to: [...(f.to?.length === undefined ? [f.to] : f.to)].filter(x => x?.checked).map(x => x.value) })
+    });
+    if (pick?.xp && pick.to.length) await this._updateList('departments', departments => { for (const d of departments) if (pick.to.includes(d.id)) d.xp = Math.max(0, Number(d.xp) || 0) + pick.xp; });
+  }
+
+  async _onRemoveDept(event) {
+    event.preventDefault();
+    const id = event.currentTarget.dataset.deptId;
+    const dept = (this.actor.system.departments || []).find(d => d.id === id);
+    if (!dept || !await confirmRemove(`the ${departmentType(dept.type).label} department`, 'Its crew become free.')) return;
+    await this._updateList('departments', departments => {
+      const i = departments.findIndex(d => d.id === id);
+      if (i < 0) return false;
+      departments.splice(i, 1);
+    });
+  }
+
+  async _onDeptTypeChange(event) {
+    const id = event.currentTarget.dataset.deptId;
+    const value = event.currentTarget.value;
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === id);
+      if (!d) return false;
+      if (departmentType(d.type).primary !== departmentType(value).primary) d.assignedPrimary = 0; // another kind of crew
+      d.type = value;
+    });
+  }
+
+  /** Put crew to work in a department: no more than are aboard and not in another. */
+  async _onDeptAssignChange(event) {
+    const { deptId, field } = event.currentTarget.dataset, typed = Math.max(0, parseInt(event.currentTarget.value) || 0);
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === deptId);
+      if (!d) return false;
+      const key = field === 'assignedOfficers' ? 'officers' : departmentType(d.type).primary, now = Math.max(0, Number(d[field]) || 0);
+      const aboard = Math.max(0, Number(this.actor.system.personnel?.[key]) || 0);
+      // Never less than now: a department already short of people can still be reduced one by one.
+      const max = Math.max(now, aboard - (staffPosted(this.actor)[key] - now));
+      if (typed > max) ui.notifications.warn(`Only ${max} ${STAFF_TYPES.find(t => t.key === key).label} aboard are free for this department.`);
+      d[field] = Math.min(typed, max);
+    });
+    this.render(false); // show the stored number when the typed one was capped
+  }
+
+  async _onDeptReqChange(event) {
+    const { deptId, field } = event.currentTarget.dataset;
+    const value = Math.max(0, parseInt(event.currentTarget.value) || 0);
+    await this._updateList('departments', departments => {
+      const d = departments.find(x => x.id === deptId);
+      if (!d) return false;
+      d[field] = value;
     });
   }
 };

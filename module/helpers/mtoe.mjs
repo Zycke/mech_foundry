@@ -42,11 +42,28 @@ export function veterancy(xp) {
   return { xp: total, index, ...VETERANCY[index], into, pct: Math.round(into / XP_PER_LEVEL * 100) };
 }
 
-/** A unit's XP. A command unit's is the average of all the units under it that aren't command units themselves. */
+/**
+ * How good the crew of a ship or installation is as a whole: the average XP of its departments, by how many work in each. Like
+ * veterancy(), with `people` and `title` (how it comes about); null when nobody works in a department.
+ */
+export function crewRating(actor) {
+  const n = (v) => Math.max(0, Math.trunc(Number(v) || 0)), list = (Array.isArray(actor?.system?.departments) ? actor.system.departments : []).map(d => ({ label: departmentType(d.type).label, xp: n(d.xp), people: n(d.assignedPrimary) + n(d.assignedOfficers) })).filter(d => d.people);
+  const people = list.reduce((t, d) => t + d.people, 0);
+  if (!people) return null;
+  return { ...veterancy(Math.floor(list.reduce((t, d) => t + d.xp * d.people, 0) / people)), people, title: `The average of its departments, by the people in each: ${list.map(d => `${d.label} ${veterancy(d.xp).label} (${d.people})`).join(', ')}` };
+}
+/** The ships and installations whose departments give an MTOE unit its XP: all it has, or none. */
+export function crewsOf(box) {
+  const list = blockType(box).anchored ? (box.units || []).map(u => game.actors.get(u.actorId)) : [];
+  return list.length && list.every(a => crewRating(a)) ? list : [];
+}
+const ownXP = (box) => { const crews = crewsOf(box).map(crewRating), people = crews.reduce((t, c) => t + c.people, 0); return people ? Math.floor(crews.reduce((t, c) => t + c.xp * c.people, 0) / people) : Math.max(0, Number(box.xp) || 0); };
+
+/** A unit's XP; of a ship's or installation's, that of its crew. A command unit's is the average of all the units under it that aren't command units themselves. */
 export function unitXP(boxes, box) {
-  if (!blockType(box).command) return Math.max(0, Number(box.xp) || 0);
+  if (!blockType(box).command) return ownXP(box);
   const under = blockTree(boxes, box.id).filter(b => !blockType(b).command);
-  return under.length ? Math.floor(under.reduce((t, b) => t + Math.max(0, Number(b.xp) || 0), 0) / under.length) : 0;
+  return under.length ? Math.floor(under.reduce((t, b) => t + ownXP(b), 0) / under.length) : 0;
 }
 
 /** Crew of a ship: working in its departments and required by them, or just the people aboard. */

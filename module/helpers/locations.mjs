@@ -41,13 +41,14 @@ export const TROOP_TYPES = [
  */
 export const PERSONNEL_TYPES = [...STAFF_TYPES, ...TROOP_TYPES];
 
-/** Department types and the crew type each draws. */
+/** Department types and the crew type each draws. `only`: the kind of location that has it. */
 export const DEPARTMENT_TYPES = [
   { key: 'gunnery', label: 'Gunnery', primary: 'gunners' },
   { key: 'engineering', label: 'Engineering', primary: 'enlisted' },
   { key: 'medical', label: 'Medical', primary: 'enlisted' },
-  { key: 'boatswain', label: 'Boatswain', primary: 'enlisted' },
-  { key: 'bayMaintenance', label: 'Bay Maintenance', primary: 'bayTechs' }
+  { key: 'boatswain', label: 'Boatswain', primary: 'enlisted', only: 'naval_ship' },
+  { key: 'bayMaintenance', label: 'Bay Maintenance', primary: 'bayTechs' },
+  { key: 'operations', label: 'Base Operations', primary: 'installationCrew', only: 'installation' }
 ];
 
 /**
