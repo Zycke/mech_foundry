@@ -42,6 +42,7 @@ Priority things to test in a real v14 world:
       a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported;
       a platoon into an APC and out (its token goes and comes back, also for players), the APC shot to pieces with it inside, Undo of that, the APC taken
       aboard a DropShip.
+- [ ] **Fighters over the battle map** (0.10.129): the token appearing and going, for a player's fighter too; firing at it; the line drawn; a crash.
 - [ ] **Turns on the air map** (0.10.128): the turn passing on for a player and at the end of a phase, the window coming up for whoever's turn it is.
 - [ ] **Ready-made characters**: the compendium fills itself on the first load, a character dragged out keeps its loaded weapon, Rebuild opens its choices.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
@@ -398,6 +399,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       Since 0.10.128 the air map goes by the combat tracker: a craft flies and fires on its turn, which passes on by itself when it has flown, made its attack
       run, or has nothing left to fire at (else "End turn"); the window shows whose turn it is. What flies has no turn in the Physical Attack Phase. With
       units acting one at a time an attack run no longer waits for the dogfights: the turn order decides.
+      Since 0.10.129 (`helpers/tw-overflight.mjs`, `tests/overflight.test.mjs`) a fighter without a token has a see-through one on the battle map while it is over
+      it and low enough for some ground unit's weapon there (2 hexes an altitude, Total Warfare p. 110), and the line it flies is drawn for everybody.
       Since 0.10.127 "Fly it" offers a company's units too (each craft flown by itself), and a company squadron of the quick battle can come over to the map.
 - [x] **Detailed quick air battle** (0.10.81, `helpers/tw-air-detail.mjs`, `tests/air-detail.test.mjs`): the GM's choice of
       damage in the quick battle. Every weapon is fired and hits land on armor, structure and systems, with Control Rolls,

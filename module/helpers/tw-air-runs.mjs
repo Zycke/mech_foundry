@@ -58,22 +58,31 @@ export function runLine(scene, head, through = null) {
   return { a: at(-Math.max(0, reach(-1))), b: at(Math.max(0, reach(1))) };
 }
 
+/** The scene the ground battle is on: that of the encounter's tokens. */
+export const battleScene = (combat = globalThis.game?.combat) => [...(combat?.combatants ?? [])].map(c => c.token).find(t => t?.parent)?.parent ?? combat?.scene ?? globalThis.canvas?.scene ?? null;
+/** The token it has only while it is over the battle map (tw-overflight.mjs), or null. */
+export const ghostOf = (actor, combat = globalThis.game?.combat) => actor?.uuid ? [...(battleScene(combat)?.tokens ?? [])].find(t => t.flags?.['mech-foundry']?.overflight === actor.uuid) ?? null : null;
 /** Its token on the battle map's scene, or null. */
 export function groundToken(actor, combat = globalThis.game?.combat) {
   const c = [...(combat?.combatants ?? [])].find(x => x.actor === actor || x.actor?.uuid === actor?.uuid);
-  return c?.token ?? actor?.getActiveTokens?.()[0]?.document ?? null;
+  return c?.token ?? ghostOf(actor, combat) ?? actor?.getActiveTokens?.()[0]?.document ?? null;
+}
+/** Where a token stands that flies along this line: near the edge it comes in over. */
+export function overSpot(scene, line, { width = 1, height = 1 } = {}) {
+  const size = num(scene.grid?.size) || 100, f = 0.12;
+  return { x: Math.round(line.a.x + (line.b.x - line.a.x) * f - width * size / 2), y: Math.round(line.a.y + (line.b.y - line.a.y) * f - height * size / 2) };
 }
 
 /** Put its token where its flight takes it over the battle map (on `line`, else through the middle), or beside the map. */
 export async function settleToken(actor, line = null) {
   const doc = groundToken(actor), state = airState(actor), scene = doc?.parent;
   if (!state) return;
-  const over = !!state.over, way = over ? line ?? runLine(scene ?? globalThis.canvas?.scene, state.head) : null;
+  const over = !!state.over, way = over ? line ?? runLine(scene ?? battleScene(), state.head) : null;
   if (over) await writeDoc(actor, { 'flags.mech-foundry.air': { ...airState(actor), line: way } });
-  if (!doc || !scene) return;
+  if (!doc || !scene || (!over && doc.flags?.['mech-foundry']?.overflight)) return; // (without a token: tw-overflight.mjs)
   const size = num(scene.grid?.size) || 100, w = num(doc.width || 1) * size, h = num(doc.height || 1) * size, r = sceneRect(scene);
   let at;
-  if (over) { const f = 0.12; at = { x: way.a.x + (way.b.x - way.a.x) * f - w / 2, y: way.a.y + (way.b.y - way.a.y) * f - h / 2 }; }
+  if (over) at = overSpot(scene, way, { width: num(doc.width || 1), height: num(doc.height || 1) });
   else {
     const units = airUnits().filter(u => u.state), me = units.find(u => u.actor === actor || u.actor.uuid === actor.uuid), foe = (me?.side ?? 0) < 0, i = Math.max(0, units.filter(u => (u.side < 0) === foe).indexOf(me));
     at = { x: foe ? r.x + r.w + w * 0.2 : r.x - w * 1.2, y: r.y + h * 1.15 * i };
