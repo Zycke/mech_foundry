@@ -18,8 +18,8 @@
  *   and 2 hexes for every altitude. Terrain and firing arcs don't matter, the side it shows does;
  *   rear and other weapons can't both fire at fighters in a turn.
  */
-import { airToGroundMods, aeroAttackMods, aeroFireBlock, isAero } from "./tw-aero.mjs";
-import { airBattle, airState, airShot, airUnits, altitudeOf, bestNumber } from "./tw-air.mjs";
+import { airToGroundMods, aeroAttackMods, aeroFireBlock, flies, isAero } from "./tw-aero.mjs";
+import { airBattle, airState, airShot, airUnits, altitudeOf, airPoint, bestNumber, hovers } from "./tw-air.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { crewConditionMods, skillMod } from "./tw-skills.mjs";
 import { damageKind } from "./tw-armor.mjs";
@@ -29,7 +29,8 @@ import { oneAtATime, phaseRuleOn } from "./tw-phase-lock.mjs";
 import { beginRecording, writeDoc, writeToken } from "./gm-relay.mjs";
 import { hexAt, terrainRegions, tokenCenter } from "./tw-terrain.mjs";
 import { firedThisTurn, fireWeapons, gunneryFor, heatToHitMod, unitWeapons, weaponBlock } from "./tw-combat.mjs";
-import { metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
+import { isShip, landed } from "./tw-ship.mjs";
+import { AERO_HEX_M, metersToHexes, sceneHexPixels } from "./tw-scale.mjs";
 import { onMap } from "./tw-displace.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -42,6 +43,8 @@ const num = (v) => Number(v) || 0;
 const esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t);
 const sum = (mods) => mods.reduce((t, m) => t + num(m.value), 0);
 export const STRIP = 5, MOST_BOMBS = 4;
+/** Units on the ground see what flies up to this altitude (Total Warfare p. 99). */
+export const HIGHEST_SEEN = 8;
 export const HIGHEST = { strafe: 3, strike: 5, bomb: 10 };
 
 /* ---------------- Over the battle map ---------------- */
@@ -73,11 +76,16 @@ export function overSpot(scene, line, { width = 1, height = 1 } = {}) {
   return { x: Math.round(line.a.x + (line.b.x - line.a.x) * f - width * size / 2), y: Math.round(line.a.y + (line.b.y - line.a.y) * f - height * size / 2) };
 }
 
+/** Where a round ship hangs over the scene, as a line without length: over the spot she means to land on, else the middle of her hex. */
+function hangsAt(scene, state) {
+  const r = sceneRect(scene), px = sceneHexPixels(scene) / 30 * AERO_HEX_M, c = airPoint(state), p = state.site ?? { x: Math.max(r.x, Math.min(r.x + r.w, r.x + r.w / 2 + c.x * px)), y: Math.max(r.y, Math.min(r.y + r.h, r.y + r.h / 2 + c.y * px)) }, at = { x: Math.round(p.x), y: Math.round(p.y) };
+  return { a: at, b: { ...at } };
+}
 /** Put its token where its flight takes it over the battle map (on `line`, else through the middle), or beside the map. */
 export async function settleToken(actor, line = null) {
   const doc = groundToken(actor), state = airState(actor), scene = doc?.parent;
   if (!state) return;
-  const over = !!state.over, way = over ? line ?? runLine(scene ?? battleScene(), state.head) : null;
+  const over = !!state.over, way = over ? line ?? (hovers(actor) ? hangsAt(scene ?? battleScene(), state) : runLine(scene ?? battleScene(), state.head)) : null;
   if (over) await writeDoc(actor, { 'flags.mech-foundry.air': { ...airState(actor), line: way } });
   if (!doc || !scene || (!over && doc.flags?.['mech-foundry']?.overflight)) return; // (without a token: tw-overflight.mjs)
   const size = num(scene.grid?.size) || 100, w = num(doc.width || 1) * size, h = num(doc.height || 1) * size, r = sceneRect(scene);
@@ -100,9 +108,10 @@ export async function settleToken(actor, line = null) {
  */
 export function skyShot(attackerToken, target) {
   const actor = target?.actor;
-  if (!isAero(actor) || isAero(attackerToken?.actor) || altitudeOf(actor) <= 0 || !attackerToken?.center || !target.center) return null;
+  if (!flies(actor) || landed(actor) || isAero(attackerToken?.actor) || (isShip(attackerToken?.actor) && !landed(attackerToken.actor)) || altitudeOf(actor) <= 0 || !attackerToken?.center || !target.center) return null;
   const state = airState(actor), line = state?.over ? state.line : null, from = attackerToken.center;
   if (state && !state.over) return { why: `${target.name || actor.name} isn't over the battle map this turn.`, at: target.center, range: null, side: 'front' };
+  if (altitudeOf(actor) > HIGHEST_SEEN) return { why: `${target.name || actor.name} is at altitude ${altitudeOf(actor)}: the ground sees no higher than ${HIGHEST_SEEN}.`, at: target.center, range: null, side: 'front' };
   let at = target.center;
   if (line) {
     const dx = line.b.x - line.a.x, dy = line.b.y - line.a.y, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((from.x - line.a.x) * dx + (from.y - line.a.y) * dy) / L)) : 0;
@@ -130,6 +139,7 @@ export function runBlock(actor, type) {
   if (state && !state.over) return `${actor.name} isn't over the battle map this turn.`;
   if (aeroFireBlock(actor)) return aeroFireBlock(actor);
   if (actor.system.conditions?.outOfControl) return `${actor.name} is out of control.`;
+  if (isShip(actor) && type !== 'strike') return 'DropShips only strike.';
   if (alt > HIGHEST[type]) return `${{ strafe: 'Strafing', strike: 'A strike' }[type]} needs altitude ${HIGHEST[type]} or lower (it is at ${alt}).`;
   if (type === 'strike' && alt === 1) return 'A strike takes it down an altitude: at 1 it would hit the ground.';
   if (type === 'bomb' && !(num(actor.system.bombs) > 0)) return `${actor.name} carries no bombs (set them on its sheet).`;
@@ -188,6 +198,7 @@ export async function attackRun(actor, type, { ids = null, at = null, bombs = 1 
   }
   const p = at ?? await place(scene, { type: 'circle', x: 0, y: 0, radius: px / 2 }, type === 'bomb' ? `Place the hex ${actor.name} bombs. Right-click or Escape to cancel.` : `Click the unit ${actor.name} attacks. Right-click or Escape to cancel.`);
   if (!p) return null;
+  if (isShip(actor)) { const t = unitAt(scene, { x: p.x, y: p.y }); if (!t) { ui.notifications.warn('Nobody is there.'); return null; } return (await import("../apps/ship-fire.mjs")).openStrike(actor, tokenOf(t)); }
   return type === 'bomb' ? dropBombs(actor, scene, head, { x: p.x, y: p.y }, bombs) : strike(actor, scene, doc, head, { x: p.x, y: p.y }, ids);
 }
 

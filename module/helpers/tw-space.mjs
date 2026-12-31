@@ -62,7 +62,7 @@ export async function layScreen(ship, id, hex) {
   w.ammoMax ??= w.ammo; w.ammo = volleyOf(raw).ammo;
   await writeDoc(ship, { 'system.weapons': weapons, ...(turn.key ? { 'flags.mech-foundry.shipTurn': { key: turn.key, heat: turn.heat + bay.heat, fired: [...turn.fired, id], pd: turn.pd } } : {}) });
   if (game.user.isGM) await addScreen(game.combat, hex, bay.n); else await relayRequest('spaceScreen', { combat: game.combat.id, uuid: ship.uuid, q: hex.q, r: hex.r, n: bay.n });
-  for (const u of airUnits().filter(x => x.state && !x.lost && x.state.q === hex.q && x.state.r === hex.r)) {
+  for (const u of airUnits().filter(x => x.state && !x.state.low && !x.lost && x.state.q === hex.q && x.state.r === hex.r)) {
     frags.push({ title: `${u.name} is in it`, ...await resolveDamageAgainst(u.actor, 'front', Array(bay.n).fill(15), rolls, u.name, { air: { by: ship.uuid } }) });
   }
   if (!frags.length) notes.push('Nobody is in that hex.');
@@ -116,8 +116,8 @@ export async function launchFrom(ship, actor) {
 /** The ship a fighter could land in now: { ship, why (it can't yet) }, or null when none of its side is in its hex. */
 export function landingAt(actor) {
   const me = airUnits().find(u => u.actor === actor), at = me?.state;
-  if (!at || !airBattle().space) return null;
-  const ship = airUnits().find(u => u.state && !u.lost && isShip(u.actor) && (u.side < 0) === (me.side < 0) && u.state.q === at.q && u.state.r === at.r && cubicles(u.actor, actor.type))?.actor;
+  if (!at || at.low || !airBattle().space) return null;
+  const ship = airUnits().find(u => u.state && !u.lost && isShip(u.actor) && (u.side < 0) === (me.side < 0) && !u.state.low && u.state.q === at.q && u.state.r === at.r && cubicles(u.actor, actor.type))?.actor;
   if (!ship) return null;
   const s = airState(ship), h = hangar(ship), v = num(ship.system.flight?.velocity), doors = hangarDoors(ship);
   return { ship, why: !doors ? 'None of her bay doors opens.' : !hasFlown(actor) ? 'When it has flown.' : s.head !== at.head ? 'It has to be on her heading.' : num(actor.system.flight?.velocity) !== v ? `It has to have her velocity, ${v}.` : h.back.length >= doors * SAFE_LAUNCHES ? `Her bays are busy until turn ${Math.min(...h.back) + RECOVERY_TURNS}.` : at.missed === currentTurnKey() ? 'Next turn, after a failed approach.' : '' };

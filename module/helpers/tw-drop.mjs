@@ -12,7 +12,7 @@
  */
 import { AOEHelper } from "./aoe-helper.mjs";
 import { placeTokens } from "../apps/deploy.mjs";
-import { airBattle, airState, altitudeOf, rowOf, zoneOf } from "./tw-air.mjs";
+import { airBattle, airState, altitudeOf, inSpace, rowOf, zoneOf } from "./tw-air.mjs";
 import { FACING_AFTER_FALL, fiveGroups, postCard, resolveFall } from "./tw-falls.mjs";
 import { withClearView } from "./clear-view.mjs";
 import { askForm } from "./form-dialog.mjs";
@@ -46,7 +46,7 @@ export function dropPlace(carrier, combat = game.combat) {
   if (landed(carrier)) return { why: `${carrier.name} has landed: units come out through its doors.` };
   const at = airState(carrier, combat), b = airBattle(combat);
   if (!at || !b.on) return { ask: true, turns: 1, enters: 0, space: false, text: '' };
-  if (!b.space) return { turns: turnsDown(altitudeOf(carrier)), enters: 0, space: false, text: `From altitude ${altitudeOf(carrier)}` };
+  if (!inSpace(carrier, combat)) return { turns: turnsDown(altitudeOf(carrier)), enters: 0, space: false, text: `From altitude ${altitudeOf(carrier)}` };
   if (b.planet === null) return { why: 'There is no planet on the space map to drop them on.' };
   const zone = zoneOf(at), away = b.planet - rowOf(at), turns = Math.max(1, b.planet + 5 - rowOf(at));
   if (zone === 'space' && away > 10) return { why: `${carrier.name} is ${away} hexes from the atmosphere: units fall from 10 or less.` };

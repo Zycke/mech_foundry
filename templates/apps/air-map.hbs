@@ -63,6 +63,7 @@
   <aside class="mf-air-side">
     <div class="mf-air-now">{{now}}{{#if space}}<small>Hexes of 18 km, turns of a minute</small>{{/if}}</div>
     {{#if turn}}<div class="line mf-air-turn{{#if turn.mine}} mine{{/if}}"><span><i class="fas fa-play"></i> {{turn.name}}'s turn</span>{{#if turn.pass}}<button type="button" class="thin" data-action="pass" title="On to the next in the combat tracker">End turn</button>{{/if}}</div>{{/if}}
+    {{#if layers}}<div class="mf-air-mode layers" role="group" aria-label="Which map">{{#each layers}}<button type="button" class="{{#if on}}on{{/if}}" data-action="layer" data-layer="{{key}}" title="{{tip}}" aria-pressed="{{#if on}}true{{else}}false{{/if}}">{{label}}{{#if n}} ({{n}}){{/if}}</button>{{/each}}</div>{{/if}}
     {{#if unit}}
     <h5>{{unit.name}}{{#if unit.state}} <span class="bad">{{unit.state}}</span>{{/if}}</h5>
     {{/if}}
@@ -71,8 +72,8 @@
     {{#if entering}}
     <p class="hint">Click a hex to start there, and turn it the way it comes in.</p>
     <div class="row"><button type="button" data-action="face" data-by="-1">↶ Turn</button><button type="button" data-action="face" data-by="1">Turn ↷</button></div>
-    <div class="step"><span>Velocity</span><button type="button" data-action="begin" data-field="velocity" data-by="-1">−</button><b>{{entering.velocity}}</b><button type="button" data-action="begin" data-field="velocity" data-by="1">+</button><em></em></div>
-    {{#unless space}}<div class="step"><span>Altitude</span><button type="button" data-action="begin" data-field="altitude" data-by="-1">−</button><b>{{entering.altitude}}</b><button type="button" data-action="begin" data-field="altitude" data-by="1">+</button><em></em></div>{{/unless}}
+    {{#unless entering.hover}}<div class="step"><span>Velocity</span><button type="button" data-action="begin" data-field="velocity" data-by="-1">−</button><b>{{entering.velocity}}</b><button type="button" data-action="begin" data-field="velocity" data-by="1">+</button><em></em></div>{{/unless}}
+    {{#unless space}}<div class="step"><span>Altitude</span><button type="button" data-action="begin" data-field="altitude" data-by="-1" {{#if entering.fixed}}disabled{{/if}}>−</button><b>{{entering.altitude}}</b><button type="button" data-action="begin" data-field="altitude" data-by="1" {{#if entering.fixed}}disabled{{/if}}>+</button><em></em></div>{{/unless}}
     <button type="button" class="go" data-action="ready">Ready</button>
     {{/if}}
 
@@ -82,9 +83,10 @@
     {{/if}}
 
     {{#if plan}}
-    <div class="step"><span>Velocity</span><button type="button" data-action="velocity" data-by="-1">−</button><b>{{plan.velocity}}</b><button type="button" data-action="velocity" data-by="1">+</button><em>{{plan.accel}}</em></div>
-    {{#if plan.changes}}<div class="row"><span class="mf-air-k" title="Changed after flying, it can't change it again before the next flight">Change it</span><div class="mf-air-mode"><button type="button" class="{{#unless plan.late}}on{{/unless}}" data-action="late" data-late="0">Before flying</button><button type="button" class="{{#if plan.late}}on{{/if}}" data-action="late" data-late="1">After</button></div></div>{{/if}}
+    {{#if plan.hover}}<p class="hint">She hangs on her drive: 2 thrust to stay up, 1 to drift into the next hex (click it), nothing to come down.</p>{{else}}<div class="step"><span>Velocity</span><button type="button" data-action="velocity" data-by="-1">−</button><b>{{plan.velocity}}</b><button type="button" data-action="velocity" data-by="1">+</button><em>{{plan.accel}}</em></div>
+    {{#if plan.changes}}<div class="row"><span class="mf-air-k" title="Changed after flying, it can't change it again before the next flight">Change it</span><div class="mf-air-mode"><button type="button" class="{{#unless plan.late}}on{{/unless}}" data-action="late" data-late="0">Before flying</button><button type="button" class="{{#if plan.late}}on{{/if}}" data-action="late" data-late="1">After</button></div></div>{{/if}}{{/if}}
     {{#unless space}}<div class="step"><span>Altitude</span><button type="button" data-action="altitude" data-by="-1">−</button><b>{{plan.altitude}}</b><button type="button" data-action="altitude" data-by="1">+</button><em>{{plan.climb}}</em></div>{{/unless}}
+    {{#unless plan.hover}}
     <div class="row">
       <button type="button" data-action="move" data-move="L" {{#unless plan.left1.can}}disabled{{/unless}} title="Turn left a hexside: {{plan.left1.tip}}">↶ {{plan.left1.text}}</button>
       <button type="button" data-action="move" data-move="F" {{#unless plan.left}}disabled{{/unless}} title="Fly a hex ahead">Ahead ↑</button>
@@ -95,13 +97,14 @@
       <button type="button" class="thin" data-action="undo" {{#unless plan.any}}disabled{{/unless}}><i class="fas fa-rotate-left"></i> Undo</button>
       {{#unless space}}<button type="button" class="thin" data-action="move" data-move="SR" {{#unless plan.canSlip}}disabled{{/unless}} title="Side-slip: a hex ahead to the right without turning. 1 thrust and a Control Roll">↗ Slip</button>{{/unless}}
     </div>
+    {{/unless}}
     {{#if plan.slowText}}<p class="hint">{{plan.slowText}}</p>
     <div class="line"><span>{{#if plan.left}}{{plan.left}} of {{plan.hexes}} hexes to fly{{else}}All {{plan.hexes}} hexes flown{{/if}}</span></div>{{else}}
-    <div class="line"><span>{{#if plan.left}}{{plan.left}} of {{plan.hexes}} hexes to fly{{else}}All {{plan.hexes}} hexes flown{{/if}}</span><b>Thrust {{plan.thrust}} / {{plan.max}}</b></div>
+    <div class="line"><span>{{#if plan.hover}}{{#if plan.hexes}}Drifts a hex{{else}}Stays over the hex{{/if}}{{else}}{{#if plan.left}}{{plan.left}} of {{plan.hexes}} hexes to fly{{else}}All {{plan.hexes}} hexes flown{{/if}}{{/if}}</span><b>Thrust {{plan.thrust}} / {{plan.max}}</b></div>
     <div class="gauge"><i style="width:{{plan.green}}"></i><i class="over" style="left:{{plan.green}};width:{{plan.amber}}"></i>{{#unless plan.missile}}<u style="left:{{plan.safeAt}}"></u><small style="left:{{plan.safeAt}}">safe {{plan.safe}}</small>{{/unless}}</div>{{/if}}
     {{#if plan.fuelText}}<div class="line{{#if plan.fuelLow}} low{{/if}}" title="Thrust burns 1 a point, 2 above Safe Thrust"><span><i class="fas fa-gas-pump"></i> {{plan.fuelText}}</span></div>{{/if}}
     <div class="row">
-      {{#if plan.noManeuvers}}<label class="chk{{#if plan.slowText}} gone{{/if}}{{#if plan.missile}} gone{{/if}}" title="Its left and right change places: other guns, other armor. 1 thrust. It stays that way until it rolls again"><input type="checkbox" data-air="roll" {{checked plan.roll}}> Roll over{{#if plan.rolled}} (it is){{/if}}</label>{{else}}<select data-air="maneuver" aria-label="Special maneuver" title="{{plan.maneuverTip}}"><option value="">No maneuver</option>{{#each plan.maneuvers}}<option value="{{key}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
+      {{#if plan.noManeuvers}}{{#if plan.rollText}}<label class="chk{{#if plan.slowText}} gone{{/if}}{{#if plan.missile}} gone{{/if}}" title="Its left and right change places: other guns, other armor. 1 thrust"><input type="checkbox" data-air="roll" {{checked plan.roll}}> {{plan.rollText}}{{#if plan.rolled}} (it is){{/if}}</label>{{/if}}{{else}}<select data-air="maneuver" aria-label="Special maneuver" title="{{plan.maneuverTip}}"><option value="">No maneuver</option>{{#each plan.maneuvers}}<option value="{{key}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
       {{#if plan.faces}}<select data-air="face" aria-label="Facing after the maneuver">{{#each plan.faces}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}
       <label class="chk{{#if plan.slowText}} gone{{/if}}{{#if plan.missile}} gone{{/if}}" title="{{#if plan.ship}}2 harder to hit, and 2 harder for her own bays. 2 thrust{{else}}Harder to hit, but it can't attack. 2 thrust{{/if}}"><input type="checkbox" data-air="evade" {{checked plan.evade}}> Evade</label>
     </div>
@@ -112,7 +115,7 @@
     {{#if plan.over}}<label class="chk" title="Everyone sees it coming: enemy fighters get −3 against it this turn"><input type="checkbox" data-air="run" {{checked plan.run}}> Attack the ground this turn</label>{{#if plan.run}}<p class="hint">{{plan.runText}}</p>{{/if}}{{/if}}
     {{#if plan.canLand}}<button type="button" class="thin" data-action="touch" title="In place of its flight: a Control Roll by the ground it lands on"><i class="fas fa-plane-arrival"></i> Land on the battle map…</button>{{/if}}
     {{#if wait}}<p class="warn">{{wait}}</p>{{/if}}
-    <button type="button" class="go" data-action="fly" {{#if plan.stop}}disabled{{else if locked}}disabled{{/if}}>{{#if plan.still}}<i class="fas fa-circle-pause"></i> Hold position{{else}}<i class="fas fa-plane"></i> Fly this path{{/if}}</button>
+    <button type="button" class="go" data-action="fly" {{#if plan.stop}}disabled{{else if locked}}disabled{{/if}}>{{#if plan.still}}<i class="fas fa-circle-pause"></i> Hold position{{else}}<i class="fas fa-plane"></i> {{#if plan.goLabel}}{{plan.goLabel}}{{else}}Fly this path{{/if}}{{/if}}</button>
     {{/if}}
 
     {{#if fire}}
@@ -163,14 +166,14 @@
     {{#each list}}<button type="button" class="thin" data-action="{{action}}" title="{{tip}}" {{#if off}}disabled{{/if}}><i class="fas {{icon}}"></i> {{label}}</button>{{#if why}}<p class="hint">{{why}}</p>{{/if}}{{/each}}{{/with}}
     {{#if troops}}<button type="button" class="thin" data-action="drop" title="Units based aboard, onto the battle map"><i class="fas fa-parachute-box"></i> Drop troops…</button>{{/if}}
     {{#if upfire}}<button type="button" class="thin" data-action="upfire" title="Landed DropShips, ground units with capital weapons{{#if gm}}, and batteries of the planet{{/if}}"><i class="fas fa-arrow-up"></i> From the ground at a ship…</button>{{/if}}
-    <h5>{{#if space}}In space{{else}}In the air{{/if}}</h5>
-    <div>{{#each roster}}<div class="mf-air-unit {{side}} {{#if on}}on{{/if}}{{#if up}} up{{/if}}"><button type="button" class="who" data-action="pick" data-uuid="{{uuid}}" title="{{#if own}}Fly this one{{else}}Show it{{/if}}"><span>{{#if up}}<i class="fas fa-play" title="Its turn" aria-label="Its turn"></i> {{/if}}{{name}}{{#if over}}<i class="fas fa-crosshairs mf-air-mark" title="Over the battle map" aria-label="Over the battle map"></i>{{/if}}{{#each marks}}<i class="fas {{icon}} mf-air-mark{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</span><small>{{text}}</small></button>{{#if launch}}<button type="button" data-action="launch" data-uuid="{{uuid}}" title="Put it on the air map"><i class="fas fa-plane-departure"></i></button>{{/if}}{{#if land}}<button type="button" data-action="leave" data-uuid="{{uuid}}" title="Take it off the air map"><i class="fas fa-plane-arrival"></i></button>{{/if}}</div>{{/each}}</div>
+    <h5>{{#if deep}}{{#if layers}}In this battle{{else}}In space{{/if}}{{else}}In the air{{/if}}</h5>
+    <div>{{#each roster}}<div class="mf-air-unit {{side}} {{#if on}}on{{/if}}{{#if up}} up{{/if}}{{#if away}} away{{/if}}"><button type="button" class="who" data-action="pick" data-uuid="{{uuid}}" title="{{#if own}}Fly this one{{else}}Show it{{/if}}"><span>{{#if up}}<i class="fas fa-play" title="Its turn" aria-label="Its turn"></i> {{/if}}{{name}}{{#if over}}<i class="fas fa-crosshairs mf-air-mark" title="Over the battle map" aria-label="Over the battle map"></i>{{/if}}{{#each marks}}<i class="fas {{icon}} mf-air-mark{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</span><small>{{text}}</small></button>{{#if launch}}<button type="button" data-action="launch" data-uuid="{{uuid}}" title="Put it on the air map"><i class="fas fa-plane-departure"></i></button>{{/if}}{{#if land}}<button type="button" data-action="leave" data-uuid="{{uuid}}" title="Take it off the air map"><i class="fas fa-plane-arrival"></i></button>{{/if}}</div>{{/each}}</div>
     {{#each low}}<div class="mf-air-unit {{side}} {{#if on}}on{{/if}}{{#if up}} up{{/if}}"><button type="button" class="who" data-action="pick" data-uuid="{{uuid}}"><span>{{#if up}}<i class="fas fa-play" title="Its turn" aria-label="Its turn"></i> {{/if}}{{name}}</span><small>{{text}}</small></button></div>{{/each}}
     {{#each flocks}}<div class="mf-air-unit flock {{side}}"><div class="who" title="{{tip}}"><span>{{name}}</span><small>{{text}}</small></div>{{#if fly}}<button type="button" data-action="flywing" data-id="{{id}}" title="Fly them here: its fighters leave the squadron and go on the map one by one"><i class="fas fa-plane-departure"></i></button>{{/if}}</div>{{/each}}
     {{#if gm}}
     <div class="mf-air-gm">
       <div class="mf-air-mode"><button type="button" class="on" disabled>Fly it</button><button type="button" data-action="mode" data-mode="quick" title="Jobs and a few rolls a round, whole squadrons too: for large battles, or those nobody is playing">Quick</button></div>
-      <label class="chk" title="No altitude, no air: velocity is kept, and every turn costs thrust"><input type="checkbox" data-air="space" {{checked space}}> Space</label>
+      <label class="chk" title="No altitude, no air: velocity is kept, and every turn costs thrust"><input type="checkbox" data-air="space" {{checked deep}}> Space</label>
       <button type="button" class="thin" data-action="stop" title="Take everybody off the map">End</button>
     </div>
     {{#if planets}}<div class="row"><select data-air="planet" aria-label="Planet" title="Gravity, the edge of its atmosphere, and air below it">{{#each planets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}

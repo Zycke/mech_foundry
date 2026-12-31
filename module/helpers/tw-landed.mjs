@@ -3,6 +3,8 @@
  *
  * - Fighters and small craft cover one hex, need a strip of 8 hexes or come straight down (2 harder), have no exhaust to speak of, and fire 2 worse from
  *   the ground. They land from altitude 1 over the battle map, and lift off onto the air map.
+ * - A DropShip comes down the air map to altitude 1 (tw-air.mjs). There she shows where she means to land (state `site`; that everybody sees the very spot is a
+ *   house rule), and in her next turn she lands there in place of her flight.
  * - A landed DropShip covers a hex and the six around it. Flag `landed` { scene, round, crater, mounted (the round a unit last came aboard) }.
  * - Landing: a Control Roll by the ground, her speed and her damage; failed, 10 points for each point. Round ships come straight down, those with wings need a
  *   strip 15 hexes long and 3 wide. Lifting off straight up takes a roll too. Her exhaust burns everybody around, friend or foe.
@@ -10,7 +12,7 @@
  *   a side cover half the map, those in her nose only reach what flies, those aft only who is right under her. She can't be seen through.
  * - 'Mechs, vehicles and ProtoMechs come and go through her doors, one a door each turn, for half their Walking MP; a door breaks on a 2.
  */
-import { airBattle, airState, altitudeOf, fieldHexes, hasFlown, zoneOf } from "./tw-air.mjs";
+import { airBattle, airState, altitudeOf, fieldHexes, hasFlown, hovers, inSpace, zoneOf } from "./tw-air.mjs";
 import { controlRoll, controlRollMods } from "./tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, isAero, safeThrust } from "./tw-aero.mjs";
 import { blast } from "./tw-artillery.mjs";
@@ -29,13 +31,13 @@ import { findWeapon, weaponEntry } from "./megamek-import.mjs";
 import { autoAttackMods, movedThisTurn, terrainMods } from "./tw-movement.mjs";
 import { movementLimit } from "./tw-phase.mjs";
 import { measureHexes, sceneHexPixels } from "./tw-scale.mjs";
-import { arcLabel, attackValue, bayBlock, isDefensive, isDropShip, isShip, landed, volleyOf, weaponsOf } from "./tw-ship.mjs";
+import { arcLabel, attackValue, bayBlock, isDefensive, isDropShip, isShip, landed, rounded, volleyOf, weaponsOf } from "./tw-ship.mjs";
 import { skillMod } from "./tw-skills.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { hexAt, mapAttackTerrain, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { endTurn } from "./tw-phase-lock.mjs";
-import { skyShot } from "./tw-air-runs.mjs";
+import { runLine, runNumber, settleToken, skyShot } from "./tw-air-runs.mjs";
 import { onMap, stepPoint } from "./tw-displace.mjs";
 
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, m) => t + num(m.value), 0), esc = (t) => foundry.utils.escapeHTML?.(String(t)) ?? String(t), many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -128,7 +130,7 @@ const mayPlace = () => game.user.isGM || !!game.user.can?.('TOKEN_CREATE');
 /** Put her token there, three hexes across. */
 export async function standAt(ship, scene, p, heading, { crater = false, side = null } = {}) {
   const px = sceneHexPixels(scene), size = num(scene.grid?.size) || 100, across = 3 * px / size, big = isShip(ship), old = [...(scene.tokens ?? [])].find(t => t.actor === ship || t.actor?.uuid === ship.uuid), wide = num(old?.width) || num(ship.prototypeToken?.width) || 1, tall = num(old?.height) || num(ship.prototypeToken?.height) || 1, data = { ...(big ? { x: Math.round(p.x - 1.5 * px), y: Math.round(p.y - 1.5 * px), width: across, height: across } : { x: Math.round(p.x - wide * size / 2), y: Math.round(p.y - tall * size / 2) }), rotation: facingRotation(heading / 60), elevation: 0 };
-  await writeDoc(ship, { 'flags.mech-foundry.landed': { scene: scene.id, round: num(game.combat?.round), crater, mounted: 0 }, 'flags.mech-foundry.air': { combat: '' }, 'system.flight.velocity': 0, 'system.flight.altitude': 0, 'system.flight.inAtmosphere': true, 'system.conditions': { ...ship.system.conditions, outOfControl: false } });
+  await writeDoc(ship, { 'flags.mech-foundry.landed': { scene: scene.id, round: num(game.combat?.round), crater, mounted: 0 }, 'flags.mech-foundry.air': { combat: '', site: null, line: null, over: false }, 'system.flight.velocity': 0, 'system.flight.altitude': 0, 'system.flight.inAtmosphere': true, 'system.conditions': { ...ship.system.conditions, outOfControl: false } });
   if (old) { await old.update(data, { mfSystem: true }); return old; }
   const more = { ...data, actorLink: true, disposition: side ?? num(ship.prototypeToken?.disposition), hidden: false, lockRotation: false }, token = (await ship.getTokenDocument(more, { parent: scene })).toObject();
   delete token._id;
@@ -182,16 +184,44 @@ function beside(p) {
   const at = globalThis.canvas?.clientCoordinatesFromCanvas?.({ x: p.x, y: p.y }), wide = num(globalThis.innerWidth);
   return at && wide >= 1100 ? { left: at.x > wide / 2 ? 120 : wide - 740, top: 100 } : null;
 }
+const overField = (at) => fieldHexes().some(h => h.q === at.q && h.r === at.r);
+/** Why a DropShip can't show now where she will come down, or ''. */
+export function siteBlock(ship) {
+  const at = airState(ship);
+  return !at || inSpace(ship) || at.entering ? 'Not before she is on the air map.' : altitudeOf(ship) > 1 ? `At altitude 1 (she is at ${altitudeOf(ship)}).` : !overField(at) ? 'She isn\'t over the battle map.' : ship.system.conditions?.outOfControl ? 'She is out of control.' : '';
+}
+/** Choose the place, for everybody to see. She lands there in her next turn. */
+export async function chooseSite(ship) {
+  const why = siteBlock(ship), scene = canvas.scene, marks = landingMarks();
+  if (why || !scene || !canvas.ready) return void ui.notifications.warn(why || 'Open the battle map first.');
+  let at;
+  try { at = await withClearView(() => pickSpot(ship, scene, marks, { regions: terrainRegions(scene), base: rollBasis(ship) }, 'where she will come down in her next turn. Everybody will see it')); } finally { marks.clear(); }
+  if (!at) return null;
+  const best = bestLanding(ship, scene, at), site = { x: Math.round(at.x), y: Math.round(at.y), scene: scene.id, heading: best.heading, key: currentTurnKey() ?? '' };
+  await writeDoc(ship, { 'flags.mech-foundry.air': { ...airState(ship), site } });
+  await settleToken(ship, hovers(ship) ? null : runLine(scene, airState(ship).head, site));
+  const near = inTheExhaust(ship, scene, at).filter(x => x.dice);
+  await postCard(ship, 'Coming down', { results: [], notes: [`${ship.name} is at altitude 1 and means to land where the rings are, in her next turn.`, near.length ? `In her exhaust as they stand: ${near.map(x => `${x.name} (${x.dice})`).join(', ')}.` : ''].filter(Boolean), icon: 'fa-plane-arrival' }, []);
+  return site;
+}
+/** What everybody sees of it. */
+export function sitePicture(ship, scene, site) {
+  const o = landingOdds(ship, scene, site, { heading: num(site.heading) });
+  return landingPicture(ship, scene, site, { ...o, odds: { tone: 'fair', lines: [`${ship.name} lands here`, site.key && site.key === currentTurnKey() ? 'Next turn' : 'This turn', `Now at altitude ${altitudeOf(ship)}: +${2 * altitudeOf(ship)} hexes to shoot at her`] } });
+}
 /** Why it can't land just now by the rules, or ''. */
 export function landingBlock(craft) {
   if (!isAero(craft) && !isDropShip(craft)) return '';
   const at = airState(craft);
   if (!currentTurnKey()) return '';
-  if (!at) return craft.flags?.['mech-foundry']?.air?.done === currentTurnKey() && !craft.flags['mech-foundry'].air.combat ? `${craft.name} came down from space this turn: landing takes the place of the next one's flight.` : '';
-  if (airBattle().space) return airBattle().planet === null ? `${craft.name} is in space.` : `${craft.name} is still up in ${zoneOf(at) === 'space' ? 'orbit' : 'the atmosphere'}: first fly down off the bottom of the space map, then land in the turn after.`;
+  if (!at) return isDropShip(craft) && airBattle().on && airBattle().mode === 'fly' ? `${craft.name} isn't on the ${airBattle().space ? 'space' : 'air'} map: she flies down from there.` : '';
+  if (inSpace(craft)) return airBattle().planet === null ? `${craft.name} is in space.` : `${craft.name} is still up in ${zoneOf(at) === 'space' ? 'orbit' : 'the atmosphere'}: first fly down off the bottom of the space map, then down to altitude 1 on the air map.`;
+  if (at.entering) return `${craft.name} has to pick its place on the air map first.`;
   if (hasFlown(craft)) return 'It has flown this turn: landing takes the place of its flight.';
-  if (altitudeOf(craft) > 1) return 'It lands from altitude 1.';
-  return fieldHexes().some(h => h.q === at.q && h.r === at.r) ? '' : 'It isn\'t over the battle map.';
+  if (altitudeOf(craft) > 1) return `It lands from altitude 1, and is at ${altitudeOf(craft)}.`;
+  if (!overField(at)) return 'It isn\'t over the battle map.';
+  if (!isDropShip(craft)) return '';
+  return !at.site ? 'First show where she comes down. She lands there in her next turn.' : at.site.key === currentTurnKey() ? 'She has only just shown where she comes down: she lands there next turn.' : '';
 }
 const HEADINGS = [[0, 'the top'], [60, 'the upper right'], [120, 'the lower right'], [180, 'the bottom'], [240, 'the lower left'], [300, 'the upper left']];
 /** What landing at a point takes: { vertical, heading, field, velocity, short, lane, mods, tn, all (the whole roll), block (why she can't at all) }. */
@@ -231,6 +261,19 @@ export async function landShip(ship, { turn = false } = {}) {
     return null;
   } finally { marks.clear(); }
 }
+/** The user picks a place, the odds of the spot under the pointer in view. Null when they call it off. */
+async function pickSpot(ship, scene, marks, known, what) {
+  const { AOEHelper } = await import("./aoe-helper.mjs"), px = sceneHexPixels(scene), big = isShip(ship);
+  let last = null;
+  const track = (q) => { if (last && Math.hypot(q.x - last.x, q.y - last.y) < px / 8) return; last = q; const o = bestLanding(ship, scene, q, known); marks.draw(landingPicture(ship, scene, q, { ...o, odds: spotLabel(ship, scene, q, o) })); };
+  for (;;) {
+    const p = await AOEHelper._placeRegionInteractive({ name: ship.name, color: '#59e0d0', shape: { type: 'circle', x: 0, y: 0, radius: (big ? 1.5 : 0.5) * px }, track, hint: `Choose ${what[0].toLowerCase()}${what.slice(1)}. ${big ? 'The rings are her exhaust; the' : 'The'} label says what it takes. Nothing is rolled yet. Right-click or Escape to cancel.` });
+    if (!p) return null;
+    const why = spotTaken(ship, scene, p);
+    if (!why) return { x: p.x, y: p.y };
+    ui.notifications.warn(`${ship.name} can't land there. ${why}`); last = null;
+  }
+}
 async function askLanding(ship, marks) {
   const scene = canvas.scene;
   if (!isDropShip(ship) && !isAero(ship)) return void ui.notifications.warn('Only DropShips, small craft and fighters can land.');
@@ -241,17 +284,12 @@ async function askLanding(ship, marks) {
   const early = landingBlock(ship);
   if (early && !game.user.isGM) return void ui.notifications.warn(early);
   if (early && !await foundry.applications.api.DialogV2.confirm({ window: { title: `Land ${ship.name}` }, content: `<p>By the rules not yet. ${esc(early)}</p><p>Land all the same?</p>`, rejectClose: false })) return null;
-  const { AOEHelper } = await import("./aoe-helper.mjs"), px = sceneHexPixels(scene), big = isShip(ship), regions = terrainRegions(scene), base = rollBasis(ship), known = { regions, base };
-  let last = null, at = null;
-  // The odds of the spot under the pointer, as it moves.
-  const track = (q) => { if (last && Math.hypot(q.x - last.x, q.y - last.y) < px / 8) return; last = q; const o = bestLanding(ship, scene, q, known); marks.draw(landingPicture(ship, scene, q, { ...o, odds: spotLabel(ship, scene, q, o) })); };
-  while (!at) {
-    const p = await AOEHelper._placeRegionInteractive({ name: ship.name, color: '#59e0d0', shape: { type: 'circle', x: 0, y: 0, radius: (big ? 1.5 : 0.5) * px }, track, hint: big ? 'Where she comes to stand, a hex and the six around it. The rings are her exhaust, the label what it takes. Click to choose; nothing is rolled yet. Right-click or Escape to cancel.' : 'Where it comes to stand; the label says what it takes. Click to choose; nothing is rolled yet. Right-click or Escape to cancel.' });
-    if (!p) { ui.notifications.info('Landing called off.'); return null; }
-    const why = spotTaken(ship, scene, p);
-    if (why) { ui.notifications.warn(`${ship.name} can't land there. ${why}`); last = null; } else at = { x: p.x, y: p.y };
-  }
-  const near = inTheExhaust(ship, scene, at), best = bestLanding(ship, scene, at, known).heading;
+  const big = isShip(ship), known = { regions: terrainRegions(scene), base: rollBasis(ship) };
+  const site = airState(ship)?.site, taken = site?.scene === scene.id ? spotTaken(ship, scene, site) : '';
+  if (taken) ui.notifications.warn(`${ship.name} can't come down where she meant to. ${taken} Choose another place.`);
+  const at = site?.scene === scene.id && !taken ? { x: site.x, y: site.y } : await pickSpot(ship, scene, marks, known, `Where ${big ? 'she' : 'it'} comes to stand`);
+  if (!at) { ui.notifications.info('Landing called off.'); return null; }
+  const near = inTheExhaust(ship, scene, at), best = site && !taken ? num(site.heading) : bestLanding(ship, scene, at, known).heading;
   const work = (f) => landingOdds(ship, scene, at, { vertical: big ? !winged(ship) : f.way?.value === 'down', heading: num(f.heading?.value), field: f.field?.value ?? '', velocity: Math.max(0, num(f.velocity?.value)) }, known);
   const r = await askForm({ title: `Land ${ship.name}`, label: 'Land', icon: 'fa-solid fa-plane-arrival', position: beside(at), content: `<div class="tw-attack-dialog mf-landing">${big ? '' : '<div class="form-group"><label>How</label><select name="way"><option value="roll">Down a strip</option><option value="down">Straight down (2 harder)</option></select></div>'}<div class="form-group"><label>${!winged(ship) ? 'Her "front" points to' : big ? 'She rolls towards' : 'It rolls towards'}</label><select name="heading">${HEADINGS.map(([v, l]) => `<option value="${v}"${v === best ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="form-group"><label>Velocity</label><input type="number" name="velocity" min="0" max="12" value="${winged(ship) ? 2 : 1}" /></div>
@@ -295,11 +333,11 @@ export async function liftOff(ship, { pad = false, along = false } = {}) {
   }
   const fall = await exhaust(ship, scene, p, { rolls, notes, frags, rear: winged(ship) ? heading : null });
   if (up) {
-    // With a planet on the space map she comes up there, in the lowest row of its air.
-    const { on, space, planet, mode } = airBattle(), deep = on && space && mode === 'fly' && planet !== null, low = !isShip(ship) && on && !space && mode === 'fly', home = fieldHexes()[0];
-    await writeDoc(ship, { 'flags.mech-foundry.landed': { scene: '' }, 'system.flight.velocity': 1, 'system.flight.altitude': deep ? 0 : 1, 'system.flight.inAtmosphere': true, ...(deep ? { 'flags.mech-foundry.air': { combat: game.combat.id, q: 0, r: planet + 4, head: 0, done: currentTurnKey() ?? '', trail: [], entering: false, run: false, over: false } } : low ? { 'flags.mech-foundry.air': { combat: game.combat.id, q: home.q, r: home.r, head: heading, done: currentTurnKey() ?? '', trail: [], entering: false, run: false, over: false } } : {}) });
-    notes.push(`${ship.name} lifts off${deep ? ' and is on the space map' : low ? ' and is on the air map, at altitude 1' : ''}.`);
-    if (isShip(ship) || deep) await takeOff(token, { keep: deep });
+    // On the air map, over the place she stood, at altitude 1 (Total Warfare p. 88).
+    const { on, space, planet, mode } = airBattle(), low = on && mode === 'fly' && (!space || planet !== null), home = fieldHexes()[0], hover = rounded(ship), here = { x: Math.round(p.x), y: Math.round(p.y) };
+    await writeDoc(ship, { 'flags.mech-foundry.landed': { scene: '' }, 'system.flight.velocity': hover ? 0 : 1, 'system.flight.altitude': 1, 'system.flight.inAtmosphere': true, ...(low ? { 'flags.mech-foundry.air': { combat: game.combat.id, q: home.q, r: home.r, head: heading, done: currentTurnKey() ?? '', trail: [], entering: false, run: false, over: isShip(ship), low: space, site: null, line: isShip(ship) ? hover ? { a: here, b: { ...here } } : runLine(scene, heading, here) : null } } : {}) });
+    notes.push(`${ship.name} lifts off${low ? ' and is on the air map, at altitude 1' : ''}.`);
+    if (isShip(ship)) await takeOff(token, { keep: low });
   }
   await postCard(ship, 'Lift-off', { results, notes, frags, icon: 'fa-plane-departure' }, rolls);
   for (const c of fall) await collapseBuilding(c.uuid, { cfBefore: c.cfBefore, scene });
@@ -341,8 +379,26 @@ export function groundView(ship, target) {
   const map = mapAttackTerrain(ship, t.actor, from, t.center, { attackerElevation: 0, targetElevation: unitElevation(t.actor, t.document) });
   return { sky: null, range: measureHexes(mine, t), under: Math.hypot(t.center.x - from.x, t.center.y - from.y) <= 1.5 * sceneHexPixels(token.parent), angle: relativeAngle(from, tokenFacing(token), t.center), side: attackSide(t.actor, tokenFacing(t.document ?? t), t.center, from), map, why: map?.line?.blocked ? map.line.heightBlocked ? `A ${map.line.blockedBy} is in the way.` : `Out of sight: ${map.line.thickWhy}.` : '' };
 }
+/**
+ * A DropShip in the air strikes one unit on the ground (Total Warfare pp. 242-246): every weapon that bears, by itself, whatever the range. A round one fires to
+ * the sides, as on the ground; one with wings what points ahead.
+ */
+function strikeRows(ship, target, { other = 0 } = {}) {
+  const at = airState(ship), doc = target?.document ?? target?.token?.document, scene = doc?.parent;
+  if (!at?.over || !scene) return { view: null, shared: [], own: [], rows: [] };
+  const c = tokenCenter(doc), from = at.line?.a ?? c, hover = rounded(ship), far = Math.hypot(c.x - from.x, c.y - from.y), under = hover && far <= 1.5 * sceneHexPixels(scene), angle = hover ? relativeAngle(from, at.head, c) : 0, side = attackSide(target.actor, tokenFacing(doc), c, far > 1 ? from : { x: c.x, y: c.y + 1 });
+  const { mods, woods } = runNumber(ship, doc, 'strike'), shared = [...mods.filter(m => m.key !== 'gunnery'), { label: 'Other', value: num(other) }].filter(m => m.value), own = [...autoAttackMods(ship, null, target.actor), ...aeroAttackMods(ship, target.actor)].filter(m => m?.value);
+  const view = { sky: null, strike: true, range: null, under, angle, side, map: { targetWoods: woods, lightWoods: 0, heavyWoods: 0, partialCover: false, extras: [], inOpen: woods === 'none' }, why: '' };
+  return { view, shared, own, rows: (ship.system.weapons ?? []).filter(b => !isDefensive(b)).map(bay => {
+    const arc = landedArc(ship, bay), v = volleyOf(bay), guns = groundWeapons(ship, bay).map(g => ({ ...g, count: Math.round(g.count * v.share), ...groundNumber(ship, g.weapon, target.actor, { range: null, extra: shared.reduce((t, m) => t + m.value, 0), strike: true }) })).filter(g => g.count > 0);
+    const bears = arc === 'up' ? false : arc === 'under' ? under : !under && inArc(arc, angle), tn = guns.length ? Math.min(...guns.map(g => g.tn)) : null;
+    const why = bayBlock(ship, bay) || (bay.capital ? 'only from orbit' : !bears ? arc === 'up' ? 'points up' : arc === 'under' ? 'only right under her' : 'doesn\'t bear' : !guns.length ? 'has nothing to fire' : tn > 12 ? 'can\'t hit' : '');
+    return { id: bay.id, bay, name: bay.name, arc: bay.arc, guns, tn, worst: guns.length ? Math.max(...guns.map(g => g.tn)) : null, chance: tn === null ? 0 : hitChance(tn), damage: guns.reduce((t, g) => t + g.count * num(g.weapon.damage) * (num(g.weapon.clusterSize) > 1 ? num(g.weapon.clusterSize) * 0.6 : 1), 0), heat: num(bay.heat), short: v.share < 1, volleys: v.volleys, why };
+  }) };
+}
 /** Everything her bays need against it: { view, shared, rows: [{ id, bay, name, arc, guns: [{ weapon, count, tn }], tn, best, damage, heat, why }] }. */
 export function groundRows(ship, target, { other = 0 } = {}) {
+  if (!landed(ship)) return strikeRows(ship, target, { other });
   const view = groundView(ship, target), actor = target?.actor;
   if (!view) return { view, shared: [], own: [], rows: [] };
   // `own`: what a shot is told; it works out the terrain itself.
@@ -359,7 +415,7 @@ export async function shootGround(ship, target, rows, { view, shared, own }, rol
   const shots = [];
   for (const r of rows) for (const g of r.guns) for (let i = 0; i < g.count; i++) {
     if (g.oor || unitDestroyed(target.actor)) continue;
-    const s = await groundShot(ship, g.weapon, target, { range: view.range, side: view.side, map: view.map, auto: own.map(({ key, label, value }) => ({ key, label, value })), other: num(shared.find(m => m.label === 'Other')?.value) }, rolls);
+    const s = await groundShot(ship, g.weapon, target, { range: view.range, side: view.side, map: view.map, strike: !!view.strike, auto: own.map(({ key, label, value }) => ({ key, label, value })), other: num(shared.find(m => m.label === 'Other')?.value) }, rolls);
     shots.push({ ...s, location: arcLabel(ship, r.arc), heat: 0 });
   }
   return shots;

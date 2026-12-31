@@ -12,7 +12,7 @@
  *
  * It lands like artillery (tw-artillery.mjs landMission).
  */
-import { airBattle, airState, siteView } from "./tw-air.mjs";
+import { airBattle, airState, inSpace, siteView } from "./tw-air.mjs";
 import { aeroAttackMods, aeroFireBlock, aeroRangeBracket } from "./tw-aero.mjs";
 import { inArc, weaponArc } from "./tw-facing.mjs";
 import { withClearView } from "./clear-view.mjs";
@@ -45,7 +45,7 @@ export function orbitalBlock(ship) {
 
 /** Her capital bays against a hex of the map: { view, rows: [{ id, bay, name, tn, chance, mods, damage, heat, way, why }] }. `o`: { other, tagged, before, angle (off the map: the side she turns to it) }. */
 export function orbitalRows(ship, { other = 0, tagged = false, before = 0, angle = null } = {}) {
-  const view = airState(ship) && airBattle().space ? siteView(ship) : { ...OVERHEAD, angle }, space = !!airState(ship) && airBattle().space, round = num(game.combat?.round), used = ship.flags?.['mech-foundry']?.orbital ?? {};
+  const space = !!airState(ship) && inSpace(ship), view = space ? siteView(ship) : { ...OVERHEAD, angle }, round = num(game.combat?.round), used = ship.flags?.['mech-foundry']?.orbital ?? {};
   if (!view) return { view, rows: [] };
   const shared = [skillMod(ship, 'gunnery'), ...aeroAttackMods(ship, null), { label: `Through ${view.air} hexes of air`, value: 2 * view.air }, { label: 'A hex (immobile)', value: -4 }, { label: 'TAG', value: tagged ? -2 : 0 }, { label: 'Fire adjusted from the ground', value: -before }, { label: 'Other', value: num(other) }].filter((m, i) => !i || m.value);
   return { view, rows: (ship.system.weapons ?? []).filter(b => b.capital && !isDefensive(b)).map(bay => {

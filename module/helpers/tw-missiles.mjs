@@ -60,7 +60,7 @@ export function teleBays(ship) {
 /** Send one off. */
 export async function launchMissile(ship, bayId) {
   const at = airState(ship), b = teleBays(ship).find(x => x.id === bayId), side = airUnits().find(u => u.actor === ship)?.side ?? 0;
-  const why = !at || !airBattle().space ? 'Tele-operated missiles only fly on the space map.' : !b ? 'No such bay.' : b.why || (['air', 'ground'].includes(zoneOf(at)) ? 'Not in the air.' : '');
+  const why = !at || at.low || !airBattle().space ? 'Tele-operated missiles only fly on the space map.' : !b ? 'No such bay.' : b.why || (['air', 'ground'].includes(zoneOf(at)) ? 'Not in the air.' : '');
   if (why) { ui.notifications.warn(why); return false; }
   const weapons = foundry.utils.deepClone(ship.system.weapons), w = weapons.find(x => x.id === bayId), turn = shipTurn(ship), kind = b.kind, name = `${kind[0]}-T${b.n > 1 ? ` ×${b.n}` : ''}`;
   w.ammoMax ??= w.ammo; w.ammo = volleyOf(w).ammo;
@@ -112,7 +112,7 @@ export function strikeNumber(m, { spent = num(m.spent), fuel = num(m.fuel) } = {
   return { mods, tn: mods.reduce((t, x) => t + x.value, 0) };
 }
 /** Whom it would attack in a hex: the heaviest enemy ship there. */
-export const preyAt = (m, hex) => airUnits().filter(u => u.state && !u.lost && !u.state.entering && isShip(u.actor) && (u.side < 0) !== (m.side < 0) && u.state.q === hex.q && u.state.r === hex.r).sort((a, b) => flightRank(a.actor) - flightRank(b.actor))[0] ?? null;
+export const preyAt = (m, hex) => airUnits().filter(u => u.state && !u.lost && !u.state.entering && !u.state.low && isShip(u.actor) && (u.side < 0) !== (m.side < 0) && u.state.q === hex.q && u.state.r === hex.r).sort((a, b) => flightRank(a.actor) - flightRank(b.actor))[0] ?? null;
 
 /** The Movement Phase ends (GM): missiles nobody flew go straight on, and those that share a hex with an enemy ship attack her. */
 export async function missilesStrike(combat) {

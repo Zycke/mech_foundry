@@ -7,10 +7,10 @@
  *   for each point of velocity. JumpShips and stations break up. Back into space takes a thrust of 4.
  * - In the air: a point of velocity costs 2 thrust and one is lost every turn; too fast for the height does 5 points of damage a point. Round ships keep
  *   their nose up, or roll; standing still takes them 2 thrust a turn, and everybody else falls.
- * - The ground row is where the space map ends.
+ * - The ground row is where the space map ends: from there it is the air map (state `low`), at altitude 10.
  */
-import { isDropShip } from "./tw-ship.mjs";
-import { airBattle, airState, airUnits, drifter, rowOf, safeSpeed, zoneOf } from "./tw-air.mjs";
+import { rounded } from "./tw-ship.mjs";
+import { CEILING, airBattle, airState, airUnits, drifter, inSpace, rowOf, safeSpeed, zoneOf } from "./tw-air.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { safeThrust } from "./tw-aero.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
@@ -45,17 +45,18 @@ export async function enterAir(actor, { loose = false } = {}) {
   return r.success;
 }
 
-/** Off the map: down to where the battle on the ground is. */
+/** Off the bottom of the space map: onto the air map around the battle, at its highest altitude (Total Warfare p. 80). It picks its hex there, and flies on next turn. */
 async function goDown(actor) {
-  await writeDoc(actor, { 'flags.mech-foundry.air': { combat: '' }, 'system.flight.inAtmosphere': true, 'system.flight.altitude': 10 });
-  await postCard(actor, 'Atmosphere', { results: [], notes: [`${actor.name} is down among the clouds, and off the space map. ${isDropShip(actor) ? 'She can land on the battle map from her sheet.' : 'In the air over the battle it comes in at altitude 10.'}`], icon: 'fa-cloud' }, []);
+  const v = num(actor.system.flight?.velocity), hover = rounded(actor), at = airState(actor);
+  await writeDoc(actor, { 'flags.mech-foundry.air': { combat: at.combat, low: true, q: 0, r: 0, head: at.head, done: at.done ?? '', trail: [], entering: true, run: false, over: false, rolled: false, late: '', site: null, line: null },
+    'system.flight.inAtmosphere': true, 'system.flight.altitude': CEILING, 'system.flight.velocity': hover ? 0 : Math.max(1, v) });
+  await postCard(actor, 'Atmosphere', { results: [], notes: [`${actor.name} is down among the clouds: on the air map, at altitude ${CEILING}. ${hover ? 'It hangs on its drive and' : 'It'} comes down as many altitudes a turn as it likes; three or more take a Control Roll, harder by as many.`], icon: 'fa-cloud' }, []);
 }
-export const rounded = (actor) => /spheroid/.test(actor.system?.shipType ?? '') || !!actor.system?.spheroid;
 
 /** After a flight in the air: too fast, nose down, or gone. */
 export async function afterAir(actor) {
   const at = airState(actor);
-  if (!at || unitDestroyed(actor)) return;
+  if (!at || at.low || unitDestroyed(actor)) return;
   const zone = zoneOf(at), v = speedOf(actor), over = zone === 'space' ? 0 : v - safeSpeed(at), rolls = [], results = [], notes = [], frags = [];
   if (!!actor.system.flight?.inAtmosphere !== ['air', 'ground'].includes(zone)) await writeDoc(actor, { 'system.flight.inAtmosphere': ['air', 'ground'].includes(zone) });
   if (over > 0 || (zone === 'air' && rounded(actor) && ![5, 0, 1].includes(at.head))) beginRecording();
@@ -75,7 +76,7 @@ export async function gravityEndPhase(combat) {
   if (!game.user.isGM || !space || planet === null || mode !== 'fly') return;
   const fell = [];
   for (const { actor, state, name, lost } of airUnits(combat)) {
-    if (!state || lost || state.docked || state.entering) continue;
+    if (!state || lost || state.docked || state.entering || !inSpace(actor, combat)) continue;
     const zone = zoneOf(state), v = speedOf(actor), away = planet - rowOf(state), warship = actor.system.shipType === 'warship';
     if (zone === 'air' && v) await writeDoc(actor, { 'system.flight.velocity': v - 1 });
     const falls = zone === 'space' ? away <= 10 && drifter(actor) !== 'station' : warship || (zone === 'air' && v === 0 && !(rounded(actor) && [5, 0, 1].includes(state.head) && safeThrust(actor.system) >= 2 && !actor.system.conditions?.outOfControl));
@@ -93,9 +94,9 @@ export async function gravityEndPhase(combat) {
 /** What the panel says about a hex: where it is, and what that means. */
 export function placeText(actor, at) {
   const { planet } = airBattle();
-  if (planet === null) return '';
+  if (planet === null || airState(actor)?.low) return '';
   const zone = zoneOf(at), away = planet - rowOf(at);
   if (zone === 'space') return away > 10 ? '' : `${away} hex${away === 1 ? '' : 'es'} above the atmosphere: it falls one every turn.`;
   if (zone === 'interface') return `At the edge of the atmosphere. Safe up to velocity ${safeSpeed(at)}; back into space takes a thrust of 4.`;
-  return zone === 'air' ? `In the air, ${5 - (rowOf(at) - planet)} hexes up. Safe up to velocity ${safeSpeed(at)}, loses 1 a turn${rounded(actor) ? '. She keeps her nose up' : '. At 0 it falls'}.` : 'At ground level: it leaves the space map.';
+  return zone === 'air' ? `In the air, ${5 - (rowOf(at) - planet)} hexes up. Safe up to velocity ${safeSpeed(at)}, loses 1 a turn${rounded(actor) ? '. She keeps her nose up' : '. At 0 it falls'}.` : 'At ground level: it goes on to the air map around the battle, at altitude 10.';
 }

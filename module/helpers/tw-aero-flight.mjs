@@ -336,7 +336,7 @@ export function facingCost(velocity) {
  */
 export function straightMinimum(actor, velocity, groundMap = false) {
   const v = Math.max(0, num(velocity));
-  const small = actor?.type === 'small_craft';
+  const small = ['small_craft', 'naval_ship'].includes(actor?.type);
   if (groundMap) {
     const t = { fighter: [8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52], small: [8, 14, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74] };
     if (v < 1) return 0;
@@ -417,7 +417,7 @@ export async function aeroManeuver(actor, preset = null) {
   if (thrust > num(sys.structuralIntegrity?.value)) reasons.push({ key: 'thrustSI', label: 'Thrust above current SI', mod: 0 });
   if (sys.flight?.inAtmosphere && num(r.velocity) > 2 * safe) reasons.push({ key: 'fastAtmo', label: 'Velocity over 2× Safe Thrust in atmosphere', mod: 0 });
   if (r.stalled) reasons.push({ key: 'stall', label: 'Stalling', mod: 0 });
-  if (num(r.descended) >= 3) reasons.push({ key: 'descend', label: `Descended ${num(r.descended)} altitudes`, mod: 0 });
+  if (num(r.descended) >= 3) reasons.push({ key: 'descend', label: `Descended ${num(r.descended)} altitudes`, mod: num(r.descended) });
   if (r.ceiling) reasons.push({ key: 'ceiling', label: 'Exceeded operational ceiling', mod: 0 });
 
   const fuel = burnFuel(actor, thrust);

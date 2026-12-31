@@ -6,7 +6,7 @@
  * - Units aboard: lost with a ship that is destroyed in the air or in a crash; when it survives a crash, or is destroyed on the ground, each gets out on a 1-2.
  *   The GM is asked before anything is written off. Flag `wreck` { how: 'crash' | '', asked } on the craft.
  */
-import { airBattle, airState, fieldHexes } from "./tw-air.mjs";
+import { airState, fieldHexes, inSpace } from "./tw-air.mjs";
 import { aboard } from "./tw-space.mjs";
 import { askForm } from "./form-dialog.mjs";
 import { cargoStock } from "./cargo.mjs";
@@ -31,8 +31,8 @@ const num = (v) => Number(v) || 0, esc = (t) => foundry.utils.escapeHTML?.(Strin
 
 /** Where it hits: { p, off (the map), heading }, or null when it isn't over the battle map. */
 async function crashSite(actor, scene, rolls) {
-  const at = airState(actor), b = airBattle();
-  if (!scene || !at || !(b.space ? at.q === 0 : fieldHexes(scene).some(h => h.q === at.q && h.r === at.r))) return null;
+  const at = airState(actor);
+  if (!scene || !at || !(inSpace(actor) ? at.q === 0 : fieldHexes(scene).some(h => h.q === at.q && h.r === at.r))) return null;
   const px = sceneHexPixels(scene), token = groundToken(actor), r = scene.dimensions?.sceneRect ?? { x: 0, y: 0, width: num(scene.width), height: num(scene.height) }, n = await new Roll("2d6").evaluate(), way = await new Roll(`${n.total}d6`).evaluate();
   rolls.push(n, way);
   let p = token?.parent === scene ? tokenCenter(token) : { x: r.x + r.width / 2, y: r.y + r.height / 2 }, heading = num(at.head) * 60;
