@@ -90,6 +90,20 @@ console.log('Units aboard');
   C.registerCrashes(); let asked = 0; foundry.applications.api.DialogV2.wait = async () => { asked++; return null; }; reset(); fight(); const h = ship(), q = mech2('Rider'); aboardShip(h, q); const hit = async (v) => { h.system.structuralIntegrity.value = v; Hooks.callAll('updateActor', h, { system: { structuralIntegrity: { value: v } } }); await new Promise(r => setTimeout(r, 950)); }; foundry.utils.hasProperty ??= (o, k) => k.split('.').reduce((x, p) => x?.[p], o) !== undefined; await hit(5); await hit(0); await hit(0); eq(asked, 1, 'asked once'); await hit(20); await hit(0); eq(asked, 2, 'undone and lost again: asked again');
 }
 
+console.log('Cargo hits');
+{
+  const { unitDestroyed } = await import('../module/helpers/tw-status.mjs'); reset(); fight(); const s = ship(), riders = ['A', 'B', 'C', 'D', 'E'].map(x => mech2(x)); aboardShip(s, ...riders); s.system.cargoSupplies = { ship: { fuel: 10.5, spareParts: 0 }, ground: {}, shipAmmo: [{ id: 'x', name: 'Gauss Rifle', value: 3 }], groundAmmo: [], items: [{ id: 'i', name: 'Rifle', qty: 5, kg: 4 }, { id: 'j', name: 'Radio', qty: 1, kg: 4 }] };
+  const yes = (o) => o.buttons[0].callback({}, { form: { elements: Object.fromEntries([...o.content.matchAll(/name="u_(\d+)" (checked)?/g)].map(x => [`u_${x[1]}`, { checked: !!x[2] }])) } }); foundry.applications.api.DialogV2.wait = async (o) => yes(o);
+  eq(C.cargoShare(s, 30).map(x => [x.line.label ?? x.line.name, x.lose, x.left]), [['Ship Fuel', 3.15, 7.35], ['Ship ammo: Gauss Rifle', 0.9, 2.1], ['Rifle', 2, 3], ['Radio', 1, 0]].map(x => x), '30% of everything, rounded up'); s.system.crits.cargoHit = '30:general:q'; await C.askCargo(s); const cs = s.system.cargoSupplies; eq([cs.ship.fuel, cs.shipAmmo[0].value, cs.items.map(i => [i.name, i.qty]), s.system.crits.cargoHit], [7.35, 2.1, [['Rifle', 3]], ''], 'and it is taken off');
+  s.system.crits.cargoHit = '30:units:q'; dice.push(2, 2, 4); await C.askCargo(s); eq([riders.map(unitDestroyed), dice.length], [[false, true, false, true, false], 0], 'or 2 of 5 units, at random'); s.system.crits.cargoHit = '30:general:q'; foundry.applications.api.DialogV2.wait = async () => null; await C.askCargo(s); eq(s.system.cargoSupplies.ship.fuel, 7.35, 'cancelled: nothing');
+}
+
+console.log('Fuel of ships');
+{
+  reset(); const s = ship(); s.system.movement = { ...s.system.movement, initialFuel: 100, currentFuel: 60 }; eq([AE.fuelHeld(s.system), AE.fuelTank(s.system), AE.fuelType(s.system).perTon, AE.fuelFor(s.system, 6), AE.fuelRounds(s.system)], [60, 100, 30, 8, 15], '4 points at Safe Thrust, 2 each above it'); eq(AE.burnFuel(s, 6).update, { 'system.movement.currentFuel': 52, 'system.movement.initialFuel': 100 }, 'from her own tank');
+  fight(1, { space: true }); s.flags['mech-foundry'] = { air: { combat: 'C', q: 0, r: 0, head: 0, trail: [], done: '' } }; s.system.flight.velocity = 2; s.system.movement.currentFuel = 1; ok(/takes 2 fuel, and it has 1/.test(A.flightPlan(s, A.airState(s), { velocity: 4, moves: [] }, { space: true, field: [] }).error ?? ''), 'what she can\'t pay for she can\'t fly', A.flightPlan(s, A.airState(s), { velocity: 4, moves: [] }, { space: true, field: [] }).error); const j = ship({ shipType: 'jumpship', movement: { safeThrust: 0, initialFuel: 500, currentFuel: 500 } }); eq(AE.fuelFor(j.system, 0.2), 0, 'station-keeping is free');
+}
+
 console.log('Taxiing');
 {
   reset(); fight(); const j = jet('Jet'), s = ship(), w = ship({ shipType: 'dropship_aerodyne' }); w.id = w.name = 'Wing'; eq([AE.taxiMP(j), MV.tracks(j), PH.movementLimit(j), TE.motiveOf(j)], [0, false, null, 'aero'], 'not in the air'); await G.touchDown(j, scene, at(0, 0), { there: true }); await G.touchDown(s, scene, at(20, 0), { there: true }); await G.touchDown(w, scene, at(40, 0), { there: true });

@@ -215,7 +215,7 @@
       "biography": ""
     },
     "naval_ship": {
-      "crits": {
+      "crits": { "cargoHit": "",
         "fcs": 0,
         "sensors": 0,
         "avionics": 0,

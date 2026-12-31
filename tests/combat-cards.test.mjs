@@ -44,7 +44,7 @@ for (const f of readdirSync(new URL('../module/helpers/', import.meta.url)).filt
   // Keys of update objects: 'system.x': … / update['system.x'] = …
   for (const [, k] of src.matchAll(/'((?:system|flags\.mech-foundry)\.[\w.]+)'(?:\]\s*=[^=]|\s*:)/g)) fields.add(k);
 }
-const buildingOrCharacter = ['system.damage', 'system.terrain', 'system.level', 'system.density', 'system.revealed', 'system.equipment.missilesJettisoned', 'system.unconscious', 'flags.mech-foundry.applied', 'flags.mech-foundry.undone'];
+const buildingOrCharacter = ['system.damage', 'system.terrain', 'system.level', 'system.density', 'system.revealed', 'system.equipment.missilesJettisoned', 'system.unconscious', 'system.cargoSupplies', 'flags.mech-foundry.applied', 'flags.mech-foundry.undone'];
 const refused = [...fields].filter(k => !buildingOrCharacter.includes(k) && blocked(m, { [k]: 1 }));
 ok(fields.size > 20, `found the recorded fields (${fields.size})`);
 eq(refused, [], 'none of them is refused on a unit');

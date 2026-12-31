@@ -36,7 +36,8 @@ Priority things to test in a real v14 world:
       a crater drawn under a ship and by an orbital shot (woods gone, the level lower), a kick and a charge at a ship, a fighter down a strip and off again
       with its token kept, a player's landing (crater and token through the GM), a missile from the ground at a ship in orbit over several rounds;
       a lance dropped from the air map and from the sheet (tokens, facing, a player's drop through the GM), a crash on the map, the window for the units aboard
-      a lost ship, a landed fighter dragged across the map (MP, facing).
+      a lost ship, a landed fighter dragged across the map (MP, facing);
+      a ship's fuel going down as she flies, Refuel and Refill from her holds, a journey that burns fuel as the clock goes on, a Cargo hit's window.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -470,14 +471,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Technicians: a team that lost people and is brought up to strength starts its count of battles again (p. 211).
 - [ ] More of Campaign Operations: fabrication, buying parts, booby traps; what electronics at half effect do (jury-rigged ECM, probes, C3); the
       breakthrough battle against mutineers; morale checks during a battle (Tactical Operations).
-- [ ] Ramming damage (to-hit table supplied, damage not).
 - [x] **Attack runs** (0.10.71, `helpers/tw-air-runs.mjs`, `tests/air-runs.test.mjs`): strafing, strikes and bombs along the way a
       fighter flies over the battle map, dogfights before them, and fire from the ground at it (nearest point of its line
       + 2 hexes an altitude). Not in: dive bombing, bombs other than high explosive, dropping troops from fighters.
-- [ ] Shutdown drift in space; failed vertical
-      landing crashes.
-- [ ] Capital missiles; large craft (DropShips / WarShips: arc heat, bays); conventional
-      fighters; VSTOL gating for VIFF / vertical landings.
+- [ ] Conventional fighters by their own rules; VSTOL gating for VIFF / vertical landings.
 
 **Other units & setup**
 - [~] Conventional infantry details. Done (0.10.40): platoons with their own primary / secondary
@@ -599,9 +596,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Fire from the ground at orbit** (0.10.118, `helpers/tw-upfire.mjs`, `tests/upfire.test.mjs`; Strategic Operations pp. 96-97): only with the space map and
       a planet. The once-in-six-ground-turns limit is not counted, as a round there is a space turn. Not in: tele-operated missiles from the ground as pieces
       on the map (they fly like ordinary ones), launches from under water, attacker movement (type it as another modifier).
-- [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
+- [x] **Fuel and supplies of ships** (0.10.122; Strategic Operations p. 32, `fuelHeld` / `fuelData` in `tw-aero.mjs`): thrust burns points from the ship's tank
+      (JumpShips and stations keep station for free), a journey in the calendar her tons a burn day at 1 G; she refuels and re-arms from her own holds, on her
+      Combat tab or in the workshop (394 imported ships: every load is found in the compendium). A Cargo hit asks the GM what is lost (`askCargo` in
+      `tw-crash.mjs`). Not in: refueling from another ship in space, journeys at more than 1 G, a small craft's Cargo and Door hits.
+- [ ] Space: vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
-- [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
+- [ ] Ships: a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.

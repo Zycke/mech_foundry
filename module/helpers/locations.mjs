@@ -8,7 +8,7 @@
  * reserves, the numbers in the company's own `personnel`.
  */
 import { bayList, cargoTransferPlan, spaceLacking } from "./cargo.mjs";
-import { fuelTank, fuelType } from "./tw-aero.mjs";
+import { fuelHeld, fuelTank, fuelType } from "./tw-aero.mjs";
 
 /** Actor types that can be a company location. */
 export const LOCATION_ACTOR_TYPES = { naval_ship: 'Naval Ship', installation: 'Installation', small_craft: 'Small Craft' };
@@ -124,7 +124,7 @@ export function unitsAt(actor) {
 
 /** What fills a fighter's tank: { points, tons (to a hundredth), kind: 'ship' | 'ground' (which supply), perTon }. */
 export function fuelNeed(actor) {
-  const { kind, perTon } = fuelType(actor.system), points = Math.max(0, fuelTank(actor.system) - (Number(actor.system.fuel) || 0));
+  const { kind, perTon } = fuelType(actor.system), points = Math.max(0, fuelTank(actor.system) - fuelHeld(actor.system));
   return { points, tons: fuelTons(points, perTon), kind, perTon };
 }
 export const fuelTons = (points, perTon) => Math.ceil(points / perTon * 100 - 1e-6) / 100;
@@ -138,6 +138,8 @@ export function fuelStores(actor) {
   const boxes = companies.flatMap(c => c.system.mtoe || []).filter(b => !boxAnchor(b) && (b.units || []).some(u => u.actorId === actor.id));
   const berth = game.actors.filter(a => a !== actor && isLocation(a) && bayList(a).some(b => (b.components || []).some(c => c.unitId === actor.id)))[0];
   const base = boxes.map(b => game.actors.get(boxBase(b))).find(isLocation) ?? berth ?? null;
+  // A ship fills up from her own holds, or at another place of her company.
+  if (actor.type === 'naval_ship') return { base: null, places: [...new Set([actor, ...companies.flatMap(companyLocations)])] };
   return { base, places: base ? [base] : [...new Set(companies.flatMap(companyLocations))] };
 }
 

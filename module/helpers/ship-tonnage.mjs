@@ -109,6 +109,8 @@ const EARLY_ENGINES = [[2351, 0.0715], [2300, 0.0845], [2251, 0.091], [2201, 0.1
 const DROPSHIP_FUEL = [[400, 80], [800, 70], [1200, 60], [1900, 50], [3000, 40], [20000, 30], [40000, 20], [Infinity, 10]];
 const BIG_FUEL = [[110000, 10], [250000, 5], [Infinity, 2.5]];
 const row = (table, tons) => table.find(([limit]) => tons < limit);
+/** Points in a ton of a ship's fuel (TechManual p. 186, Strategic Operations p. 135). */
+export const shipFuelPerTon = (sys) => row(/^dropship/.test(sys?.shipType ?? '') ? DROPSHIP_FUEL : BIG_FUEL, Number(sys?.tonnage) || 0)[1];
 
 /** "2× LRM 20 (Artemis IV), ER PPC" → [{ count, name }]. */
 const readList = (text) => String(text || '').split(/[,;+]\s+/).map(s => s.trim()).filter(Boolean).map(s => {

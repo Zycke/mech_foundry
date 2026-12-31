@@ -10,6 +10,7 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
+import { shipFuelPerTon } from "./ship-tonnage.mjs";
 import { crewOut, isShip, landed, shipThrust } from "./tw-ship.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 
@@ -71,27 +72,33 @@ export const thrustValue = (sys) => Math.max(0, Math.floor((safeThrust(sys) - 1)
 /**
  * Fuel (as MegaMek's getFuelUsed): a point for each point of thrust, two for each above
  * Safe Thrust; an internal combustion engine burns half as much. `system.fuel` is what is left,
- * `system.fuelMax` a full tank; a fighter with neither isn't tracked.
+ * `system.fuelMax` a full tank; a fighter with neither isn't tracked. A ship keeps hers in `system.movement` (currentFuel, initialFuel).
  */
-export const fuelTank = (sys) => Math.max(num(sys?.fuelMax), num(sys?.fuel));
+const shipTank = (sys) => !!sys?.movement && 'initialFuel' in sys.movement;
+/** The points it has left. */
+export const fuelHeld = (sys) => num(shipTank(sys) ? sys.movement.currentFuel : sys?.fuel);
+export const fuelTank = (sys) => Math.max(num(shipTank(sys) ? sys.movement.initialFuel : sys?.fuelMax), fuelHeld(sys));
+/** What to write to leave it with so many points. */
+export const fuelData = (sys, left) => { const n = Math.max(0, Math.round(num(left) * 100) / 100); return shipTank(sys) ? { 'system.movement.currentFuel': n, 'system.movement.initialFuel': fuelTank(sys) } : { 'system.fuel': n, 'system.fuelMax': fuelTank(sys) }; };
 export const tracksFuel = (sys) => fuelTank(sys) > 0;
 const combustion = (sys) => /\bice\b|internal combustion|turbine/i.test(sys?.engineType ?? '');
 /** What it burns: { kind: whose supply ('ship' or 'ground' fuel), perTon: points in a ton }. */
-export const fuelType = (sys) => combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
+export const fuelType = (sys) => shipTank(sys) ? { kind: 'ship', perTon: shipFuelPerTon(sys) } : combustion(sys) ? { kind: 'ground', perTon: 160 } : { kind: 'ship', perTon: 80 };
 export function fuelFor(sys, thrust) {
+  if (shipTank(sys) && !safeThrust(sys)) return 0; // (station-keeping)
   const safe = Math.min(num(thrust), safeThrust(sys)), over = Math.max(0, num(thrust) - safe);
   return combustion(sys) ? Math.floor(safe / 2) + over : safe + 2 * over;
 }
 /** What a round of the quick battle burns: a turn at Safe Thrust. */
 export const roundFuel = (sys) => Math.max(1, fuelFor(sys, safeThrust(sys)));
 /** The rounds of the quick battle there is fuel for, or null when it isn't tracked. */
-export const fuelRounds = (sys, fuel = num(sys?.fuel)) => tracksFuel(sys) ? Math.ceil(fuel / roundFuel(sys)) : null;
+export const fuelRounds = (sys, fuel = fuelHeld(sys)) => tracksFuel(sys) ? Math.ceil(fuel / roundFuel(sys)) : null;
 /** This turn's thrust paid in fuel: { update (fields to write), burned, left }, or null. Declared again, it replaces what was paid. */
 export function burnFuel(actor, thrust) {
   const sys = actor.system;
   if (!tracksFuel(sys)) return null;
-  const paid = currentTurnKey() ? num(aeroTurnState(actor).burned) : 0, had = num(sys.fuel) + paid, burned = Math.min(had, fuelFor(sys, thrust));
-  return { burned, left: had - burned, update: { 'system.fuel': had - burned, ...(num(sys.fuelMax) ? {} : { 'system.fuelMax': fuelTank(sys) }) } };
+  const paid = currentTurnKey() ? num(aeroTurnState(actor).burned) : 0, had = fuelHeld(sys) + paid, burned = Math.min(had, fuelFor(sys, thrust));
+  return { burned, left: had - burned, update: fuelData(sys, had - burned) };
 }
 
 /** This turn's aerospace state: { evading, airToGround, thrust }. */

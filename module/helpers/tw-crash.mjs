@@ -9,6 +9,7 @@
 import { airBattle, airState, fieldHexes } from "./tw-air.mjs";
 import { aboard } from "./tw-space.mjs";
 import { askForm } from "./form-dialog.mjs";
+import { cargoStock } from "./cargo.mjs";
 import { beginRecording, writeDoc, writeToken } from "./gm-relay.mjs";
 import { digCrater, loseUnit } from "./tw-ground.mjs";
 import { carryOut, displacement, displacementCards, flies, mapOf, onMap, stepPoint } from "./tw-displace.mjs";
@@ -107,9 +108,40 @@ export async function askLoss(craft, how, riders = [...ridersAboard(craft, lande
   await postCard(craft, 'Units aboard', { results: [], notes: [lost.length ? `Lost with ${craft.name}: ${lost.map(a => a.name).join(', ')}.` : '', walk.length ? `Out of the wreck: ${walk.map(a => a.name).join(', ')}.` : safe.length ? `Unharmed: ${safe.map(a => a.name).join(', ')}.` : ''].filter(Boolean), icon: 'fa-skull-crossbones' }, []);
   return { lost, safe };
 }
+/** What a share of the stores is: [{ line (cargoStock), lose, left }]. */
+export const cargoShare = (ship, pct) => cargoStock(ship).map(line => { const lose = Math.min(line.tons, line.pieces ? Math.ceil(line.tons * pct / 100 - 1e-9) : Math.ceil(line.tons * pct - 1e-6) / 100); return { line, lose, left: Math.round((line.tons - lose) * 100) / 100 }; }).filter(x => x.lose > 0);
+/** Take a share of the stores off a ship. */
+export async function loseCargo(ship, list) {
+  const cs = foundry.utils.deepClone(ship.system.cargoSupplies ?? {});
+  for (const { line, lose } of list) {
+    if (line.group === 'items') { const e = cs.items.find(x => x.id === line.key); e.qty = Math.max(0, num(e.qty) - lose); }
+    else if (line.key) cs[line.group][line.key] = Math.round((num(cs[line.group][line.key]) - lose) * 100) / 100;
+    else { let rest = lose; for (const a of cs[line.group].filter(x => x.name === line.name)) { const n = Math.min(num(a.value), rest); a.value = Math.round((num(a.value) - n) * 100) / 100; rest -= n; } }
+  }
+  cs.items = (cs.items ?? []).filter(e => num(e.qty) > 0);
+  await ship.update({ 'system.cargoSupplies': cs });
+}
+/** A Cargo hit (Total Warfare p. 239): so much of the stores, or of the units in the bays. The GM is asked. */
+export async function askCargo(ship) {
+  const [pct, kind] = String(ship.system.crits?.cargoHit ?? '').split(':'), units = kind === 'units', n = num(pct);
+  if (!n) return null;
+  await ship.update({ 'system.crits.cargoHit': '' });
+  const share = units ? [] : cargoShare(ship, n), riders = units ? [...ridersAboard(ship, landedToken(ship)?.parent ?? globalThis.canvas?.scene), ...aboard(ship)] : [], hit = new Set(), many = Math.ceil(riders.length * n / 100 - 1e-9);
+  if (!(units ? riders : share).length) return null;
+  while (hit.size < many) hit.add((await new Roll(`1d${riders.length}`).evaluate()).total - 1);
+  const row = (i, name, note, on) => `<label class="row"><input type="checkbox" name="u_${i}" ${on ? 'checked' : ''} /><span><b>${esc(name)}</b>${note ? ` <small>${esc(note)}</small>` : ''}</span></label>`;
+  const r = await askForm({ title: `${ship.name}: cargo hit`, label: 'Write it off', icon: 'fa-solid fa-boxes-stacked', content: `<div class="mf-recover mf-deploy"><p>${units ? `${n}% of the units in the bays of <b>${esc(ship.name)}</b>: ${many} of ${riders.length}, picked at random.` : `${n}% of everything in the holds of <b>${esc(ship.name)}</b>.`}</p>
+      ${units ? riders.map((a, i) => row(i, a.name, '', hit.has(i))).join('') : share.map((x, i) => row(i, x.line.label, x.line.pieces ? `${x.lose} of ${x.line.tons}` : `${x.lose} t of ${x.line.tons} t`, true)).join('')}
+      <p class="tw-hint">Untick what you want to spare. Cancel leaves everything as it is.</p></div>`, read: (f) => (units ? riders : share).filter((_x, i) => f[`u_${i}`]?.checked) });
+  if (!r?.length) return null;
+  if (units) for (const a of r) await loseUnit(a); else await loseCargo(ship, r);
+  await postCard(ship, 'Cargo hit', { results: [], notes: [`Lost aboard ${ship.name}: ${units ? r.map(a => a.name).join(', ') : r.map(x => `${x.line.label} (${x.lose}${x.line.pieces ? '' : ' t'})`).join(', ')}.`], icon: 'fa-boxes-stacked' }, []);
+  return r;
+}
 /** Has something happened to a craft that its passengers feel? */
 async function check(actor) {
   const w = actor.flags?.['mech-foundry']?.wreck ?? {}, dead = unitDestroyed(actor);
+  if (!dead && actor.system.crits?.cargoHit) await askCargo(actor);
   if (!dead && !w.how) { if (w.asked) await writeDoc(actor, { 'flags.mech-foundry.wreck': { how: '', asked: false } }); return; }
   if (dead && w.asked) return;
   await writeDoc(actor, { 'flags.mech-foundry.wreck': { how: '', asked: dead } });
@@ -118,7 +150,7 @@ async function check(actor) {
 export function registerCrashes() {
   const waiting = new Map();
   Hooks.on('updateActor', (actor, changes) => {
-    if (!CRAFT.includes(actor.type) || !game.users.activeGM?.isSelf || !(foundry.utils.hasProperty(changes, 'system.structuralIntegrity') || foundry.utils.hasProperty(changes, 'flags.mech-foundry.wreck'))) return;
+    if (!CRAFT.includes(actor.type) || !game.users.activeGM?.isSelf || !(foundry.utils.hasProperty(changes, 'system.structuralIntegrity') || foundry.utils.hasProperty(changes, 'flags.mech-foundry.wreck') || changes.system?.crits?.cargoHit)) return;
     // Once the attack that did it is all written down.
     clearTimeout(waiting.get(actor.uuid));
     waiting.set(actor.uuid, setTimeout(() => { waiting.delete(actor.uuid); check(actor).catch(e => console.error('Mech Foundry | units aboard', e)); }, 900));

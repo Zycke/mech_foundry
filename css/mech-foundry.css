@@ -7414,3 +7414,5 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-drop .form-group { display: flex; align-items: center; gap: 8px; }
 .mf-drop .form-group label { flex: 0 0 110px; }
 .mf-drop .form-group select, .mf-drop .form-group input { flex: 1; min-width: 0; }
+.mech-foundry .now .fuel { white-space: nowrap; }
+.mech-foundry .now .fuel.low { color: #ff9a8f; }

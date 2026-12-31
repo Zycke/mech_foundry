@@ -2,7 +2,7 @@
  * What is written in the calendar: notes on dates, pay days and journeys.
  *
  * Notes: world setting `calendarNotes`, [{ id, date: "3052-05-12", time: "14:00" or '' (all day), title, text, repeat: '' | 'week' | 'month' | 'year',
- * secret (GM only), kind: 'note' | 'travel', trip (the journey it belongs to) }]. A date stays what it is when only the calendar is changed.
+ * secret (GM only), kind: 'note' | 'travel', trip (the journey it belongs to), burn { uuid (ship), tons, done } }]. A date stays what it is when only the calendar is changed.
  * Pay days: a company's flag `payday` { on, day }: its salaries are paid on that day of each month as time passes.
  * Journeys: Campaign Operations pp. 100-102, by the class of the star: days between jump point and planet at 1 G, hours to recharge by sail.
  */
@@ -59,14 +59,16 @@ const TRANSIT = [1.96, 2.09, 2.22, 2.34, 2.45, 2.56, 2.67, 2.86, 2.96, 3.14, 3.3
 export const STARS = TRANSIT.map((days, i) => ({ key: `${'MKGFA'[Math.floor(i / 10)]}${9 - i % 10}`, days, hours: 210 - i }));
 const star = (key) => STARS.find(s => s.key === key) ?? STARS.find(s => s.key === 'G2');
 /**
+ * (`perDay`: tons of fuel a day at 1 G, taken from `ship` (uuid) as the legs are done: Strategic Operations p. 32.)
  * The legs of a journey: `plan` { from, to (stars' classes), jumps, start (time), hours (to recharge on the way), charged (the drive is, to begin with) }.
  * @returns {{ legs: {t, text}[], end, days }}
  */
-export function journey({ from = 'G2', to = 'G2', jumps = 1, start = clockNow(), hours = 183, charged = true, name = '', place = '' }) {
+export function journey({ from = 'G2', to = 'G2', jumps = 1, start = clockNow(), hours = 183, charged = true, name = '', place = '', perDay = 0 }) {
+  const burned = (days) => perDay > 0 && days > 0 ? Math.round(days * perDay * 100) / 100 : 0;
   const n = Math.max(0, Math.trunc(num(jumps))), legs = [{ t: start, text: `Departure${name ? `, ${name}` : ''}` }];
-  let t = start + star(from).days * DAY;
+  let t = start + star(from).days * DAY, tons = burned(star(from).days);
   if (n) {
-    legs.push({ t, text: 'At the jump point' });
+    legs.push({ t, text: 'At the jump point', tons }); tons = burned(star(to).days);
     if (!charged) { t += star(from).hours * 3600; }
     for (let i = 1; i <= n; i++) {
       legs.push({ t, text: n > 1 ? `Jump ${i} of ${n}` : 'Jump' });
@@ -74,15 +76,15 @@ export function journey({ from = 'G2', to = 'G2', jumps = 1, start = clockNow(),
     }
     t += star(to).days * DAY;
   }
-  legs.push({ t, text: `Arrival${place ? ` at ${place}` : ''}${name ? `, ${name}` : ''}` });
+  legs.push({ t, text: `Arrival${place ? ` at ${place}` : ''}${name ? `, ${name}` : ''}`, tons });
   // Whole minutes, and what falls together in one line.
-  const out = []; for (const l of legs) { const m = Math.round(l.t / 60) * 60, last = out.at(-1); if (last && last.t === m) last.text += `, ${l.text.charAt(0).toLowerCase()}${l.text.slice(1)}`; else out.push({ t: m, text: l.text }); }
+  const out = []; for (const l of legs) { const m = Math.round(l.t / 60) * 60, last = out.at(-1); if (last && last.t === m) last.text += `, ${l.text.charAt(0).toLowerCase()}${l.text.slice(1)}`; else out.push({ t: m, text: l.text, ...(l.tons ? { tons: l.tons } : {}) }); }
   return { legs: out, end: out.at(-1).t, days: (t - start) / DAY };
 }
 /** A journey's legs as notes of the calendar. */
 export function journeyNotes(plan, secret = false) {
   const trip = foundry.utils.randomID(), j = journey(plan);
-  return j.legs.map(l => ({ id: foundry.utils.randomID(), ...isoOf(l.t), title: l.text, text: '', repeat: '', secret, kind: 'travel', trip }));
+  return j.legs.map(l => ({ id: foundry.utils.randomID(), ...isoOf(l.t), title: l.text, text: '', repeat: '', secret, kind: 'travel', trip, ...(l.tons && plan.ship ? { burn: { uuid: plan.ship, tons: l.tons } } : {}) }));
 }
 
 /** What the calendar says for the time after `from` up to `to`, in order: [{ t, note }]. */

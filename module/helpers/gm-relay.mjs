@@ -42,7 +42,7 @@ const UPDATE_WHITELIST = {
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   small_craft: ['flags.mech-foundry.landed', 'flags.mech-foundry.wreck', 'flags.mech-foundry.doorsUsed', 'system.flight.altitude', 'system.flight.velocity', 'system.flight.inAtmosphere', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  naval_ship: ['flags.mech-foundry.landed', 'flags.mech-foundry.wreck', 'flags.mech-foundry.doorsUsed', 'system.bays', 'system.crits.landingGear', 'flags.mech-foundry.fireMissions', 'flags.mech-foundry.orbitalLog', 'flags.mech-foundry.orbital', 'flags.mech-foundry.boarding', 'flags.mech-foundry.ram', 'flags.mech-foundry.tumble', 'system.complement', 'flags.mech-foundry.air', 'flags.mech-foundry.hangar', 'flags.mech-foundry.shipTurn', 'flags.mech-foundry.capitalScale', 'system.flight.velocity', 'system.flight.altitude', 'system.flight.inAtmosphere', 'system.armor', 'system.structuralIntegrity', 'system.kfDrive', 'system.crits', 'system.crits.doors', 'system.conditions', 'system.crew',
+  naval_ship: ['system.movement.currentFuel', 'system.movement.initialFuel', 'flags.mech-foundry.landed', 'flags.mech-foundry.wreck', 'flags.mech-foundry.doorsUsed', 'system.bays', 'system.crits.landingGear', 'flags.mech-foundry.fireMissions', 'flags.mech-foundry.orbitalLog', 'flags.mech-foundry.orbital', 'flags.mech-foundry.boarding', 'flags.mech-foundry.ram', 'flags.mech-foundry.tumble', 'system.complement', 'flags.mech-foundry.air', 'flags.mech-foundry.hangar', 'flags.mech-foundry.shipTurn', 'flags.mech-foundry.capitalScale', 'system.flight.velocity', 'system.flight.altitude', 'system.flight.inAtmosphere', 'system.armor', 'system.structuralIntegrity', 'system.kfDrive', 'system.crits', 'system.crits.doors', 'system.conditions', 'system.crew',
     'system.weapons', 'flags.mech-foundry.psr', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
@@ -333,7 +333,7 @@ export function cardWriteBlock(doc, data) {
   if (!UPDATE_WHITELIST[doc.type]) return `actor type "${doc.type}" is not a combat unit`;
   const bad = keys.filter(k => {
     const m = /^(?:system\.(\w+)|flags\.mech-foundry\.\w+)(?:\.\w+)*$/.exec(k);
-    return !m || (m[1] !== undefined && !CARD_FIELDS.has(m[1]));
+    return !m || (m[1] !== undefined && !CARD_FIELDS.has(m[1]) && !/^system\.movement\.(current|initial)Fuel$/.test(k));
   });
   return bad.length ? `field(s) not allowed: ${bad.join(", ")}` : '';
 }

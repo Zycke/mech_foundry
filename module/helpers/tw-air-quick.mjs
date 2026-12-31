@@ -43,7 +43,7 @@
  * flag `air` { job, target, worn, spent }.
  */
 import { isShip, landed } from "./tw-ship.mjs";
-import { fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
+import { fuelData, fuelHeld, fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
 import { newSpent, shootOnce, sideOf, spentLines, spentText, usedUp } from "./tw-supplies.mjs";
@@ -157,7 +157,7 @@ export function grounded(actor, combat = game.combat) {
   if (unitDestroyed(actor)) return 'destroyed';
   if (landed(actor)) return 'on the ground';
   if (pilotUnconscious(actor)) return 'its pilot is out';
-  if (tracksFuel(actor.system) && !num(actor.system.fuel)) return 'no fuel';
+  if (tracksFuel(actor.system) && !fuelHeld(actor.system)) return 'no fuel';
   return airState(actor, combat) || wingWith(combat, actor) ? 'already in the battle' : '';
 }
 /** The fighters of an MTOE unit and the units under it. */
@@ -412,7 +412,7 @@ export async function resolveQuick({ rounds = 1 } = {}) {
   if (through.length) notes.push(`Through to the battle map: ${through.map(e => e.name).join(', ')}.`);
   beginRecording();
   const air = { ...(combat.flags['mech-foundry'].air ?? {}) }, list = { ...(air.wings ?? {}) }, key = currentTurnKey();
-  const burned = (x, e) => rounds > 1 && tracksFuel(x.system) ? { 'system.fuel': Math.max(0, num(x.system.fuel) - num(e.flew) * roundFuel(x.system)), 'system.fuelMax': fuelTank(x.system) } : {};
+  const burned = (x, e) => rounds > 1 && tracksFuel(x.system) ? fuelData(x.system, fuelHeld(x.system) - num(e.flew) * roundFuel(x.system)) : {};
   for (const e of entries) {
     if (e.wing) {
       list[e.id] = { ...wingRecord(e, list[e.id]), through: e.through && !e.home, struck: false, fuel: e.real ? null : e.fuel, home: e.home, token: '' };

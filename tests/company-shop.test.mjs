@@ -222,6 +222,17 @@ console.log('Refueling');
   DialogV2.wait = async () => DialogV2.answer; delete world.wing; ok(!!wing, '');
 }
 
+console.log('Ships from their own holds');
+{
+  await import('../module/helpers/megamek-import.mjs'); // (knows the shots in a ton)
+  const R = await import('../module/helpers/refuel.mjs'), U = await import('../module/helpers/tw-supplies.mjs'), { refuel, rearm } = await import('../module/helpers/shared-writes.mjs');
+  const u = add('union', 'naval_ship', { shipType: 'dropship_spheroid', tonnage: 3600, structuralIntegrity: { value: 10, max: 10 }, movement: { safeThrust: 3, initialFuel: 6000, currentFuel: 5400 }, weapons: [{ id: 'g', name: '2× Gauss Rifle', ammo: 'Gauss Rifle ×4', ammoMax: 'Gauss Rifle ×32' }], ...hold(200, { ship: { fuel: 15 } }) }); u.system.cargoSupplies.shipAmmo = [{ id: 'a', name: 'Gauss Rifle', value: 2 }]; delete u.system.movement.x;
+  await check('a 3,600-ton ship gets 30 points from a ton', [20, [u.id]], () => [L.fuelNeed(u).tons, L.fuelStores(u).places.map(p => p.id)]);
+  await check('and fills her tank as far as her holds go', [5850, 0, 2], async () => { await refuel(u, [u]); return [u.system.movement.currentFuel, u.system.cargoSupplies.ship.fuel, u.system.cargoSupplies.shipAmmo[0].value]; });
+  await check('her bays: what is missing, 8 rounds a ton', [[['Gauss Rifle', 4, 32, 8]]], () => [U.ammoNeeds(u).map(n => [n.name, n.have, n.full, n.perTon])]);
+  await check('2 tons are 16 rounds', ['Gauss Rifle ×20', 0], async () => { const line = R.rearmPlan(u, u)[0].line; await rearm(u, [{ uuid: u.uuid, lines: [line] }]); return [u.system.weapons[0].ammo, u.system.cargoSupplies.shipAmmo[0].value]; });
+}
+
 console.log('Re-arming');
 {
   const R = await import('../module/helpers/refuel.mjs'), U = await import('../module/helpers/tw-supplies.mjs'), { rearm } = await import('../module/helpers/shared-writes.mjs');

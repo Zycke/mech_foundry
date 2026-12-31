@@ -1175,7 +1175,8 @@ async function applyAeroCrit(system, c) {
     case 'Cargo': {
       const r = await new Roll("1d6").evaluate(), pct = Math.min(100, Math.ceil(c.damage / (2 * Math.max(1, num(c.si.value))) * 100));
       c.rolls.push(r);
-      return `${pct}% of ${r.total <= 3 ? 'its general cargo' : 'the units in its bays'} is lost (rolled ${r.total}): take it off by hand`;
+      crits.cargoHit = `${pct}:${r.total <= 3 ? 'general' : 'units'}:${foundry.utils.randomID()}`; // (tw-crash.mjs askCargo)
+      return `${pct}% of ${r.total <= 3 ? 'its general cargo' : 'the units in its bays'} is lost (rolled ${r.total}): the GM is asked which`;
     }
     default: break;
   }
