@@ -597,6 +597,7 @@ function _registerSystemSettings() {
   });
   // The calendar (tw-clock.mjs): the date world time counts from, and how far the bases' work has been carried on.
   game.settings.register("mech-foundry", "calendarStart", { scope: "world", config: false, type: String, default: "3025-01-01" });
+  game.settings.register("mech-foundry", "calendarNotes", { scope: "world", config: false, type: Array, default: [] });
   game.settings.register("mech-foundry", "clockDone", { scope: "world", config: false, type: Number, default: -1 });
   game.settings.register("mech-foundry", "vehicleCrewsSurvive", {
     name: "MECHFOUNDRY.SettingCrewsSurvive",

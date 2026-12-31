@@ -1,23 +1,30 @@
 <div class="mf-cal">
   <header>
     <div class="now"><b>{{time}}</b><span>{{date}}</span></div>
-    {{#if gm}}
-    <div class="steps">
-      {{#each steps}}<button type="button" data-action="pass" data-s="{{s}}" {{#if ../busy}}disabled{{/if}}>+{{label}}</button>{{/each}}
-      <button type="button" data-action="dawn" {{#if busy}}disabled{{/if}} title="The next 08:00, when the teams begin"><i class="fas fa-sun"></i> To morning</button>
-      <button type="button" data-action="finish" {{#if busy}}disabled{{/if}} title="{{#if last}}All that is ordered is done {{last}}{{else}}Nothing is under way{{/if}}"><i class="fas fa-forward-fast"></i> Until all is done</button>
-      <button type="button" data-action="set" {{#if busy}}disabled{{/if}}><i class="fas fa-pen"></i> Set date…</button>
-    </div>
-    {{/if}}
+    {{#if gm}}<div class="run"><select name="speed" aria-label="How fast the clock runs">{{#each speeds}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><button type="button" class="{{#if running}}on{{/if}}" data-action="run" title="Time passes by itself. It waits while the game is paused or a battle is on."><i class="fas {{#if running}}fa-pause{{else}}fa-play{{/if}}"></i> {{#if running}}Stop the clock{{else}}Let it run{{/if}}</button></div>{{/if}}
   </header>
-  {{#if busy}}<p class="busy"><i class="fas fa-spinner fa-spin"></i> Time passes…</p>{{/if}}
-  <nav><button type="button" data-action="month" data-by="-1" aria-label="The month before"><i class="fas fa-chevron-left"></i></button><b>{{title}}</b><button type="button" data-action="month" data-by="1" aria-label="The month after"><i class="fas fa-chevron-right"></i></button>{{#if away}}<button type="button" class="back" data-action="today">Today</button>{{/if}}</nav>
-  <div class="grid">
-    {{#each names}}<span class="name">{{this}}</span>{{/each}}
-    {{#each weeks}}{{#each this}}<button type="button" class="d{{#if out}} out{{/if}}{{#if past}} past{{/if}}{{#if today}} today{{/if}}{{#if on}} on{{/if}}" data-action="day" data-t="{{t}}"><span>{{n}}</span><i>{{#each marks}}<em class="k-{{kind}}" title="{{title}}"><i class="fas {{icon}}"></i>{{n}}</em>{{/each}}</i></button>{{/each}}{{/each}}
+  {{#if gm}}
+  <div class="steps">
+    <span>Let time pass</span>
+    {{#each steps}}<button type="button" data-action="pass" data-s="{{s}}" {{#if ../busy}}disabled{{/if}}>{{label}}</button>{{/each}}
+    <button type="button" data-action="dawn" {{#if busy}}disabled{{/if}} title="The next 08:00, when the teams begin"><i class="fas fa-sun"></i> To morning</button>
+    <button type="button" data-action="finish" {{#if busy}}disabled{{/if}} title="{{#if last}}All that is ordered is done {{last}}{{else}}Nothing is under way{{/if}}"><i class="fas fa-forward-fast"></i> Until all is done</button>
+    <button type="button" data-action="set" {{#if busy}}disabled{{/if}}><i class="fas fa-pen"></i> Set date…</button>
   </div>
-  <section class="mf-cal-list">
-    <h4>{{day}}</h4>
-    {{#each events}}<p class="k-{{kind}}"><i class="fas {{icon}}"></i><b>{{at}}</b><span>{{text}}</span><a data-action="place" data-id="{{id}}" title="Open its workshop">{{place}}</a></p>{{else}}<p class="hint">Nothing at your bases.</p>{{/each}}
-  </section>
+  {{/if}}
+  {{#if busy}}<p class="busy"><i class="fas fa-spinner fa-spin"></i> Time passes…</p>{{/if}}
+  <div class="body">
+    <div class="month">
+      <nav><button type="button" data-action="month" data-by="-1" aria-label="The month before"><i class="fas fa-chevron-left"></i></button><b>{{title}}</b><button type="button" data-action="month" data-by="1" aria-label="The month after"><i class="fas fa-chevron-right"></i></button>{{#if away}}<button type="button" class="back" data-action="today">Today</button>{{/if}}</nav>
+      <div class="grid">
+        {{#each names}}<span class="name">{{this}}</span>{{/each}}
+        {{#each weeks}}{{#each this}}<button type="button" class="d{{#if out}} out{{/if}}{{#if past}} past{{/if}}{{#if today}} today{{/if}}{{#if on}} on{{/if}}" data-action="day" data-t="{{t}}"><span>{{n}}</span>{{#each words}}<small class="k-{{kind}}">{{text}}</small>{{/each}}<i>{{#each marks}}<em class="k-{{kind}}" title="{{title}}"><i class="fas {{icon}}"></i>{{n}}</em>{{/each}}</i></button>{{/each}}{{/each}}
+      </div>
+    </div>
+    <section class="mf-cal-list">
+      <h4>{{day}}</h4>
+      {{#if gm}}<div class="add"><button type="button" data-action="note"><i class="fas fa-note-sticky"></i> Add a note…</button><button type="button" data-action="trip"><i class="fas fa-rocket"></i> Plan a journey…</button></div>{{/if}}
+      {{#each events}}<div class="ev k-{{kind}}"><i class="fas {{icon}}" title="{{what}}"></i><div><b>{{text}}</b>{{#if more}}<small>{{more}}</small>{{/if}}<small>{{#if at}}{{at}} · {{/if}}{{#if place}}<a data-action="place" data-id="{{id}}" title="Open its workshop">{{place}}</a>{{else}}{{what}}{{/if}}{{#if repeat}} · {{repeat}}{{/if}}{{#if secret}} · GM only{{/if}}</small></div>{{#if note}}{{#if ../gm}}<span class="tools">{{#unless trip}}<a data-action="note" data-id="{{note}}" title="Change it" aria-label="Change {{text}}"><i class="fas fa-pen"></i></a>{{/unless}}<a data-action="dropNote" data-id="{{note}}" title="Remove it" aria-label="Remove {{text}}"><i class="fas fa-trash"></i></a></span>{{/if}}{{/if}}</div>{{else}}<p class="hint">Nothing on this day.</p>{{/each}}
+    </section>
+  </div>
 </div>

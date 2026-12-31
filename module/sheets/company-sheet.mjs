@@ -3,7 +3,7 @@ import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
 import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, spaceLacking, unitDamageStatus } from '../helpers/cargo.mjs';
 import {
   BLOCK_TYPES, LOCATION_ACTOR_TYPES, PERSONNEL_TYPES, STAFF_TYPES, TROOP_TYPES, blockTree, blockType, boxAnchor, boxBase, companyLocations,
-  departmentType, isLocation, lackingText, living, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
+  departmentType, isLocation, lackingText, living, payroll, personnelAt, reserves, staffPosted, troopsIn, unitTypeLabel
 } from '../helpers/locations.mjs';
 import { matchCompanyUnit, openCamoPicker } from '../apps/camo-picker.mjs';
 import { boxActors, camoDue, paintable } from '../helpers/camo-paint.mjs';
@@ -15,6 +15,8 @@ import { openTransfer } from '../apps/transfer.mjs';
 import { dropIntoStores, takeFromStores } from '../apps/stores-drop.mjs';
 import { roomAt } from '../helpers/stores.mjs';
 import { askForm } from '../helpers/form-dialog.mjs';
+import { DAY, clockNow, whenText } from '../helpers/tw-clock.mjs';
+import { payDays } from '../helpers/tw-dates.mjs';
 import { deployUnit } from '../apps/deploy.mjs';
 import { lacking, mayMuster, musterUnit } from '../apps/muster.mjs';
 import { coverOf, isTroops, strengthText, troopActors } from '../helpers/ranks.mjs';
@@ -196,6 +198,8 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     };
     context.totalPersonnel = context.personnel.total;
     context.monthlyExpenses = context.personnel.salaries;
+    const pay = company.flags?.['mech-foundry']?.payday ?? {}, next = payDays({ flags: { 'mech-foundry': { payday: { ...pay, on: true } } } }, clockNow(), clockNow() + 62 * DAY)[0];
+    context.payday = { on: !!pay.on, day: Number(pay.day) || 1, next: next === undefined ? '' : whenText(next, { time: false }) };
   }
 
   /** The memorial: the killed who were moved there, the last first, and those still on the MTOE. */
@@ -725,6 +729,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.cbills-remove', this._onRemoveFunds.bind(this));
     html.on('click', '.ledger-delete', this._onLedgerDelete.bind(this));
     html.on('click', '.pay-monthly-expenses', this._onPayMonthlyExpenses.bind(this));
+    html.on('change', '.payday-field', (ev) => { const { field } = ev.currentTarget.dataset; this.actor.update({ [`flags.mech-foundry.payday.${field}`]: field === 'on' ? ev.currentTarget.checked : Math.min(28, Math.max(1, Math.trunc(Number(ev.currentTarget.value)) || 1)) }); });
 
     // Locations (departments are defined on the ship actor; here we only assign)
     html.on('click', '.location-remove', this._onLocationRemove.bind(this));
@@ -1290,9 +1295,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
   /** Total monthly salary bill of everyone, wherever they are. */
   _computeMonthlyExpenses() {
-    const context = {};
-    this._preparePersonnel(context);
-    return context.monthlyExpenses;
+    return payroll(this.actor);
   }
 
   async _onAddFunds(event) {

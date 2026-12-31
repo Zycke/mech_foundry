@@ -606,6 +606,7 @@
           <button type="button" class="pay-monthly-expenses">
             <i class="fas fa-money-bill-wave"></i> Pay Monthly Salaries ({{numberFormat monthlyExpenses}} C-Bills)
           </button>
+          <label class="payday"><input type="checkbox" class="payday-field" data-field="on" {{checked payday.on}} /> Pay by the calendar, on day <input type="number" class="payday-field" data-field="day" min="1" max="28" value="{{payday.day}}" aria-label="Day of the month" /> of each month{{#if payday.on}} <span>Next: {{payday.next}}</span>{{/if}}</label>
         </div>
         {{/if}}
 

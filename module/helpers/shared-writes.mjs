@@ -13,7 +13,7 @@ import { FITS, refit, refitData } from "./tw-components.mjs";
 import { shipArcs } from "./ship-arcs.mjs";
 import { putIn, takeOut } from "./stores.mjs";
 import { registerRelayHandler, relayAsk } from "./gm-relay.mjs";
-import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, transferPlan } from "./locations.mjs";
+import { companiesOf, companyLocations, fuelNeed, fuelStores, fuelTons, isLocation, payroll, transferPlan } from "./locations.mjs";
 import { fuelTank } from "./tw-aero.mjs";
 import { CYCLE, OVERTIME, PLACES, RANKS, STORES, YARDS, hours, partsFor, placeState, sites, hopeless, jobMinutes, prepareWork, recordOf, refitMods, refitPlace, timeOf, worseQuality, teamsAt, teamsFor, workOn } from "./tw-workshop.mjs";
 import { NATURAL, careMods, dicer, healing, maintain, medTeams, patientsAt, salvageMinutes, salvageOf, searchField, strip, upkeepDue, upkeepMinutes, wrecked } from "./tw-upkeep.mjs";
@@ -646,4 +646,18 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
     }
   }, mark);
   for (const c of cards.values()) await postCard(c.actor, c.title, { results: c.results, notes: [...c.notes, to - from >= DAY || c.at !== to ? `${whenText(c.at)}.` : ''].filter(Boolean), icon: c.icon }, c.rolls);
+  // Pay days, and what the calendar says.
+  const { notesBetween, payDays } = await import("./tw-dates.mjs"), esc = foundry.utils.escapeHTML;
+  for (const company of [...game.actors].filter(a => a.type === 'company')) for (const t of payDays(company, from, to)) {
+    const due = payroll(company);
+    if (!due) continue;
+    let text = `Salaries paid: ${due.toLocaleString()} C-bills.`;
+    try { await applyCBills({ uuid: company.uuid, amount: -due, reason: `Salaries, ${whenText(t, { time: false })}` }, gm); } catch { text = `Salaries of ${due.toLocaleString()} C-bills are due, but there are only ${(Number(company.system.cbills) || 0).toLocaleString()}. Nobody has been paid.`; }
+    await postCard(company, 'Pay Day', { results: [], notes: [text, `${whenText(t, { time: false })}.`], icon: 'fa-coins' }, []);
+  }
+  const notes = notesBetween(from, to), card = (list) => `<div class="mech-foundry chat-card"><h3><i class="fas fa-calendar-days"></i> Calendar</h3><div class="roll-details">${list.map(({ t, note }) => `<div><strong>${esc(whenText(t, { time: !!note.time }))}</strong> ${esc(note.title)}${note.text ? `<br><em>${esc(note.text)}</em>` : ''}</div>`).join('')}</div></div>`;
+  const open = notes.filter(n => !n.note.secret), secret = notes.filter(n => n.note.secret);
+  if (open.length) await ChatMessage.create({ content: card(open) });
+  if (secret.length) await ChatMessage.create({ content: card(secret), whisper: [...game.users].filter(u => u.isGM).map(u => u.id) });
+  if (notes.length) Hooks.callAll('mechFoundryDates', notes);
 });

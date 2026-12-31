@@ -31,6 +31,7 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **Workshop overview, notes, pay days, journeys and the running clock** (0.10.101, 0.10.102).
 - [ ] **Calendar and items in the stores** (0.10.97, 0.10.98): the calendar button in the token controls; a repair done as time passes;
       items dragged from a compendium onto a ship and onto the company's Logistics tab, and out onto a character.
 - [ ] **Infantry actors from the MTOE** (0.10.94) and adding units to the combat tracker (0.10.93).
@@ -412,7 +413,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       world time, moved on by the GM. Work at a base is ordered and done as the clock goes on: teams work from 08:00, 8 hours, with
       overtime until midnight (which counts for 4), and roll when something is finished; parts are promised to orders; units in a battle
       wait. Doctors and healing at midnight. Decided: refueling takes no time (Campaign Operations gives none).
-- [ ] Calendar: notes of the GM on dates, salaries on a date, travel times, a clock that runs by itself.
+- [x] **Notes, pay days, journeys and a running clock** (0.10.102, `helpers/tw-dates.mjs`, `tests/dates.test.mjs`): notes on dates (repeating,
+      GM only), salaries paid on a day of the month, journeys by the stars' classes (Campaign Operations pp. 100-102), and a clock that runs by itself
+      on the GM's screen until the calendar has something to say.
+- [ ] Salaries by experience and rank (Campaign Operations p. 26); units under way on a journey not being at their base.
 - [x] **Items in the stores** (0.10.98, `helpers/stores.mjs`, `apps/stores-drop.mjs`, `data/unit-supplies.mjs`, `tests/stores.test.mjs`): items
       dropped on a ship, installation or the company's Logistics tab are stowed if there is cargo space, the same kind on one line. New
       compendium Unit Ammunition & Supplies: rounds, spare parts and fuel by the ton, which rearming, repairs and refueling take.
