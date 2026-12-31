@@ -1,3 +1,5 @@
+import { attachedCarrier } from "../helpers/tw-infantry.mjs";
+import { askRide, askTroops, getOut, isInside, troopsContext } from "../helpers/tw-aboard.mjs";
 import { supportRows } from "../helpers/support-gear.mjs";
 import { fitDropped, takesComponents } from "../apps/fit-component.mjs";
 import { fitted } from "../helpers/tw-components.mjs";
@@ -167,6 +169,8 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     if (isAero(this.actor)) context.aeroTurn = { ...aeroTurnState(this.actor), inCombat: !!currentTurnKey() };
     // Infantry swarming or riding this unit.
     if (['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft'].includes(this.actor.type)) context.attachedInfantry = attachedSummary(this.actor);
+    if (this.actor.type === 'ground_vehicle') context.troops = troopsContext(this.actor);
+    if (isInside(this.actor)) context.inside = attachedCarrier(this.actor)?.name ?? '(vehicle not found)';
     return context;
   }
 
@@ -340,6 +344,9 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.takeoff-shakeoff', (ev) => { ev.preventDefault(); takeOffShakeOff(this.actor); });
     // Mechanized battle armor.
     html.on('click', '.mount-carrier', (ev) => { ev.preventDefault(); mountCarrier(this.actor); });
+    html.on('click', '.vehicle-troops', (ev) => { ev.preventDefault(); askTroops(this.actor); });
+    html.on('click', '.get-in', (ev) => { ev.preventDefault(); askRide(this.actor); });
+    html.on('click', '.get-out', (ev) => { ev.preventDefault(); getOut(this.actor); });
     html.on('click', '.dismount-carrier', (ev) => { ev.preventDefault(); dismountCarrier(this.actor); });
     html.on('click', '.rider-building', (ev) => { ev.preventDefault(); riderBuildingCheck(this.actor); });
   }

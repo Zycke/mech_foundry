@@ -39,7 +39,9 @@ Priority things to test in a real v14 world:
       a lost ship, a landed fighter dragged across the map (MP, facing);
       a ship's fuel going down as she flies, Refuel and Refill from her holds, a journey that burns fuel as the clock goes on, a Cargo hit's window; a fighter on a
       fuel line over two turns with its player at another screen, and one refueled in a bay;
-      a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported.
+      a fighter behind a tanker for six turns, external tanks hung, emptied and dropped, a Stork imported;
+      a platoon into an APC and out (its token goes and comes back, also for players), the APC shot to pieces with it inside, Undo of that, the APC taken
+      aboard a DropShip.
 - [ ] **Ships** (0.10.110-0.10.113): damage to a WarShip and its Undo, a player's fire at the GM's ship, screens, docking and boarding over several turns, a
       planet, a quick battle with ships written back to the sheets.
 - [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
@@ -165,7 +167,7 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
 - [x] **Written rules** (0.10.36): what the affiliations' notes and the modules' prose rule out or ask for is data
       (`data/creation-rules.mjs`), checked by `helpers/creation-rules.mjs`; limits on lump XP and paired Traits sit on
       the pools (`limits`, `pairs`). Changing affiliation (p. 63) halves both. Child labor takes the place of Stage 2.
-      Not covered: the ProtoMech dates and Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
+      Not covered: Wolf-in-Exile, ComStar Service's physical Traits, Postgraduate Studies' 100 XP
       to University Skills, Think Tank's "non-combat", Organized Crime without Attribute/Trait XP for Clan characters,
       and the -100 Reputation of a Rasalhagian who joins a mercenary command.
 - [x] Checked against the book's text (pp. 64-95): every affiliation, Stage 1-4 module, school and Skill Field. That
@@ -336,7 +338,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] ECM (vs Artemis / Narc, cuts C3 links, blocks probes), active probes (−1 vs woods),
       C3 / C3i range sharing by network name (tw-ecm.mjs). 0.10.67 (`tests/electronics.test.mjs`): ECCM (Tactical Operations; the core
       rulebook has none), Angel ECM against Bloodhounds, boosted C3 and Streaks, Watchdog's probe; units in ambush and
-      what probes find (`helpers/tw-hidden.mjs`). Not modelled: TacOps ghost targets, BA / ProtoMech C3, network size
+      what probes find (`helpers/tw-hidden.mjs`). Not modelled: TacOps ghost targets, BA C3, network size
       limits (reported, not enforced), stopping a move at the hidden unit it runs into.
 - [~] Indirect fire, artillery and minefields (0.10.42: `helpers/tw-indirect.mjs`, `tw-artillery.mjs`, `tw-mines.mjs`).
       Done: spotters for LRMs / MMLs / 'Mech mortars, semi-guided and Narc guidance; fire missions with flight
@@ -357,7 +359,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       +2 heat.
 
 **Vehicles**
-- [ ] Cargo / Infantry Hit (card note only).
+- [x] **Infantry inside vehicles** (0.10.125, `helpers/tw-aboard.mjs`, `tests/aboard.test.mjs`; Total Warfare pp. 193, 223-226): `system.troopSpace`, attachment mode
+      `inside`, the token hidden meanwhile. House decisions: getting in works from the next hex too (30 m), and out puts them beside the vehicle; a smaller
+      platoon takes its share of the tons; cargo bays count as room for troops. Not in: Large Support Vehicles (two units, adjacent hexes), infantry in fighters
+      and small craft in flight, ships' troops that board from the shore, no getting out after a charge.
 - [ ] Physical attacks against flying VTOLs (table not supplied).
 
 **Aerospace**
@@ -489,8 +494,6 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       0.10.66 (`tests/infantry-moves.test.mjs`): beast-mounted platoons (TO:AUE p. 106), divers and fliers; swimmers use UMU MP
       in water and are under it (only energy weapons, torpedoes and, at half range, infantry weapons there); mounting takes
       all of a unit's MP and can't be undone the same turn; micro bombs. Not in: how long animals stay under, exact depth.
-- [ ] Infantry carriers: cargo bays, mounting / dismounting, the Infantry Destroyed if Carrying
-      Unit Destroyed Table, Cargo / Infantry Hit crits, damage from the carrier's movement.
 - [ ] Mechanized battle armor details: riders not counting for initiative or stacking, weapons spanning several
       locations, ammo dumping, trailers / Large Support Vehicles (two units). (Rider tokens move with the
       carrier, and riders are lost with one destroyed in terrain they can't survive: 0.10.40,
@@ -524,7 +527,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       (`tw-phase-lock.mjs`), critical slots ticked by hand take effect (`tw-crits.mjs`), Gauss rifles explode,
       water cooling.
 - [x] Special armor in combat (0.10.33, `helpers/tw-armor.mjs`): damage, criticals, heat, stealth; 42,120 hits compared
-      with MegaMek. Not automated: ProtoMech electric discharge armor, naval ships' armor.
+      with MegaMek. Not automated: naval ships' armor.
 - [x] Armor types and weights for 'Mechs, vehicles, fighters, small craft, ProtoMechs and battle armor (0.10.32,
       `helpers/armor-types.mjs`), all checked against MegaMek.
 - [x] Pictures for imported units (0.10.45, `helpers/unit-sprites.mjs`, `helpers/megamek-sprites.mjs`): MegaMek's
@@ -614,8 +617,6 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [ ] Space: vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
 - [ ] Ships: a destroyed Gauss rifle's explosion.
-- [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
-- [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.
       Journals and tables were styled without Foundry's own stylesheet: check them in the app.
 

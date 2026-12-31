@@ -11,7 +11,7 @@ const num = (v) => Number(v) || 0;
 
 /** The tokens of the infantry on a unit, on this scene. */
 export function passengerTokens(carrier, scene) {
-  const on = [...attachedInfantry(carrier, 'ride'), ...attachedInfantry(carrier, 'swarm')].map(a => a.uuid);
+  const on = [...attachedInfantry(carrier, 'ride'), ...attachedInfantry(carrier, 'swarm'), ...attachedInfantry(carrier, 'inside')].map(a => a.uuid);
   return [...(scene?.tokens ?? [])].filter(d => d.actor && on.includes(d.actor.uuid));
 }
 

@@ -35,6 +35,12 @@
     <div class="tab" data-tab="status">
       {{> "systems/mech-foundry/templates/actor/parts/armor-effects.hbs" fx=armorFx editable=editable}}
       {{> "systems/mech-foundry/templates/actor/parts/attached-infantry.hbs" ai=attachedInfantry kind="vehicle" editable=editable}}
+      {{#if troops}}
+      <div class="mf-panel mf-infantry-on mf-troops">
+        <h4>Troops inside <span class="hint">{{troops.used}} of {{troops.all}} t taken</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="vehicle-troops" title="Movement Phase, when it has moved: 1 MP for each unit it takes in; one unit a turn gets out"><i class="fas fa-person-walking-arrow-right"></i> In and out…</button></span>{{/if}}</h4>
+        {{#each troops.list}}<div class="info-line">▸ {{name}}: {{troopers}} trooper{{#unless (eq troopers 1)}}s{{/unless}}, {{tons}} t</div>{{else}}<div class="info-line none">Nobody</div>{{/each}}
+      </div>
+      {{/if}}
       <div class="mf-grid2">
         <div class="mf-panel">
           <h4>Armor by Facing <span class="hint">current / max</span>{{#if editable}}<span class="mf-h4-actions"><button type="button" class="rearm-unit" title="Fill the ammunition bins, from the stores where it is based"><i class="fas fa-box-open"></i> Rearm</button> <button type="button" class="repair-unit" title="Put damage right: pick what is repaired"><i class="fas fa-screwdriver-wrench"></i> Repair</button></span>{{/if}}</h4>
@@ -173,7 +179,8 @@
         <div class="flags" style="margin-top:8px">
           <label class="chk"><input type="checkbox" name="system.hasTurret" {{checked system.hasTurret}} {{#unless editable}}disabled{{/unless}}> Has Turret</label>
           <label class="chk" title="An ammunition explosion goes into the rear armor instead (excess ignored) and stuns the crew"><input type="checkbox" name="system.hasCASE" {{checked system.hasCASE}} {{#unless editable}}disabled{{/unless}}> CASE</label>
-          <label class="chk" title="Dedicated cargo / infantry bay (makes Cargo/Infantry Hit crits possible)"><input type="checkbox" name="system.hasCargo" {{checked system.hasCargo}} {{#unless editable}}disabled{{/unless}}> Cargo / infantry bay</label>
+          <label class="chk" title="Dedicated cargo bay: a Cargo / Infantry Hit destroys the cargo when no troops are inside"><input type="checkbox" name="system.hasCargo" {{checked system.hasCargo}} {{#unless editable}}disabled{{/unless}}> Cargo bay</label>
+          <label class="chk" title="Tons of room for infantry: a foot platoon takes 3, a jump platoon 4, a motorized one 6, battle armor 1 a trooper">Troop space, t <input type="number" min="0" step="any" name="system.troopSpace" value="{{system.troopSpace}}" style="width: 56px" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="chk" title="OmniVehicles carry mechanized battle armor without losing MP; other vehicles need battle armor with magnetic clamps (−1 Cruising MP)"><input type="checkbox" name="system.omni" {{checked system.omni}} {{#unless editable}}disabled{{/unless}}> OmniVehicle</label>
         </div>
       </div>

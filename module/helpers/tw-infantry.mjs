@@ -471,11 +471,11 @@ export function concealmentMods(targetActor, hexesMoved) {
 /**
  * Infantry attached to another unit keep `system.attached` = { uuid, mode, key }:
  * the carrier's actor uuid, 'swarm' (an enemy swarm attack) or 'ride'
- * (mechanized battle armor on a friendly unit), and the turn it attached.
+ * (mechanized battle armor on a friendly unit) or 'inside' (in a vehicle, tw-aboard.mjs), and the turn it attached.
  */
 export function attachment(actor) {
   const a = actor?.system?.attached;
-  return a?.uuid && (a.mode === 'swarm' || a.mode === 'ride') ? a : null;
+  return a?.uuid && ['swarm', 'ride', 'inside'].includes(a.mode) ? a : null;
 }
 
 /** The unit an infantry unit is attached to (swarming or riding), or null. */
@@ -505,6 +505,7 @@ export const ridersOf = (carrier) => attachedInfantry(carrier, 'ride');
 export function untargetableReason(actor) {
   const a = attachment(actor);
   if (!a) return null;
+  if (a.mode === 'inside') return `${actor.name} is inside ${attachedCarrier(actor)?.name ?? 'a vehicle'}.`;
   return a.mode === 'swarm'
     ? `${actor.name} is swarming a unit and can't be targeted (hits on the swarmed unit may strike it).`
     : `${actor.name} is riding a unit and can't be targeted (hits on the carrier may strike it).`;

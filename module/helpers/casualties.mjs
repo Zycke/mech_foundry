@@ -18,7 +18,7 @@ const TROOPS = ['infantry', 'battle_armor'], PEOPLE = ['character', 'npc'];
 /** Everyone in a battle: [{ actor, side, hidden }], company fighters who fly in a squadron too. */
 function fighters(combat) {
   const out = new Map(), add = (actor, side, hidden = false) => { if (actor && !out.has(actor.uuid)) out.set(actor.uuid, { actor, side, hidden }); };
-  for (const c of combat?.combatants ?? []) add(c.actor, num(c.token?.disposition), !!(c.hidden || c.token?.hidden));
+  for (const c of combat?.combatants ?? []) add(c.actor, num(c.token?.disposition), !!(c.hidden || (c.token?.hidden && !c.token.flags?.['mech-foundry']?.aboard)));
   for (const w of Object.values(combat?.flags?.['mech-foundry']?.air?.wings ?? {})) for (const a of membersOf(w)) add(a, num(w.side) < 0 ? -1 : 1);
   return [...out.values()];
 }

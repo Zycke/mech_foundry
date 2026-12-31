@@ -8,6 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
+import { cargoHit, insideLost, insideOf, shakeInside } from "./tw-aboard.mjs";
 import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, landed, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
 import { faultHeat, faultyWeapon } from "./tw-faults.mjs";
 import { physicalHeat } from "./tw-melee.mjs";
@@ -624,7 +625,7 @@ function vehicleCritColumn(facing) {
  * location, apply armor→structure damage, and roll motive/critical effects as
  * the location table dictates. Mutates and saves the target once.
  */
-export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false, fixed = '', below = false } = {}) {
+export async function resolveVehicleAttack(target, direction, groupSizes, rolls, { forceMotive = false, noIntercept = false, motiveSteps = 0, specialCrit = null, kind = '', aim = '', hullDown = false, fixed = '', below = false, jolt = false } = {}) {
   target = unitNow(target);
   const tracker = armorTracker('ground_vehicle', target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
@@ -746,7 +747,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
       const cTotal = cRoll.total + (special ? num(specialCrit.mod) : 0) + num(plate?.value);
       const table = isVTOL ? VTOL_VEHICLE_CRITS : GROUND_VEHICLE_CRITS;
       const column = table[vehicleCritColumn(facing)] || {};
-      ctx.facing = facing;
+      ctx.facing = facing; ctx.damage = g0;
       const pick = pickVehicleCrit(column, cTotal, ctx);
       const res = await applyVehicleCrit(pick.effect, ctx, rolls);
       if (res.destroyed) destroyed = true;
@@ -785,6 +786,8 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
   infantryLines.push(...breaches);
   if (destroyed && (icache.riders.length || icache.swarmers.length)) await carrierDestroyed(target, icache, rolls, infantryLines);
+  // Troops inside: thrown about, or lost with it (tw-aboard.mjs).
+  if (destroyed) infantryLines.push(...await insideLost(target, rolls)); else if (jolt || kind === 'fall') infantryLines.push(...await shakeInside(target, rolls));
   await flushIntercepts(icache);
   const applied = await writeUnit(target, { 'system.armor': armor, 'system.structure': structure, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, 'system.weapons': weapons, 'system.elevation': ctx.elevation });
 
@@ -830,7 +833,7 @@ function vehicleCritApplies(effect, c) {
     case 'Stabilizer': return !crits[STAB_KEY[facing]];
     case 'Flight Stabilizer Hit': return !crits.flightStabilizer;
     case 'Sensors': return num(crits.sensorHits) < 4;
-    case 'Cargo/Infantry Hit': return !!target.system.hasCargo;
+    case 'Cargo/Infantry Hit': return !!target.system.hasCargo || insideOf(target).length > 0;
     case 'Engine Hit': case 'Engine Damage': return !crits.engineHit;
     case 'Crew Killed': return !conditions.crewKilled;
     case 'Turret Locks': case 'Turret Jam': return !crits.turretLocked;
@@ -1059,7 +1062,7 @@ async function applyVehicleCrit(effect, c, rolls) {
       out.note = blast(total, 'all ammunition explodes');
       break;
     }
-    case 'Cargo/Infantry Hit': out.note = 'cargo destroyed / carried infantry take the attacking weapon\'s full damage — resolve manually'; break;
+    case 'Cargo/Infantry Hit': out.note = await cargoHit(c.target, c.damage, rolls); break;
     case 'Weapon Malfunction': {
       const cands = weaponsInLocation(weapons, facing, w => !w.destroyed && !w.malfunction);
       const r = await new Roll(`1d${cands.length}`).evaluate();
@@ -1600,7 +1603,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   noPSR = false, locationRoller = null, extraPSR = [], forceMotive = false, partialCover = false, explode = null,
   areaEffect = false, autoCrit = false, noIntercept = false, platoonHit = null,
   forceCrits = [], engineHits = 0, motiveSteps = 0, specialCrit = null, lance = null, kind = areaEffect ? 'area' : '', aim = '', hullDown = false, fixed = '', below = false,
-  noShield = false, spikesOut = false, sameSpot = false, shake = null, fell = null, air = {}
+  noShield = false, spikesOut = false, sameSpot = false, shake = null, fell = null, air = {}, jolt = false
 } = {}) {
   targetActor = unitNow(targetActor);
   // A squadron of the quick air battle: Destroy Checks at the end of the phase.
@@ -2057,7 +2060,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       applied, hasTarget: true, targetId: targetActor.uuid, targetName: targetActor.name
     };
   } else if (tt === 'ground_vehicle') {
-    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below });
+    return await resolveVehicleAttack(targetActor, direction, groupSizes, rolls, { forceMotive, noIntercept, motiveSteps, specialCrit, kind, aim, hullDown, fixed, below, jolt });
   } else if (tt === 'aerospace_fighter' || tt === 'small_craft' || isShip(targetActor)) {
     // On a fuel line a hit may strike another of them (tw-refuel.mjs).
     const other = air.by && !air.crush && game.combat?.flags?.['mech-foundry']?.air?.on ? await (await import("./tw-refuel.mjs")).strayShot(targetActor, rolls) : null;
@@ -2144,6 +2147,7 @@ function blockOf(actor, weapon) {
     if (why) return why;
   }
   if (justDropped(actor)) return `${actor.name} has only just come down and can't attack this turn.`;
+  if (isInfantry(actor) && attachment(actor)?.mode === 'inside') return `${untargetableReason(actor)} Troops inside can't fire.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.dismounted?.key === currentTurnKey()) return `${actor.name} came off its carrier this turn and can't attack.`;
   if (isInfantry(actor) && currentTurnKey() && actor.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey()) {
     return `${actor.name} made an anti-'Mech attack this turn instead of weapon attacks.`;
@@ -2192,6 +2196,7 @@ export function targetBlock(actor, targetActor) {
     return theirs?.mode === 'ride' && theirs.uuid === mine.uuid ? null
       : `${actor.name} is swarming: it attacks its target with Swarm Damage, or may shoot the battle armor riding it.`;
   }
+  if (mine?.mode === 'inside') return `${untargetableReason(actor)} Troops inside can't fire.`;
   if (mine?.mode === 'ride') {
     return theirs?.mode === 'swarm' && theirs.uuid === mine.uuid ? null
       : `${actor.name} is riding a unit: mounted infantry can't fire, except at infantry swarming their carrier.`;
