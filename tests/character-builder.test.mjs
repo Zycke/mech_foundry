@@ -922,6 +922,34 @@ await part(() => {
   ok(CB.validate(st, { limitOf }).some(i => i.code === 'trait-over-max' && /200 XP/.test(i.message)), 'without it the loss is reported');
 });
 await part(() => {
+  // The table on p. 95 of A Time of War.
+  ok(String(XP.skillXPCosts('fast')) === '16,24,40,64,96,136,184,240,304,376,456' && String(XP.skillXPCosts('slow')) === '24,36,60,96,144,204,276,360,456,564,684', "Fast and Slow Learner's costs are the book's");
+  ok(XP.learnerFrom({ 'Slow Learner': -300 }) === 'slow' && XP.learnerFrom({ 'Slow Learner': -50 }) === '' && XP.learnerFrom({ 'Fast Learner': 299 }) === '' && XP.learnerFrom({ 'Fast Learner': 300, 'Slow Learner': -300 }) === '', 'they count once held in full, and cancel each other');
+  const st = CB.createState();
+  st.traits = { 'Slow Learner': -300 }; st.skills = { "Gunnery/'Mech": 170, Swimming: 20 };
+  const level = (k) => CB.derive(st).skills.find(x => x.key === k).level;
+  ok(level("Gunnery/'Mech") === 4 && level('Swimming') === -1, 'a slow learner has level 4 for the 170 XP of a level 5');
+  CB.optimize(st, { skills: true });
+  ok(st.skills["Gunnery/'Mech"] === 144 && !st.skills.Swimming && st.poolBonus === 46, 'and optimizing goes by those costs');
+});
+await part(() => {
+  const st = CB.createState(), limits = { Toughness: { min: 0, max: 3, level: 3 }, Rank: { min: 0, max: 15, level: 1 }, Title: { min: 0, max: 10, level: 3 }, 'Natural Aptitude/Strategy': { min: 0, max: 5, level: 3, levels: [3, 5] } };
+  st.traits = { Toughness: 100, Rank: 250, Title: 450, 'Natural Aptitude/Strategy': 480 };
+  const r = CB.optimize(st, { traits: true }, { limitOf: (n) => limits[n] });
+  ok(JSON.stringify(st.traits) === '{"Rank":200,"Title":400,"Natural Aptitude/Strategy":300}' && r.traits === 100 + 50 + 50 + 180, 'a Trait short of its lowest level goes back whole, others to the level they pay for', JSON.stringify(st.traits));
+});
+await part(() => {
+  const st = CB.createState(), aero = { modifiers: { str: -1 } };
+  for (const k of ['str', 'bod', 'rfl', 'dex', 'int', 'wil', 'cha']) st.attributes[k] = 100;
+  st.attributes.cha = -20; st.attributes.edg = 30;
+  const before = CB.remaining(st), raised = CB.raiseToMinimum(st, aero);
+  ok(JSON.stringify(raised) === '[{"key":"str","xp":100},{"key":"cha","xp":120},{"key":"edg","xp":70}]' && before - CB.remaining(st) === 290, 'an Attribute at 0 or less is raised to 1 and paid for, the phenotype counted', JSON.stringify(raised));
+  ok(Object.values(CB.derive(st, aero).attributes).every(a => a.total === 1), 'so none is at 0');
+  ok(!CB.raiseToMinimum(st, aero).length, 'and only once');
+  st.spent = st.startingXP + st.poolBonus; st.attributes.edg = 0; CB.raiseToMinimum(st);
+  ok(CB.validate(st).some(i => i.code === 'pool-overspent' && /100/.test(i.message)), 'without the XP for it the pool is overspent');
+});
+await part(() => {
   const st = CB.createState();
   CB.addSkillXP(st, 'Piloting', 10, 'BattleMech');
   CB.addSkillXP(st, "Piloting/'Mech", 10);

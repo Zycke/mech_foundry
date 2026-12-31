@@ -5,7 +5,7 @@
 
 import { DiceMechanics } from './dice-mechanics.mjs';
 import { ItemEffectsHelper } from './effects-helper.mjs';
-import { getSkillLevelFromXP } from './xp-math.mjs';
+import { getSkillLevelFromXP, learnerOf } from './xp-math.mjs';
 
 export class OpposedRollHelper {
 
@@ -33,7 +33,7 @@ export class OpposedRollHelper {
       i.name.toLowerCase().includes('melee weapons')
     );
     if (meleeWeapons) {
-      const level = getSkillLevelFromXP(meleeWeapons.system.xp);
+      const level = getSkillLevelFromXP(meleeWeapons.system.xp, learnerOf(actor));
       if (level >= 0) {
         options.push({
           id: meleeWeapons.id,
@@ -50,7 +50,7 @@ export class OpposedRollHelper {
       i.name.toLowerCase().includes('martial arts')
     );
     if (martialArts) {
-      const level = getSkillLevelFromXP(martialArts.system.xp);
+      const level = getSkillLevelFromXP(martialArts.system.xp, learnerOf(actor));
       if (level >= 0) {
         options.push({
           id: martialArts.id,

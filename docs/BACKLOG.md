@@ -186,9 +186,10 @@ steps, commit path). Needs runtime testing on a live v14 world (per §0).
       wizard with the strict rules on (`node tools/build-premade.mjs` after a change of the recipes). Gear by p. 100: issued up to E/D/D (F/D/D Clan), the rest
       bought within the Equipped rating; electronics, field gear, medical items and ammunition have no rating in our catalogue and aren't checked. Clan
       warriors pay off the crèche's Slow Learner with Fast Learner.
-- [ ] Gaps in the wizard found on the way: an Attribute may end at 0 (p. 95: it becomes 1, and is paid for); Slow and Fast Learner don't change what Skills
-      cost, in the wizard or on the sheet (p. 95: 20% more or less); Optimize keeps XP in a Trait short of its lowest level (100 XP in Toughness, which
-      needs 300; p. 97 gives it back).
+- [x] **Attribute minimum, Learners, optimizing Traits** (0.10.131; A Time of War pp. 95-97): an Attribute at 0 or less at the end is raised to 1 and paid for;
+      Slow and Fast Learner make every Skill level 20% dearer or cheaper, in the wizard, on the sheet, in rolls and in the ratings of a linked pilot
+      (`xp-math.mjs` learnerOf); optimizing gives back all XP of a positive Trait short of its lowest level.
+- [ ] Optimizing negative Traits (p. 97): one between levels (-50 XP in Glass Jaw) should be taken to its next full level, or paid off. They are left as they are.
 - [x] **M8 (data track)** — every affiliation and the Stage 1-4 modules are in `data/life-modules.mjs`.
 
 ---

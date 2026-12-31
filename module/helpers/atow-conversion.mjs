@@ -10,7 +10,7 @@
  * recognise a TN below 0). Base Target Numbers come from the Basic Action Check
  * Table by the skill's complexity code.
  */
-import { getSkillLevelFromXP } from "./xp-math.mjs";
+import { getSkillLevelFromXP, learnerOf } from "./xp-math.mjs";
 import { registerRelayHandler, relayRequest } from "./gm-relay.mjs";
 
 
@@ -124,7 +124,7 @@ export function actorSkillRating(actor, candidateNames, baseTN = MECH_SKILL_BASE
       // display-only value that is never persisted), so derive it the same way.
       // -1 means untrained (XP below Level 0): skip so a trained fallback skill
       // — or the sheet's manually entered rating — is used instead.
-      const level = Number(getSkillLevelFromXP(skill.system?.xp));
+      const level = Number(getSkillLevelFromXP(skill.system?.xp, learnerOf(actor)));
       if (!Number.isFinite(level) || level < 0) continue;
       return { rating: skillLevelToRating(level, baseTN), skillName: name, level };
     }

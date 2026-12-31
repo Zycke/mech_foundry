@@ -101,7 +101,7 @@ export async function play(r, { log = () => {} } = {}) {
     if (xp > 0) must(await spend('trait', k, xp), `cannot pay for ${k} ${tp}`);
   }
   for (const w of lacks().filter(x => x.kind === 'attribute')) for (let n = Math.ceil(w.xp / 100); n > 0 && await spend('attribute', w.key, 100); n--);
-  for (const w of lacks().filter(x => x.kind === 'trait')) for (let xp = w.xp; xp > 0 && !await spend('trait', w.key, xp); xp -= 100);
+  for (const w of lacks().filter(x => x.kind === 'trait')) await spend('trait', w.key, w.xp); // (all or nothing: most Traits have one level)
   for (const key of Object.keys(r.skills)) await skillUp(key);
   c = await p.review();
   return { actor, player: p, context: c, short: lacks() };

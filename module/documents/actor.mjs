@@ -202,7 +202,7 @@ export class MechFoundryActor extends Actor {
   static TRAIT_XP_PER_TP = XP.TRAIT_XP_PER_TP;
 
   static getLinkModifier(value) { return XP.getLinkModifier(value); }
-  static getSkillLevelFromXP(xp) { return XP.getSkillLevelFromXP(xp); }
+  static getSkillLevelFromXP(xp, learner = '') { return XP.getSkillLevelFromXP(xp, learner); }
   static getTraitTP(xp) { return XP.getTraitTP(xp); }
   static getTraitXPForTP(tp) { return XP.getTraitXPForTP(tp); }
   static getAttributeXPCost(score) { return XP.getAttributeXPCost(score); }
@@ -661,7 +661,7 @@ export class MechFoundryActor extends Actor {
     if (!skill) return null;
     // XP is the single source of truth for skill level (was reading the stale
     // system.level field, which diverged from the XP-derived level used in rolls).
-    const level = MechFoundryActor.getSkillLevelFromXP(skill.system.xp);
+    const level = MechFoundryActor.getSkillLevelFromXP(skill.system.xp, XP.learnerOf(this));
     return level >= 0 ? level : null;
   }
 
@@ -804,8 +804,8 @@ export class MechFoundryActor extends Actor {
    */
   getSkillModifiers(skill) {
     if (!skill) return { level: 0, linkMod: 0, effectMod: 0 };
-    // Skill level from XP (single source of truth, Standard rate p.60)
-    const level = MechFoundryActor.getSkillLevelFromXP(skill.system.xp);
+    // Skill level from XP (single source of truth, p. 60; Fast and Slow Learner count)
+    const level = MechFoundryActor.getSkillLevelFromXP(skill.system.xp, XP.learnerOf(this));
     let linkMod = 0;
     for (const key of [skill.system.linkedAttribute1, skill.system.linkedAttribute2]) {
       if (key) linkMod += this.system.attributes[key]?.linkMod || 0;

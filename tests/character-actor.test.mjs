@@ -26,6 +26,14 @@ eq(prepared('npc', { ...old, str: attributes.str }).system.attributes.wil.total,
 const kept = prepared('character', { ...templateData('Actor', 'character'), attributes: { str: { value: 8, xp: 800, modifier: 1 } } });
 eq([kept.system.attributes.str.total, kept.system.attributes.bod.total], [9, 5], 'stored attributes are kept, missing ones filled in');
 
+console.log('Fast and Slow Learner');
+{
+  const { actorSkillRating } = await import('../module/helpers/atow-conversion.mjs');
+  const with_ = (...traits) => { const a = prepared('character', templateData('Actor', 'character')); a.items = [{ type: 'skill', name: "Gunnery/'Mech", system: { xp: 170, linkedAttribute1: '', linkedAttribute2: '' } }, ...traits.map(([name, xp]) => ({ type: 'trait', name, system: { xp } }))]; return a; };
+  const level = (a) => [a.getSkillModifiers(a.items[0]).level, actorSkillRating(a, ["Gunnery/'Mech"]).level];
+  eq([level(with_()), level(with_(['Slow Learner', -300])), level(with_(['Fast Learner', 300]))], [[5, 5], [4, 4], [5, 5]], '170 XP are level 5, for a slow learner 4: in rolls, and in the rating of the unit they pilot');
+  eq([level(with_(['Slow Learner', -50])), level(with_(['Slow Learner', 0])), level(with_(['Slow Learner', -300], ['Fast Learner', 300]))], [[5, 5], [4, 4], [5, 5]], 'not while it is only partly there; dropped on the sheet it counts; both cancel out');
+}
 console.log('Token sight and light');
 const token = (o = {}) => new MockDocument({ documentName: 'Token', sight: { enabled: true, range: 0, visionMode: 'basic' }, light: { bright: 0, dim: 0, angle: 360, color: null }, ...o });
 const none = { vision: { visionMode: null, visionRange: 0 }, light: { brightRadius: 0, dimRadius: 0, lightColor: null } };

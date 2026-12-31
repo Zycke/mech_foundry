@@ -285,6 +285,7 @@
           <h3 class="section-title">Skills</h3>
           <a class="item-create" data-type="skill"><i class="fas fa-plus"></i> Add Skill</a>
         </div>
+        {{#if learner}}<p class="hint">{{#if (eq learner "slow")}}Slow Learner: every Skill level costs 20% more XP.{{else}}Fast Learner: every Skill level costs 20% less XP.{{/if}}</p>{{/if}}
         <table class="skills-table">
           <thead>
             <tr>

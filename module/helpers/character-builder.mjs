@@ -494,7 +494,7 @@ export class CharacterBuilder {
    * Trait's limit or an attribute's cap (`attributeCaps`) is reclaimed too.
    * Returns { attributes, traits, skills } reclaimed totals.
    */
-  static optimize(state, categories = {}, { limitOf = null, attributeCaps = {} } = {}) {
+  static optimize(state, categories = {}, { limitOf = null, attributeCaps = {}, learner = XP.learnerFrom(state.traits) } = {}) {
     const reclaimed = { attributes: 0, traits: 0, skills: 0 };
     if (categories.attributes) {
       for (const k of ATTRIBUTE_KEYS) {
@@ -505,8 +505,8 @@ export class CharacterBuilder {
     }
     if (categories.skills) {
       for (const [k, xp] of Object.entries(state.skills)) {
-        const lvl = XP.getSkillLevelFromXP(xp);
-        const kept = lvl < 0 ? 0 : (XP.SKILL_XP_COSTS[lvl] || 0);
+        const lvl = XP.getSkillLevelFromXP(xp, learner);
+        const kept = lvl < 0 ? 0 : (XP.skillXPCosts(learner)[lvl] || 0);
         if (xp > kept) {
           reclaimed.skills += xp - kept;
           if (kept === 0) delete state.skills[k]; else state.skills[k] = kept;
@@ -516,7 +516,7 @@ export class CharacterBuilder {
     if (categories.traits) {
       for (const [k, xp] of Object.entries(state.traits)) {
         if (xp <= 0) continue; // negatives keep their XP; handled by canceling
-        const kept = Math.min(limitOf?.(k)?.max ?? Infinity, Math.floor(xp / TRAIT_XP)) * TRAIT_XP;
+        const kept = attainedTP(xp / TRAIT_XP, limitOf?.(k)) * TRAIT_XP;
         if (xp > kept) {
           reclaimed.traits += xp - kept;
           if (kept === 0) delete state.traits[k]; else state.traits[k] = kept;
@@ -526,6 +526,23 @@ export class CharacterBuilder {
     const total = reclaimed.attributes + reclaimed.traits + reclaimed.skills;
     state.poolBonus += total;
     return reclaimed;
+  }
+
+  /**
+   * No Attribute may end up at 0 or less (ATOW p. 95): such a one gets a score of 1, paid for from the pool (which
+   * that may overdraw: validate() says so). What was raised is noted in `state.minimums`: [{ key, xp }].
+   */
+  static raiseToMinimum(state, phenotype = null) {
+    state.minimums = [];
+    for (const k of ATTRIBUTE_KEYS) {
+      const xp = state.attributes[k] || 0, modifier = phenotype?.modifiers?.[k] ?? 0;
+      if (XP.getAttributeScoreFromXP(xp) + modifier >= 1) continue;
+      const cost = (1 - modifier) * ATTR_XP - xp;
+      state.attributes[k] = xp + cost;
+      state.spent += cost;
+      state.minimums.push({ key: k, xp: cost });
+    }
+    return state.minimums;
   }
 
   /** Max XP a character may buy via negative Traits (10% of starting XP). */
@@ -829,9 +846,9 @@ export class CharacterBuilder {
       };
     }
 
-    const skills = Object.entries(state.skills).map(([key, xp]) => {
+    const learner = XP.learnerFrom(state.traits), skills = Object.entries(state.skills).map(([key, xp]) => {
       const { name, subskill } = parseFieldSkill(key);
-      return { key, name, subskill: subskill || '', xp, level: XP.getSkillLevelFromXP(xp) };
+      return { key, name, subskill: subskill || '', xp, level: XP.getSkillLevelFromXP(xp, learner) };
     }).sort((a, b) => a.key.localeCompare(b.key));
 
     const traits = Object.entries(state.traits).map(([name, xp]) => ({
@@ -849,7 +866,8 @@ export class CharacterBuilder {
       moduleCount: state.modules.filter(m => !m.part).length,
       attributes,
       skills,
-      traits
+      traits,
+      learner
     };
   }
 
@@ -1140,6 +1158,13 @@ function splitWildcard(key) {
   return { base: str.slice(0, i), hint: str.slice(i + 1) };
 }
 
+/** The highest level of a positive Trait that this many TP pay for in full: 0 when they don't reach its lowest. */
+function attainedTP(tp, lim) {
+  const whole = Math.min(lim?.max ?? Infinity, Math.floor(tp));
+  if (lim?.levels) return Math.max(0, ...lim.levels.filter(l => l <= whole));
+  return whole >= (lim?.level ?? 1) ? whole : 0;
+}
+
 /** Whether a flexible pick still needs a subskill or target named. */
 function needsSubskill({ kind, key, subskill }) {
   if (subskill || kind === 'attribute') return false;
@@ -1148,7 +1173,7 @@ function needsSubskill({ kind, key, subskill }) {
 
 /** Whether any Language Skill is level 4+ (which erases Illiterate). */
 function isLiterate(state) {
-  return Object.entries(state.skills).some(([k, xp]) => /^language\//i.test(k) && XP.getSkillLevelFromXP(xp) >= 4);
+  return Object.entries(state.skills).some(([k, xp]) => /^language\//i.test(k) && XP.getSkillLevelFromXP(xp, XP.learnerFrom(state.traits)) >= 4);
 }
 
 /** Whether a Trait name is clearly negative (for the positive-XP strip). */

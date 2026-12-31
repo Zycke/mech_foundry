@@ -9,6 +9,22 @@
 
 /** Cumulative XP thresholds for skill levels 0-10 (ATOW p.60). */
 export const SKILL_XP_COSTS = [20, 30, 50, 80, 120, 170, 230, 300, 380, 470, 570];
+/** The same with the Fast Learner Trait (20% less) or Slow Learner (20% more). */
+const LEARNER_COSTS = { fast: SKILL_XP_COSTS.map(x => Math.round(x * 0.8)), slow: SKILL_XP_COSTS.map(x => Math.round(x * 1.2)) };
+/** What the skill levels 0-10 cost: `learner` is 'fast', 'slow' or ''. */
+export const skillXPCosts = (learner = '') => LEARNER_COSTS[learner] ?? SKILL_XP_COSTS;
+
+/** How a character learns, by its Traits' XP ({ name: xp }): both Traits take 3 TP, and cancel each other. */
+export function learnerFrom(traits = {}) {
+  const has = (name, sign) => Object.entries(traits).some(([k, xp]) => k.split('/')[0].trim().toLowerCase() === name && sign * (Number(xp) || 0) >= 3 * TRAIT_XP_PER_TP);
+  const fast = has('fast learner', 1), slow = has('slow learner', -1);
+  return fast === slow ? '' : fast ? 'fast' : 'slow';
+}
+/** The same for an actor. A Trait dropped on the sheet without XP counts as held; one still being paid for doesn't. */
+export function learnerOf(actor) {
+  const list = actor?.items?.filter?.(i => i.type === 'trait' && /^(fast|slow) learner/i.test(i.name)) ?? [];
+  return learnerFrom(Object.fromEntries(list.map(i => [i.name, Number(i.system?.xp) || (/^slow/i.test(i.name) ? -300 : 300)])));
+}
 
 /** XP cost per attribute point; attribute scores are linear (ATOW p.60). */
 export const ATTRIBUTE_XP_PER_POINT = 100;
@@ -45,12 +61,13 @@ export function getLinkModifier(value) {
 /**
  * Skill level (0-10) from accumulated XP; -1 = untrained (below level 0).
  * @param {number} xp
+ * @param {string} [learner]  'fast', 'slow' or '' (learnerOf)
  * @returns {number}
  */
-export function getSkillLevelFromXP(xp) {
-  const x = Number(xp) || 0;
-  for (let i = SKILL_XP_COSTS.length - 1; i >= 0; i--) {
-    if (x >= SKILL_XP_COSTS[i]) return i;
+export function getSkillLevelFromXP(xp, learner = '') {
+  const x = Number(xp) || 0, costs = skillXPCosts(learner);
+  for (let i = costs.length - 1; i >= 0; i--) {
+    if (x >= costs[i]) return i;
   }
   return -1;
 }
@@ -60,10 +77,10 @@ export function getSkillLevelFromXP(xp) {
  * @param {number} currentLevel
  * @returns {number}
  */
-export function getSkillNextCost(currentLevel) {
+export function getSkillNextCost(currentLevel, learner = '') {
   const lvl = Number(currentLevel);
   if (!Number.isFinite(lvl) || lvl >= 10) return 0;
-  return SKILL_XP_COSTS[lvl + 1] ?? 0;
+  return skillXPCosts(learner)[lvl + 1] ?? 0;
 }
 
 /** Cumulative XP required for a given attribute score. */

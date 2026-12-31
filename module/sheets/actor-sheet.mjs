@@ -1,3 +1,4 @@
+import { getSkillNextCost, learnerOf, skillXPCosts } from '../helpers/xp-math.mjs';
 import { askForm, showIf } from "../helpers/form-dialog.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { MechFoundryActor } from '../documents/actor.mjs';
@@ -266,14 +267,12 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     return MechFoundryActor.getAttributeScoreFromXP(xp);
   }
 
-  static getSkillLevelFromXP(xp) {
-    return MechFoundryActor.getSkillLevelFromXP(xp);
+  static getSkillLevelFromXP(xp, learner = '') {
+    return MechFoundryActor.getSkillLevelFromXP(xp, learner);
   }
 
-  static getSkillNextCost(currentLevel) {
-    const lvl = Number(currentLevel);
-    if (!Number.isFinite(lvl) || lvl >= 10) return 0;
-    return MechFoundryActor.SKILL_XP_COSTS[lvl + 1] ?? 0;
+  static getSkillNextCost(currentLevel, learner = '') {
+    return getSkillNextCost(currentLevel, learner);
   }
 
   /* -------------------------------------------- */
@@ -392,6 +391,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
       return itemData;
     }).sort((a, b) => (a.sort || 0) - (b.sort || 0));
 
+    const learner = context.learner = learnerOf(this.actor); // (Fast or Slow Learner: other costs)
     // Iterate through items, allocating to containers
     for (let i of items) {
       i.img = i.img || Item.DEFAULT_ICON;
@@ -399,12 +399,12 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
 
       // Calculate effective skill level (with link modifiers baked in)
       if (i.type === 'skill') {
-        // Calculate skill level from XP (using Standard rate)
-        const calculatedLevel = MechFoundryActorSheet.getSkillLevelFromXP(i.system.xp || 0);
+        // Calculate skill level from XP
+        const calculatedLevel = MechFoundryActorSheet.getSkillLevelFromXP(i.system.xp || 0, learner);
         i.system.level = calculatedLevel;
 
         // Calculate next level cost
-        i.nextLevelCost = MechFoundryActorSheet.getSkillNextCost(calculatedLevel);
+        i.nextLevelCost = MechFoundryActorSheet.getSkillNextCost(calculatedLevel, learner);
 
         // Calculate total link modifier for display
         let totalLinkMod = 0;
@@ -1029,7 +1029,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const skillItem = this.actor.items.find(i => i.type === 'skill' && i.name.toLowerCase().includes(skill.toLowerCase()));
     // Skill level is derived from XP (system.level is display-only and never saved).
     // XP below Level 0 means untrained, which takes the attribute check.
-    const level = skillItem ? MechFoundryActor.getSkillLevelFromXP(skillItem.system?.xp) : -1;
+    const level = skillItem ? MechFoundryActor.getSkillLevelFromXP(skillItem.system?.xp, learnerOf(this.actor)) : -1;
     const trained = level >= 0;
     const attributes = trained ? [skillItem.system.linkedAttribute1, skillItem.system.linkedAttribute2].filter(Boolean) : untrained;
     const linkMod = attributes.reduce((sum, k) => sum + (this.actor.system.attributes[k]?.linkMod || 0), 0);
@@ -1497,7 +1497,7 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     } else if (type === "skill") {
       const item = this.actor.items.get(itemId);
       targetName = item?.name || "Unknown";
-      newValue = MechFoundryActorSheet.getSkillLevelFromXP(newXP);
+      newValue = MechFoundryActorSheet.getSkillLevelFromXP(newXP, learnerOf(this.actor));
     } else if (type === "trait") {
       const item = this.actor.items.get(itemId);
       targetName = item?.name || "Unknown";
@@ -1568,12 +1568,12 @@ export class MechFoundryActorSheet extends ScrollKeeperMixin(HandlebarsApplicati
     const input = event.currentTarget;
     const item = this._itemOf(input);
     if (!item) return;
-    const current = MechFoundryActorSheet.getSkillLevelFromXP(item.system.xp);
+    const current = MechFoundryActorSheet.getSkillLevelFromXP(item.system.xp, learnerOf(this.actor));
     const typed = input.value.trim() === '' ? NaN : Math.trunc(Number(input.value));
     const level = Number.isFinite(typed) ? Math.max(-1, Math.min(typed, 10)) : current;
     input.value = level;
     if (level === current) return;
-    await item.update({ 'system.xp': level < 0 ? 0 : MechFoundryActor.SKILL_XP_COSTS[level] });
+    await item.update({ 'system.xp': level < 0 ? 0 : skillXPCosts(learnerOf(this.actor))[level] });
   }
 
   /**
