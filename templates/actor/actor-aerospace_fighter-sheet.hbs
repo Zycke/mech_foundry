@@ -217,6 +217,7 @@
           <label class="mf-stat"><span class="k">Cost (C-bills)</span><input type="number" min="0" name="system.cost" value="{{system.cost}}" {{#unless editable}}disabled{{/unless}} /></label>
           <label class="mf-stat"><span class="k">Battle Value</span><input type="number" min="0" name="system.bv" value="{{system.bv}}" {{#unless editable}}disabled{{/unless}} /></label>
         </div>
+        {{> "systems/mech-foundry/templates/actor/parts/support-gear.hbs" rows=support editable=editable}}
       </div>
       <div class="mf-panel">
         <h4>Notes / Biography</h4>

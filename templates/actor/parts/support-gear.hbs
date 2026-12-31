@@ -1,0 +1,5 @@
+{{!-- Equipment that serves the whole force (helpers/support-gear.mjs). Context: rows (supportRows), editable. --}}
+<div class="mf-support" title="What this unit does for the whole force while it isn't destroyed. A unit file fills it in when it is imported.">
+  <span class="k">Support equipment</span>
+  {{#each rows}}<label title="{{does}}"><input type="number" min="0" max="99" name="system.support.{{key}}" value="{{value}}" {{#unless ../editable}}disabled{{/unless}} /> {{label}}</label>{{/each}}
+</div>

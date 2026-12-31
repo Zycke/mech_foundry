@@ -9,6 +9,7 @@
  * - Medical: a team looks after 25 people a day, one roll and one hit each. Without care 15 days heal it all. Of those lost
  *   in infantry and battle armor a 7+ finds one wounded rather than dead. Linked characters heal by A Time of War instead.
  */
+import { supportAt } from "./support-gear.mjs";
 import { itemOf } from "./tw-components.mjs";
 import { fuelType, isAero } from "./tw-aero.mjs";
 import { armorTons } from "./armor-types.mjs";
@@ -262,12 +263,13 @@ export async function strip(wreck, keys, team, o, rolls = []) {
 
 export const MEDICS = [10, 8, 7, 6], CARE = 25, NATURAL = 15;
 const CREW = { mech: 'pilot', protomech: 'pilot', aerospace_fighter: 'crew', small_craft: 'crew' };
-/** The medical teams at a location: those of its Medical departments (5 people each), or the one a ship's crew has (more on a WarShip or station), or as many as entered. */
+/** The medical teams at a location: those of its Medical departments (5 people each), or the one a ship's crew has (more on a WarShip or station), one for each operating theater based there, and as many as entered. */
 export function medTeams(location) {
   const { medics, seen } = placeState(location), s = location?.system ?? {}, depts = (s.departments ?? []).filter(d => departmentType(d.type).key === 'medical' && num(d.assignedPrimary) + num(d.assignedOfficers) > 0), out = [];
   const add = (id, name, rank) => out.push({ id, name, rank, left: CARE - num(seen.get(id)) });
   depts.forEach((d, i) => { for (let k = 0; k < Math.max(1, Math.floor((num(d.assignedPrimary) + num(d.assignedOfficers)) / 5)); k++) add(`${d.id || i}-${k + 1}`, `Medical team ${out.length + 1}`, veterancy(d.xp).index); });
   if (!depts.length && location?.type === 'naval_ship') { const crew = Object.values(s.personnel ?? {}).reduce((t, n) => t + num(n), 0), n = s.shipType === 'warship' ? 2 * Math.ceil(crew / 100) : s.shipType === 'station' ? 3 * Math.ceil(crew / 100) : 1; for (let k = 0; k < Math.max(1, n); k++) add(`crew-${k + 1}`, `Ship's medical team ${k + 1}`, 1); }
+  for (const m of supportAt(location).mash) for (let k = 0; k < m.n; k++) add(`mash-${m.actor.id}-${k + 1}`, `${m.actor.name}${m.n > 1 ? `, theater ${k + 1}` : ''}`, m.rank);
   for (let k = 0; k < num(medics?.n); k++) add(`own-${k + 1}`, `Medical team ${out.length + 1}`, num(medics.rank));
   return out;
 }
@@ -323,23 +325,24 @@ export function casualties(actor) {
   const lost = actor.type === 'infantry' ? Math.max(0, num(actor.system.troopers?.max) - num(actor.system.troopers?.value)) : baTroopers(actor).filter(t => !t.alive).length, wounded = Math.min(lost, num(c.wounded)), dead = Math.min(lost - wounded, num(c.dead));
   return { lost, wounded, dead, open: lost - wounded - dead };
 }
-/** Look for the wounded among a unit's lost (p. 198): { data, found, dead }. A 7+ each, 5+ in Clan battle armor. */
-export async function searchField(actor, rolls = []) {
-  const roll = dicer(rolls), c = casualties(actor), record = recordOf(actor), tn = actor.type === 'battle_armor' && /clan/i.test(actor.system.techBase ?? '') && !/pal|exo/i.test(actor.system.weightClass ?? '') ? 5 : 7;
+/** Look for the wounded among a unit's lost (p. 198): { data, found, dead, aided }. A 7+ each, 5+ in Clan battle armor; 1 easier for the people paramedics still have time for (`aid` { left }). */
+export async function searchField(actor, rolls = [], aid = { left: 0 }) {
+  let aided = 0;
+  const helped = () => { if (!(aid.left > 0)) return 0; aid.left--; aided++; return 1; }, roll = dicer(rolls), c = casualties(actor), record = recordOf(actor), tn = actor.type === 'battle_armor' && /clan/i.test(actor.system.techBase ?? '') && !/pal|exo/i.test(actor.system.weightClass ?? '') ? 5 : 7;
   if (actor.type === 'ground_vehicle') {
     // One person on the MTOE stands for the crew: 7+ alive, 10+ without a scratch (ours).
     if (!c?.open) return { data: {}, found: 0, dead: 0, tn };
-    const { total } = await roll.d2(), crew = actor.system.crew ?? {}, hurt = total < 10, who = crew.name || 'The crew';
-    record.lost = { ...record.lost, dead: total < tn ? 1 : 0 };
+    const need = tn - helped(), { total } = await roll.d2(), crew = actor.system.crew ?? {}, hurt = total < 10, who = crew.name || 'The crew';
+    record.lost = { ...record.lost, dead: total < need ? 1 : 0 };
     const hits = !hurt ? { driverHit: false, commanderHit: false, coPilotHit: false } : crew.driverHit || crew.commanderHit || crew.coPilotHit ? {} : { commanderHit: true };
-    return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(total >= tn ? { 'system.conditions.crewKilled': false, ...Object.fromEntries(Object.entries(hits).map(([k, v]) => [`system.crew.${k}`, v])) } : {}) }, found: total >= tn ? 1 : 0, dead: total < tn ? 1 : 0, tn, told: `${who} ${total < tn ? 'is dead' : hurt ? 'is wounded' : 'is uninjured'} (rolled ${total}: ${tn}+ alive, 10+ uninjured).` };
+    return { data: { 'flags.mech-foundry.workshop': storeRecord(record), ...(total >= need ? { 'system.conditions.crewKilled': false, ...Object.fromEntries(Object.entries(hits).map(([k, v]) => [`system.crew.${k}`, v])) } : {}) }, found: total >= need ? 1 : 0, dead: total < need ? 1 : 0, tn, told: `${who} ${total < need ? 'is dead' : hurt ? 'is wounded' : 'is uninjured'} (rolled ${total}: ${need}+ alive${aided ? ' with paramedics' : ''}, 10+ uninjured).` };
   }
   let found = 0;
-  for (let i = 0; i < num(c?.open); i++) if ((await roll.d2()).total >= tn) found++;
+  for (let i = 0; i < num(c?.open); i++) if ((await roll.d2()).total >= tn - helped()) found++;
   const dead = num(c?.open) - found;
   const names = nameLosses(actor, found, dead);
   record.lost = { wounded: num(c?.wounded) + found, dead: num(c?.dead) + dead, who: [...record.lost.who, ...(names?.who ?? [])], named: [...record.lost.named, ...(names?.named ?? [])] };
-  return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names };
+  return { data: { 'flags.mech-foundry.workshop': storeRecord(record) }, found, dead, tn, names, aided };
 }
 export const careMods = (team, o) => [{ key: 'skill', label: `${RANKS[team.rank].label} doctor`, value: MEDICS[team.rank] }, ...siteMods({ short: 0 }, { ...o, clan: false })].filter(m => m.value || m.key === 'skill');
 

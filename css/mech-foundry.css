@@ -7312,3 +7312,7 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry.sheet .mf-departments .empty-notice button { width: auto; margin-left: 8px; }
 .mech-foundry.sheet .crew-rating { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; }
 .mech-foundry.sheet .crew-rating .lbl, .mech-foundry.sheet .crew-rating small { color: var(--mf-ink-dim); }
+.mech-foundry .mf-support { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 8px 0; font-size: 13px; }
+.mech-foundry .mf-support .k { flex: 1 0 100%; color: var(--mf-ink-dim); font-size: 12px; }
+.mech-foundry .mf-support label { display: flex; align-items: center; gap: 6px; color: var(--mf-ink); }
+.mech-foundry .mf-support input[type="number"] { width: 46px; }

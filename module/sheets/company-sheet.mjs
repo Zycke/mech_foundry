@@ -1,3 +1,4 @@
+import { kitchensOf } from '../helpers/support-gear.mjs';
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
 import { SHIP_SUPPLY_FIELDS, GROUND_SUPPLY_GROUPS, spaceLacking, unitDamageStatus } from '../helpers/cargo.mjs';
@@ -181,7 +182,9 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       ...q, tone: ['green', 'regular', 'veteran', 'elite'][q.index], shown: q.average.toFixed(1),
       title: q.count ? `The average Gunnery and Piloting of its ${q.count} unit${q.count === 1 ? '' : 's'} is ${q.average.toFixed(1)} (lower is better): ${q.grades.map((n, i) => n ? `${n} ${QUALITIES[i]}` : '').filter(Boolean).reverse().join(', ')}` : 'No units on the MTOE yet'
     };
+    const k = kitchensOf(this.actor), fed = s.kitchen || k.enough;
     context.spirit = {
+      kitchens: k.n || s.kitchen ? { fed, text: k.n ? `${k.n} for ${k.feeds}, ${k.troops} troops` : 'as set below', from: k.from.join(', ') } : null,
       ...s, gm: game.user.isGM && this.isEditable, scale: MORALE.slice(1).map((r, i) => ({ value: i + 1, label: r.label, on: i + 1 === s.morale, tone: i < 3 ? 'good' : i === 3 ? 'ok' : 'bad' })), moraleText: MORALE[s.morale].label, fatigueText: f.label, dots: Array.from({ length: 17 }, (_x, i) => ({ on: i < s.fatigue, tone: i < 4 ? 'ok' : i < 8 ? 'warn' : 'bad' })),
       combat: sign(m.combat), work: sign(m.work), combatTone: m.combat > 0 ? 'good' : m.combat < 0 ? 'bad' : '', workTone: m.work > 0 ? 'good' : m.work < 0 ? 'bad' : '', quality: q.label, allegiances: opts(ALLEGIANCE, s.allegiance), loyalties: opts(LOYALTY, s.loyalty),
       leaving: s.leaving.map(l => ({ id: l.id, name: l.name, text: `${l.why === 'mutiny' ? 'has mutinied' : 'wants to desert'}${l.gear ? ', with their equipment' : ''}` })), history: s.log.slice(0, 6).map(l => ({ when: whenText(l.t, { time: false }), text: l.text })), fought: s.fought === null ? '' : whenText(s.fought, { time: false }), next: s.next === null ? '' : whenText(s.next, { time: false })

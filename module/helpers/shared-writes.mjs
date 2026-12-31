@@ -9,6 +9,7 @@
  *
  * Each operation re-checks that the requesting user owns the actors involved.
  */
+import { TENDS, supportAt } from "./support-gear.mjs";
 import { FITS, refit, refitData } from "./tw-components.mjs";
 import { shipArcs } from "./ship-arcs.mjs";
 import { putIn, takeOut } from "./stores.mjs";
@@ -261,7 +262,7 @@ function bookTime(location, team = '', minutes = 0) {
   if (team) st.used.set(team, (st.used.get(team) ?? 0) + minutes);
   return stored(st);
 }
-const stored = ({ spirit: _spirit, ...st }) => ({ ...st, used: [...st.used], seen: [...st.seen], sick: [...st.sick] });
+const stored = ({ spirit: _spirit, mobile, ...st }) => ({ ...st, ...(mobile && st.place === 'workshop' ? { place: 'field' } : {}), used: [...st.used], seen: [...st.seen], sick: [...st.sick] });
 
 async function applyWorkshop({ uuid, set = null, next = 0 }, user) {
   const location = await ownedActor(uuid, user);
@@ -390,9 +391,10 @@ async function applyUpkeep({ uuid, do: what, units = [], wreck = '', keys = [], 
     return postCard(w, 'Salvage', { results, notes, icon: 'fa-recycle' }, rolls);
   }
   if (what === 'search') {
+    const aid = { left: supportAt(location).paramedic * TENDS };
     for (const a of here().filter(x => units.includes(x.uuid))) {
       if (!a.testUserPermission(user, "OWNER")) continue;
-      await inTurn(a, async () => { const r = await searchField(a, rolls); if (r.found + r.dead) { await a.update(r.data); if (r.names) await nameThem(r.names); notes.push(r.told ? `${a.name}: ${r.told}` : `${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each).`); } });
+      await inTurn(a, async () => { const r = await searchField(a, rolls, aid); if (r.found + r.dead) { await a.update(r.data); if (r.names) await nameThem(r.names); notes.push(r.told ? `${a.name}: ${r.told}` : `${a.name}: ${r.found} found wounded, ${r.dead} dead (${r.tn}+ each${r.aided ? `, 1 easier for ${r.aided} with paramedics` : ''}).`); } });
     }
     return notes.length ? postCard(location, 'Looking for the Wounded', { results, notes, icon: 'fa-user-doctor' }, rolls) : undefined;
   }

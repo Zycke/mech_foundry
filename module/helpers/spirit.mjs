@@ -8,6 +8,7 @@
  * A company actor counts as one company. The modifiers go to dice in the book; here they change the number to roll the other way.
  * Whoever wants to leave is only listed: the GM lets them go, or has them stay.
  */
+import { kitchensOf } from "./support-gear.mjs";
 import { skillSource } from "./tw-skills.mjs";
 import { STAFF_TYPES, blockType, companiesOf, companyLocations, departmentType, living } from "./locations.mjs";
 
@@ -97,7 +98,7 @@ export async function weekly(company, now, rolls = []) {
     if (!good) shift(s, 1);
   }
   if (calm) s.fatigue -= 1 + (s.quiet >= 3 && s.quiet % 2 ? 1 : 0);
-  if (s.kitchen) s.fatigue -= 1;
+  if (s.kitchen || kitchensOf(company).enough) s.fatigue -= 1;
   s.fatigue = Math.max(0, s.fatigue);
   if (calm && s.quiet % 4 === 0 && s.morale !== 4) shift(s, s.morale > 4 ? -1 : 1);
   const all = standing(company, now), m = MORALE[s.morale], boxes = (company.system.mtoe ?? []).filter(b => !blockType(b).command && ((b.units ?? []).length || living(b).length)), typeOf = (b) => TYPE[game.actors.get(b.units?.[0]?.actorId)?.type] ?? (blockType(b).troop === 'infantry' ? -1 : 0);

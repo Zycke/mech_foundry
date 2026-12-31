@@ -1,3 +1,4 @@
+import { supportRows } from "../helpers/support-gear.mjs";
 import { fitDropped, takesComponents } from "../apps/fit-component.mjs";
 import { fitted } from "../helpers/tw-components.mjs";
 import { carriedMelee } from "../helpers/tw-melee.mjs";
@@ -49,7 +50,7 @@ const WEIGHT_CLASSES = ['Light', 'Medium', 'Heavy', 'Assault'];
 const PILOT_HIT_MAX = 6;
 
 /** Partials every unit sheet's template uses (Foundry loads a part's `templates` before rendering it). */
-const PARTIALS = ['armor-type', 'armor-effects', 'unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
+const PARTIALS = ['support-gear', 'armor-type', 'armor-effects', 'unit-gear', 'pilot-block', 'weapon-table', 'weapon-special', 'weapon-markers', 'weapon-animations', 'attached-infantry']
   .map(n => `systems/mech-foundry/templates/actor/parts/${n}.hbs`);
 
 /**
@@ -161,6 +162,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     const token = ['mech', 'protomech'].includes(this.actor.type) ? unitToken(this.actor) : null, twist = twistOf(token);
     if (token) context.torso = { twist, left: twist < 0, right: twist > 0, text: twistText(twist) || 'straight' };
     if (this.actor.type === 'mech') context.club = CLUBS[clubHeld(this.actor)]?.toLowerCase() ?? '';
+    context.support = supportRows(this.actor);
     if (['mech', 'ground_vehicle'].includes(this.actor.type)) context.gear = gearContext(this.actor);
     if (isAero(this.actor)) context.aeroTurn = { ...aeroTurnState(this.actor), inCombat: !!currentTurnKey() };
     // Infantry swarming or riding this unit.
@@ -621,6 +623,7 @@ export function gearContext(actor) {
   if (g.tc.has) chip('Targeting Computer', g.tc, { title: '−1 to hit with direct-fire weapons, or an aimed shot at +3' });
   if (g.ecm.has) chip(`${{ guardian: 'Guardian', angel: 'Angel', clan: 'Clan', watchdog: 'Watchdog' }[g.ecm.kind] ?? ''} ECM`, g.ecm, stealthOn(actor) ? { state: 'on', title: 'running the stealth armor: no ECM bubble' } : ecmMode(actor) === 'ecm' ? { title: `${g.ecm.range} hexes` } : { state: 'on', title: `${ecmMode(actor) === 'eccm' ? 'set to ECCM: undoes enemy ECM' : 'ECM and ECCM at once'} within ${g.ecm.range} hexes` });
   if (g.probe.has) chip(`${{ beagle: 'Beagle', bloodhound: 'Bloodhound', clan: 'Clan', light: 'Light' }[g.probe.kind] ?? ''} Probe`, g.probe, { title: `${g.probe.range} hexes` });
+  for (const x of supportRows(actor)) if (x.on) chip(x.name, { working: true, name: x.name }, { title: x.does });
   // On the map: is the unit inside an enemy ECM bubble, and who is on its C3 network now (tw-ecm.mjs)?
   const token = actor.getActiveTokens?.()[0] ?? null;
   const jam = token?.center ? enemyECM(sideOf(token), token.center) : null;

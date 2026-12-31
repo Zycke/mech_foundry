@@ -1,3 +1,4 @@
+import { supportRows } from "../helpers/support-gear.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { LOCATION_PARTIALS, LocationSheetMixin } from "./location-sheet.mjs";
@@ -112,7 +113,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   static PARTS = {
     form: {
       template: "systems/mech-foundry/templates/actor/actor-naval_ship-sheet.hbs",
-      templates: LOCATION_PARTIALS,
+      templates: [...LOCATION_PARTIALS, "systems/mech-foundry/templates/actor/parts/support-gear.hbs"],
       scrollable: [".sheet-body"]
     }
   };
@@ -134,6 +135,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
       critTable: CRIT_TABLE
     };
 
+    context.support = supportRows(this.actor);
     context.weapons = (system.weapons || []).map(w => ({ ...w }));
 
     // Ship class + firing arcs. Weapons are grouped into per-arc panels; any

@@ -23,6 +23,7 @@
  * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }], queue: orders (tw-clock.mjs),
  * auto: maintenance is ordered by itself when due, skip: [patients the doctors leave alone] }.
  */
+import { supportAt } from "./support-gear.mjs";
 import { spiritAt } from "./spirit.mjs";
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
 import { armorTons } from "./armor-types.mjs";
@@ -291,10 +292,12 @@ function mechJobs(actor, add, { clan, tons }) {
 
 /** The places that share a day: those of the companies a location belongs to. */
 export const sites = (location) => [...new Set([location, ...(location?.id ? companiesOf(location).flatMap(companyLocations) : [])])].filter(Boolean);
+/** Where work is done: { place, mobile }. In the field a mobile field base is a workshop; `mobile` says that it is one for that reason (p. 193). */
+const placeOf = (location, place) => place === 'field' && supportAt(location).fieldBase ? { place: 'workshop', mobile: true } : { place: PLACES.some(p => p.key === place) ? place : 'basic', mobile: false };
 /** What a place remembers (see the top). `cycle`: the day, the same everywhere in a company. */
 export function placeState(location) {
   const f = location?.flags?.['mech-foundry']?.workshop ?? {};
-  return { spirit: spiritAt(location), cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], queue: [...(f.queue ?? [])], auto: !!f.auto, skip: [...(f.skip ?? [])], place: PLACES.some(p => p.key === f.place) ? f.place : 'basic', rank: Number.isInteger(f.rank) ? f.rank : 1 };
+  return { spirit: spiritAt(location), cycle: Math.max(1, ...sites(location).map(l => num(l.flags?.['mech-foundry']?.workshop?.cycle))), used: new Map(f.used ?? []), yard: YARDS.some(y => y.key === f.yard) ? f.yard : 'space', overtime: [...(f.overtime ?? [])], garrison: f.garrison !== false, medics: f.medics ?? { n: 0, rank: 1 }, seen: new Map(f.seen ?? []), treated: [...(f.treated ?? [])], sick: new Map(f.sick ?? []), wrecks: [...(f.wrecks ?? [])], hurt: [...(f.hurt ?? [])], queue: [...(f.queue ?? [])], auto: !!f.auto, skip: [...(f.skip ?? [])], ...placeOf(location, f.place), rank: Number.isInteger(f.rank) ? f.rank : 1 };
 }
 /** A team's day: minutes left, whether it works overtime, and whether it is at that (`late`). */
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
