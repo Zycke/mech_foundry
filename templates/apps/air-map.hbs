@@ -124,6 +124,16 @@
     <div>{{#each hangar.list}}<div class="line"><span>{{name}}</span><button type="button" class="thin" data-action="sortie" data-uuid="{{uuid}}" {{#if ../hangar.why}}disabled{{/if}}>Launch</button></div>{{/each}}</div>
     {{else}}<button type="button" data-action="board" {{#if hangar.why}}disabled{{/if}} title="A Control Roll{{#if hangar.thrust}}, 5 harder while she thrusts{{/if}}"><i class="fas fa-plane-arrival"></i> Land in {{hangar.land}}</button>{{#if hangar.why}}<p class="hint">{{hangar.why}}</p>{{/if}}{{/if}}{{/if}}
 
+    {{#with contact}}<h5>In contact</h5>
+    {{#each rams}}<button type="button" class="{{#if on}}laying{{else}}thin{{/if}}" data-action="ram" data-uuid="{{uuid}}" title="{{tip}}" {{#if why}}disabled{{/if}}><i class="fas fa-burst"></i> Ram {{name}} <b>{{number}}</b></button>{{#if why}}<p class="hint">{{why}}</p>{{/if}}{{/each}}
+    {{#if docking}}<p class="warn">Docking with {{docking.name}}: {{docking.left}} turn{{#unless (eq docking.left 1)}}s{{/unless}} to go. Hold heading and velocity.</p><button type="button" class="thin" data-action="undo_dock">Break off</button>{{/if}}
+    {{#if docked}}<p class="hint"><i class="fas fa-link"></i> Docked to {{docked.name}}: goes where she goes.</p><button type="button" class="{{#if docked.off}}laying{{else}}thin{{/if}}" data-action="undock" title="It moves by itself from the next turn">{{#if docked.off}}Casting off in the End Phase{{else}}Cast off{{/if}}</button>{{/if}}
+    {{#if held}}<p class="hint"><i class="fas fa-link"></i> Docked to her: {{held}}. When she thrusts they have to hold on.</p>{{/if}}
+    {{#each docks}}<button type="button" class="thin" data-action="dock" data-uuid="{{uuid}}" {{#if why}}disabled{{/if}}><i class="fas fa-link"></i> {{#if foe}}Grapple{{else}}Dock with{{/if}} {{name}}…</button>{{#if why}}<p class="hint">{{why}}</p>{{/if}}{{/each}}
+    {{#if setup}}<button type="button" class="thin" data-action="dock" title="GM: start with ships docked to each other">Docked from the start…</button>{{/if}}
+    {{#each foes}}{{#if fight}}<p class="warn">Aboard {{name}}: {{fight}}.</p><button type="button" class="{{#if out}}laying{{else}}thin{{/if}}" data-action="recall" data-uuid="{{uuid}}" title="One more round, with half the losses">{{#if out}}Leaving in the End Phase{{else}}Call them back{{/if}}</button>{{else}}<button type="button" data-action="party" data-uuid="{{uuid}}"><i class="fas fa-person-military-rifle"></i> Board {{name}}…</button>{{/if}}{{/each}}
+    {{#if boarded}}<p class="warn bad">{{boarded}}.</p>{{/if}}{{/with}}
+
     <h5>{{#if space}}In space{{else}}In the air{{/if}}</h5>
     <div>{{#each roster}}<div class="mf-air-unit {{side}} {{#if on}}on{{/if}}"><button type="button" class="who" data-action="pick" data-uuid="{{uuid}}" title="{{#if own}}Fly this one{{else}}Show it{{/if}}"><span>{{name}}{{#each marks}}<i class="fas {{icon}} mf-air-mark{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</span><small>{{text}}</small></button>{{#if launch}}<button type="button" data-action="launch" data-uuid="{{uuid}}" title="Put it on the air map"><i class="fas fa-plane-departure"></i></button>{{/if}}{{#if land}}<button type="button" data-action="leave" data-uuid="{{uuid}}" title="Take it off the air map"><i class="fas fa-plane-arrival"></i></button>{{/if}}</div>{{/each}}</div>
     {{#if gm}}

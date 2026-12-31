@@ -1,3 +1,5 @@
+import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
+import { boardingEndPhase } from "../helpers/tw-boarding.mjs";
 import { spiritRolls } from "../helpers/spirit.mjs";
 import { pendingPSR, psrLine, queuePSR } from "../helpers/tw-psr.mjs";
 import { consciousnessChecks, endPhaseRecovery } from "../helpers/tw-falls.mjs";
@@ -96,6 +98,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); }
     await consciousnessChecks(this);
     if (airBattle(this).on) await flakChecks(this);
+    if (airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Weapon Attack') await resolveRams(this);
     // Initiative is rolled once and kept: nobody leaves its phase without one.
     if (this.phaseName === 'Initiative' && this.hasUnits) await this._rollMissingInitiative();
     const i = this.phaseIndex + 1;
@@ -112,7 +115,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
     if (this.phaseName === 'Heat') { await groundHeatPhase(this); await this._resolveHeat(); }
     // End Phase: unconscious (sheet-only) warriors roll to wake.
-    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
+    if (this.phaseName === 'End') { await this._straighten(); await endPhaseRecovery(this); await endPhaseAero(this); await dockingEndPhase(this); await boardingEndPhase(this); await airEndPhase(this); await spreadFires(this); await thinSmoke(this); await floodPhase(this, { end: true }); await industrialEndPhase(this); await taserPhase(this); }
   }
 
   /** Twisted torsos come back in line with the legs. */

@@ -118,7 +118,7 @@ export const FACES = new Set(['immelmann', 'splitS']);
  * right: what a turn would cost now, or null }, error, warn: [text], preset (for aeroManeuver) }.
  */
 export function flightPlan(actor, state, plan = {}, { space = false, field = [{ q: 0, r: 0 }] } = {}) {
-  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), max = Math.ceil(safe * 1.5);
+  const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
   // In space the change can wait for the end of the flight; then this turn is flown, and turned, at the old velocity.
   const late = space && !!plan.late && velocity !== v0, speed = late ? v0 : velocity, crits = sys.crits ?? {}, heavy = actor.type !== 'aerospace_fighter', rolled = !!state.rolled !== !!(space && plan.roll);
@@ -175,6 +175,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   const left = hexes - moved, warn = [], dive = Math.max(0, a0 - aEnd);
   if (man && slips) error ||= 'One special maneuver a turn: no side-slip with it.';
   if (slips > 1) error ||= 'One side-slip a turn.';
+  if (thrust > max && spent) error ||= 'Getting out of the way took all its thrust: it can only fly on.';
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
   const fuel = tracksFuel(sys) ? num(sys.fuel) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
   if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : 'Its tank is empty: it can only coast.';
@@ -313,6 +314,7 @@ export async function airCrash(actor, why = '') {
 export async function flyPlan(actor, plan, { space = airBattle().space, field = fieldHexes(), run = false } = {}) {
   const state = airState(actor);
   if (!state) return null;
+  if (state.docked) { ui.notifications.warn(`${actor.name} is docked: it goes where the other ship goes.`); return null; }
   const f = flightPlan(actor, state, plan, { space, field }), key = currentTurnKey();
   const why = f.error || (f.left ? `${f.left} hex${f.left === 1 ? '' : 'es'} still to fly: it flies as many hexes as its velocity.` : hasFlown(actor) ? `${actor.name} has flown this turn.` : '');
   if (why) { ui.notifications.warn(why); return null; }
@@ -323,25 +325,37 @@ export async function flyPlan(actor, plan, { space = airBattle().space, field = 
   await aeroManeuver(actor, f.preset);
   if (run && f.over) await writeDoc(actor, { 'flags.mech-foundry.aeroTurn': { ...(actor.flags['mech-foundry'].aeroTurn ?? {}), airToGround: true, key } });
   if (!space && altitudeOf(actor) <= 0) await airCrash(actor);
+  await along(actor, f.thrust);
   await settle(actor);
   return f;
 }
 
+/** Ships docked to this one go along (tw-contact.mjs). */
+const along = async (actor, thrust = 0) => { if (airUnits().some(u => u.state?.docked?.to === actor.uuid)) await (await import("./tw-contact.mjs")).takeAlong(actor, thrust); };
+
 /** Out of control: straight on, or a roll on the Random Movement Table for every point of velocity when it tumbles (Total Warfare p. 93). */
 export async function flyRandom(actor) {
   const state = airState(actor), key = currentTurnKey(), rolls = [], wild = tumbles(actor), name = foundry.utils.escapeHTML?.(actor?.name) ?? actor?.name;
-  if (!state || hasFlown(actor)) return null;
+  if (!state || state.docked || hasFlown(actor)) return null;
+  const { collide } = await import("./tw-contact.mjs"), before = state;
   let at = { q: state.q, r: state.r, head: state.head };
   const trail = [[at.q, at.r]];
-  for (let i = 0; i < num(actor.system.flight?.velocity); i++) {
+  let struck = false;
+  for (let i = 0; i < num(actor.system.flight?.velocity) && !struck; i++) {
     let turn = 0;
     if (wild) { const r = await new Roll("1d6").evaluate(); rolls.push(r); turn = [-2, -1, 0, 0, 1, 2][r.total - 1]; }
     at = { ...hexAhead(at, at.head), head: turned(at.head, turn) };
     trail.push([at.q, at.r]);
+    // Somebody in that hex?
+    if (airUnits().some(u => u.state && !u.lost && u.actor.uuid !== actor.uuid && u.state.q === at.q && u.state.r === at.r)) {
+      await writeDoc(actor, { 'flags.mech-foundry.air': { ...before, entering: false, ...at, done: key, trail } });
+      struck = await collide(actor);
+    }
   }
   const space = airBattle().space, field = space ? [] : fieldHexes(), n = trail.length - 1;
   await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...at, done: key, trail, run: false, over: trail.some(([q, r]) => inField({ q, r }, field)) } });
   await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls, content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane"></i> ${name} is out of control and ${wild ? `tumbles ${n} hexes (${rolls.map(r => r.total).join(', ')})` : `goes straight on, ${n} hex${n === 1 ? '' : 'es'}`}.</div>` });
+  await along(actor);
   await settle(actor);
   return at;
 }

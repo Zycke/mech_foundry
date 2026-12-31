@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { dockedArcs } from "../helpers/tw-contact.mjs";
 import { airShot, airState, airTarget, airUnits } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
@@ -49,12 +50,13 @@ export function shipView(actor, target) {
 /** The numbers of all bays: `o` { range, angle ('' or null: any arc), side, atmo, screen, other }. */
 export function bayRows(actor, target, o) {
   const shared = [skillMod(actor, 'gunnery'), ...autoAttackMods(actor, null, target), ...aeroAttackMods(actor, target), aeroAngleMod(target, o.side), { label: `Atmospheric hexes ×${num(o.atmo)}`, value: 2 * num(o.atmo) }, { label: 'Into or out of a screen', value: o.screen ? 2 : 0 }, { label: 'Other', value: num(o.other) }].filter(m => m && (m.value || m.key === 'gunnery'));
+  const docked = dockedArcs(actor);
   return {
     shared,
     rows: (actor.system.weapons ?? []).filter(b => !isDefensive(b)).map(bay => {
       const weapon = asWeapon(bay), rb = aeroRangeBracket(o.range === '' || o.range == null ? null : num(o.range), weapon), bracket = BRACKET[rb.bracket] ?? 'short', own = [...aeroWeaponMods(weapon, target), { label: `Range (${rb.unknown ? 'not set' : rb.bracket})`, value: rb.mod }], tn = sum(shared) + sum(own);
       const { arc } = weaponArc(actor, bay), bears = o.angle === '' || o.angle == null || inArc(arc, num(o.angle)), v = volleyOf(bay), d = volleyDamage(bay, bracket);
-      const why = bayBlock(actor, bay) || (!bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
+      const why = bayBlock(actor, bay) || docked[bay.arc] || (!bears ? `it is ${arcZone(num(o.angle))}` : !rb.inRange ? 'out of range' : tn > 12 ? 'can\'t hit' : '');
       return { id: bay.id, bay, arc: bay.arc, name: bay.name, heat: num(bay.heat), tn, chance: hitChance(tn), damage: d.damage, volleys: v.volleys, short: v.share < 1, own, bracket, why };
     })
   };

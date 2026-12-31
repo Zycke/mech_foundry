@@ -559,9 +559,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       flag `capitalScale`), their own hit table (Strategic Operations p. 83), K-F drive, collars, broadsides; point defense (p. 84: `bay.pd`; only for the
       ship itself, not for others in the next hex); screens (Total Warfare p. 251, `air.screens`); JumpShips save 0.2 thrust a turn, stations only turn (p. 50).
       Tele-operated missiles fire like ordinary ones: they don't fly on the map.
-- [ ] Ships, next: docking and boarding; landed DropShips; quick battles with ships.
-- [ ] Space: ramming and collisions (p. 241); a planet's gravity and atmosphere on the map (pp. 78-80); fuel of ships; vectors (Strategic Operations p. 52);
-      damage from thrust above the structure (p. 78); the command bar for ships; the same ship twice needs two actors.
+- [x] **Ships in contact** (0.10.111, `helpers/tw-contact.mjs`, `helpers/tw-boarding.mjs`, `tests/contact.test.mjs`): ramming and out-of-control collisions (Total
+      Warfare pp. 93, 241; both maps), docking by minutes (Strategic Operations p. 54), boarding (Tactical Operations: AR pp. 167-174 as in MegaMek, boarding
+      for damage from Strategic Operations p. 35). Dockings, rams and boarding rounds are settled by the GM's client. A captured ship changes sides in the
+      encounter; who owns the actor is for the GM. Troops can't cross without docking; docked ships are aimed at one by one, no hits passed between them.
+- [ ] Ships, next: a planet on the map; quick battles with ships; landed DropShips.
+- [ ] Space: fuel of ships; vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
+      bar for ships; the same ship twice needs two actors; orbital bombardment (Strategic Operations p. 91).
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.

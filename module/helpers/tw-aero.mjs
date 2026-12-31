@@ -115,7 +115,7 @@ export async function setAeroTurn(actor, patch) {
 /* ------------------------------------------------------------------ */
 
 /** Evasive Action Modifiers: target's modifier by unit type. */
-function targetEvasiveMod(actor) {
+export function targetEvasiveMod(actor) {
   if (actor?.type === 'aerospace_fighter') return 3;
   if (actor?.type === 'small_craft' || isShip(actor)) return 2;
   return 0;
@@ -123,6 +123,8 @@ function targetEvasiveMod(actor) {
 
 /** Why an aerospace unit can't fire right now, or null. */
 export function aeroFireBlock(actor) {
+  const ram = actor?.flags?.['mech-foundry']?.ram;
+  if (ram?.uuid && ram.key === currentTurnKey()) return `${actor.name} is going to ram: it can't fire.`;
   if (isShip(actor)) return crewOut(actor) ? `${actor.name}'s crew is out of action.` : num(actor.system?.crits?.fcs) >= 3 ? `${actor.name}'s fire control is destroyed: it can't fire weapons.` : actor.system?.conditions?.shutdown ? `${actor.name} is shut down.` : null;
   if (!isAero(actor)) return null;
   // Evasive Action: fighters and small craft have no attacker modifier ("N/A") —

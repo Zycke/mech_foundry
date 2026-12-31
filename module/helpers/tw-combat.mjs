@@ -1222,7 +1222,7 @@ async function enemyHeat(target, heat, what, notes) {
  * facing's threshold, for damage to the structure and for a natural 12 on the attack (`lucky`, the first group); a capital missile has a number of
  * its own (`missileCrit`). Total Warfare pp. 238-239. `capital`: the damage is a capital weapon's, times ten already. Saves the target once.
  */
-export async function resolveAeroAttack(target, direction, groupSizes, rolls, { kind = '', lucky = false, capital = false, missileCrit = 0, by = '' } = {}) {
+export async function resolveAeroAttack(target, direction, groupSizes, rolls, { kind = '', lucky = false, capital = false, missileCrit = 0, by = '', crush = false } = {}) {
   target = unitNow(target);
   const ship = isShip(target), big = ship && !isDropShip(target), kf = foundry.utils.deepClone(target.system.kfDrive || {}), tracker = armorTracker(target.type, target.system, kind);
   const armor = foundry.utils.deepClone(target.system.armor || {});
@@ -1243,6 +1243,8 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
     const { locRoll, facing: at, system } = await rollAeroLocation(target, direction, rolls), facing = ship ? SHIP_SIDE[at] ?? at : at;
     const slot = armor[facing], label = (big ? BIG_FACING_LABEL : AERO_FACING_LABEL)[facing] || facing;
 
+    // A collision that does more than twice the place's full armor leaves nothing.
+    if (crush && slot && g > 2 * num(slot.max) * (big ? 10 : 1)) { si.value = 0; slot.value = 0; destroyed = true; groups.push({ damage: g, facingLabel: label, dice: locRoll.dice[0]?.results?.map(r => r.result) ?? [], siHit: true, notes: [`more than twice its full armor of ${num(slot.max)}${big ? ' (capital)' : ''}: it breaks up`] }); continue; }
     let remaining = big ? toCapital(facing, g) : g;
     const points = remaining;
     const threshold = ship ? shipThreshold(slot) : Number(slot?.threshold) || 0;
@@ -1312,6 +1314,23 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
     psrReasons: destroyed ? [] : controlReasons.map(r => r.label), controlRoll: true,
     locChanges: [...facingChanges(armorBefore, armor, big ? BIG_FACING_LABEL : AERO_FACING_LABEL), ...poolChange('SI', siBefore, si.value)]
   };
+}
+
+/** Critical hit rolls (8+) from inside a ship (tw-boarding.mjs): `system`, or whatever a random spot has. Returns what there is to say. */
+export async function inflictCrits(target, n, rolls, { system = '' } = {}) {
+  const sys = foundry.utils.deepClone(target.system), c = { target, crits: sys.crits ?? {}, conditions: sys.conditions ?? {}, crew: sys.crew ?? {}, weapons: sys.weapons ?? [], capital: false, si: sys.structuralIntegrity ?? {}, kf: sys.kfDrive ?? {}, crewEvents: [], rolls, damage: 10 }, lines = [], due = [];
+  for (let i = 0; i < n; i++) {
+    const r = await new Roll("2d6").evaluate(), side = await new Roll("1d6").evaluate();
+    rolls.push(r, side);
+    const spot = await rollAeroLocation(target, ['front', 'left', 'left', 'right', 'right', 'rear'][side.total - 1], rolls), what = system || spot.system;
+    if (r.total < 8) { lines.push(`rolled ${r.total}, nothing (8+)`); continue; }
+    if (what === 'Fuel') { const f = await new Roll("2d6").evaluate(); rolls.push(f); if (f.total >= 10) c.si.value = 0; lines.push(`rolled ${r.total}: a fuel tank, ${f.total >= 10 ? 'and it explodes' : 'which holds'}`); continue; }
+    const note = await applyAeroCrit(what, { ...c, facing: isShip(target) ? SHIP_SIDE[spot.facing] ?? spot.facing : spot.facing });
+    if (what === 'Avionics' || what === 'Control') due.push({ key: what === 'Avionics' ? 'avionics' : 'control', label: `${what} critical`, mod: 0 });
+    lines.push(`rolled ${r.total}: ${what}${note ? `, ${note}` : ''}`);
+  }
+  await writeUnit(target, { 'system.crits': c.crits, 'system.conditions': c.conditions, 'system.crew': c.crew, 'system.weapons': c.weapons, 'system.structuralIntegrity': c.si, ...(num(c.kf.max) ? { 'system.kfDrive': c.kf } : {}), ...(due.length ? { 'flags.mech-foundry.psr': queuePSR(target, due) } : {}) });
+  return lines;
 }
 
 /* ------------------------------------------------------------------ */

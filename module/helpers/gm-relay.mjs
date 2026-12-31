@@ -42,7 +42,7 @@ const UPDATE_WHITELIST = {
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   small_craft: ['system.flight.altitude', 'system.bombs', 'system.bombLoad', 'system.fuel', 'system.fuelMax', 'flags.mech-foundry.air', 'flags.mech-foundry.flak', 'system.armor', 'system.structuralIntegrity', 'system.crits', 'system.conditions', 'system.crew', 'flags.mech-foundry.psr',
     'system.weapons', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
-  naval_ship: ['flags.mech-foundry.air', 'flags.mech-foundry.hangar', 'flags.mech-foundry.shipTurn', 'flags.mech-foundry.capitalScale', 'system.flight.velocity', 'system.armor', 'system.structuralIntegrity', 'system.kfDrive', 'system.crits', 'system.crits.doors', 'system.conditions', 'system.crew',
+  naval_ship: ['flags.mech-foundry.boarding', 'flags.mech-foundry.ram', 'flags.mech-foundry.tumble', 'system.complement', 'flags.mech-foundry.air', 'flags.mech-foundry.hangar', 'flags.mech-foundry.shipTurn', 'flags.mech-foundry.capitalScale', 'system.flight.velocity', 'system.armor', 'system.structuralIntegrity', 'system.kfDrive', 'system.crits', 'system.crits.doors', 'system.conditions', 'system.crew',
     'system.weapons', 'flags.mech-foundry.psr', ...ANTI_MECH_FLAGS, ...WEAPON_EFFECT_FLAGS],
   protomech: ['system.armor', 'system.structure', 'system.crits', 'system.pilotDamage', 'system.pilot', 'system.weapons', 'system.wingHits', 'system.gear', ...WEAPON_EFFECT_FLAGS],
   battle_armor: ['system.troopers', 'system.attached', 'system.weapons', 'system.equipment.missilesJettisoned', ...WEAPON_EFFECT_FLAGS],
@@ -310,7 +310,7 @@ async function handleUpdate(payload) {
 }
 
 /** Unit data a combat card's Undo / Apply may write (everything the combat flows record with writeDoc). */
-const CARD_FIELDS = new Set(['armor', 'kfDrive', 'bombs', 'bombLoad', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
+const CARD_FIELDS = new Set(['armor', 'kfDrive', 'complement', 'bombs', 'bombLoad', 'fuel', 'fuelMax', 'structure', 'shields', 'structuralIntegrity', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'pilot', 'crew',
   'crits', 'conditions', 'troopers', 'attached', 'heat', 'flight', 'elevation', 'pilotDamage', 'wingHits', 'gear']);
 
 /**
