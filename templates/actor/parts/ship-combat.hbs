@@ -10,6 +10,7 @@
     {{#if editable}}<button type="button" class="fire-weapons" {{#if c.block}}disabled title="{{c.block}}"{{/if}}><i class="fas fa-crosshairs"></i> Fire…</button>{{/if}}
   </div>
   <div class="now">
+    <button type="button" class="ship-map" title="Fly, shoot and launch fighters on hexes of 18 km"><i class="fas fa-shuttle-space"></i> Space map</button>
     <label>Velocity <input type="number" min="0" name="system.flight.velocity" value="{{c.velocity}}" {{#unless editable}}disabled{{/unless}} /></label>
     {{#if c.inCombat}}<label title="Above Safe Thrust: +2 to her attacks">Thrust this turn <input type="number" min="0" class="ship-thrust" value="{{c.thrust}}" {{#unless editable}}disabled{{/unless}} /></label>
     <label class="chk" title="2 thrust: +2 to hit her, and +2 for her own bays"><input type="checkbox" class="ship-evading" {{checked c.evading}} {{#unless editable}}disabled{{/unless}} /> Evading</label>{{/if}}

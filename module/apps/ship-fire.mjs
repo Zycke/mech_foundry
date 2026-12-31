@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { airShot, airState, airTarget, airUnits } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
@@ -23,16 +24,23 @@ const SIDES = [['front', 'Nose'], ['left', 'Left side'], ['right', 'Right side']
 
 /** What there is to shoot at: those targeted first, then what flies in this battle and on this scene. */
 export function shipTargets(actor) {
-  const seen = new Set([actor?.uuid]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
+  // On the space map: those there, not her own side.
+  const here = airState(actor) ? airUnits().filter(u => u.state) : null, me = here?.find(u => u.actor === actor);
+  const seen = new Set([actor?.uuid, ...(here ?? []).filter(u => (u.side < 0) === (me?.side < 0)).map(u => u.actor.uuid)]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
   const add = (a, token = null) => { if (a && !seen.has(a.uuid) && flies(a) && !unitDestroyed(a) && !token?.document?.hidden) { seen.add(a.uuid); out.push({ actor: a, token, name: token?.name ?? token?.document?.name ?? a.name }); } };
+  const aim = airTarget(actor);
+  if (aim) add(aim);
   for (const t of game.user?.targets ?? []) add(t.actor, t);
-  for (const c of game.combat?.combatants ?? []) if (!c.hidden) add(c.actor, tokens.find(t => t.document?.id === c.tokenId) ?? null);
-  for (const t of tokens) add(t.actor, t);
+  for (const u of here ?? []) add(u.actor);
+  for (const c of here ? [] : game.combat?.combatants ?? []) if (!c.hidden) add(c.actor, tokens.find(t => t.document?.id === c.tokenId) ?? null);
+  if (!here) for (const t of tokens) add(t.actor, t);
   return out;
 }
 
 /** From the map: { range, angle (of the target, from dead ahead), side (it shows) }, or null. */
 export function shipView(actor, target) {
+  const shot = target?.actor ? airShot(actor, target.actor) : null;
+  if (shot) return { range: shot.range, angle: shot.angle, side: shot.side };
   const mine = actor.getActiveTokens?.()[0], other = target?.token ?? target?.actor?.getActiveTokens?.()[0];
   if (!mine?.center || !other?.center) return null;
   return { range: measureHexes(mine, other, AERO_HEX_M), angle: relativeAngle(mine.center, tokenFacing(mine.document), other.center), side: attackSideFromAngle(relativeAngle(other.center, tokenFacing(other.document), mine.center), false) };
@@ -50,6 +58,13 @@ export function bayRows(actor, target, o) {
       return { id: bay.id, bay, arc: bay.arc, name: bay.name, heat: num(bay.heat), tn, chance: hitChance(tn), damage: d.damage, volleys: v.volleys, short: v.share < 1, own, bracket, why };
     })
   };
+}
+
+/** The lowest number any of her bays needs on the space map, or null. `more`: to-hit modifiers still to come. */
+export function shipNumber(actor, target, shot, { more = 0 } = {}) {
+  if (!shot || shot.why || aeroFireBlock(actor)) return null;
+  const list = bayRows(actor, target, { range: shot.range, angle: shot.angle, side: shot.side, atmo: 0, screen: false, other: more }).rows.filter(r => !r.why);
+  return list.length ? Math.min(...list.map(r => r.tn)) : null;
 }
 
 /** The bays that do the most damage together, by their chances, with the heat the sinks still take: a set of ids. */

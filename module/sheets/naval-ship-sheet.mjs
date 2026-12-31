@@ -1,3 +1,4 @@
+import { openAirMap } from "../apps/air-map.mjs";
 import { openShipFire } from "../apps/ship-fire.mjs";
 import { aeroFireBlock, aeroTurnState, safeThrust, setAeroTurn } from "../helpers/tw-aero.mjs";
 import { rollPendingControl } from "../helpers/tw-aero-flight.mjs";
@@ -296,6 +297,7 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
   _activateListeners(html) {
     html.on('click', '.captain-open', (ev) => { ev.preventDefault(); game.actors.get(this.actor.system.captainId)?.sheet.render(true); }); // viewers too
     html.on('click', '.component-open', this._onComponentOpen.bind(this)); // viewers too
+    html.on('click', '.ship-map', (ev) => { ev.preventDefault(); openAirMap(this.actor); });
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
     html.on('click', '.fire-weapons', (ev) => { ev.preventDefault(); openShipFire(this.actor); });

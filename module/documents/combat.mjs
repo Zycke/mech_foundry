@@ -16,7 +16,7 @@ import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { straightenTorsos } from "../helpers/tw-facing.mjs";
 import { probeSweep } from "../helpers/tw-hidden.mjs";
 import { industrialEndPhase } from "../helpers/tw-industrial.mjs";
-import { airBattle, airEndPhase } from "../helpers/tw-air.mjs";
+import { airBattle, airEndPhase, flightRank } from "../helpers/tw-air.mjs";
 import { flakChecks } from "../helpers/tw-wings.mjs";
 import { registerRelayHandler, relayRequest } from "../helpers/gm-relay.mjs";
 
@@ -207,8 +207,8 @@ export class MechFoundryCombat extends Combat {
    */
   _sortCombatants(a, b) {
     const combat = a.combat ?? a.parent ?? b.combat ?? b.parent ?? null, phase = combat?.phaseName ?? 'Initiative', air = airBattle(combat);
-    // Fighters fly once everything on the ground has moved (tw-air.mjs).
-    const late = air.on && air.mode === 'fly' && phase === 'Movement' ? Number(isAero(a.actor)) - Number(isAero(b.actor)) : 0;
+    // What flies moves once everything on the ground has, the heaviest first (tw-air.mjs).
+    const late = air.on && air.mode === 'fly' && phase === 'Movement' ? flightRank(a.actor) - flightRank(b.actor) : 0;
     if (late) return late;
     return lowestFirst(phase) && Number.isFinite(a.initiative) && Number.isFinite(b.initiative) ? -byInitiative(a, b) : byInitiative(a, b);
   }

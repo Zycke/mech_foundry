@@ -110,7 +110,7 @@ const leastFuel = (list) => { const f = list.map(x => fuelRounds(x.actor.system)
  */
 export function quickEntries(combat = game.combat) {
   const one = (actor, name, worn, spent, state = null) => ({ actor, name, state, card: airCard(actor, { spent }), worn: num(worn), spent: num(spent), took: 0 });
-  const out = airUnits(combat).filter(u => u.state).map(u => {
+  const out = airUnits(combat).filter(u => u.state && isAero(u.actor)).map(u => {
     const list = u.lost ? [] : [one(u.actor, u.name, u.state.worn, u.state.spent)];
     return { id: u.actor.uuid, name: u.name, side: u.side, actor: u.actor, card: list[0]?.card ?? airCard(u.actor), planes: list.length, count: 1, list, real: true, fuel: fuelRounds(u.actor.system), home: false, job: JOBS[u.state.job] ? u.state.job : 'intercept', target: u.state.target ?? '', away: 0, seen: num(u.state.seen), reach: u.state.reach ?? '', advice: u.state.advice ?? '', wing: false, through: !!u.state.over };
   });

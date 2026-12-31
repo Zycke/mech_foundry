@@ -31,6 +31,7 @@ Priority things to test in a real v14 world:
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
 - [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
       sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **The space map** (0.10.108): craft added without a token, launching, landing, the title and turn order.
 - [ ] **DropShips in combat** (0.10.107): the Combat tab, the Fire window with and without tokens, a fighter firing at a ship.
 - [ ] **After a battle** (0.10.103): the window when an encounter ends, the company's Status page, helpers and jury-rigs in the workshop.
 - [ ] **Workshop overview, notes, pay days, journeys and the running clock** (0.10.101, 0.10.102).
@@ -550,8 +551,14 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       can shoot at them; system damage is repaired in the workshop. Decided: heat by bay, not by arc (Strategic Operations p. 82); ammunition
       is counted (p. 85); Gunnery is the Gunnery department's, Piloting the new Bridge's. From Total Warfare, also for fighters: a critical hit
       takes a further 8+ (p. 238), damage to the structure is rounded down, engine hits cost thrust, Weapon hits destroy one.
-- [ ] Ships, next: 2. **space** (hexes of 18 km, turns of a minute; ships on the air map, launching fighters, the command bar); 3. WarShips: capital armor,
-      their hit locations, point defense, screens, tele-operated missiles; 4. quick battles with ships; 5. landed DropShips, docking, boarding.
+- [x] **The space map** (0.10.108, `helpers/tw-space.mjs`, `helpers/tw-air.mjs`, `apps/air-map.mjs`, `tests/space.test.mjs`): the air map with hexes of 18 km and
+      turns of a minute: ships fly with the fighters, the heaviest first; velocity changes before or after the flight; rolling over; damaged thrusters;
+      a ship's Fire window reads range and bearing from it; fighters and small craft launch from and land in her bays (p. 86). The GM can add craft
+      without a token. Out of control (p. 93, both maps): straight on, tumbling only after failing by 5 or more, or from heat.
+- [ ] Ships, next: 3. WarShips: capital armor, their hit locations, point defense, screens, tele-operated missiles; JumpShips' and stations' own ways of
+      moving; 4. quick battles with ships; 5. landed DropShips, docking, boarding.
+- [ ] Space: ramming and collisions (p. 241); a planet's gravity and atmosphere on the map (pp. 78-80); fuel of ships; vectors (Strategic Operations p. 52);
+      damage from thrust above the structure (p. 78); the command bar for ships; the same ship twice needs two actors.
 - [ ] Ships: refilling bays from the stores; cargo and units lost to a Cargo hit are taken off by hand; a destroyed Gauss rifle's explosion.
 - [x] ProtoMechs (0.10.60): their frenzy, and critical checks from armor-piercing rounds.
 - [ ] ProtoMechs: points of five, magnetic clamps, glider altitude, electric discharge armor.

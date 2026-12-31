@@ -2341,11 +2341,12 @@ export function weaponToHitPreview(actor) {
  */
 export function facingContext(actor, attackerToken, target, targetActor) {
   if (!attackerToken?.center || !target?.center) return null;
-  const from = attackerToken.center, to = target.center;
+  // (On the air map a craft can have rolled over: tw-air.mjs airShot.)
+  const from = attackerToken.center, to = target.bears ?? target.center;
   const targetFacing = tokenFacing(target.document ?? target);
   return {
     from, to, attackerFacing: tokenFacing(attackerToken.document ?? attackerToken), twist: twistOf(attackerToken.document ?? attackerToken),
-    side: attackSide(targetActor, targetFacing, to, from)
+    side: target.side ?? attackSide(targetActor, targetFacing, target.center, from)
   };
 }
 

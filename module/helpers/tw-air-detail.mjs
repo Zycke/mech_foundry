@@ -17,6 +17,7 @@
  * - Who is crippled (structure or heavy system damage, a quarter of the armor left) breaks off when the GM leaves that to
  *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
+import { isDefensive, shipThrust, volleyOf } from "./tw-ship.mjs";
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
 import { aeroShot, gunneryFor, resolveAeroAttack, weaponBlock } from "./tw-combat.mjs";
@@ -152,6 +153,8 @@ const CRITS = { engine: 'engine', fcs: 'fire control', sensors: 'sensors', avion
 const damaged = (from, to) => Object.entries(CRITS).filter(([k]) => num(to.crits?.[k]) > num(from.crits?.[k])).map(([, v]) => v);
 /** Is a fighter with this sheet fit only to go home: half its structure, heavy engine or fire control damage, a quarter of its armor (`less`: damage still to come off) or no gun left? */
 export function crippled(sys, less = 0) {
+  // A ship: half her structure, half her thrust, no fire control to speak of, or no weapon bay left.
+  if (sys.movement && 'safeThrust' in sys.movement) return num(sys.structuralIntegrity?.value) * 2 <= num(sys.structuralIntegrity?.max) || (num(sys.movement.safeThrust) > 0 && shipThrust(sys) * 2 <= num(sys.movement.safeThrust)) || num(sys.crits?.fcs) >= 2 || !(sys.weapons ?? []).some(w => !w.destroyed && !isDefensive(w) && volleyOf(w).volleys > 0);
   return num(sys.structuralIntegrity?.value) * 2 <= num(sys.structuralIntegrity?.max) || num(sys.crits?.engine) >= 2 || num(sys.crits?.fcs) >= 2 || (armorOf(sys) - less) * 4 <= fullOf(sys)
     || !(sys.weapons ?? []).some(w => !aft(w) && punch(w) > 0 && !w.destroyed && !(String(w.ammoType ?? '').trim() && num(w.ammo) <= 0));
 }

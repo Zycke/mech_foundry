@@ -139,7 +139,7 @@ function readTransporters(lines, clan) {
     if (quarters) { out.quarterTons += n; const people = Math.floor(n / quarters[1]); if (people) out.quarters.push(`${people} ${quarters[0]}`); continue; }
     const t = TRANSPORT[kind];
     if (!t) { out.unknown.push(raw); continue; }
-    const bay = { id: rid(), name: t.name + (num(doors) ? ` (${plural(num(doors), 'door')})` : ''), components: [] };
+    const bay = { id: rid(), name: t.name + (num(doors) ? ` (${plural(num(doors), 'door')})` : ''), ...(num(doors) ? { doors: num(doors) } : {}), components: [] };
     const add = (type, extra = {}) => bay.components.push({ id: rid(), type, unitId: '', squadSize: 0, tonnage: 0, ...extra });
     if (t.each) {
       // Battle armor bits: 1 = ComStar squads of six, 2 = Clan points of five (MegaMek ParsedBayInfo).

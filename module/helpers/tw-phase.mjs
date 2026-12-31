@@ -8,6 +8,7 @@
  * - the GM phase checklist in the combat tracker: what each unit has done in the
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
+import { isShip, shipTurn } from "./tw-ship.mjs";
 import { currentPhaseKey, currentTurnKey } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
 import { overWater } from "./tw-water.mjs";
@@ -18,7 +19,7 @@ import { actorToken, crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from 
 import { physicalThisTurn } from "./tw-physical.mjs";
 import { pendingPSR, psrPurpose } from "./tw-psr.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
-import { isAero } from "./tw-aero.mjs";
+import { flies, isAero } from "./tw-aero.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { GROUND_HEX_M } from "./tw-scale.mjs";
 import { boostArmed, boostedRun, unitGear } from "./tw-gear.mjs";
@@ -31,7 +32,7 @@ const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Unit types that follow the Total Warfare turn phases. */
-export const PHASED_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry']);
+export const PHASED_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /**
  * What a unit may move this turn, in hexes:
@@ -154,7 +155,7 @@ export function checklistRows(combat) {
     const row = { id: c.id, name: c.name || a.name, status: '', done: false, warn: '', pending: '' };
     if (unitDestroyed(a)) { rows.push({ ...row, status: 'destroyed', done: true }); continue; }
     const psr = pendingPSR(a);
-    if (psr?.reasons?.length) row.pending = `${psrPurpose(isAero(a))}: ${psr.reasons.map(r => r.label).join(', ')}`;
+    if (psr?.reasons?.length) row.pending = `${psrPurpose(flies(a))}: ${psr.reasons.map(r => r.label).join(', ')}`;
     if (phase === 'Initiative') {
       row.done = Number.isFinite(c.initiative);
       row.status = row.done ? `initiative ${c.initiative}` : 'not rolled';
@@ -165,10 +166,10 @@ export function checklistRows(combat) {
       const label = a.type === 'ground_vehicle' ? mode?.vlabel : mode?.label;
       const air = airBattle(combat).mode === 'fly' ? airState(a, combat) : null;
       row.done = air ? hasFlown(a) : mv.mp > 0 || mv.modeSet;
-      row.status = air ? (row.done ? `flew ${Math.max(0, (air.trail?.length ?? 1) - 1)} hexes` : 'to fly on the air map') : row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : isAero(a) ? 'moves by velocity' : 'not moved';
+      row.status = air ? (row.done ? `flew ${Math.max(0, (air.trail?.length ?? 1) - 1)} hexes` : 'to fly on the map') : row.done ? `${label}, ${mpText(mv)}${lim ? ` of ${lim.limit} MP` : ''}` : flies(a) ? 'moves by velocity' : 'not moved';
       if (lim && mv.mp > lim.limit) row.warn = `over ${lim.limitLabel} MP ${lim.limit}`;
     } else if (phase === 'Weapon Attack') {
-      const fired = Object.keys(firedThisTurn(a)).length;
+      const fired = isShip(a) ? shipTurn(a).fired.size : Object.keys(firedThisTurn(a)).length;
       const unjam = a.flags?.['mech-foundry']?.unjam?.key === currentTurnKey();
       const antiMech = a.flags?.['mech-foundry']?.antiMech?.key === currentTurnKey();
       row.done = fired > 0 || unjam || antiMech;
