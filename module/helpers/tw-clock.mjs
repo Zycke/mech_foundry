@@ -6,8 +6,8 @@
  * 86400 seconds.
  *
  * Work at a ship or installation is ordered, not done at once: `flags.mech-foundry.workshop.queue`, a list of
- * { id, kind: 'work' | 'maintain' | 'strip' | 'rearm', team ('' others), rank, unit (uuid), what (its name), label, minutes, left,
- * payload, tons / ammo (what it will take from the stores) }. Each technical team works on the first of its orders: 8 hours a day,
+ * { id, kind: 'work' | 'maintain' | 'strip' | 'rearm' | 'refit', team ('' others), rank, unit (uuid), what (its name), label, minutes, left,
+ * payload, tons / ammo / items (what it will take from the stores) }. Each technical team works on the first of its orders: 8 hours a day,
  * from 8 in the morning, and with overtime 8 more that count for 4 (Campaign Operations p. 191). The dice fall when it is finished. A unit in a battle waits.
  * At midnight the doctors have seen their patients, a day of healing has gone by, and maintenance that is due is ordered if the
  * place does that by itself. The active GM's client does it all, at one go for each move of the clock.
@@ -82,11 +82,11 @@ export function nextTeam(location, actor, more = []) {
   const free = (t) => end.get(t.id) ?? (t.left > 0 ? Math.max(clockNow(), dayOf(clockNow()) + MORNING) : dayOf(clockNow()) + DAY + MORNING);
   return teamsFor(location, actor).sort((a, b) => free(a) - free(b) || b.rank - a.rank || a.short - b.short)[0] ?? null;
 }
-/** What a location's orders will take from its stores: { parts: Map(path → tons), ammo: Map('group|id' → tons) }. */
+/** What a location's orders will take from its stores: { parts: Map(path → tons), ammo: Map('group|id' → tons), items: Map(id → how many) }. */
 export function promised(location) {
-  const parts = new Map(), ammo = new Map(), add = (m, k, n) => m.set(k, num(m.get(k)) + n);
-  for (const o of placeState(location).queue) { if (o.tons) add(parts, o.path, o.tons); for (const [k, n] of o.ammo ?? []) add(ammo, k, n); }
-  return { parts, ammo };
+  const parts = new Map(), ammo = new Map(), items = new Map(), add = (m, k, n) => m.set(k, num(m.get(k)) + n);
+  for (const o of placeState(location).queue) { if (o.tons) add(parts, o.path, o.tons); for (const [k, n] of o.ammo ?? []) add(ammo, k, n); for (const [k, n] of o.items ?? []) add(items, k, n); }
+  return { parts, ammo, items };
 }
 
 /* ---------------- The clock goes on ---------------- */
@@ -135,8 +135,10 @@ export async function runClock(from, to, act, mark = async () => {}) {
       if (i < 0) continue;
       h.queue.splice(i, 1); h.dirty = true;
       await saveAll();
-      await act.finish(l, o, { late: !!o.late, at: t });
+      const again = await act.finish(l, o, { late: !!o.late, at: t });
       held.clear();
+      // Not done yet after all: the same team goes on with it.
+      if (again) { const x = load(l); x.queue.unshift({ ...o, late: false, begun: false, ...again }); x.dirty = true; }
     }
     if (t !== midnight) continue;
     await saveAll(); held.clear();

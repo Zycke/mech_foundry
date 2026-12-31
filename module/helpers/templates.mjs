@@ -60,6 +60,7 @@ export const preloadHandlebarsTemplates = async function() {
     "systems/mech-foundry/templates/item/item-ammo-sheet.hbs",
     "systems/mech-foundry/templates/item/item-personnel-sheet.hbs",
     "systems/mech-foundry/templates/item/item-supplies-sheet.hbs",
+    "systems/mech-foundry/templates/item/item-component-sheet.hbs",
     "systems/mech-foundry/templates/item/item-lifeModule-sheet.hbs",
 
     // Application windows

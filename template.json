@@ -1135,6 +1135,7 @@
       "prosthetics",
       "drugpoison",
       "activeEffect",
+      "component",
       "ammo",
       "personnel",
       "supplies",
@@ -1485,6 +1486,23 @@
         "pilotVehicle": 0,
         "navigation": 0
       }
+    },
+    "component": {
+      "templates": ["base"],
+      "kind": "weapon",
+      "techBase": "Inner Sphere",
+      "tons": 1,
+      "slots": 1,
+      "fits": { "mech": true, "vehicle": true, "aero": true, "proto": false, "ba": false, "ship": false },
+      "minTons": 0,
+      "maxTons": 0,
+      "formula": "",
+      "part": "",
+      "quality": "D",
+      "pod": false,
+      "arms": false,
+      "weapon": {},
+      "notes": ""
     },
     "supplies": {
       "templates": [

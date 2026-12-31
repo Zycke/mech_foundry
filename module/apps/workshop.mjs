@@ -1,19 +1,21 @@
+import { FITS, binsFor, fitted, freeSlots, noFit, placeName, placesFor, refit } from "../helpers/tw-components.mjs";
+import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { fuelNeed, fuelStores } from "../helpers/locations.mjs";
 import { ammoStock } from "../helpers/tw-supplies.mjs";
 import { DAY, HOUR, busyUntil, clockNow, doneText, forecast, laneOf, nextTeam, promised, whenText } from "../helpers/tw-clock.mjs";
 import { allDone, clockBusy, openCalendar, passTime } from "./calendar.mjs";
 import { beginRecording, writeDoc } from "../helpers/gm-relay.mjs";
 import { fighting, rearmPlan, rearmUnit, refuelUnit, thirsty, unarmed, unitsHere } from "../helpers/refuel.mjs";
-import { order, refuel, setWorkshop, upkeep } from "../helpers/shared-writes.mjs";
-import { AVAILABILITY, CYCLE, PLACES, QUALITY, RANKS, STORES, YARDS, beyond, hopeless, hours, jobBlock, jobMinutes, jobMods, jobsOf, partsFor, placeState, recordOf, rushedRolls, teamsFor } from "../helpers/tw-workshop.mjs";
-import { careMods, casualties, medTeams, patientsAt, recovery, salvageBlock, salvageMinutes, salvageMods, salvageOf, unitTech, upkeepDue, upkeepEvery, upkeepMinutes, upkeepMods, wrecked } from "../helpers/tw-upkeep.mjs";
+import { order, refuel, setWorkshop, upkeep, withItems } from "../helpers/shared-writes.mjs";
+import { AVAILABILITY, PLACES, QUALITY, RANKS, STORES, YARDS, beyond, hopeless, hours, inStock, jobBlock, jobMinutes, jobMods, jobsOf, partsFor, placeState, recordOf, refitMods, refitPlace, rushedRolls, teamsFor, timeOf } from "../helpers/tw-workshop.mjs";
+import { careMods, casualties, medTeams, patientsAt, recovery, salvageBlock, salvageMinutes, salvaged, salvageMods, salvageOf, unitTech, upkeepDue, upkeepEvery, upkeepMinutes, upkeepMods, wrecked } from "../helpers/tw-upkeep.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { postCard } from "../helpers/tw-falls.mjs";
 import { askForm } from "../helpers/form-dialog.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const num = (v) => Number(v) || 0, cents = (v) => Math.round(v * 100) / 100;
-const TABS = [['repair', 'Repairs', 'fa-screwdriver-wrench'], ['refuel', 'Refuel', 'fa-gas-pump'], ['rearm', 'Rearm', 'fa-box-open'], ['upkeep', 'Maintenance', 'fa-oil-can'], ['salvage', 'Salvage', 'fa-recycle'], ['medical', 'Medical', 'fa-user-doctor'], ['work', 'At work', 'fa-hourglass-half']];
+const TABS = [['repair', 'Repairs', 'fa-screwdriver-wrench'], ['refit', 'Refit', 'fa-gears'], ['refuel', 'Refuel', 'fa-gas-pump'], ['rearm', 'Rearm', 'fa-box-open'], ['upkeep', 'Maintenance', 'fa-oil-can'], ['salvage', 'Salvage', 'fa-recycle'], ['medical', 'Medical', 'fa-user-doctor'], ['work', 'At work', 'fa-hourglass-half']];
 const tipOf = (mods) => mods.map(m => m.key === 'skill' ? `${m.label} ${m.value}` : `${m.label} ${sign(m.value)}`).join(', '), sumOf = (mods) => Math.max(2, mods.reduce((t, m) => t + m.value, 0));
 const sign = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v)}`;
 
@@ -39,7 +41,9 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
   #rank = 1;
   /** What is picked: job key → { on, how, from, avail }. */
   #jobs = new Map();
-  #set = { extra: 0, rush: 0, other: 0, clan: null, quality: '', arm: false, mech: false, base: false };
+  #set = { extra: 0, rush: 0, other: 0, clan: null, quality: '', arm: false, mech: false, base: false, kit: false };
+  /** The refit being put together: what comes off, moves, goes in (ids in the stores), and room for ammunition. */
+  #plan = { out: new Set(), move: new Map(), add: [], bins: [] };
   #tab = 'repair';
   #wreck = null;
   /** What is not picked on the other tabs: units, parts, patients. */
@@ -54,7 +58,7 @@ export class WorkshopApplication extends HandlebarsApplicationMixin(ApplicationV
 
   static DEFAULT_OPTIONS = {
     classes: ['mech-foundry', 'mf-workshop'],
-    position: { width: 820, height: 680 },
+    position: { width: 860, height: 700 },
     window: { icon: 'fa-solid fa-screwdriver-wrench', resizable: true },
     actions: {
       // (Not "tab": Foundry keeps that action for itself.)
@@ -70,6 +74,20 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
       calendar: function () { openCalendar(); },
       cancel: function (_e, el) { return this.#order({ do: 'cancel', ids: el.dataset.id === 'all' ? placeState(this.#location).queue.map(o => o.id) : [el.dataset.id] }); },
       care: function (_e, el) { return setWorkshop(this.#location, { care: { ids: patientsAt(this.#location, this.#here()).map(p => p.id), on: el.dataset.on === '1' } }); },
+      drop: function (_e, el) {
+        const list = this.#plan[el.dataset.list], i = num(el.dataset.i);
+        list.splice(i, 1);
+        // Ammunition for a weapon that isn't going in after all goes with it.
+        if (el.dataset.list === 'add') this.#plan.bins = this.#plan.bins.filter(b => b.weapon !== `new:${i}`).map(b => /^new:/.test(b.weapon) && num(b.weapon.slice(4)) > i ? { ...b, weapon: `new:${num(b.weapon.slice(4)) - 1}` } : b);
+        this.render();
+      },
+      addBin: function () { const q = (n) => this.element.querySelector(`[name="${n}"]`)?.value ?? '', [weapon, round] = q('bin').split('|'); if (weapon) { this.#plan.bins.push({ weapon, round, loc: q('binloc') }); this.render(); } },
+      clear: function () { this.#clear(); this.render(); },
+      refit: async function () {
+        const u = this.#unit, team = this.#crew(), plan = this.#planned();
+        if (!u || this.#busy) return;
+        if (await this.#order({ do: 'refit', unit: u.uuid, plan, team: team.id, rank: team.rank, options: { ...this.#options(), kit: this.#set.kit } })) { this.#clear(); this.render(); }
+      },
       sheet: function () { this.#unit?.sheet?.render(true); },
       atOnce: function () { return this.#unit?.sheet?.repairAtOnce?.(); },
       rushed: function () { return this.#unit && rollRushed(this.#unit); },
@@ -121,14 +139,16 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
   async #do(what, how = upkeep) {
     if (this.#busy) return;
     this.#busy = true;
-    try { await how(this.#location, what); } finally { this.#busy = false; this.#off.clear(); this.render(); }
+    try { return await how(this.#location, what); } finally { this.#busy = false; this.#off.clear(); this.render(); }
   }
 
-  pick(actor) { if (actor !== this.#unit) { this.#unit = actor ?? null; this.#jobs.clear(); this.#set.quality = ''; this.#set.clan = null; } }
+  pick(actor) { if (actor !== this.#unit) { this.#unit = actor ?? null; this.#clear(); this.#jobs.clear(); this.#set.quality = ''; this.#set.clan = null; } }
 
+  #clear() { this.#plan = { out: new Set(), move: new Map(), add: [], bins: [] }; }
   #list() { return this.#unit ? jobsOf(this.#unit) : []; }
+  #stock(j) { return this.#unit ? inStock(this.#location, this.#unit, j, promised(this.#location).items) : null; }
   #job(j) {
-    if (!this.#jobs.has(j.key)) this.#jobs.set(j.key, { on: true, how: this.#unit && recordOf(this.#unit).diag.get(j.key) === 'replace' || !j.ways.repair ? 'replace' : 'repair', from: 'stock', avail: 'D' });
+    if (!this.#jobs.has(j.key)) this.#jobs.set(j.key, { on: true, how: this.#unit && recordOf(this.#unit).diag.get(j.key) === 'replace' || !j.ways.repair ? 'replace' : 'repair', from: this.#stock(j) ? 'item' : 'stock', avail: 'D' });
     const p = this.#jobs.get(j.key);
     if (!j.ways[p.how]) p.how = Object.keys(j.ways)[0];
     return p;
@@ -149,10 +169,12 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
     const wrecks = this.#wrecks();
     if (!wrecks.includes(this.#wreck)) this.#wreck = wrecks[0] ?? null;
     this.#unit ??= units.find(x => x.jobs.length)?.a ?? null;
-    const u = tab === 'repair' ? this.#unit : null, teams = this.#teams(u), team = this.#crew(u), own = !!u && u === loc;
+    const refits = this.#here().filter(a => a.type in FITS && !wrecked(a));
+    if (tab === 'refit' && !refits.includes(this.#unit)) this.pick(refits[0] ?? null);
+    const u = ['repair', 'refit'].includes(tab) ? this.#unit : null, teams = this.#teams(u), team = this.#crew(u), own = !!u && u === loc;
     const until = busyUntil(loc), pickOf = (list, on) => list.map(([value, label]) => ({ value, label, selected: value === on }));
     return {
-      tab, tabs: TABS.map(([id, label, icon]) => ({ id, label, icon, on: id === tab, n: id === 'repair' ? units.filter(x => x.jobs.length).length : id === 'refuel' ? this.#thirsty().length : id === 'rearm' ? this.#empty().length : id === 'upkeep' ? this.#keepers().filter(x => x.due <= 0).length : id === 'salvage' ? this.#wrecks().length : id === 'work' ? state.queue.length : patientsAt(loc, this.#here()).length + this.#here().filter(a => casualties(a)?.open).length })),
+      tab, tabs: TABS.map(([id, label, icon]) => ({ id, label, icon, on: id === tab, n: id === 'repair' ? units.filter(x => x.jobs.length).length : id === 'refit' ? state.queue.filter(o => o.kind === 'refit').length : id === 'refuel' ? this.#thirsty().length : id === 'rearm' ? this.#empty().length : id === 'upkeep' ? this.#keepers().filter(x => x.due <= 0).length : id === 'salvage' ? this.#wrecks().length : id === 'work' ? state.queue.length : patientsAt(loc, this.#here()).length + this.#here().filter(a => casualties(a)?.open).length })),
       is: Object.fromEntries(TABS.map(([id]) => [id, id === tab])), gm, clock: { now: whenText(clockNow()), busy: clockBusy(), any: state.queue.length > 0, steps: [['1 h', HOUR], ['8 h', 8 * HOUR], ['1 day', DAY], ['1 week', 7 * DAY]].map(([label, s]) => ({ label, s })) },
       crews: ['medical', 'upkeep', 'refuel', 'rearm', 'work'].includes(tab) ? null : {
         teams: [...teams.map(t => ({ id: t.id, name: `${t.name}: ${RANKS[t.rank].label}${t.size < 7 ? `, ${t.size} of 7` : ''}, ${until.has(t.id) ? `busy until ${doneText(until.get(t.id))}` : 'free'}`, selected: t.id === team.id })), { id: 'other', name: 'Other technicians', selected: !team.id }], other: !team.id, ranks: RANKS.map((r, i) => ({ value: i, label: `${r.label} (${r.tn}+)`, selected: i === this.#rank })),
@@ -161,7 +183,7 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
       rank: !['medical', 'refuel', 'rearm', 'work'].includes(tab) && (teams.some(t => t.id.startsWith('free')) || (own && !(loc.system.departments ?? []).length)) ? pickOf(RANKS.map((r, i) => [i, r.label]), state.rank) : null, noTeams: tab !== 'medical' && !teams.length,
       places: own || ['refuel', 'rearm', 'work'].includes(tab) ? null : pickOf(PLACES.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'})`]), state.place), yards: own ? pickOf(YARDS.map(p => [p.key, `${p.label} (${p.mod ? sign(p.mod) : '0'}${p.half ? ', half the time' : ''})`]), state.yard) : null,
       otherMod: this.#set.other, clan: this.#options(tab === 'salvage' ? this.#wreck : u).clan,
-      ...(tab === 'repair' ? this.#repairContext(units, u, team, state) : tab === 'refuel' ? { supply: this.#refuelContext() } : tab === 'rearm' ? { supply: this.#rearmContext() } : tab === 'upkeep' ? { upkeep: this.#upkeepContext(state) } : tab === 'work' ? { work: this.#workContext(state) } : tab === 'salvage' ? { salvage: this.#salvageContext(state) } : { medical: this.#medicalContext(state) })
+      ...(tab === 'repair' ? this.#repairContext(units, u, team, state) : tab === 'refit' ? { paces: this.#paces(), refit: this.#refitContext(refits, u, team, state) } : tab === 'refuel' ? { supply: this.#refuelContext() } : tab === 'rearm' ? { supply: this.#rearmContext() } : tab === 'upkeep' ? { upkeep: this.#upkeepContext(state) } : tab === 'work' ? { work: this.#workContext(state) } : tab === 'salvage' ? { salvage: this.#salvageContext(state) } : { medical: this.#medicalContext(state) })
     };
   }
 
@@ -171,21 +193,55 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
     const jobs = list.map(j => {
       const p = this.#job(j), rank = o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush that much.` : '', mods = jobMods(j, p.how, team, { ...o, rushed: record.rushed }), why = this.#under(u.uuid, j.key) || rank || jobBlock(j, p.how, team, record, state.cycle, list) || (j.auto ? '' : hopeless(sumOf(mods))), time = j.auto ? 0 : jobMinutes(j, p.how, o), w = j.ways[p.how], on = p.on && !why;
       if (on) { picked++; minutes += time; plan.push({ team: team.id, left: time }); if (p.how === 'replace' && p.from === 'stock') tons += j.tons * j.count; }
+      const have = j.ways.replace ? this.#stock(j) : null; if (p.from === 'item' && !have) p.from = 'stock';
       const diagnose = j.diagnose && p.how === 'repair' && !record.diag.has(j.key);
       return {
         key: j.key, name: `${j.name}${j.units > 1 ? ` (${j.units} points)` : ''}${j.count > 1 ? ` ×${j.count}` : ''}`, on, why, time: hours(time), tn: j.auto ? 'no roll' : `${sumOf(mods)}+`, tip: j.auto ? '' : tipOf(mods),
         ways: ['repair', 'replace'].filter(h => j.ways[h]).map(h => ({ value: h, label: h === 'repair' ? 'Repair' : 'Replace', selected: h === p.how })), one: Object.keys(j.ways).length === 1,
-        parts: p.how === 'replace' ? { tons: Math.round(j.tons * j.count * 100) / 100, froms: [['stock', 'From the stores'], ['search', 'Look for one'], ['outside', 'From elsewhere']].map(([value, label]) => ({ value, label, selected: value === p.from })), avail: p.from === 'search' ? AVAILABILITY.map(a => ({ value: a.key, selected: a.key === p.avail })) : null } : null,
+        parts: p.how === 'replace' ? { tons: Math.round(j.tons * j.count * 100) / 100, item: p.from === 'item' ? `${have.name}, quality ${have.quality}` : '', froms: [...(have ? [['item', `The one in store${have.qty > 1 ? ` (${have.qty})` : ''}`]] : []), ['stock', 'Spare parts'], ['search', 'Look for one'], ['outside', 'From elsewhere']].map(([value, label]) => ({ value, label, selected: value === p.from })), avail: p.from === 'search' ? AVAILABILITY.map(a => ({ value: a.key, selected: a.key === p.avail })) : null } : null,
         note: [diagnose && 'A 10+ first tells if it can be repaired', w.partial && `Missed by ${w.partial === 1 ? '1' : `1–${w.partial}`}: works, but ${w.effect}`].filter(Boolean).join('. ')
       };
     });
-    const pace = o.rush ? `r${o.rush}` : `x${o.extra}`;
     return {
       units: units.map(({ a, jobs: n, lost, pending }) => ({ id: a.id, name: a.name, on: a === u, text: lost ? 'lost' : n.length ? `${n.length} job${n.length === 1 ? '' : 's'}` : pending ? 'rushed' : 'sound', lost: !!lost })),
       unit: u ? { name: u.name, lost: beyond(u), faults: record.faults.map(f => `${f.label}: ${f.effect}`), busy: fighting(u), pending: record.pending.length } : null, jobs,
       quality: QUALITY.map(q => ({ value: q.key, label: `${q.label} (${q.mod ? sign(q.mod) : '0'})`, selected: q.key === o.quality })),
-      paces: [['x0', 'Usual time'], ['x1', 'Twice the time (−1)'], ['x2', 'Three times (−2)'], ['x3', 'Four times (−3)'], ['r1', 'Rushed: half, one grade less'], ['r2', 'Rushed: a quarter, two less'], ['r3', 'Rushed: an eighth, three less']].map(([value, label]) => ({ value, label, selected: value === pace })), rush: !!o.rush,
+      paces: this.#paces(), rush: !!o.rush,
       total: { picked, time: hours(minutes), done: this.#preview(plan), tons: cents(tons), held: cents(held), short: tons > held + 1e-6 }, ready: picked > 0 && !fighting(u) && !this.#busy
+    };
+  }
+
+  #paces() { const pace = this.#set.rush ? `r${this.#set.rush}` : `x${this.#set.extra}`; return [['x0', 'Usual time'], ['x1', 'Twice the time (−1)'], ['x2', 'Three times (−2)'], ['x3', 'Four times (−3)'], ['r1', 'Rushed: half, one grade less'], ['r2', 'Rushed: a quarter, two less'], ['r3', 'Rushed: an eighth, three less']].map(([value, label]) => ({ value, label, selected: value === pace })); }
+
+  /** The plan as an order takes it. */
+  #planned() { const p = this.#plan; return { out: [...p.out], move: [...p.move], add: p.add.map(a => ({ ...a })), bins: p.bins.map(b => ({ ...b })) }; }
+  #refitContext(units, u, team, state) {
+    const loc = this.#location, items = loc.system.cargoSupplies?.items ?? [], taken = promised(loc).items, list = units.map(a => ({ id: a.id, name: a.name, on: a === u, text: this.#under(a.uuid, 'refit') ? 'being refitted' : '' }));
+    if (!u) return { units: list };
+    const type = u.type, arcs = type === 'naval_ship' ? shipArcs(u.system.shipType) : [], under = this.#under(u.uuid, 'refit'), P = this.#plan, o = { ...this.#options(), kit: this.#set.kit };
+    P.add = P.add.filter(a => items.some(e => e.id === a.stock));
+    const r = refit(u, withItems(loc, this.#planned()), { kit: o.kit, arcs }), used = new Map(); for (const a of P.add) used.set(a.stock, num(used.get(a.stock)) + 1);
+    // Places as they are once what is picked has come off.
+    const then = { type, system: r.system, flags: u.flags }, where = (item) => placesFor(then, item, arcs), full = (p, n) => p.free !== null && p.free < n;
+    const rows = fitted(u).map(f => {
+      const places = f.fixed || f.down || type === 'battle_armor' ? [] : f.kind === 'bin' ? type === 'mech' && f.loc ? Object.keys(u.system.critSlots).map(l => ({ key: l, label: placeName(type, l), free: freeSlots(r.system, l) })) : [] : f.item ? where(f.item) : [], now = P.out.has(f.key) ? 'out' : P.move.get(f.key) ?? '';
+      return { key: f.key, name: f.kind === 'bin' ? `Ammunition, 1 bin: ${f.name.replace(/ Ammo$/i, '')}` : f.name, place: placeName(type, f.loc, arcs) || (f.kind === 'bin' ? '' : 'Hull'), tons: f.tons === null ? '?' : `${cents(f.tons)} t`, slots: type === 'mech' && f.slots ? f.slots : '', down: f.down, fixed: f.fixed, changed: !!now,
+        opts: [{ value: '', label: 'Stays' }, { value: 'out', label: f.down ? 'Take out (scrap)' : 'Take out' }, ...places.filter(p => p.key !== f.loc).map(p => ({ value: p.key, label: `Move to ${p.label}`, off: full(p, f.slots || 0) && now !== p.key }))].map(x => ({ ...x, selected: x.value === now })) };
+    });
+    const stock = items.filter(e => e.type === 'component' && e.data?.system?.kind !== 'part' && e.data.system.fits?.[FITS[type]]).map(e => {
+      const left = e.qty - num(taken.get(e.id)) - num(used.get(e.id)), c = e.data.system, places = where(e.data).flatMap(p => [{ value: p.key, label: `${p.label}${p.free === null ? '' : ` (${p.free} free)`}`, off: full(p, c.slots) && p.key !== 'engine' }, ...(type === 'mech' && c.kind === 'weapon' && ['ct', 'lt', 'rt', 'head'].includes(p.key) ? [{ value: `${p.key}|rear`, label: `${p.label}, facing the rear`, off: full(p, c.slots) }] : [])]), no = places.length ? noFit(type, r.system, { ...e.data, system: { ...c, slots: 0 } }, places[0].value) : 'no place for it';
+      return { id: e.id, name: e.name, tons: `${cents(num(c.tons))} t`, slots: type === 'mech' ? c.slots : '', quality: c.quality, left, places, off: left < 1, why: /made for|heat sinks are|has one/.test(no) ? no : '' };
+    });
+    const guns = [...(r.system.weapons ?? [])], fresh = guns.length - P.add.filter(a => items.find(e => e.id === a.stock)?.data.system.kind === 'weapon').length, bins = [];
+    let k = fresh; const newIds = new Map(); P.add.forEach((a, i) => { if (items.find(e => e.id === a.stock)?.data.system.kind === 'weapon') newIds.set(guns[k++]?.id, `new:${i}`); });
+    if (type !== 'naval_ship' && type !== 'battle_armor') { const seen = new Set(); for (const w of guns) for (const b of binsFor(w)) if (!seen.has(b.name)) { seen.add(b.name); bins.push({ value: `${newIds.get(w.id) ?? w.id}|${b.key}`, label: `${b.name} (${b.shots})` }); } }
+    const mods = r.steps.length ? refitMods(u, r, team, o) : [], tn = sumOf(mods), minutes = timeOf(r.minutes, o), why = under ? `${under}.` : !r.steps.length ? '' : r.problems.length ? r.problems.join(' ') : refitPlace(r, o) || (o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush that much.` : '') || hopeless(tn);
+    return {
+      units: list, unit: { name: u.name, busy: fighting(u), slots: type === 'mech', quality: recordOf(u).quality, omni: !!u.system.omni }, rows, stock, bins, binlocs: type === 'mech' ? where({ system: { kind: 'bin' } }).map(p => ({ value: p.key, label: `${p.label}${p.free === null ? '' : ` (${p.free} free)`}`, off: full(p, 1) })) : null,
+      add: P.add.map((a, i) => { const e = items.find(x => x.id === a.stock); return { i, name: e.name, place: `${placeName(type, a.loc, arcs) || 'Hull'}${a.rear ? ', rear' : ''}`, tons: `${cents(num(e.data.system.tons))} t` }; }),
+      newBins: P.bins.map((b, i) => ({ i, name: bins.find(x => x.value === `${b.weapon}|${b.round}`)?.label ?? 'Ammunition', place: placeName(type, b.loc, arcs) })),
+      spare: num(u.flags?.['mech-foundry']?.spareTons), free: cents(r.free), over: r.free < -1e-6, any: r.steps.length > 0, cls: r.class === 'P' ? 'OmniPods' : `Class ${r.class}`, worse: r.worse, why, tn: `${tn}+`, tip: tipOf(mods), time: hours(minutes), done: r.steps.length && !why ? this.#preview([{ team: team.id, left: minutes }]) : '', kit: this.#set.kit, showKit: type !== 'naval_ship' && !r.pods,
+      ready: r.steps.length > 0 && !why && !this.#busy && !fighting(u)
     };
   }
 
@@ -239,7 +295,7 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
     const plan = [], parts = w ? this.#parts(w).map(({ it, why }) => {
       const on = !why && !this.#off.has(it.key), mods = it.auto ? [] : salvageMods(it, w, team, o), time = salvageMinutes(it, team);
       if (on) { n++; minutes += time; tons += it.tons * it.count; plan.push({ team: team.id, left: time }); }
-      return { key: it.key, name: `${it.name}${it.units > 1 ? ` (${it.units} points)` : ''}${it.count > 1 ? ` ×${it.count}` : ''}`, on, why, tons: Math.round(it.tons * it.count * 100) / 100, time: hours(time), tn: it.auto ? 'no roll' : `${sumOf(mods)}+`, tip: tipOf(mods) };
+      return { key: it.key, name: `${it.name}${it.units > 1 ? ` (${it.units} points)` : ''}${it.count > 1 ? ` ×${it.count}` : ''}`, on, why, tons: Math.round(it.tons * it.count * 100) / 100, whole: !!salvaged(w, it), time: hours(time), tn: it.auto ? 'no roll' : `${sumOf(mods)}+`, tip: tipOf(mods) };
     }) : [];
     return {
       wrecks: list.map(a => ({ id: a.id, name: a.name, on: a === w, text: state.wrecks.includes(a.uuid) ? 'recovered' : 'lost here' })), wreck: w ? { name: w.name, mine: state.wrecks.includes(w.uuid), uuid: w.uuid } : null, parts, mend: w && !beyond(w) && jobsOf(w).length > 0, gm: game.user.isGM,
@@ -273,6 +329,9 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
 
   async #field(el) {
     const { wk, key } = el.dataset, v = el.type === 'checkbox' ? el.checked : el.value;
+    if (wk === 'fit') { this.#plan.out.delete(key); this.#plan.move.delete(key); if (v === 'out') this.#plan.out.add(key); else if (v) this.#plan.move.set(key, v); return this.render(); }
+    if (wk === 'addTo') { if (v !== '-') { const [at, rear] = v.split('|'); this.#plan.add.push({ stock: key, loc: at, rear: !!rear }); } return this.render(); }
+    if (wk === 'spare') { await this.#unit?.update({ 'flags.mech-foundry.spareTons': Math.max(0, num(v)) }); return this.render(); }
     if (key) { const p = this.#jobs.get(key); if (p) p[wk] = v; }
     else if (wk === 'team') this.#team = v;
     else if (wk === 'as') this.#rank = num(v);
@@ -286,7 +345,7 @@ pass: function (_e, el) { return passTime(num(el.dataset.s), () => this.render()
   }
 
   async #go() {
-    const u = this.#unit, team = this.#crew(), list = this.#list().map(j => ({ j, p: this.#job(j) })).filter(x => x.p.on).map(({ j, p }) => ({ key: j.key, how: p.how, from: p.from, avail: p.avail }));
+    const u = this.#unit, team = this.#crew(), list = this.#list().map(j => ({ j, p: this.#job(j) })).filter(x => x.p.on).map(({ j, p }) => { const have = p.how === 'replace' && p.from === 'item' ? this.#stock(j) : null; return { key: j.key, how: p.how, from: have ? 'item' : p.from === 'item' ? 'stock' : p.from, avail: p.avail, ...(have ? { item: have.id, worn: have.quality === 'A' } : {}) }; });
     if (!u || !list.length || this.#busy) return;
     this.#busy = true;
     try { await order(this.#location, { do: 'work', unit: u.uuid, list, team: team.id, rank: team.rank, options: this.#options() }); } finally { this.#busy = false; this.#jobs.clear(); this.render(); }

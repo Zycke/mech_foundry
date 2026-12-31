@@ -1,0 +1,39 @@
+<div class="item-sheet-content">
+  <header class="sheet-header">
+    <img class="profile-img" src="{{item.img}}" data-action="editImage" data-edit="img" title="{{item.name}}" height="50" width="50" />
+    <div class="header-fields"><h1><input name="name" type="text" value="{{item.name}}" placeholder="Weapon or component" /></h1></div>
+  </header>
+  <section class="sheet-body">
+    <div class="tab-content">
+      <div class="mf-comp">
+        <div class="form-group"><label>Kind</label><select name="system.kind">{{#each component.kinds}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
+        <div class="form-group"><label>Tech base</label><select name="system.techBase">{{#each component.techs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
+        <div class="form-group"><label>Tons</label><input type="number" name="system.tons" value="{{system.tons}}" min="0" step="any" /></div>
+        <div class="form-group"><label>Critical slots</label><input type="number" name="system.slots" value="{{system.slots}}" min="0" step="1" /></div>
+        <div class="form-group"><label>Quality</label><select name="system.quality">{{#each component.qualities}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
+        <div class="form-group"><label title="0: any">For units of (t)</label><div class="mf-row"><input type="number" name="system.minTons" value="{{system.minTons}}" min="0" aria-label="From" /><input type="number" name="system.maxTons" value="{{system.maxTons}}" min="0" aria-label="To" /></div></div>
+      </div>
+      <h3>Fits</h3>
+      <div class="mf-fits">{{#each component.fits}}<label><input type="checkbox" name="system.fits.{{key}}" {{checked on}} /> {{label}}</label>{{/each}}<label title="Made for the pods of an OmniMech, OmniFighter or OmniVehicle"><input type="checkbox" name="system.pod" {{checked system.pod}} /> OmniPod</label></div>
+      {{#if component.weapon}}
+      <h3>As a weapon</h3>
+      <div class="mf-comp">
+        <div class="form-group"><label>Name on the sheet</label><input type="text" name="system.weapon.name" value="{{system.weapon.name}}" /></div>
+        <div class="form-group"><label>Heat</label><input type="number" name="system.weapon.heat" value="{{system.weapon.heat}}" min="0" /></div>
+        <div class="form-group"><label title="Of each missile for launchers">Damage</label><input type="number" name="system.weapon.damage" value="{{system.weapon.damage}}" min="0" /></div>
+        <div class="form-group"><label>Cluster size</label><input type="number" name="system.weapon.clusterSize" value="{{system.weapon.clusterSize}}" min="0" /></div>
+        <div class="form-group"><label>Minimum range</label><input type="number" name="system.weapon.rangeMin" value="{{system.weapon.rangeMin}}" min="0" /></div>
+        <div class="form-group"><label>Short / medium / long</label><div class="mf-row"><input type="number" name="system.weapon.rangeS" value="{{system.weapon.rangeS}}" min="0" aria-label="Short" /><input type="number" name="system.weapon.rangeM" value="{{system.weapon.rangeM}}" min="0" aria-label="Medium" /><input type="number" name="system.weapon.rangeL" value="{{system.weapon.rangeL}}" min="0" aria-label="Long" /></div></div>
+        <div class="form-group"><label>Ammunition</label><input type="text" name="system.weapon.ammoType" value="{{system.weapon.ammoType}}" placeholder="none" /></div>
+        <div class="form-group"><label>Shots in a ton</label><input type="number" name="system.weapon.shotsPerTon" value="{{system.weapon.shotsPerTon}}" min="0" /></div>
+        <div class="form-group"><label>To hit</label><input type="number" name="system.weapon.toHit" value="{{system.weapon.toHit}}" /></div>
+        <div class="form-group"><label>Aerospace range</label><select name="system.weapon.aeroRange">{{#each component.ranges}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
+      </div>
+      {{#if component.av}}<p class="hint">In a ship's weapon bay: attack values {{component.av}} (short / medium / long / extreme).</p>{{/if}}
+      {{/if}}
+      <div class="form-group full-width"><label>Notes</label><input type="text" name="system.notes" value="{{system.notes}}" /></div>
+      <h3>Description</h3>
+      <div class="description-field">{{#if editable}}<prose-mirror name="system.description" data-document-uuid="{{item.uuid}}" value="{{system.description}}" collaborate="false" toggled="true">{{{enrichedDescription}}}</prose-mirror>{{else}}{{{enrichedDescription}}}{{/if}}</div>
+    </div>
+  </section>
+</div>

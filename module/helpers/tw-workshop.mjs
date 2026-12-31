@@ -30,6 +30,7 @@ import { veterancy } from "./mtoe.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { restoreWeapon, weaponDown } from "./tw-repair.mjs";
 import { baTroopers } from "./tw-infantry.mjs";
+import { isSuch, itemOf } from "./tw-components.mjs";
 
 const num = (v) => Number(v) || 0;
 const clone = (v) => foundry.utils.deepClone(v);
@@ -368,26 +369,43 @@ export async function prepareWork(actor, list, team, o = {}, { cycle = 1 } = {},
     const why = (o.rush && team.rank < o.rush ? `${RANKS[team.rank].label} technicians can't rush${o.rush > 1 && team.rank ? ' that much' : ''}.` : '') || jobBlock(job, how, team, record, cycle, jobs) || (job.auto ? '' : hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed })));
     if (why) { out.notes.push(`${job.name}: ${why}`); continue; }
     if (job.diagnose && how === 'repair' && !record.diag.has(job.key) && !await diagnose(job, record, d2, out.results, out.notes)) continue;
-    let ready = { key: item.key, how, from };
+    let ready = { key: item.key, how, from, ...(from === 'item' ? { item: item.item, worn: !!item.worn } : {}) };
     if (how === 'replace' && from === 'search') { const found = await findPart(job, avail, team, record, cycle, d2, out.results, out.notes); if (!found) continue; ready = { ...ready, from: 'found', found }; }
     out.list.push(ready); out.jobs.push(job);
   }
   return { ...out, data: { 'flags.mech-foundry.workshop': storeRecord(record) } };
 }
 
+/** The entry in a place's stores that a job could use, one of the best kept: { id, qty (not promised to other work), quality, name }, or null. */
+export function inStock(location, actor, job, taken = new Map()) {
+  const list = location?.system?.cargoSupplies?.items ?? [], item = list.some(e => e.type === 'component') && job.ways.replace ? itemOf(actor, job) : null;
+  if (!item) return null;
+  const e = list.filter(x => isSuch(x, item)).map(x => ({ id: x.id, name: x.name, qty: x.qty - num(taken.get(x.id)), quality: x.data.system.quality ?? 'D' })).filter(x => x.qty > 0).sort((a, b) => b.quality.localeCompare(a.quality))[0];
+  return e ?? null;
+}
+/** The modifiers of a refit's one roll (Campaign Operations pp. 211-212): `r` from tw-components.mjs refit(). */
+export function refitMods(actor, r, team, o = {}) {
+  const rank = RANKS[Math.max(0, team.rank - num(o.rush))], quality = recordOf(actor).quality, hard = r.tech.map(t => techOf(t.name, t.clan)).sort().at(-1);
+  return [{ key: 'skill', label: `${RANKS[team.rank].label} team${o.rush ? `, rushed (as ${rank.label})` : ''}`, value: rank.tn }, { label: r.pods && r.class === 'P' ? 'OmniPods' : `Class ${r.class}${o.kit ? ', with a refit kit' : ''}`, value: r.mod }, { label: `Technology ${hard}`, value: hard ? TECH[hard] : 0 },
+    { label: `Quality ${quality}`, value: num(QUALITY.find(x => x.key === quality)?.mod) }, ...siteMods(team, o.rush ? { ...o, extra: 0 } : o)].filter(m => m.value || m.key === 'skill');
+}
+/** Why a refit can't be done here, or ''. */
+export const refitPlace = (r, o) => r.where === 'facility' && o.place === 'field' ? `A class ${r.class} refit takes a transport bay, a field workshop or better.` : r.where === 'yard' && !['yard', 'dock'].includes(o.yard) ? 'A ship can only be refitted in a repair yard.' : '';
+export const worseQuality = (q) => q === 'A' ? 'A' : String.fromCharCode(q.charCodeAt(0) - 1);
+
 /** Why a number can't be rolled at all, or ''. */
 export const hopeless = (tn) => tn > 12 ? `${tn}+ can't be rolled: it takes better technicians, a better place or more time.` : '';
 
 /**
- * Do the work: `list` of { key, how, from: 'stock' | 'search' | 'outside', avail }, in this order. Rolls the dice; changes nothing but returns
+ * Do the work: `list` of { key, how, from: 'stock' | 'item' (with `item`, its id in the stores, `worn`) | 'search' | 'outside', avail }, in this order. Rolls the dice; changes nothing but returns
  * { data (the unit's update), minutes, parts (tons taken), results, notes, done }.
  */
-export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } = {}, rolls = []) {
-  const system = clone(actor.system), record = recordOf(actor), view = { type: actor.type, name: actor.name, system, flags: clone(actor.flags ?? {}) }, results = [], notes = [];
+export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0, items = new Map() } = {}, rolls = []) {
+  const used = new Map(), system = clone(actor.system), record = recordOf(actor), view = { type: actor.type, name: actor.name, system, flags: clone(actor.flags ?? {}) }, results = [], notes = [];
   let minutes = 0, parts = 0, done = 0, left = team.left ?? Infinity;
   if (o.quality) record.quality = o.quality;
   const d2 = roller(rolls);
-  for (const { key, how, from = 'stock', avail = 'D', found = null } of list) {
+  for (const { key, how, from = 'stock', avail = 'D', found = null, item = '', worn = false } of list) {
     const jobs = jobsOf(view), job = jobs.find(j => j.key === key);
     if (!job) continue;
     if (o.rush && team.rank < 1) { notes.push('Green technicians can\'t rush.'); break; }
@@ -400,7 +418,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
     const never = hopeless(jobNumber(job, how, team, { ...o, rushed: record.rushed }));
     if (never) { notes.push(`${job.name}: ${never}`); continue; }
     if (job.diagnose && how === 'repair' && !record.diag.has(key) && !await diagnose(job, record, d2, results, notes)) continue;
-    let salvaged = !!found?.salvaged;
+    let salvaged = !!found?.salvaged || (how === 'replace' && from === 'item' && worn);
     if (how === 'replace' && from === 'search') {
       const part = await findPart(job, avail, team, record, cycle, d2, results, notes);
       if (!part) continue;
@@ -415,6 +433,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
     let good = 0;
     for (let i = 0; i < job.count; i++) {
       if (how === 'replace' && from === 'stock' && Math.round((held - parts) * 100) < Math.round(job.tons * 100)) { notes.push(`${job.name}: ${job.tons} t of spare parts needed, ${Math.round((held - parts) * 100) / 100} t in store.`); break; }
+      if (how === 'replace' && from === 'item' && num(items.get(item)) - num(used.get(item)) < 1) { notes.push(`${job.name}: there is none in store any more.`); break; }
       if (o.rush) {
         // The roll comes when it is first used: until then it seems to work.
         const before = clone(system);
@@ -422,6 +441,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
         record.pending.push({ key, fault: i ? null : was ?? null, name: was?.label ?? job.name, mods, tn, undo: differences(before, system), partial: w.partial, effect: w.effect, kind: w.kind, weaponId: job.weaponId ?? '', ways: job.ways, tech: job.tech, tons: job.tons, rank: team.rank });
         if (!record.rushed.includes(key)) record.rushed.push(key);
         if (how === 'replace' && from === 'stock') parts += job.tons;
+        if (how === 'replace' && from === 'item') used.set(item, num(used.get(item)) + 1);
         settle(); time(); good++;
         continue;
       }
@@ -430,6 +450,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
       results.push({ label: `${job.name}${job.count > 1 ? ` (${i + 1} of ${job.count})` : ''}`, mods, tn, total: r.total, dice: r.dice, success: ok || !!faulty });
       // The part is used up when it is in, when it was armor, and when an Elite team spoils it.
       if (how === 'replace' && from === 'stock' && (ok || faulty || job.armor || team.rank === 3)) parts += job.tons;
+      if (how === 'replace' && from === 'item' && (ok || faulty || team.rank === 3)) used.set(item, num(used.get(item)) + 1);
       if (!ok && !faulty) { record.tried.set(stamp(job), { rank: team.rank, cycle, how }); continue; }
       job.fix(system, { partial: !!faulty, w });
       good++;
@@ -446,7 +467,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0 } 
     for (const k of ['armor', 'structure', 'structuralIntegrity', 'crits', 'conditions', 'critSlots', 'systemHits', 'heatSinks', 'weapons', 'shields', 'gear', 'wingHits', 'pilotDamage', 'troopers', 'kfDrive']) if (system[k] !== undefined && JSON.stringify(system[k]) !== JSON.stringify(actor.system[k])) data[`system.${k}`] = system[k];
     if (dried.length) data['flags.mech-foundry.breached'] = (actor.flags?.['mech-foundry']?.breached ?? []).filter(l => !dried.includes(l));
   }
-  return { data, minutes, parts: Math.round(parts * 100) / 100, results, notes, done };
+  return { data, minutes, parts: Math.round(parts * 100) / 100, used, results, notes, done };
 }
 
 /* ---------------- Rushed work ---------------- */

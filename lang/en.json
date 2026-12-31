@@ -18,6 +18,7 @@
   "TYPES.Item.ammo": "Ammunition",
   "TYPES.Item.personnel": "Personnel",
   "TYPES.Item.supplies": "Supplies",
+  "TYPES.Item.component": "Unit Component",
   "MECHFOUNDRY.WizardTitle": "Character Builder",
   "MECHFOUNDRY.ShopTitle": "Equipment Shop",
   "MECHFOUNDRY.LifeStage0": "Stage 0 — Affiliation",

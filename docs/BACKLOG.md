@@ -29,6 +29,11 @@ Priority things to test in a real v14 world:
 - [ ] **Next Turn** by a player on the last combatant starts the next phase (GM online).
 - [ ] **Limited** permission on a character, NPC or installation shows only portrait and name.
 - [ ] Skill/attribute/weapon rolls; **link modifiers** at scores 0, 10, 11+.
+- [ ] **Weapons and components as items** (0.10.99): the compendium Unit Weapons & Components fills itself; a component dropped on a unit's
+      sheet, a weapon dragged off it into a base's stores; a refit ordered and done as the clock goes on; salvage in the stores.
+- [ ] **Calendar and items in the stores** (0.10.97, 0.10.98): the calendar button in the token controls; a repair done as time passes;
+      items dragged from a compendium onto a ship and onto the company's Logistics tab, and out onto a character.
+- [ ] **Infantry actors from the MTOE** (0.10.94) and adding units to the combat tracker (0.10.93).
 - [ ] **Facing while moving** (0.10.44): a dragged token doesn't swing round on any screen; a sideways drag is refused,
       and the GM (or a unit with jets) is asked what to do instead.
 - [ ] **Backing up a hill, prone 'Mechs** (0.10.46): both are refused with a message; the GM is asked. After Stand Up,
@@ -411,10 +416,20 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Items in the stores** (0.10.98, `helpers/stores.mjs`, `apps/stores-drop.mjs`, `data/unit-supplies.mjs`, `tests/stores.test.mjs`): items
       dropped on a ship, installation or the company's Logistics tab are stowed if there is cargo space, the same kind on one line. New
       compendium Unit Ammunition & Supplies: rounds, spare parts and fuel by the ton, which rearming, repairs and refueling take.
-- [ ] Items in the stores: BattleMech weapons and components as items (salvage and spares are plain spare-part tons); weights of A Time of
-      War ammunition, prosthetics and vehicles, which the books' tables here don't give (entered by hand).
+- [x] **Weapons and components as items** (0.10.99, `helpers/tw-components.mjs`, `apps/fit-component.mjs`, `data/unit-components.mjs`,
+      `tests/components.test.mjs`): item type `component` and the compendium Unit Weapons & Components for every type of unit. The workshop's
+      Refit page takes off, moves and puts in by Campaign Operations pp. 211-213 (classes A-D, OmniPods, refit kits), on the clock. Dropped
+      on a unit's sheet they are fitted at once. Salvage gives items, a quality level lower; repairs can use them. Decided: a design
+      has no weight free unless it is entered; an Omni's weapons and equipment all count as pods; which of a Clan or Inner Sphere weapon a mixed
+      unit has is told by its numbers.
+- [ ] Refits: changing armor, engines, gyros, internal structure or turrets (Campaign Operations pp. 212-213, classes A and D-F).
+- [ ] Refits: splitting a weapon over two locations.
+- [ ] Salvaging naval ships.
+- [ ] The special faults of salvage-quality parts (Campaign Operations p. 215).
+- [ ] Refits: refurbishment (p. 213); a DropShip's bays with AR10 launchers.
+- [ ] Items in the stores: weights of A Time of War ammunition, prosthetics and vehicles (entered by hand).
 - [ ] Making actors for battle armor from nothing; a unit's readiness doesn't follow its losses.
-- [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps, customization,
+- [ ] More of Campaign Operations: several teams on a job, jury-rigging, fabrication, buying parts, booby traps,
       morale and fatigue, technicians' experience, and automating the faults that are only noted (heat, Safe Thrust, half a
       bin, weapons that fail on a 9+).
 - [ ] Ramming damage (to-hit table supplied, damage not).

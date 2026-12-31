@@ -1,3 +1,5 @@
+import { fitDropped, takesComponents } from "../apps/fit-component.mjs";
+import { fitted } from "../helpers/tw-components.mjs";
 import { carriedMelee } from "../helpers/tw-melee.mjs";
 import { MechFoundryActorSheetV2 } from "./base-actor-sheet.mjs";
 import { currentTurnKey, fireWeapons, firedThisTurn, unjamWeapon, usesAmmo, weaponAttack, weaponToHitPreview } from "../helpers/tw-combat.mjs";
@@ -259,6 +261,20 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     }
   }
 
+  /** @override — A weapon or component dropped on the sheet is fitted. */
+  async _onDrop(event) {
+    if (this.isEditable && takesComponents(this.actor)) {
+      const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+      if (data?.type === 'Item') {
+        if (data.mfFitted) { if (data.mfFitted.uuid !== this.actor.uuid) ui.notifications.warn('Drop it into the stores of a ship or installation first.'); return null; }
+        if ((await Item.implementation.fromDropData(data))?.type === 'component') { await this.#writes; await fitDropped(this.actor, data); return null; }
+        ui.notifications.warn("Only unit weapons and components can be dropped on a unit. Ammunition goes into the stores of its base.");
+        return null;
+      }
+    }
+    return super._onDrop(event);
+  }
+
   _activateUnitListeners(html) {
     html.on('click', '.sheet-tabs .item[data-tab]', (ev) => {
       ev.preventDefault();
@@ -276,6 +292,10 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.pilot-open, .crew-open', this._onCrewOpen.bind(this));
     html.on('click', '.add-weapon', this._onAddWeapon.bind(this));
     html.on('click', '.remove-weapon', this._onRemoveWeapon.bind(this));
+    html.on('dragstart', '.w-drag', (ev) => {
+      const id = ev.currentTarget.dataset.weaponId, w = (this.actor.system.weapons ?? []).find(x => x.id === id), f = w && fitted(this.actor).find(x => x.kind === 'weapon' && x.weaponId === id);
+      if (f?.item) (ev.originalEvent ?? ev).dataTransfer.setData('text/plain', JSON.stringify({ type: 'Item', data: f.item, mfFitted: { uuid: this.actor.uuid, key: f.key, name: w.name } }));
+    });
     html.on('click', '.duplicate-weapon', this._onDuplicateWeapon.bind(this));
     html.on('click', '.toggle-weapon-destroyed', this._onToggleWeaponDestroyed.bind(this));
     html.on('change', '.weapon-field', this._onWeaponFieldChange.bind(this));

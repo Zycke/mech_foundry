@@ -51,6 +51,21 @@ function catalog() {
   return CATALOG;
 }
 
+/** Every weapon of the catalog with that name (display, internal or lookup). */
+export const weaponsNamed = (name) => catalog().weapons.get(norm(name)) ?? [];
+let EVERY = null;
+/** The whole catalog of weapons, once each; `rounds`: { name, shots } of a ton for those that fire some. */
+export function catalogWeapons() {
+  if (EVERY) return EVERY;
+  EVERY = [...new Set([...catalog().weapons.values()].flat())];
+  for (const w of EVERY) {
+    if (!w.family || ['NA'].includes(w.family) || w.oneShot || w.ba || w.capital) continue;
+    const size = w.cluster || w.damage, fit = [...new Set([...catalog().ammo.values()].flat())].filter(a => a.family === w.family && num(a.tons) === 1 && !/\[(Half|Full)\]|cluster|half-ton/i.test(a.name)), a = fit.filter(x => !x.rack || !size || x.rack === size).sort((x, y) => (y.clan === w.clan) - (x.clan === w.clan))[0];
+    if (a) w.rounds = { name: ammoLabel(a), shots: a.shots };
+  }
+  return EVERY;
+}
+
 /** Best catalog match: same battle-armor-ness first, then the unit's tech base. */
 function pick(list, { clan = false, ba = false } = {}) {
   if (!list?.length) return null;
@@ -141,7 +156,7 @@ export function cleanEquipmentName(raw) {
 }
 
 /** Our weapon entry from a catalog weapon. */
-function weaponEntry(w, location, extra = {}) {
+export function weaponEntry(w, location, extra = {}) {
   const entry = {
     id: rid(), name: w.name, location, heat: w.heat, damage: w.damage ?? 0,
     clusterSize: w.cluster || 0, rangeMin: w.min, rangeS: w.s, rangeM: w.m, rangeL: w.l,

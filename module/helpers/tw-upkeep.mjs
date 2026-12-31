@@ -9,6 +9,7 @@
  * - Medical: a team looks after 25 people a day, one roll and one hit each. Without care 15 days heal it all. Of those lost
  *   in infantry and battle armor a 7+ finds one wounded rather than dead. Linked characters heal by A Time of War instead.
  */
+import { itemOf } from "./tw-components.mjs";
 import { fuelType, isAero } from "./tw-aero.mjs";
 import { armorTons } from "./armor-types.mjs";
 import { departmentType, unitsAt } from "./locations.mjs";
@@ -19,7 +20,7 @@ import { baTroopers, squadSize } from "./tw-infantry.mjs";
 import { mechWeaponLocation } from "./tw-mech-locations.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { coverOf, peopleOf, troopActors, unitOf } from "./ranks.mjs";
-import { QUALITY, RANKS, equip, hopeless, beyond, placeState, recordOf, siteMods, storeRecord, techOf, way, weaponTons } from "./tw-workshop.mjs";
+import { worseQuality, QUALITY, RANKS, equip, hopeless, beyond, placeState, recordOf, siteMods, storeRecord, techOf, way, weaponTons } from "./tw-workshop.mjs";
 
 const num = (v) => Number(v) || 0;
 const clone = (v) => foundry.utils.deepClone(v);
@@ -215,9 +216,12 @@ export const salvageMinutes = (item, team) => item.ammo ? Math.ceil(Math.max(1, 
 /** Why a team can't try for this part, or ''. */
 export const salvageBlock = (item, team, record) => { const t = record.tried.get(`salvage:${item.key}`); return t && t.rank >= team.rank ? t.rank < 3 ? `${RANKS[t.rank].label} technicians have failed at it.` : 'It can\'t be got out whole.' : ''; };
 
-/** Strip a wreck: { data, minutes, parts (tons), ammo: [{ name, tons }], fuel: [{ kind, tons }], results, notes, hurt, dead }. */
+/** What comes out of a wreck as an item of its own; null for what is only spare parts. */
+export const salvaged = (actor, it) => it.ammo || it.fuel ? null : itemOf(actor, { key: it.key, weaponId: it.key.startsWith('w:') ? it.key.slice(2) : '', tons: it.tons });
+
+/** Strip a wreck: { data, minutes, parts (tons), items (their data), ammo: [{ name, tons }], fuel: [{ kind, tons }], results, notes, hurt, dead }. */
 export async function strip(wreck, keys, team, o, rolls = []) {
-  const roll = dicer(rolls), system = clone(wreck.system), record = recordOf(wreck), view = { type: wreck.type, name: wreck.name, system, flags: wreck.flags }, out = { minutes: 0, parts: 0, ammo: [], fuel: [], results: [], notes: [], hurt: 0, dead: 0 };
+  const roll = dicer(rolls), system = clone(wreck.system), record = recordOf(wreck), view = { type: wreck.type, name: wreck.name, system, flags: wreck.flags }, out = { minutes: 0, parts: 0, items: [], ammo: [], fuel: [], results: [], notes: [], hurt: 0, dead: 0 };
   let left = team.left ?? Infinity;
   for (const key of keys) {
     const it = salvageOf(view).find(x => x.key === key);
@@ -232,7 +236,14 @@ export async function strip(wreck, keys, team, o, rolls = []) {
     for (let i = 0; i < it.count; i++) {
       const r = await roll.d2(), ok = r.total >= tn;
       out.results.push({ label: `${it.name}${it.count > 1 ? ` (${i + 1} of ${it.count})` : ''}`, mods, tn, total: r.total, dice: r.dice, success: ok });
-      if (ok) { it.take(system); out.parts += it.tons; } else record.tried.set(`salvage:${key}`, { rank: team.rank, cycle: 0, how: 'salvage' });
+      if (ok) {
+        // Something of its own is kept as such, a quality level lower (p. 214); armor is spare parts.
+        const item = salvaged(view, it), q = item && worseQuality(record.quality);
+        if (item && record.quality === 'A') out.notes.push(`${item.name}: of such poor quality that it falls apart.`);
+        else if (item) { item.system.quality = q; out.items.push(item); }
+        else out.parts += it.tons;
+        it.take(system);
+      } else record.tried.set(`salvage:${key}`, { rank: team.rank, cycle: 0, how: 'salvage' });
       if (r.total === 2) {
         // A mishap: 1D6 of the team are hurt, some of them for good.
         const n = Math.min(num(team.size) || 7, await roll.d6()); let dead = 0;

@@ -66,10 +66,10 @@ function readBays(lines, clan, other) {
 }
 
 /** "Naval Autocannon (NAC/40)" → "NAC/40", "Capital Missile Launcher (Kraken)" → "Kraken". */
-const shortName = (name) => name.match(/^(?:Naval Autocannon|(?:Sub-)?Capital Missile Launcher) \((.+)\)$/)?.[1] ?? name;
+export const shortName = (name) => name.match(/^(?:Naval Autocannon|(?:Sub-)?Capital Missile Launcher) \((.+)\)$/)?.[1] ?? name;
 
 /** A bay as a row of the ship sheet's weapon table. */
-function bayRow(bay, arc) {
+export function bayRow(bay, arc) {
   const counts = new Map();
   let heat = 0;
   const low = [0, 0, 0, 0], high = [0, 0, 0, 0];
