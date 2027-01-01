@@ -34,6 +34,7 @@ import { actorSkillRating, applyCrewDamage, CREW_DAMAGE } from "../helpers/atow-
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { armorSheet, damageKind, stealthOn } from "../helpers/tw-armor.mjs";
 import { PATCHWORK_LOCATIONS, TECH_RATINGS, armorPoints, armorTons, armorTypeOf, armorTypes, techMatters } from "../helpers/armor-types.mjs";
+import { askRepairAll } from "../helpers/repair-all.mjs";
 import { repairOptions, repairUpdate, repairedSinks } from "../helpers/tw-repair.mjs";
 import { keepLoad } from "../helpers/tw-supplies.mjs";
 import { rearmUnit } from "../helpers/refuel.mjs";
@@ -292,6 +293,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     html.on('click', '.weapon-attack', this._onWeaponAttack.bind(this));
     if (this.actor.system.pilot) html.on('click', '.consc-pip', this._onPilotHitPip.bind(this));
     html.on('click', '.repair-unit', this._onRepair.bind(this));
+    html.on('click', '.repair-all', async (ev) => { ev.preventDefault(); await this.#writes; askRepairAll([this.actor]); });
     html.on('click', '.rearm-unit', async (ev) => { ev.preventDefault(); await this.#writes; rearmUnit(this.actor); });
     html.on('click', '.pilot-link, .crew-link', this._onCrewLink.bind(this));
     html.on('click', '.pilot-unlink, .crew-unlink', this._onCrewUnlink.bind(this));

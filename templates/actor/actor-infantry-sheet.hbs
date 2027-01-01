@@ -28,6 +28,7 @@
       </div>
     </div>
     <div class="header-totals">
+      {{#if isGM}}<button type="button" class="repair-all" title="For the GM: as good as new at once, without time, parts or rolls"><i class="fas fa-wand-magic-sparkles"></i> Repair all</button>{{/if}}
       <span class="tot-badge struct {{#if platoon.damaged}}dmg{{/if}}">TROOPERS {{platoon.value}} / {{platoon.max}}</span>
     </div>
   </header>

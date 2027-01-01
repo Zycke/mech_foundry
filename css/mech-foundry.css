@@ -7533,3 +7533,5 @@ body.mf-hud-on #hotbar { display: none !important; }
 }
 .mf-air .mfg-views button.mfg-map { margin-left: auto; border: none; padding: 4px 8px; font-weight: 400; color: #b9cac8; }
 .mfg-report h4 { display: flex; align-items: baseline; gap: 10px; } .mfg-report h4 small { color: #93a5a3; font-weight: 400; } .mf-air .mfg-report h4 button { margin-left: auto; min-height: 22px; padding: 1px 8px; font-size: 12px; }
+.mech-foundry .header-totals .repair-all, .mech-foundry.naval-ship-sheet .ship-armor-head .repair-all { flex: 0 0 auto; width: auto; height: 24px; min-height: 0; padding: 0 9px; background: var(--mf-bg); color: var(--mf-ink); border: 1px solid var(--mf-steel); border-radius: 2px; font-size: 12px; line-height: 1; white-space: nowrap; cursor: pointer; } .mech-foundry .header-totals .repair-all:hover, .mech-foundry.naval-ship-sheet .ship-armor-head .repair-all:hover { border-color: var(--mf-amber, #f0a431); } .mech-foundry .repair-all i { margin-right: 4px; }
+.mech-foundry.naval-ship-sheet .ship-armor-head .repair-all { margin: 0 14px 0 auto; }

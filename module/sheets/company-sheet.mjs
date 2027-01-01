@@ -1,3 +1,4 @@
+import { askRepairAll, unitsUnder } from "../helpers/repair-all.mjs";
 import { kitchensOf } from '../helpers/support-gear.mjs';
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
 import { DiceMechanics } from '../helpers/dice-mechanics.mjs';
@@ -428,6 +429,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key, ready: UNIT_STATUSES[readiness(box)].key, byLosses: readiness(box) > Math.max(0, UNIT_STATUSES.findIndex(x => x.key === box.status)),
       people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
       canFight: !!groundBattle() && commands(game.user, this.actor, box.id) && groundUnits(this.actor, box.id).some(x => x.ready.length),
+      canRepairAll: game.user.isGM && unitsUnder(this.actor, box.id).length > 0,
       canDeploy: (game.user.isGM || !!game.user.can?.('TOKEN_CREATE')) && blockTree(all, box.id).some(b => (b.units || []).length || (b.personnel || []).length),
       strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
       gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
@@ -776,6 +778,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.make-actors', (ev) => { ev.preventDefault(); return musterUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.deploy-mtoe-box', (ev) => { ev.preventDefault(); return deployUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.fight-mtoe-box', async (ev) => { ev.preventDefault(); if (await joinCompany(this.actor, ev.currentTarget.dataset.boxId)) openGround(); this.render(false); });
+    html.on('click', '.repair-all', (ev) => { ev.preventDefault(); const { boxId } = ev.currentTarget.dataset; askRepairAll(unitsUnder(this.actor, boxId), { company: this.actor, box: boxId, title: (this.actor.system.mtoe ?? []).find(b => b.id === boxId)?.name ?? this.actor.name }); });
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
     html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });
