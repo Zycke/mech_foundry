@@ -29,8 +29,8 @@ export function sceneUnitMeters(units = globalThis.canvas?.scene?.grid?.units) {
 }
 
 /**
- * Hexes spanned by a distance in metres. Any part of a hex counts (91 m is 4
- * hexes), with a little slack for token placement. With `sameHex`, distances
+ * Hexes spanned by a distance in metres. Any part of a hex counts (95 m are 4
+ * hexes), with a twentieth of a hex of slack for token placement (91 m are 3). With `sameHex`, distances
  * under half a hex are 0 (units sharing a hex).
  */
 export function metersToHexes(meters, hexMeters = GROUND_HEX_M, { sameHex = true } = {}) {

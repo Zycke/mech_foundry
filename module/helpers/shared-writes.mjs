@@ -695,7 +695,7 @@ export const carryOn = (from, to, mark) => inTurn(SHARED, async () => {
       }
       const well = await dayPasses(group[0], days);
       for (const l of new Set(well.map(w => w.location))) clock.tell(l, 'Medical Care', { notes: well.filter(w => w.location === l).map(w => `${w.name}, ${w.of}: well again after 15 days.`), icon: 'fa-user-doctor' }, []);
-      for (const l of group) if (placeState(l).auto) { const list = due(l); if (list.length) await applyOrder({ uuid: l.uuid, do: 'maintain', units: list.map(a => a.uuid), options: {} }, gm); }
+      for (const l of group) if (placeState(l).auto) { const list = due(l); if (list.length) await applyOrder({ uuid: l.uuid, do: 'maintain', units: list.map(a => a.uuid), options: { clan: true } }, gm); }
     }
   }, mark);
   for (const c of cards.values()) await postCard(c.actor, c.title, { results: c.results, notes: [...c.notes, to - from >= DAY || c.at !== to ? `${whenText(c.at)}.` : ''].filter(Boolean), icon: c.icon }, c.rolls);

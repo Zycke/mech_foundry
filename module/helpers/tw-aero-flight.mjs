@@ -17,7 +17,7 @@ import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
-import { aeroTurnState, burnFuel, flies, fuelFor, isAero, safeThrust, conventional, vstol } from "./tw-aero.mjs";
+import { aeroSinks, aeroTurnState, burnFuel, engineGone, flies, fuelFor, isAero, safeThrust, conventional, vstol } from "./tw-aero.mjs";
 import { firedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
@@ -193,8 +193,7 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   if (conventional(actor)) { if (num(actor.system.heat?.value)) await writeDoc(actor, { 'system.heat.value': 0 }); return null; }
   const sys = actor.system;
   const current = num(sys.heat?.value);
-  const sinks = sys.heatSinks || { count: 0, type: 'single' };
-  const dissipation = num(sinks.count) * (sinks.type === 'double' ? 2 : 1);
+  const dissipation = aeroSinks(sys);
   const fired = firedThisTurn(actor);
   const weaponsHeat = Object.values(fired).reduce((t, h) => t + num(h), 0);
   const engineHeat = 2 * num(sys.crits?.engine) + faultHeat(actor);
@@ -231,7 +230,8 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   const roll2 = async () => { const x = await rolled("2d6"); rolls.push(x); return x.total; };
 
   // Shutdown / restart.
-  if (conditions.shutdown) {
+  if (engineGone(actor)) conditions.shutdown = true; // (nothing left to start again)
+  else if (conditions.shutdown) {
     if (newHeat <= 13) { conditions.shutdown = false; notes.push('Heat 13 or less: the power plant restarts automatically.'); }
     else if (newHeat < 30) {
       const need = avoidFor(AERO_HEAT.shutdown, newHeat);

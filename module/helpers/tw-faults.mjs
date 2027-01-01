@@ -4,6 +4,7 @@
  * go by the fault's `kind` (tw-workshop.mjs faultMods).
  */
 import { writeUnit, unitNow } from "./tw-shield.mjs";
+import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
 const faultsOf = (actor) => actor?.flags?.["mech-foundry"]?.workshop?.faults ?? [];
@@ -60,6 +61,12 @@ export async function shake(actor) {
   if (!r) return;
   await writeUnit(actor, r.data);
   await postCard(actor, 'Jury-Rigs', { results: r.results, notes: r.notes, icon: 'fa-screwdriver-wrench' }, rolls);
+}
+
+/** A jump jet that isn't quite right: harder Piloting Skill Rolls in a turn it jumped. */
+export function jumpFault(actor) {
+  const n = faultsOf(actor).filter(f => /Piloting Skill Rolls when it jumps/i.test(f.effect ?? '')).length, moved = actor?.flags?.["mech-foundry"]?.moved;
+  return n && moved?.mode === 'jumped' && moved.key === currentTurnKey() ? [{ key: 'fault', label: 'Jury-rigged jump jets', value: 2 * n }] : [];
 }
 
 /** As a battle begins: a turret that was put right badly starts it jammed; that is over then. */

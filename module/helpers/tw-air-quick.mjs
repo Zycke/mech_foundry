@@ -48,7 +48,7 @@
  */
 import { chance, rolled } from "./dice.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
-import { conventional, fuelData, fuelHeld, fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
+import { aeroSinks, conventional, fuelData, fuelHeld, fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
 import { blockTree, boxAnchor } from "./locations.mjs";
 import { newSpent, shootOnce, sideOf, spentLines, usedUp } from "./tw-supplies.mjs";
@@ -113,7 +113,7 @@ export function cardAt(card, { at = 0, all = false, shut = false } = {}) {
   const b = card.base, v = shut ? { groups: 0, damage: 0, heat: 0 } : volleyAt(b.raw, b.hot, b.sinks, at, all);
   return { ...card, skill: b.skill + heatMod(at), thrust: shut ? 0 : b.thrust, damage: v.damage, groups: v.groups, heat: v.heat };
 }
-const sinksOf = (sys) => num(sys?.heatSinks?.count) * (sys?.heatSinks?.type === 'double' ? 2 : 1);
+const sinksOf = (sys) => aeroSinks(sys);
 /** The heat a fighter of an entry has, and whether it is shut down by it. */
 export const heatOf = (x) => num(x.state?.heat ?? x.actor?.system?.heat?.value);
 const shutOf = (x) => !!(x.state?.shut ?? x.actor?.system?.conditions?.shutdown);

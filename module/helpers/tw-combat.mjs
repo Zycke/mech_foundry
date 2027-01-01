@@ -1174,7 +1174,8 @@ async function applyAeroCrit(system, c) {
     }
     default: break;
   }
-  if (ship) switch (system) {
+  // (A small craft has thrusters and a door of its own.)
+  if (ship || system === 'Heat Sink' || (target.type === 'small_craft' && ['Thruster', 'Door'].includes(system))) switch (system) {
     case 'Heat Sink': crits.heatSinks = num(crits.heatSinks) + (c.capital ? 10 : 1); return `${c.capital ? '10 heat sinks' : 'a heat sink'} lost`;
     case 'Thruster': { const right = /right/i.test(c.facing); return up(right ? 'thrusterRight' : 'thrusterLeft', 4) >= 4 ? `it can no longer turn ${right ? 'left' : 'right'}` : `turning ${right ? 'left' : 'right'} costs 1 more`; }
     case 'Door': crits.doors = num(crits.doors) + 1; return 'a bay door is stuck for the rest of the battle';
@@ -1195,7 +1196,7 @@ async function applyAeroCrit(system, c) {
     }
     default: break;
   }
-  return ''; // Control forces a Control Roll, Fuel is rolled for in resolveAeroAttack. A fighter's Heat Sink / Bomb, a small craft's Thruster / Door / Cargo: reported only.
+  return ''; // Control forces a Control Roll, Fuel is rolled for in resolveAeroAttack. A small craft's Cargo, Docking Collar and K-F Boom: reported only.
 }
 
 /** Roll the Aerospace Units Hit Location Table: { locRoll, facing, system }. */
@@ -1368,10 +1369,12 @@ export function movementHeat(sys, mode, hexes = 0) {
   return (xxl ? { stationary: 2, walked: 4, ran: 6 } : { walked: 1, ran: 2 })[mode] ?? 0;
 }
 
+/** What its heat adds to a 'Mech's to-hit numbers. */
+export const heatToHit = (heat) => [8, 13, 17, 24].filter(t => num(heat) >= t).length;
 /** Full mech heat-scale effects for the end-of-turn report. */
 function mechHeatEffects(h) {
   const mp = Math.min(5, Math.floor(h / 5));
-  const toHit = [8, 13, 17, 24].filter(t => h >= t).length;
+  const toHit = heatToHit(h);
   const pick = (rows) => { let hit = null; for (const r of rows) if (h >= r.at) hit = r; return hit; };
   const sd = pick([{ at: 14, text: 'avoid 4+' }, { at: 18, text: 'avoid 6+' }, { at: 22, text: 'avoid 8+' }, { at: 26, text: 'avoid 10+' }, { at: 30, text: 'automatic' }]);
   const ammo = pick([{ at: 19, text: 'avoid 4+' }, { at: 23, text: 'avoid 6+' }, { at: 28, text: 'avoid 8+' }]);

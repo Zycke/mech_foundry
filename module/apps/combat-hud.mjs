@@ -11,7 +11,7 @@
  * stay put, follow tokens and give way to the sidebar and the players' list.
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
-import { aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
+import { aeroSinks, aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
 import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
@@ -80,7 +80,7 @@ export function heatGauge(actor, adding = 0) {
   // A ship's sinks take so much a turn, and her bays can't make more.
   if (isShip(actor)) { const heat = shipTurn(actor).heat, sinks = shipSinks(actor); return { ship: true, heat, sinks, adding, at: pct(heat, sinks), add: pct(Math.min(adding, Math.max(0, sinks - heat)), sinks), level: heat + adding > sinks ? 'red' : 'green', over: heat + adding > sinks }; }
   if (!['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type)) return null;
-  const heat = num(actor.system?.heat?.value), s = actor.system?.heatSinks ?? {}, sinks = num(s.count) * (s.type === 'double' ? 2 : 1);
+  const heat = num(actor.system?.heat?.value), sinks = aeroSinks(actor.system);
   return { heat, sinks, adding, at: pct(heat, 30), add: pct(Math.min(adding, Math.max(0, 30 - heat)), 30), level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30) };
 }
 
