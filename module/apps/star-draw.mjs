@@ -93,9 +93,11 @@ export function drawSystem({ system, ships, t, view, pick = "", plan = null, lef
   out.push(`<defs><radialGradient id="mfs-sun"><stop offset="0" stop-color="#fffdf2"/><stop offset="0.2" stop-color="${system.color}"/><stop offset="0.35" stop-color="${system.color}" stop-opacity="0.35"/><stop offset="1" stop-color="${system.color}" stop-opacity="0"/></radialGradient></defs><circle cx="${r1(star.x)}" cy="${r1(star.y)}" r="${glow}" fill="url(#mfs-sun)" data-pick="star" class="sun"/>`);
   // Courses, under everything that stands on them.
   const fleets = convoys(ships, t), on = (c) => c.ships.some(s => pick === `ship:${s.id}`), open = (c) => ["full", "open"].includes(know(c.ships[0]).level);
+  // Those who fly side by side are drawn so.
+  const spot = (c) => { const p = e.at(c.now.pos), i = fleets.slice(0, fleets.indexOf(c)).filter(o => { const q = e.at(o.now.pos); return Math.hypot(q.x - p.x, q.y - p.y) < 9; }).length; return { x: p.x - i * 16, y: p.y + i * 9 }; };
   for (const c of fleets) { const w = c.now.way, p = c.now.pos; c.now.ahead = { x: p.x + w.x * 0.05, y: p.y + w.y * 0.05, z: num(p.z) + w.z * 0.05 }; }
   for (const c of fleets) if (open(c)) out.push(`<g class="course${on(c) ? " on" : ""}">${wake(c.trip, t, e, c.side)}</g>`);
-  const ghost = (trip, cls) => { const b = bodyOf(system, trip.to), at = b && spotOf(system, b, trip.arrive, e); return at ? `<circle cx="${r1(at.x)}" cy="${r1(at.y)}" r="${(SIZE[b.kind] ?? 7) + 5}" class="ghost ${cls}"/>` : ""; };
+  const ghost = (trip, cls) => { if (trip.chase) { const m = e.at(tripAt(trip, trip.arrive - 1).pos); return `<path d="M${r1(m.x - 8)} ${r1(m.y)}h16M${r1(m.x)} ${r1(m.y - 8)}v16" class="ghost ${cls}"/><circle cx="${r1(m.x)}" cy="${r1(m.y)}" r="6" class="ghost ${cls}"/>`; } const b = bodyOf(system, trip.to), at = b && spotOf(system, b, trip.arrive, e); return at ? `<circle cx="${r1(at.x)}" cy="${r1(at.y)}" r="${(SIZE[b.kind] ?? 7) + 5}" class="ghost ${cls}"/>` : ""; };
   for (const c of fleets) if (open(c)) out.push(ghost(c.trip, c.side));
   // Of one that isn't identified only the way it heads is known, by its drive plume.
   for (const c of fleets) if (know(c.ships[0]).level === "plume" || (!open(c) && know(c.ships[0]).level === "seen")) { const a = e.at(c.now.pos), q = e.at(c.now.ahead ?? c.now.pos), d = Math.hypot(q.x - a.x, q.y - a.y) || 1; out.push(`<path d="M${r1(a.x)} ${r1(a.y)}L${r1(a.x + (q.x - a.x) / d * 46)} ${r1(a.y + (q.y - a.y) / d * 46)}" class="ahead ${c.side}"/>`); }
@@ -114,10 +116,10 @@ export function drawSystem({ system, ships, t, view, pick = "", plan = null, lef
     const right = !b.parent || at.x >= spotOf(system, bodyOf(system, b.parent), t, e).x, r = [at.x + s + 6, at.y + 4, "start"], l = [at.x - s - 6, at.y + 4, "end"], low = [at.x, at.y + s + 15, "middle"], high = [at.x, at.y - s - 9, "middle"];
     if (!hide.has(b.kind === "jump" ? "jump" : b.parent ? "moons" : "planets") || pick === `body:${b.id}`) said.push([b.parent ? 1 : 0, `<g data-pick="body:${b.id}"${b.hidden ? ' class="hid"' : ""}>`, [[b.name, "name"]], b.parent ? (right ? [r, high, low, l] : [l, high, low, r]) : b.kind === "jump" && b.z > 0 ? [high, r, l, low] : [low, high, r, l]]);
   }
-  for (const c of fleets) { const at = e.at(c.now.pos); text.block(at.x, at.y, 7); }
+  for (const c of fleets) { const at = spot(c); text.block(at.x, at.y, 7); }
   for (const [, g, lines, places] of said.sort((p, q) => p[0] - q[0])) out.push(`${g}${text.add(lines, places)}</g>`);
   for (const c of fleets) {
-    const at = e.at(c.now.pos), next = e.at(c.now.ahead), first = know(c.ships[0]), blip = first.level === "blip", turn = Math.atan2(next.y - at.y, next.x - at.x) * 180 / Math.PI + 90, name = c.ships.length > 1 ? `${c.ships.length} ${open(c) ? "ships" : "contacts"}` : first.name;
+    const at = spot(c), here = e.at(c.now.pos), next = e.at(c.now.ahead), first = know(c.ships[0]), blip = first.level === "blip", turn = Math.atan2(next.y - here.y, next.x - here.x) * 180 / Math.PI + 90, name = c.ships.length > 1 ? `${c.ships.length} ${open(c) ? "ships" : "contacts"}` : first.name;
     const lines = [!hide.has(c.side) || on(c) ? [name, `tag ${c.side}`] : null, open(c) && (!hide.has("times") || on(c)) ? [left(c.trip.arrive - t), "eta"] : null].filter(Boolean);
     out.push(`<g data-pick="ship:${c.ships[0].id}" data-fleet="${c.ships.map(x => x.id).join(" ")}" class="fleet${on(c) ? " on" : ""}${c.hidden ? " hid" : ""}"><circle cx="${r1(at.x)}" cy="${r1(at.y)}" r="15" fill="transparent"/>${on(c) ? `<circle cx="${r1(at.x)}" cy="${r1(at.y)}" r="12" class="pick"/>` : ""}${sign(c.side, at.x, at.y, blip ? 0 : turn, 7.5)}${lines.length ? text.add(lines, [[at.x + 13, at.y - 3, "start"], [at.x - 13, at.y - 3, "end"], [at.x + 9, at.y + 20, "start"], [at.x + 9, at.y - 22, "start"], [at.x - 9, at.y + 20, "end"], [at.x - 9, at.y - 22, "end"]]) : ""}</g>`);
   }

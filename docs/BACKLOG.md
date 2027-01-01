@@ -630,7 +630,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       hover. What players know of a contact follows Strategic Operations pp. 105-107 (`knownOf`): its transponder (`iff`; off for enemies unless the GM says otherwise), radar and telescopes within
       100,000 km or at the same body, a drive plume within 35 million km while it thrusts, else a blip. Decided: no hourly Detection Checks, what is in reach is found; strangers' arrivals and
       names stay out of players' chat, calendar and lists, and out of their look ahead. All of it is in the world's data: the map only doesn't show it.
-- [ ] System map: intercepting ships under way; jumps to another system by the calendar's journeys; refuelling at a port by itself; encounters by chance on a route; more than 1 G and its strain on crews.
+- [x] **System map: intercepts, fuel, encounters, hard acceleration** (0.10.159, `tests/star-map.test.mjs`): a course to a ship under way meets it at its speed (`catchUp`: one thrust for half the way,
+      another for the rest); then they fly side by side and can fight, or one side breaks away first (Strategic Operations p. 66, Control Rolls). When the prey turns off, the hunters do too. Fuel at 15,000
+      C-bills a ton (Campaign Operations p. 25) where people live, or as the GM sets it, paid by the company; by itself on arrival if wanted. Encounters: a chance for each day under way, off until the GM
+      sets one (`system.meet`); the clock stops. Above 1 G (`helpers/tw-strain.mjs`): crews travel at less than 3 G, or 6 with G-suits (p. 34: where they begin to fail); what days of it do to them
+      is a house rule, +1 to +3 on Piloting and Gunnery until they have rested. Not in: high-speed passes (pp. 62-73) without matching speed; G-forces within a battle.
+- [x] **Momentum and asteroids in space battles** (0.10.159, `helpers/tw-vectors.mjs`, `helpers/tw-rocks.mjs`, `tests/vectors.test.mjs`): Strategic Operations pp. 52-54 and 36-37. A switch for the GM, in open space and
+      flown by hex only; the quick battle ignores it. Tele-operated missiles fly as before. Decided: who flies into an asteroid is struck on the side it leads with (the book's words would have the tail hit). Not in: rotational vectors,
+      Advanced Initiative for the field, fighters' single guns at asteroids.
+- [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.
 - [x] **Token cards and heat** (0.10.155): a player's own cards always or only while pointed at (button; client setting `hudTokenCards`: auto, on, hover, off); a click on another side's unit,
@@ -726,7 +734,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **External fuel tanks** (0.10.124, `helpers/tw-shed.mjs`; Strategic Operations p. 33): `system.tanks`, `tankFuel`, `tankLoad`; counted with the bombs for
       thrust, used up first, hung when re-arming (External Fuel Tank in the compendium, half a ton), lost to a Bomb hit, dropped at once with a roll or at the
       end of the next turn without one. Not in: a cap of a bomb or tank for every 5 tons (the sheet only says so).
-- [ ] Space: vectors (Strategic Operations p. 52); asteroids and debris (p. 36); damage from thrust above the structure (p. 78); the command
+- [ ] Space: high-speed closing engagements (Strategic Operations pp. 62-73); damage from thrust above the structure (p. 78); the command
       bar for ships; the same ship twice needs two actors.
 - [ ] Ships: a destroyed Gauss rifle's explosion.
 - [x] UI (0.10.24–26): item sheets, journals, roll tables and all sheet tables use one palette.

@@ -10,6 +10,7 @@
  * Per-turn aerospace state lives in the actor flag `mech-foundry.aeroTurn`
  * = { key, evading, airToGround, thrust } and reads as empty on another turn.
  */
+import { strainMods } from "./tw-strain.mjs";
 import { bombCount } from "./tw-bombs.mjs";
 import { shipFuelPerTon } from "./ship-tonnage.mjs";
 import { crewOut, isShip, landed, shipThrust, rounded } from "./tw-ship.mjs";
@@ -188,6 +189,7 @@ export function aeroAttackMods(attacker, targetActor) {
     const sys = attacker.system || {};
     const crits = sys.crits || {};
     add('aeroPilot', 'Pilot/crew damage', num(sys.crew?.hits), '+1 per box');
+    for (const m of strainMods(attacker)) add(m.key, m.label, m.value, 'it wears off in a day or so at 1 G');
     add('aeroFCS', 'FCS damage', 2 * num(crits.fcs), '+2 per box');
     const sensors = num(crits.sensors);
     add('aeroSensors', sensors >= 3 ? 'Sensors destroyed' : 'Sensor damage', sensors >= 3 ? 5 : sensors, sensors >= 3 ? '' : '+1 per box');
@@ -212,7 +214,7 @@ export function aeroAttackMods(attacker, targetActor) {
 
 /** Angle of Attack (aerospace target): aft +0, nose +1, side +2. */
 export function aeroAngleMod(targetActor, direction) {
-  if (!flies(targetActor)) return null;
+  if (!flies(targetActor) || targetActor.rock) return null;
   if (direction === 'front') return { label: 'Angle: nose', value: 1 };
   if (direction === 'left' || direction === 'right') return { label: 'Angle: side', value: 2 };
   return null; // aft, above / below

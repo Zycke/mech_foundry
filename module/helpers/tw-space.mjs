@@ -9,6 +9,7 @@
  *
  * On a ship: flag `hangar` { key, out (launched this turn), back: [round, for each unit taken in] }.
  */
+import { alongside, vectorsOn } from "./tw-vectors.mjs";
 import { rolled } from "./dice.mjs";
 import { airBattle, airDistance, airPoint, airState, airUnits, hasFlown, screensOf, zoneOf } from "./tw-air.mjs";
 import { bearing, inArc, weaponArc } from "./tw-facing.mjs";
@@ -100,7 +101,7 @@ export async function launchFrom(ship, actor) {
     const lead = [...combat.combatants].find(c => c.actor?.uuid === ship.uuid);
     await combat.createEmbeddedDocuments('Combatant', [{ actorId: actor.id, name: actor.name, img: actor.img, ...(Number.isFinite(lead?.initiative) ? { initiative: lead.initiative } : {}), flags: { 'mech-foundry': { side } } }]);
   }
-  await writeDoc(actor, { 'flags.mech-foundry.pump': null, 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': !!ship.system.flight?.inAtmosphere, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '' } });
+  await writeDoc(actor, { 'flags.mech-foundry.pump': null, 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': !!ship.system.flight?.inAtmosphere, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, drift: at.drift ?? null, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '' } });
   await writeDoc(ship, { 'flags.mech-foundry.hangar': { combat: combat.id, key: h.key, out: h.out + 1, back: h.back } });
   if (st.risk) {
     const r = await controlRoll(actor, 'Launching in a hurry', [{ label: `${st.risk} more than two a door`, value: st.risk }], rolls);
@@ -121,7 +122,7 @@ export function landingAt(actor) {
   const ship = airUnits().find(u => u.state && !u.lost && isShip(u.actor) && (u.side < 0) === (me.side < 0) && !u.state.low && u.state.q === at.q && u.state.r === at.r && cubicles(u.actor, actor.type))?.actor;
   if (!ship) return null;
   const s = airState(ship), h = hangar(ship), v = num(ship.system.flight?.velocity), doors = hangarDoors(ship);
-  return { ship, why: !doors ? 'None of her bay doors opens.' : !hasFlown(actor) ? 'When it has flown.' : s.head !== at.head ? 'It has to be on her heading.' : num(actor.system.flight?.velocity) !== v ? `It has to have her velocity, ${v}.` : h.back.length >= doors * SAFE_LAUNCHES ? `Her bays are busy until turn ${Math.min(...h.back) + RECOVERY_TURNS}.` : at.missed === currentTurnKey() ? 'Next turn, after a failed approach.' : '' };
+  return { ship, why: !doors ? 'None of her bay doors opens.' : !hasFlown(actor) ? 'When it has flown.' : s.head !== at.head ? 'It has to be on her heading.' : !alongside(actor, ship) ? vectorsOn() ? 'It has to go the way she goes, as fast.' : `It has to have her velocity, ${v}.` : h.back.length >= doors * SAFE_LAUNCHES ? `Her bays are busy until turn ${Math.min(...h.back) + RECOVERY_TURNS}.` : at.missed === currentTurnKey() ? 'Next turn, after a failed approach.' : '' };
 }
 
 /** Land in a ship's bay: a Control Roll, 5 harder when she is thrusting. */

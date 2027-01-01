@@ -3,8 +3,8 @@
  * on their way (helpers/star-course.mjs, star-traffic.mjs; the picture: star-draw.mjs). Players see what the GM shows them, know of strangers what their ships can find out,
  * and can send ships they own. Dragging moves the map, with the right button (or Shift) it turns about the star.
  */
-import { KINDS, PROFILES, angleOf, blankSystem, bodyOf, cleanSystem, periodOf } from "../helpers/star-course.mjs";
-import { CRAFT, SIDES, burnOf, changeShips, changeSystems, commandsShip, courseFor, craftOf, keepSystem, knownOf, lookOf, nameOf, nextArrival, placeAt, profilesFor, send, ships, sideOf, startBattle, systemOf, systems, thrustOf, together, tonsLeft, transponder } from "../helpers/star-traffic.mjs";
+import { KINDS, MEETINGS, PROFILES, angleOf, blankSystem, bodyOf, cleanSystem, periodOf, priceOf } from "../helpers/star-course.mjs";
+import { CRAFT, SIDES, breakAway, burnOf, buyFuel, changeShips, changeSystems, commandsShip, courseFor, craftOf, fuelOffer, keepSystem, knownOf, lookOf, nameOf, nextArrival, placeAt, profilesFor, send, ships, sideOf, startBattle, strainOn, systemOf, systems, thrustOf, together, tonsLeft, transponder } from "../helpers/star-traffic.mjs";
 import { LABELS, VIEWS, drawSystem } from "./star-draw.mjs";
 import { STARS } from "../helpers/tw-dates.mjs";
 import { DAY, HOUR, clockNow, whenText } from "../helpers/tw-clock.mjs";
@@ -12,6 +12,7 @@ import { clockBusy, clockRuns, openCalendar, passTime, runClockBy } from "./cale
 import { askForm } from "../helpers/form-dialog.mjs";
 import { companyLocations } from "../helpers/locations.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
+import { crewLimit, strainLevel, strainPoints } from "../helpers/tw-strain.mjs";
 import { unitDoll, worstOf } from "../helpers/unit-doll.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 
@@ -19,7 +20,7 @@ const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const num = (v) => Number(v) || 0, esc = (t) => foundry.utils.escapeHTML(String(t ?? "")), r2 = (n) => Math.round(n * 100) / 100;
 /** "12 d 4 h", "5 h 20 min". */
 export function spanText(s) { const m = Math.max(0, Math.round(s / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} d${h ? ` ${h} h` : ""}` : h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; }
-const DOING = { burn: "speeding up", coast: "coasting", brake: "braking", there: "arriving" };
+const DOING = { burn: "speeding up", coast: "coasting", brake: "braking", match: "matching its speed", there: "arriving" };
 const opts = (list, on) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === on ? "selected" : ""}>${esc(l)}</option>`).join("");
 
 export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -47,6 +48,10 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
       tick: function (_e, el) { const id = el.dataset.id; if (!this.#ticked.delete(id)) this.#ticked.add(id); this.render(); },
       plan: function (_e, el) { this.#startPlan(el.dataset.id ? [el.dataset.id] : [...this.#ticked]); },
       cancel: function () { this.#plan = null; this.render(); },
+      hunt: function (_e, el) { return this.#hunt(el.dataset.id); },
+      fuel: function (_e, el) { return this.#refuel(el.dataset.id ? [el.dataset.id] : [...this.#ticked]); },
+      fills: function (_e, el) { return send({ ids: [el.dataset.id], fill: true }); },
+      meetings: function () { return this.#meetings(); },
       depart: function () { return this.#depart(); },
       battle: function (_e, el) { return this.#battle(el.dataset.id); },
       sheet: function (_e, el) { craftOf(ships().find(s => s.id === el.dataset.id))?.sheet?.render(true); },
@@ -80,32 +85,43 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
   #choose(id) {
     const [kind, key] = String(id ?? "").split(":");
     // While a course is being planned, a body is its destination.
-    if (this.#plan && kind === "body") { if (bodyOf(this.system, key)?.kind !== "belt") { this.#plan.to = key; this.render(); } return; }
+    if (this.#plan && kind === "body") { if (bodyOf(this.system, key)?.kind !== "belt") { this.#aimAt(key); this.render(); } return; }
+    if (this.#plan && kind === "ship") { const s = ships().find(x => x.id === key); if (s && this.#prey(s)) { this.#plan.to = `ship:${key}`; if (!["full", "forced", "custom"].includes(this.#plan.profile)) this.#plan.profile = "full"; this.render(); } return; }
     if (this.#plan) return;
     if (this.#pick !== id) this.#ticked.clear();
     this.#pick = kind === "star" ? "" : id; this.render();
   }
+
+  /** Can the ships being sent go after this one? It is under way, they aren't it, and its heading is known. */
+  #prey(s, ids = this.#plan?.ids ?? []) { const at = placeAt(s); return !!at.trip && !ids.includes(s.id) && s.system === this.system?.id && this.#known(s).level !== "blip" && !ids.includes(s.trip.chase); }
+  /** The destination of the plan; a way of travelling that fits it. */
+  #aimAt(to) { const ship = to.startsWith("ship:"), p = this.#plan; p.to = to; if (!profilesFor(this.system, game.user, ship).some(w => w.key === p.profile)) p.profile = ship ? "full" : "priority"; }
 
   /* ---------------- The panel ---------------- */
 
   #shipRow(s, t) {
     const a = craftOf(s), p = placeAt(s, t), fuel = tonsLeft(s), own = commandsShip(s), k = this.#known(s, t), open = ["full", "open"].includes(k.level), near = open || k.level === "seen";
     return { id: s.id, key: `ship:${s.id}`, name: k.name, open, side: s.side, hidden: s.hidden, img: open ? a?.img ?? "" : "", kind: near ? a ? { naval_ship: "Ship", small_craft: "Small craft", installation: "Base" }[a.type] : "Ship" : "Contact", lost: near && a && unitDestroyed(a), own, moves: own && thrustOf(s) > 0, ticked: this.#ticked.has(s.id),
-      fuel: fuel !== null && own ? `${fuel.toLocaleString()} t of fuel` : "", where: p.trip ? !open ? k.level === "blip" ? "under way" : this.#heading(s, t) : `to ${bodyOf(this.system, p.trip.to)?.name ?? "?"}, ${spanText(p.trip.arrive - t)}` : bodyOf(this.system, p.body)?.name ?? "" };
+      fuel: fuel !== null && own ? `${fuel.toLocaleString()} t of fuel` : "", where: p.trip ? !open ? k.level === "blip" ? "under way" : this.#heading(s, t) : `to ${this.#goal(p.trip, t)}, ${spanText(p.trip.arrive - t)}` : bodyOf(this.system, p.body)?.name ?? "" };
   }
+  /** Where a trip leads: a body, or the ship it is to meet. */
+  #goal(trip, t = clockNow()) { const prey = trip.chase && ships().find(s => s.id === trip.chase); return trip.chase ? `meet ${prey ? this.#known(prey, t).name : "a ship"}` : bodyOf(this.system, trip.to)?.name ?? "?"; }
   /** "heading 120°, 430 km/s": seen from above, 0° up the map as it stands at first. */
   #heading(s, t) { const n = placeAt(s, t).now, a = Math.round((Math.atan2(n.way.x, n.way.y) * 180 / Math.PI + 360) % 360), z = Math.abs(n.way.z) > 0.3 ? n.way.z > 0 ? ", climbing" : ", descending" : ""; return `heading ${a}°${z}, ${Math.round(n.v * 149597870.7 / 86400).toLocaleString()} km/s`; }
   #bodyPanel(system, b, t) {
     const list = this.#ships(system).filter(s => placeAt(s, t).body === b.id).map(s => this.#shipRow(s, t)), coming = this.#ships(system).filter(s => this.#open(s) && placeAt(s, t).trip?.to === b.id).map(s => this.#shipRow(s, t)), au = b.kind === "jump" ? Math.abs(b.z) : b.au;
     return { id: b.id, name: b.name, kind: KINDS[b.kind], color: b.color, note: b.note, hidden: b.hidden, facts: b.facts.map(([k, v]) => ({ k, v })), text: b.text.split(/\n+/).filter(Boolean), ships: list, coming, moons: system.bodies.filter(x => x.parent === b.id).map(x => ({ key: `body:${x.id}`, name: x.name })), parent: bodyOf(system, b.parent)?.name ?? "",
-      orbit: b.kind === "jump" ? `${r2(au)} AU ${b.z < 0 ? "below" : "above"} the star` : b.parent ? `Goes round in ${r2(periodOf(system, b))} days` : `${r2(au)} AU out, round in ${Math.round(periodOf(system, b)).toLocaleString()} days`, movers: list.some(s => s.moves), chosen: list.filter(s => s.ticked).length, fight: game.user.isGM && this.#canFight(list.map(s => s.id)) };
+      fuel: priceOf(b) ? `Fuel: ${priceOf(b).toLocaleString()} C-bills a ton` : "", thirsty: list.some(s => s.own && s.side === "company") && priceOf(b) > 0, orbit: b.kind === "jump" ? `${r2(au)} AU ${b.z < 0 ? "below" : "above"} the star` : b.parent ? `Goes round in ${r2(periodOf(system, b))} days` : `${r2(au)} AU out, round in ${Math.round(periodOf(system, b)).toLocaleString()} days`, movers: list.some(s => s.moves), chosen: list.filter(s => s.ticked).length, fight: game.user.isGM && this.#canFight(list.map(s => s.id)) };
   }
   #canFight(ids) { const l = ships().filter(s => ids.includes(s.id) && craftOf(s) && !unitDestroyed(craftOf(s))); return new Set(l.map(s => s.side)).size > 1; }
   #shipPanel(system, s, t) {
     const row = this.#shipRow(s, t), p = placeAt(s, t), day = burnOf(s), trip = row.open ? p.trip : null, near = together(system, s, t), g = thrustOf(s);
-    return { ...row, sideName: SIDES[s.side], facts: this.#facts(s, t).filter(f => !["At", "Fuel"].includes(f.k)), iff: game.user.isGM && s.side !== "company", beacon: transponder(s), thrust: row.open && g > 0 ? `${r2(g)} G` : "", still: row.open && !(g > 0), perDay: day && row.own ? `${day} t a burn day` : "", near: near.map(x => this.#shipRow(x, t)), fight: game.user.isGM && this.#canFight([s.id, ...near.map(x => x.id)]), at: p.body ? { key: `body:${p.body}`, name: bodyOf(system, p.body)?.name ?? "?" } : null,
-      trip: trip && { from: bodyOf(system, trip.from)?.name ?? "deep space", to: bodyOf(system, trip.to)?.name ?? "?", arrive: whenText(trip.arrive), left: spanText(trip.arrive - t), done: Math.round(p.now.done * 100), doing: DOING[p.now.doing], speed: `${Math.round(p.now.v * 149597870.7 / 86400).toLocaleString()} km/s`, profile: PROFILES[trip.profile]?.label ?? "", burned: day && row.own ? `${r2(p.now.effort * day)} of ${r2(trip.effort * day)} t burned` : "" } };
+    return { ...row, sideName: SIDES[s.side], facts: this.#facts(s, t).filter(f => !["At", "Fuel"].includes(f.k)), iff: game.user.isGM && s.side !== "company", beacon: transponder(s), thrust: row.open && g > 0 ? `${r2(g)} G` : "", still: row.open && !(g > 0), perDay: day && row.own ? `${day} t a burn day` : "", near: near.map(x => this.#shipRow(x, t)), hunt: !this.#ahead && p.trip && this.#prey(s, []) ? ships().filter(x => x.system === s.system && x.id !== s.id && commandsShip(x) && x.side === "company" && thrustOf(x) > 0 && !near.some(n => n.id === x.id)).map(x => ({ id: x.id, name: nameOf(x) })) : [],
+      ours: s.side === "company", fuelling: this.#fuelling(s, row.own), strain: this.#strain(s), fills: row.own && !!tonsLeft(s) && s.side === "company" ? { on: !!s.fill } : null, fight: game.user.isGM && this.#canFight([s.id, ...near.map(x => x.id)]), at: p.body ? { key: `body:${p.body}`, name: bodyOf(system, p.body)?.name ?? "?" } : null,
+      trip: trip && { from: bodyOf(system, trip.from)?.name ?? "deep space", to: this.#goal(trip, t), arrive: whenText(trip.arrive), left: spanText(trip.arrive - t), done: Math.round(p.now.done * 100), doing: DOING[p.now.doing], speed: `${Math.round(p.now.v * 149597870.7 / 86400).toLocaleString()} km/s`, profile: PROFILES[trip.profile]?.label ?? "", burned: day && row.own ? `${r2(p.now.effort * day)} of ${r2(trip.effort * day)} t burned` : "" } };
   }
+  #strain(s) { const a = craftOf(s), p = a ? strainPoints(a) : 0, n = strainLevel(p); return n && commandsShip(s) ? `+${n} on its crew's Piloting and Gunnery, rested in ${spanText((p - 0.25) * DAY)}` : ""; }
+  #fuelling(s, own) { const o = own && !this.#ahead ? fuelOffer(s) : null; return o && o.tons && !o.why ? { text: `${o.tons} t for ${o.cost.toLocaleString()} C-bills` } : null; }
   /** What the reader knows of a ship, as lines: [{ k, v, bad }]. To the GM also what the players know. */
   #facts(s, t) {
     const a = craftOf(s), p = placeAt(s, t), k = this.#known(s, t), system = this.system, out = [], add = (key, v, bad = false) => { if (v) out.push({ k: key, v, bad }); }, far = (km) => km === null ? "" : km < 1e6 ? `${Math.max(1, Math.round(km / 1000)).toLocaleString()},000 km` : km < 1e8 ? `${(km / 1e6).toFixed(1)} million km` : `${r2(km / 149597870.7)} AU`;
@@ -115,7 +131,7 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (k.level === "seen") add("Known by", "radar and telescopes, close by; its transponder is off");
     if (k.level === "plume") add("Known by", "its drive plume; no transponder");
     if (k.level === "blip") add("Known", "only that something is there: no transponder, no drive plume in reach");
-    if (p.trip) { if (open) { add("Course", `${bodyOf(system, p.trip.from)?.name ?? "deep space"} to ${bodyOf(system, p.trip.to)?.name ?? "?"}, ${DOING[p.now.doing]}`); add("Arrives", `${whenText(p.trip.arrive)}, in ${spanText(p.trip.arrive - t)}`); } if (k.level !== "blip") add("Moves", this.#heading(s, t)); }
+    if (p.trip) { if (open) { add("Course", `${bodyOf(system, p.trip.from)?.name ?? "deep space"} to ${this.#goal(p.trip, t)}, ${DOING[p.now.doing]}`); add("Arrives", `${whenText(p.trip.arrive)}, in ${spanText(p.trip.arrive - t)}`); } if (k.level !== "blip") add("Moves", this.#heading(s, t)); }
     else add("At", bodyOf(system, p.body)?.name);
     if (k.km !== null && !(p.body && k.km < 1)) add("Nearest of ours", far(k.km));
     // Its wounds: in words, as on the command bar, if the GM lets players see them.
@@ -124,10 +140,11 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (game.user.isGM && s.side !== "company") { const q = knownOf(system, s, t, { isGM: false }); add("Players know", s.hidden ? "nothing: it is hidden" : { open: "all of this, by its transponder", seen: "what it looks like, close by", plume: "where it heads, by its drive plume", blip: "that something is there" }[q.level]); }
     return out;
   }
-  #startPlan(ids) {
+  #startPlan(ids, to = "") {
     const list = ships().filter(s => ids.includes(s.id) && commandsShip(s));
     if (!list.length) return;
     this.#plan = { ids: list.map(s => s.id), to: "", profile: "priority", g: 1, cap: 0.25 }; this.#ahead = 0;
+    if (to) this.#aimAt(to);
     this.render();
   }
   #course(profile = this.#plan?.profile) {
@@ -135,11 +152,12 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     return p?.to && list.length ? courseFor(system, list, p.to, { profile, g: p.g, cap: p.cap }) : null;
   }
   #planPanel(system) {
-    const p = this.#plan, list = ships().filter(s => p.ids.includes(s.id)), at = placeAt(list[0]), places = system.bodies.filter(b => b.kind !== "belt" && b.id !== at.body).map(b => ({ value: b.id, label: b.name, selected: b.id === p.to })), course = this.#course();
+    const p = this.#plan, list = ships().filter(s => p.ids.includes(s.id)), at = placeAt(list[0]), places = system.bodies.filter(b => b.kind !== "belt" && b.id !== at.body).map(b => ({ value: b.id, label: b.name, selected: b.id === p.to })), preys = this.#ships(system).filter(s => this.#prey(s)).map(s => ({ value: `ship:${s.id}`, label: this.#known(s).name, selected: p.to === `ship:${s.id}` })), chase = p.to.startsWith("ship:"), course = this.#course(), limit = Math.min(...list.map(s => Math.min(thrustOf(s), craftOf(s) ? crewLimit(craftOf(s)) : Infinity)));
     const cost = course ? list.map(s => { const need = burnOf(s) * course.effort, has = tonsLeft(s); return need ? { name: nameOf(s), need: r2(need), has, short: has + 1e-6 < need } : { name: nameOf(s), free: true }; }) : [];
-    return { names: list.map(nameOf).join(", "), from: at.body ? bodyOf(system, at.body)?.name : "where it is now, after braking", places, to: bodyOf(system, p.to)?.name ?? "", custom: p.profile === "custom", g: p.g, cap: p.cap,
-      ways: profilesFor(system).map(w => { const c = this.#course(w.key); return { ...w, on: w.key === p.profile, days: c ? spanText(c.arrive - c.depart) : "", burn: c ? `${r2(c.burn)} days of thrust` : "" }; }),
-      course: course && { arrive: whenText(course.arrive), long: spanText(course.arrive - course.depart), au: r2(course.au), peak: Math.round(course.peak * 149597870.7 / 86400).toLocaleString(), g: r2(course.g) }, cost, short: cost.some(c => c.short), gm: game.user.isGM };
+    return { names: list.map(nameOf).join(", "), from: at.body ? bodyOf(system, at.body)?.name : "where it is now, after braking", places, preys, chase, missed: chase && !course, limit: r2(limit), to: chase ? this.#known(ships().find(s => `ship:${s.id}` === p.to) ?? list[0]).name : bodyOf(system, p.to)?.name ?? "",
+      worn: course ? list.map(s => ({ s, ...strainOn(s, course) })).filter(x => strainLevel(x.most)).map(x => { const a = strainLevel(x.most), b = strainLevel(x.end); return { name: nameOf(x.s), text: `+${a} on its rolls at the worst${b ? `, +${b} on arrival` : ", rested on arrival"}` }; }) : [], custom: p.profile === "custom", g: p.g, cap: p.cap,
+      ways: profilesFor(system, game.user, chase).filter(w => w.key !== "forced" || limit > 1).map(w => { const c = this.#course(w.key); const real = (x) => w.key === "forced" ? x.replace("2 G", `${r2(Math.min(2, limit))} G`) : x; return { ...w, label: real(w.label), text: real(w.text), on: w.key === p.profile, days: c ? spanText(c.arrive - c.depart) : "", burn: c ? `${r2(c.burn)} days of thrust` : "" }; }),
+      course: course && { arrive: whenText(course.arrive), long: spanText(course.arrive - course.depart), au: r2(course.au), peak: Math.round(course.peak * 149597870.7 / 86400).toLocaleString(), g: r2(chase && course.burn ? course.effort / course.burn : course.g) }, cost, short: cost.some(c => c.short), gm: game.user.isGM };
   }
 
   async _prepareContext() {
@@ -240,7 +258,7 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelector("[name=system]")?.addEventListener("change", (ev) => { this.#system = ev.target.value; this.#pick = ""; this.#plan = null; Object.assign(this.#view, { x: 0, y: 0, k: 1 }); this.render(); });
     root.querySelector("[name=ahead]")?.addEventListener("input", (ev) => { this.#ahead = num(ev.target.value); this.#redraw(); });
     root.querySelector("[name=ahead]")?.addEventListener("change", () => this.render());
-    root.querySelector("[name=to]")?.addEventListener("change", (ev) => { this.#plan.to = ev.target.value; this.render(); });
+    root.querySelector("[name=to]")?.addEventListener("change", (ev) => { this.#aimAt(ev.target.value); this.render(); });
     for (const r of root.querySelectorAll("[name=way]")) r.addEventListener("change", (ev) => { this.#plan.profile = ev.target.value; this.render(); });
     for (const k of ["g", "cap"]) root.querySelector(`[name=plan_${k}]`)?.addEventListener("change", (ev) => { this.#plan[k] = Math.max(0, num(ev.target.value)); this.render(); });
     if (game.user.isGM) {
@@ -264,11 +282,39 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     if (short.length && game.user.isGM && !await foundry.applications.api.DialogV2.confirm({ window: { title: "Too little fuel" }, content: `<p>${esc(short.map(nameOf).join(", "))} would run dry on the way. Send ${short.length > 1 ? "them" : "it"} anyway?</p>`, rejectClose: false })) return;
     if (await send({ ids: p.ids, to: p.to, profile: p.profile, g: p.g, cap: p.cap, force: short.length > 0 })) { this.#plan = null; this.#ticked.clear(); this.#pick = `ship:${p.ids[0]}`; this.render(); }
   }
+  /** Which of ours goes after it? */
+  async #hunt(id) {
+    const list = ships().filter(x => x.id !== id && x.system === this.system.id && x.side === "company" && commandsShip(x) && thrustOf(x) > 0);
+    const pick = list.length < 2 ? [list[0]?.id] : await askForm({ title: "Intercept", label: "Plan the course", icon: "fa-solid fa-crosshairs", content: `<div class="tw-attack-dialog mf-star-form"><p>Who goes? Several have to start from one place.</p>${list.map(s => `<label class="chk"><input type="checkbox" name="s_${s.id}" /> ${esc(nameOf(s))}, ${esc(placeAt(s).trip ? "under way" : bodyOf(this.system, placeAt(s).body)?.name)}</label>`).join("")}</div>`, read: (f) => list.map(s => s.id).filter(x => f[`s_${x}`].checked) });
+    if (pick?.filter(Boolean).length) this.#startPlan(pick, `ship:${id}`);
+  }
+  async #refuel(ids) {
+    const list = ships().filter(s => ids.includes(s.id) && commandsShip(s)).map(s => ({ s, o: fuelOffer(s) })).filter(x => x.o?.tons && !x.o.why);
+    if (!list.length) { ui.notifications.info("There is nothing to fill up."); return; }
+    const { o } = list[0], need = list.reduce((t, x) => t + x.o.tons, 0), funds = o.company ? num(o.company.system.cbills) : null;
+    const pick = await askForm({ title: `Fuel at ${o.body.name}`, label: "Take it on", icon: "fa-solid fa-gas-pump", content: `<div class="tw-attack-dialog mf-star-form"><p>${o.price.toLocaleString()} C-bills a ton. ${list.map(x => `${esc(nameOf(x.s))} has room for ${x.o.tons} t`).join(", ")}: ${Math.round(need * o.price).toLocaleString()} C-bills in all.</p>${funds === null ? "<p>No company owns it, so nobody is charged.</p>" : `<p>${esc(o.company.name)} has ${funds.toLocaleString()} C-bills.</p>`}
+        <div class="form-group"><label>Tons for each, at most</label><input type="number" name="tons" min="0" step="any" placeholder="full" /></div>${game.user.isGM ? '<label class="chk"><input type="checkbox" name="free" /> Free of charge</label>' : ""}</div>`, read: (f) => ({ tons: num(f.tons.value), free: !!f.free?.checked }) });
+    if (pick && await buyFuel({ ids: list.map(x => x.s.id), ...pick })) this.render();
+  }
+  /** Whom ships may run into, and how often (GM). */
+  async #meetings() {
+    const s = this.system, m = s.meet ?? { chance: 0, list: MEETINGS };
+    const pick = await askForm({ title: "Encounters on the way", label: "Save", icon: "fa-solid fa-satellite-dish", content: `<div class="tw-attack-dialog mf-star-form"><p>Every day one of the company's ships is under way in this system somebody may come up. The clock stops, and a contact appears near it.</p><div class="form-group"><label>Chance for each day (%)</label><input type="number" name="chance" value="${m.chance}" min="0" max="100" step="any" /></div>
+        <div class="form-group stacked"><label>Who: how often; name; neutral or enemy; what it looks like; silent (without a transponder)</label><textarea name="list" rows="9">${esc(m.list.map(x => [x.w, x.name, x.side, x.look, ...(x.iff === false ? ["silent"] : [])].join("; ")).join("\n"))}</textarea></div></div>`,
+      read: (f) => ({ chance: num(f.chance.value), list: f.list.value.split("\n").map(l => l.split(";").map(x => x.trim())).filter(l => l.length > 1).map(([w, name, side, look, iff]) => ({ w: num(w), name, side, look, ...(/silent/i.test(iff ?? "") ? { iff: false } : {}) })) }) });
+    if (pick) { await keepSystem({ ...s, meet: pick }); this.render(); }
+  }
   async #battle(id) {
     const system = this.system, [kind, key] = this.#pick.split(":"), t = clockNow(), first = ships().find(s => s.id === (id || key)), list = (kind === "body" ? this.#ships(system).filter(s => placeAt(s, t).body === key) : first ? [first, ...together(system, first, t)] : []).filter(s => craftOf(s) && !unitDestroyed(craftOf(s)) && craftOf(s).type !== "installation");
     if (list.length < 2) { ui.notifications.warn("A battle needs ships with sheets on both sides, in one place."); return; }
-    const pick = await askForm({ title: "Battle in space", label: "To the space map", icon: "fa-solid fa-burst", content: `<div class="tw-attack-dialog mf-star-form"><p>Who fights, and on which side? The ships go on the space map, each side at its edge.</p>${list.map(s => `<div class="form-group"><label>${esc(nameOf(s))}</label><select name="s_${s.id}">${opts([["1", "Ours"], ["-1", "Theirs"], ["0", "Stays out of it"]], s.side === "company" ? "1" : s.side === "enemy" ? "-1" : "0")}</select></div>`).join("")}</div>`, read: (f) => list.map(s => ({ id: s.id, side: num(f[`s_${s.id}`].value) })) });
-    if (pick) await startBattle(pick);
+    const pick = await askForm({ title: "Battle in space", label: "To the space map", icon: "fa-solid fa-burst", content: `<div class="tw-attack-dialog mf-star-form"><p>Who fights, and on which side? The ships go on the space map, each side at its edge.</p>${list.map(s => `<div class="form-group"><label>${esc(nameOf(s))}</label><select name="s_${s.id}">${opts([["1", "Ours"], ["-1", "Theirs"], ["0", "Stays out of it"]], s.side === "company" ? "1" : s.side === "enemy" ? "-1" : "0")}</select></div>`).join("")}
+        ${placeAt(list[0]).trip ? `<div class="form-group"><label title="Strategic Operations p. 66: Control Rolls, with the Safe Thrust of the slowest ship for those who run and half of it for those who hunt">Does anybody run?</label><select name="run">${opts([["", "Both sides want this fight"], ["-1", "Theirs try to get away"], ["1", "Ours try to get away"]], "")}</select></div>` : ""}
+        <div class="form-group"><label title="Strategic Operations p. 36">Asteroids</label><select name="rocks">${opts([["", "None"], ["few", "A few"], ["field", "A field"], ["drifting", "A field on the move"]], "")}</select></div>
+        <label class="chk" title="Strategic Operations p. 52: a ship goes on the way it was going; it turns freely, and only thrust changes its course"><input type="checkbox" name="vectors" /> Ships keep their momentum (vectors)</label></div>`, read: (f) => ({ run: num(f.run?.value), rocks: f.rocks.value, vectors: f.vectors.checked, list: list.map(s => ({ id: s.id, side: num(f[`s_${s.id}`].value) })) }) });
+    if (!pick) return;
+    const of = (side) => pick.list.filter(x => x.side === side).map(x => list.find(s => s.id === x.id));
+    if (pick.run && of(1).length && of(-1).length && await breakAway(of(pick.run), of(-pick.run))) return;
+    await startBattle(pick.list, { vectors: pick.vectors, rocks: pick.rocks || null });
   }
 
   /** What is on the map already, and what could be. */
@@ -324,10 +370,10 @@ export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const pick = await askForm({ title: old ? `Change ${old.name}` : "New body", label: "Save", icon: "fa-solid fa-globe", content: `<div class="tw-attack-dialog mf-star-form"><div class="form-group"><label>Name</label><input type="text" name="name" value="${esc(b.name)}" required /></div><div class="form-group"><label>Kind</label><select name="kind">${opts(Object.entries(KINDS), b.kind)}</select></div>
         <div class="form-group moon"><label>Goes round</label><select name="parent"><option value="">The star</option>${opts(system.bodies.filter(x => !x.parent && !["jump", "belt"].includes(x.kind) && x.id !== id).map(x => [x.id, x.name]), b.parent)}</select></div>
         <div class="form-group"><label>Distance (AU)</label><input type="number" name="au" value="${b.kind === "jump" ? Math.abs(r2(b.z)) : b.au}" min="0" step="any" /></div><div class="form-group orbit"><label>Days for one round</label><input type="number" name="period" value="${b.period || ""}" min="0" step="any" placeholder="worked out" /></div>
-        <div class="form-group orbit"><label>Where it is now (degrees)</label><input type="number" name="phase" value="${now}" min="0" max="360" step="any" /></div><div class="form-group"><label>Color</label><input type="color" name="color" value="${b.color}" /></div><div class="form-group"><label>In a line</label><input type="text" name="note" value="${esc(b.note)}" /></div>
+        <div class="form-group orbit"><label>Where it is now (degrees)</label><input type="number" name="phase" value="${now}" min="0" max="360" step="any" /></div><div class="form-group"><label>Color</label><input type="color" name="color" value="${b.color}" /></div><div class="form-group"><label title="C-bills a ton; 0: none to be had. Campaign Operations: 15,000">Fuel for sale (C-bills a ton)</label><input type="number" name="fuel" value="${priceOf(b)}" min="0" step="any" /></div><div class="form-group"><label>In a line</label><input type="text" name="note" value="${esc(b.note)}" /></div>
         <div class="form-group stacked"><label>Facts, one to a line: what: value</label><textarea name="facts" rows="4">${esc(b.facts.map(f => f.join(": ")).join("\n"))}</textarea></div><div class="form-group stacked"><label>Description</label><textarea name="text" rows="4">${esc(b.text)}</textarea></div>${old ? '<label class="chk"><input type="checkbox" name="gone" /> Remove it from the map</label>' : ""}</div>`,
       wire: (root) => { const k = root.querySelector("[name=kind]"), sync = () => root.querySelectorAll(".orbit, .moon").forEach(e => { e.style.display = k.value === "jump" ? "none" : ""; }); k.addEventListener("change", sync); sync(); },
-      read: (f) => ({ gone: f.gone?.checked, name: f.name.value.trim(), kind: f.kind.value, parent: f.parent.value, au: num(f.au.value), period: num(f.period.value), now: num(f.phase.value), color: f.color.value, note: f.note.value, text: f.text.value, facts: f.facts.value.split("\n").map(l => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i), l.slice(i + 1)] : null; }).filter(Boolean) }) });
+      read: (f) => ({ gone: f.gone?.checked, name: f.name.value.trim(), kind: f.kind.value, parent: f.parent.value, au: num(f.au.value), period: num(f.period.value), now: num(f.phase.value), color: f.color.value, fuel: num(f.fuel.value), note: f.note.value, text: f.text.value, facts: f.facts.value.split("\n").map(l => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i), l.slice(i + 1)] : null; }).filter(Boolean) }) });
     if (!pick) return;
     if (!pick.name) { ui.notifications.warn("It needs a name."); return; }
     const { gone, now: angle, ...data } = pick, body = { ...b, ...data, id: old?.id ?? "", ...(data.kind === "jump" ? { z: data.au * (b.z < 0 || /nadir/i.test(data.name) ? -1 : 1) } : {}) };
