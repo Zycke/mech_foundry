@@ -620,6 +620,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       bar: heat of the turn with what the sinks leave, the Fire window's ticks, and what else a unit can do (`apps/bar-actions.mjs`); ranges and terrain on the map (`apps/map-overlays.mjs`,
       Shift+R / Shift+T); players' cards over their own units, others' while pointed at. Infantry's weapons line by line (still one attack, TechManual). Chat or tracker in a column of its own
       (`apps/side-panels.mjs`). The terrain view shows the whole scene, explored or not. Check the columns and the overlays in the app.
+- [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
+      `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.
 - [x] **Token cards and heat** (0.10.155): a player's own cards always or only while pointed at (button; client setting `hudTokenCards`: auto, on, hover, off); a click on another side's unit,
       or Shift+C over it, keeps its card up, several at once, until clicked again, the encounter ends or the scene changes. Movement heat is a piece of the heat gauge, no longer in the movement one.
 - [x] **Leaders of squads and platoons** (0.10.152, `helpers/tw-leader.mjs`, `tests/leader.test.mjs`; house rules, the user's): one character for each unit, by choice. They are one of its troopers and the last

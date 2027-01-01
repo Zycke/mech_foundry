@@ -70,6 +70,11 @@ export function trackerStrip(combat) {
   return `<div class="tw-my-units"><strong>Your units</strong>${wait.length ? b("roll", "", "fa-dice-d6", wait.length > 1 ? `Roll initiative (${wait.length})` : `Roll initiative: ${wait[0].name}`, "Once for the whole fight") : ""}
     ${out.map(t => b("add", t.id, "fa-plus", t.name, "Bring it into the encounter")).join("")}${here.map(c => b("drop", c.tokenId, "fa-xmark", c.name, "Take it out of the encounter")).join("")}</div>`;
 }
+/** Asked where the button is: in the tracker's own browser window, a dialog in the game's would go unseen. */
+function sure(el, name) {
+  const win = el.ownerDocument.defaultView, text = `Take ${name} out of the encounter? Its initiative is lost.`;
+  return win && win !== window ? win.confirm(text) : foundry.applications.api.DialogV2.confirm({ window: { title: "Leave the encounter" }, content: `<p>${esc(text)}</p>`, rejectClose: false });
+}
 /** Its buttons. */
 export function wireStrip(el, combat) {
   el?.querySelectorAll("[data-join]").forEach(b => b.addEventListener("click", async (ev) => {
@@ -78,7 +83,7 @@ export function wireStrip(el, combat) {
     try {
       if (join === "roll") await rollFor(m.wait, combat);
       else if (join === "add") await enterCombat([token(id)].filter(Boolean), { combat });
-      else if (await foundry.applications.api.DialogV2.confirm({ window: { title: "Leave the encounter" }, content: `<p>Take ${esc(m.in.find(c => c.tokenId === id)?.name ?? "it")} out of the encounter? Its initiative is lost.</p>`, rejectClose: false })) await enterCombat([token(id)].filter(Boolean), { leave: true, combat });
+      else if (await sure(el, m.in.find(c => c.tokenId === id)?.name ?? "it")) await enterCombat([token(id)].filter(Boolean), { leave: true, combat });
     } finally { b.disabled = false; }
   }));
 }

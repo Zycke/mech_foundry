@@ -748,7 +748,7 @@ Hooks.on("createCombatant", async (combatant) => {
 // in parts, so an existing bar is refreshed rather than skipped.
 Hooks.on("renderCombatTracker", (app, html) => {
   const combat = game.combat;
-  const el = html instanceof HTMLElement ? html : html?.[0];
+  const el = html?.nodeType === 1 ? html : html?.[0]; // (in a window of its own it isn't this window's HTMLElement)
   if (!el) return;
   let bar = el.querySelector(".tw-phase-bar");
   if (!combat || typeof combat.nextPhase !== "function") { bar?.remove(); return; }
