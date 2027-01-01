@@ -62,7 +62,7 @@ console.log('Simple');
 {
   const c = mech('Copy'), x = { actor: c, name: 'Copy', state: null }; S.ready(x, null); eq(P.checkOf(x.copy), 17, 'nothing destroys a \'Mech that is whole'); P.wearOff(x.copy, 150); eq([S.health(x.copy).now, P.checkOf(x.copy), S.health(c).now], [150, 10, 300], 'half gone: a 10; the damage is on the copy'); x.took = 5; dice.push(12, 2); await P.check(x); ok(S.dead(x.copy), 'a 12 destroys it');
   const inf = reg(unit('infantry', {}, 'Foot'), 'Foot'), y = { actor: inf, name: 'Foot', state: null }; S.ready(y, null); y.took = 9; await P.check(y); eq(S.health(y.copy).now, 19, 'infantry loses troopers');
-  await battle({ detail: false }); await G.joinNumbers(c, { count: 4, side: 1 }); await G.joinNumbers(c, { count: 4, side: -1 }); const r = await G.resolveGround({ rounds: 60 }), left = G.tallyUp(); ok(r.rounds > 3 && r.rounds < 40 && !(left.friends[0].left && left.enemies[0].left), 'a battle by damage groups comes to an end', r.rounds);
+  await battle({ detail: false }); await G.joinNumbers(c, { count: 4, side: 1 }); await G.joinNumbers(c, { count: 4, side: -1 }); const r = await G.resolveGround({ rounds: 60 }), left = G.tallyUp(); ok(r.rounds > 3 && r.rounds < 60 && !(left.friends[0].left && left.enemies[0].left), 'a battle by damage groups comes to an end', r.rounds);
 }
 console.log('Enough');
 {

@@ -4,7 +4,12 @@
  */
 import { EDGE, ORDERS, RETREAT, SECTORS, TERRAIN, cripples, endGround, entries, groundBattle, groundCombat, groundUnits, health, idealRange, joinActors, joinCompany, joinNumbers, leaveBattle, lookAt, makeWrecks, marksOf, mayOrder, nameOf, orderUnit, paceTogether, resolveGround, setGround, startGround, tallyUp, unfit } from "../helpers/ground-battle.mjs";
 import { GROUND, QUALITY, crippled } from "../helpers/ground-sheets.mjs";
+import { JOBS, orderWing, setJob } from "../helpers/tw-air-quick.mjs";
+import { RUNS, mayLead, squadrons, withAir } from "../helpers/ground-air.mjs";
+import { airBattle } from "../helpers/tw-air.mjs";
 import { askForm, showIf } from "../helpers/form-dialog.mjs";
+import { bombsOf } from "../helpers/tw-wing-runs.mjs";
+import { openAirMap } from "./air-map.mjs";
 import { commands } from "../helpers/command.mjs";
 import { tellCasualties } from "../helpers/casualties.mjs";
 import { gunneryFor } from "../helpers/tw-combat.mjs";
@@ -36,6 +41,7 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       runaway: function (_e, el) { return orderUnit(el.dataset.id, { order: 'withdraw' }); },
       sheet: function (_e, el) { return globalThis.fromUuidSync?.(el.dataset.uuid)?.sheet?.render(true); },
       find: function (_e, el) { this.#mark = this.#mark === el.dataset.id ? null : el.dataset.id; this.render(); },
+      air: function () { return this.#air(); },
       finish: function () { return this.#end(); }
     }
   };
@@ -48,7 +54,7 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext() {
     const gm = game.user.isGM, b = groundBattle();
     if (!b) return { on: false, gm };
-    const all = entries(b), before = !b.round, live = all.filter(e => e.list.length), marked = this.#mark, names = new Map(all.map(e => [e.id, e.name]));
+    const combat = groundCombat(), flying = squadrons(combat), all = entries(b), before = !b.round, live = all.filter(e => e.list.length), marked = this.#mark, names = new Map(all.map(e => [e.id, e.name]));
     const card = (e) => {
       const own = mayOrder(e), pace = e.list.length ? paceTogether(e, b.terrain) : null, lame = own && e.list.length ? cripples(e).length : 0, up = e.list.length > 0;
       const skill = !up ? 0 : e.real ? Math.round(e.list.reduce((t, x) => t + num(gunneryFor(x.actor)), 0) / e.list.length) : QUALITY[e.quality]?.[1] ?? 4;
@@ -61,6 +67,7 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         sectors: options(Object.entries(SECTORS).map(([k, l]) => [k, k === e.sector ? `${l} sector` : `Go to the ${l.toLowerCase()}`]), e.to || e.sector), moving: e.to ? `on the way to the ${SECTORS[e.to].toLowerCase()}` : '',
         targets: options([['', 'Nearest enemy'], ...live.filter(t => (t.side < 0) !== (e.side < 0)).map(t => [t.id, t.name])], names.has(e.target) ? e.target : ''),
         fires: options([['', 'Mind the heat'], ['all', 'Fire it all']], e.fire || ''), focuses: options([['', 'Spread fire'], ['1', 'All at one']], e.focus ? '1' : ''),
+        skies: flying.some(w => (w.side < 0) !== (e.side < 0) && w.planes) && up && e.list.some(x => !['infantry', 'battle_armor'].includes(lookAt(x, e).type)) ? options([['', 'Ignore aircraft'], ['1', 'Fire at aircraft']], e.aa ? '1' : '') : null,
         advice: own && up ? e.advice : '', lame, remove: gm || (own && before), withdraw: own && up && !before && e.order !== 'withdraw'
       };
     };
@@ -72,8 +79,13 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         gap: gap !== null ? { text: plural(gap, 'hex').replace('hexs', 'hexes'), left: Math.round((Math.min(a, z) + EDGE) / (2 * EDGE) * 1000) / 10, width: Math.round(gap / (2 * EDGE) * 1000) / 10 } : null,
         held: here.length && gap === null && !here.every(e => e.order === 'reserve') ? `The ${here[0].side < 0 ? 'hostile' : 'friendly'} side holds it` : '' };
     });
-    const side = (foe) => ({ cls: foe ? 'foe' : 'friend', title: foe ? 'Hostile' : 'Friendly', list: all.filter(e => (e.side < 0) === foe).sort((p, q) => (q.list.length > 0) - (p.list.length > 0)).map(card) });
-    return { on: true, gm, round: b.round, before, now: before ? 'Before the first round' : `After round ${b.round}`, detail: b.detail !== false, lanes, sides: [side(false), side(true)], last: b.last ?? [],
+    const wing = (w) => {
+      const own = mayLead(w), up = w.planes > 0 && !w.home, run = w.job === 'support', bombs = w.list.reduce((t, x) => t + bombsOf(w, x), 0), aims = live.filter(t => (t.side < 0) !== (w.side < 0)), aim = aims.find(t => t.id === w.mission.target);
+      return { id: w.id, name: w.name, own, up, count: `${w.planes} of ${w.count}`, state: w.home ? 'gone home' : up ? '' : 'out of the battle', jobs: options(Object.entries(JOBS).filter(([k]) => ['intercept', 'support', 'escort'].includes(k)), w.job), jobText: JOBS[w.job], run,
+        types: options(Object.entries(RUNS).filter(([k]) => !['bomb', 'dive'].includes(k) || bombs).map(([k, l]) => [k, ['bomb', 'dive'].includes(k) ? `${l} (${bombs})` : l]), w.mission.type), aims: options([['', 'Any enemy in front'], ...aims.map(t => [t.id, t.name])], aim ? aim.id : ''), what: `${RUNS[w.mission.type]}: ${aim?.name ?? 'any enemy in front'}` };
+    };
+    const side = (foe) => ({ wings: flying.filter(w => (w.side < 0) === foe).map(wing), cls: foe ? 'foe' : 'friend', title: foe ? 'Hostile' : 'Friendly', list: all.filter(e => (e.side < 0) === foe).sort((p, q) => (q.list.length > 0) - (p.list.length > 0)).map(card) });
+    return { on: true, gm, sky: gm && combat === game.combat ? withAir(combat) ? 'Air battle' : 'Air support' : '', flying: flying.length > 0, round: b.round, before, now: before ? 'Before the first round' : `After round ${b.round}`, detail: b.detail !== false, lanes, sides: [side(false), side(true)], last: b.last ?? [],
       mine: !gm && this.#choices().length > 0, ready: live.some(e => e.side < 0) && live.some(e => e.side >= 0),
       gaps: before ? options([['24', 'Start 24 hexes apart'], ['20', 'Start 20 hexes apart'], ['14', 'Start 14 hexes apart'], ['8', 'Start 8 hexes apart']], String(b.gap)) : null, retreats: options(Object.entries(RETREAT), b.retreat ?? 'ask') };
   }
@@ -135,18 +147,31 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#busy = true;
     try { await resolveGround({ rounds }); } finally { this.#busy = false; this.render(); }
   }
+  /** The air battle of this encounter: begun if there is none, a quick one, and its window. */
+  async #air() {
+    const combat = groundCombat(), b = airBattle(combat);
+    if (!game.user.isGM || combat !== game.combat) return;
+    if (!b.on) await combat.update({ 'flags.mech-foundry.air': { ...(combat.flags['mech-foundry'].air ?? {}), on: true, mode: 'quick', space: false, planet: null, screens: [], missiles: [], upshots: [] } });
+    else if (b.mode !== 'quick') {
+      if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'Air support' }, content: '<p>The air battle of this encounter is flown hex by hex. Go on with it in Quick, as part of the ground battle?</p>', rejectClose: false })) return;
+      await combat.update({ 'flags.mech-foundry.air.mode': 'quick' });
+    }
+    openAirMap();
+    this.render();
+  }
   async #end() {
     if (!game.user.isGM) return;
     const t = tallyUp(), row = (l) => l.map(x => `<li><b>${esc(x.e.name)}</b>: ${x.left} of ${x.count} left${x.lost ? `, ${x.lost} destroyed` : ''}${x.gone ? `, ${x.gone} withdrew` : ''}</li>`).join('') || '<li>Nobody</li>', wrecks = t.wrecks.filter(w => w.e.side < 0);
-    const r = await askForm({ title: 'End the battle', label: 'End the battle', icon: 'fa-solid fa-flag-checkered', content: `<div class="tw-attack-dialog mfg-end"><p>${t.rounds ? `After ${plural(t.rounds, 'round')}:` : 'Nothing has happened yet.'}</p><h4>Friendly</h4><ul>${row(t.friends)}</ul><h4>Hostile</h4><ul>${row(t.enemies)}</ul>
+    const r = await askForm({ title: 'End the battle', label: 'End the battle', icon: 'fa-solid fa-flag-checkered', content: `<div class="tw-attack-dialog mfg-end"><p>${t.rounds ? `After ${plural(t.rounds, 'round')}:` : 'Nothing has happened yet.'}</p><h4>Friendly</h4><ul>${row(t.friends)}</ul><h4>Hostile</h4><ul>${row(t.enemies)}</ul>${groundBattle().made && withAir(groundCombat()) ? '<p class="tw-hint">The air battle ends with it.</p>' : ''}
         ${wrecks.length ? `<label class="chk"><input type="checkbox" name="wrecks" checked /> Keep the ${plural(wrecks.length, 'enemy wreck')} as actors, for a base to recover</label>` : ''}
         ${t.companies.size ? `<label class="chk"><input type="checkbox" name="after" checked /> Then go through what it means for ${esc([...t.companies.keys()].map(c => c.name).join(' and '))}: morale, fatigue and XP</label>` : ''}</div>`,
       read: (f) => ({ ok: true, wrecks: !!f.wrecks?.checked, after: !!f.after?.checked }) });
     if (!r) return;
+    const squads = squadrons(groundCombat()).some(w => w.real);
     if (r.wrecks) { const made = await makeWrecks(wrecks); if (made?.length) ui.notifications.info(`${plural(made.length, 'wreck')} in the Actors list: recover them from a base's sheet.`); }
     await endGround();
     this.render();
-    if (t.combat.combatants.length) await tellCasualties(t.combat, { ask: r.after });
+    if (t.combat.combatants.length || squads) await tellCasualties(t.combat, { ask: r.after });
   }
 
   /* ---- Drawing ---- */
@@ -162,8 +187,14 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const { ground: what, id } = el.dataset, v = el.value;
     if (what === 'terrain') return setGround({ [`terrain.${el.dataset.sector}`]: v });
     if (what === 'gap') return setGround({ gap: num(v) });
+    if (what === 'job' || what === 'type' || what === 'aim') {
+      const w = squadrons(groundCombat()).find(x => x.id === id);
+      if (!w || !mayLead(w)) return;
+      if (what === 'job') await setJob(w, v); else await orderWing(id, { mission: { ...w.mission, [what === 'type' ? 'type' : 'target']: v } });
+      return this.render();
+    }
     if (what === 'retreat') return setGround({ retreat: v });
-    if (!await orderUnit(id, { [what]: what === 'focus' ? v === '1' : v })) this.render();
+    if (!await orderUnit(id, { [what]: ['focus', 'aa'].includes(what) ? v === '1' : v })) this.render();
   }
 }
 

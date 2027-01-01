@@ -11,13 +11,15 @@
  */
 import { GROUND, QUALITY, TROOPS, aftermath, awake, begin, bestRange, canFire, crippled, dead, getUp, harm, health, kick, marksOf, moved, packed, paceOf, ready, spent, standInSheet, volley, writeBack } from "./ground-sheets.mjs";
 import { check, throwAt } from "./ground-simple.mjs";
+import { airRound, attackGround, flakRound, missions, overhead, withAir } from "./ground-air.mjs";
+import { flakFrom } from "./tw-wings.mjs";
+import { fiveGroups, postCard } from "./tw-falls.mjs";
 import { commands } from "./command.mjs";
 import { stateOf } from "./casualties.mjs";
 import { blockTree } from "./locations.mjs";
 import { beginRecording, endRecording, registerRelayHandler, relayAsk } from "./gm-relay.mjs";
 import { inTurnOf } from "./tw-turn.mjs";
 import { newSpent, shootOnce, spentLines } from "./tw-supplies.mjs";
-import { postCard } from "./tw-falls.mjs";
 import { gunneryFor } from "./tw-combat.mjs";
 
 const num = (v) => Number(v) || 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), sum = (l) => l.reduce((t, v) => t + num(v), 0);
@@ -155,9 +157,10 @@ const clean = (o, b) => {
   if (typeof o.target === 'string' && (!o.target || b.units[o.target])) out.target = o.target;
   if (['', 'all'].includes(o.fire)) out.fire = o.fire;
   if (typeof o.focus === 'boolean') out.focus = o.focus;
+  if (typeof o.aa === 'boolean') out.aa = o.aa;
   return out;
 };
-/** Orders for a unit: { order, to (a sector), target, fire, focus }. */
+/** Orders for a unit: { order, to (a sector), target, fire, focus, aa (fire at aircraft) }. */
 export async function orderUnit(id, orders) {
   const b = groundBattle(), u = b?.units[id], data = b ? clean(orders, b) : {};
   if (!u || !Object.keys(data).length) return false;
@@ -286,9 +289,26 @@ export function targetsOf(e, all, terrain) {
   return open.sort((p, q) => (q.t.id === e.target) - (p.t.id === e.target) || p.lob - q.lob || p.range - q.range);
 }
 
-/** One round. Changes the entries; returns { lines, shots }. */
-export async function fightGround(all, { terrain, detail = true, spentBy = null }) {
-  const lines = [];
+/** Fire at the squadrons that attack in its sector. Notes on `over` ([{ run, target, list }]) what hits; returns how many shots it was. */
+async function fireUp(e, list, over, detail) {
+  const mine = over.filter(o => (o.run.e.side < 0) !== (e.side < 0) && o.run.t.sector === e.sector);
+  let shots = 0;
+  if (!mine.length) return 0;
+  for (const [i, x] of list.entries()) {
+    if (!canFire(x) || TROOPS.includes(x.copy.type)) continue;
+    const o = mine[i % mine.length], t = o.target, range = 2 * t.altitude + (o.run.t === e ? 0 : apart(e, o.run.t)), tally = { shots: 0, hits: 0, damage: 0 }, view = { range, side: 'front', lob: false, terrain: { extras: t.thrust ? [{ label: 'Target\'s Thrust', value: t.thrust }] : [] } };
+    t.took = 0;
+    flakFrom({ uuid: x.actor?.uuid ?? `${e.id}#${i}`, name: x.name });
+    try { await (detail ? volley : throwAt)(x, t, view, { all: e.fire === 'all' }, tally); } finally { flakFrom(null); }
+    shots += tally.shots;
+    o.list.push({ name: x.name, damage: tally.damage, groups: fiveGroups(tally.damage), shots: tally.shots });
+  }
+  return shots;
+}
+
+/** One round. `runs`: the attack runs of the air battle. Changes the entries; returns { lines, shots, over (what was fired at the squadrons) }. */
+export async function fightGround(all, { terrain, detail = true, spentBy = null, runs = [] }) {
+  const lines = [], over = runs.map(run => ({ run, target: overhead(run), list: [] }));
   for (const e of there(all)) {
     for (const x of e.list) { ready(x, e.type, e.quality); x.wasOut = !awake(x.copy); }
     e.speed = paceTogether(e, terrain).run;
@@ -302,7 +322,9 @@ export async function fightGround(all, { terrain, detail = true, spentBy = null 
     begin(x);
   }
   let shots = 0;
-  for (const e of up.filter(x => !['reserve', 'withdraw'].includes(x.order) || x.to)) {
+  for (const e of up.filter(x => !['reserve', 'withdraw'].includes(x.order) || x.to || x.aa)) {
+    if (e.aa) { const n = await fireUp(e, first.get(e), over, detail); if (n) { shots += n; continue; } }
+    if (['reserve', 'withdraw'].includes(e.order) && !e.to) continue;
     const marks = targetsOf(e, up, terrain), by = new Map();
     if (!marks.length) continue;
     const start = Math.floor(Math.random() * 12);
@@ -319,24 +341,28 @@ export async function fightGround(all, { terrain, detail = true, spentBy = null 
     }
     for (const [t, y] of by) { shots += y.shots; (t.hitBy ??= []).push(`${e.name} (${y.hits} of ${y.shots}${y.kicks ? `, ${y.kicks} kick${y.kicks === 1 ? '' : 's'}` : ''}, ${y.range} hex${y.range === 1 ? '' : 'es'})`); e.reach = `${y.range} hexes`; }
   }
+  for (const run of runs) {
+    const told = await attackGround(run, { detail, marksIn: (t) => first.get(t) ?? [], coverOf: (t, x) => ({ ...coverOf(t, x, 1, terrain), lightWoods: 0, partialCover: false }), near: (t) => up.find(m => m !== t && (m.side < 0) === (run.e.side < 0) && m.sector === t.sector && apart(m, t) <= 1) ?? null });
+    lines.push(...told); shots += told.length;
+  }
   for (const e of up) {
     const news = new Map(), list = first.get(e);
     for (const x of list) {
       const told = detail ? await aftermath(x) : await check(x);
       if (!detail) { x.stun = false; if (x.fired) { shootOnce(x.copy.system.weapons ?? [], (w) => x.fired.has(w.id)); x.fired = null; } }
       x.stunned = !!x.stun;
-      if (spentBy) spent(x, e.side, spentBy);
+      if (spentBy) spent(x, e.side, spentBy, detail);
       for (const n of told) news.set(n, [...(news.get(n) ?? []), x]);
     }
     const lost = news.get('destroyed') ?? [], hurt = e.had - sum(list.map(x => Math.max(0, health(x.copy).now))), men = list.every(x => x.copy.type === 'infantry');
-    if (e.hitBy || news.size) lines.push(`${e.name}${e.hitBy ? ` hit by ${e.hitBy.join(', ')}: ${hurt > 0 ? hurt : 'no'} ${men ? `trooper${hurt === 1 ? '' : 's'} lost` : 'damage'}` : ''}${news.size ? `${e.hitBy ? '; ' : ': '}${[...news].map(([what, who]) => e.real ? `${what}: ${who.map(x => x.name).join(', ')}` : `${who.length} ${what}`).join('; ')}` : ''}.`);
+    if (e.hitBy || news.size || (hurt > 0 && runs.some(r => r.t === e))) lines.push(`${e.name}${e.hitBy || hurt > 0 ? ` ${[e.hitBy ? `hit by ${e.hitBy.join(', ')}` : '', runs.some(r => r.t === e) ? 'hit from the air' : ''].filter(Boolean).join(' and ') || 'suffers'}: ${hurt > 0 ? hurt : 'no'} ${men ? `trooper${hurt === 1 ? '' : 's'} lost` : 'damage'}` : ''}${news.size ? `${e.hitBy || hurt > 0 ? '; ' : ': '}${[...news].map(([what, who]) => e.real ? `${what}: ${who.map(x => x.name).join(', ')}` : `${who.length} ${what}`).join('; ')}` : ''}.`);
     if (!e.real) e.wrecks.push(...lost.map(x => packed(x, e.type, e.quality)).filter(Boolean));
     (e.fallen ??= []).push(...lost);
     e.list = e.list.filter(x => !lost.includes(x));
     delete e.hitBy;
     if (e.off && e.list.length) { e.left = [...(e.left ?? []), ...e.list]; e.list = []; lines.push(`${e.name} has left the field.`); }
   }
-  return { lines, shots };
+  return { lines, shots, over };
 }
 
 /* ---------------- Enough? ---------------- */
@@ -375,8 +401,11 @@ export async function resolveGround({ rounds = 1 } = {}) {
   const lame = new Set(there(all).flatMap(cripples));
   while (n < rounds && !asked && (n === 0 || both()) && quiet < 6) {
     const round = b.round + ++n;
-    endRecording(); // (what happens to the copies isn't to be undone; what is written later is)
-    const r = await inTurnOf(`${combat.id}:ground:${round}`, () => fightGround(all, { terrain: b.terrain, detail: b.detail !== false, spentBy: tally }));
+    const sky = await airRound(combat), runs = missions(combat, all);
+    endRecording();
+    const r = await inTurnOf(`${combat.id}:ground:${round}`, () => fightGround(all, { terrain: b.terrain, detail: b.detail !== false, spentBy: tally, runs }));
+    r.lines.unshift(...sky);
+    r.lines.push(...await flakRound(combat, r.over.filter(o => o.list.some(x => x.shots)), runs));
     quiet = r.shots ? 0 : quiet + 1;
     if (rounds > 1 && r.lines.length) notes.push(`Round ${round}`);
     notes.push(...r.lines);
@@ -410,7 +439,7 @@ export function tallyUp(b = groundBattle()) {
   const all = entries(b), sides = [false, true].map(foe => all.filter(e => (e.side < 0) === foe).map(e => ({ e, count: num(e.count), left: e.list.length, lost: e.lost, gone: e.gone }))), companies = new Map();
   for (const e of all) { const c = e.company && game.actors.get(e.company); if (!c) continue; const t = companies.get(c) ?? { boxes: [], count: 0, lost: 0 }; t.boxes.push(e.box); t.count += num(e.count); t.lost += e.lost; companies.set(c, t); }
   const people = all.flatMap(e => (e.names ?? []).map(actor => ({ actor, token: { disposition: e.side } })));
-  return { combat: { round: num(b?.round), flags: { 'mech-foundry': { roll: b?.roll ?? [] } }, combatants: people }, friends: sides[0], enemies: sides[1], companies, rounds: num(b?.round), wrecks: all.filter(e => !e.real && e.type && !TROOPS.includes(e.type.type)).flatMap(e => (e.wrecks ?? []).map(state => ({ e, state }))) };
+  return { combat: { round: num(b?.round), flags: { 'mech-foundry': { roll: b?.roll ?? [], ...(withAir(groundCombat()) ? { air: groundCombat().flags['mech-foundry'].air } : {}) } }, combatants: people }, friends: sides[0], enemies: sides[1], companies, rounds: num(b?.round), wrecks: all.filter(e => !e.real && e.type && !TROOPS.includes(e.type.type)).flatMap(e => (e.wrecks ?? []).map(state => ({ e, state }))) };
 }
 /** Actors for destroyed units that were only a number, to be recovered from the battlefield (GM). */
 export async function makeWrecks(list) {
@@ -418,11 +447,11 @@ export async function makeWrecks(list) {
   const folder = game.folders?.find?.(f => f.type === 'Actor' && f.name === 'Wrecks') ?? await globalThis.Folder?.implementation?.create?.({ name: 'Wrecks', type: 'Actor' }) ?? null;
   return Actor.implementation.createDocuments(list.map(({ e, state }) => { const { _id, folder: _f, sort, ownership, _stats, ...data } = e.type.toObject(); void _id; void _f; void sort; void ownership; void _stats; return { ...data, name: `${e.type.name} (wreck)`, folder: folder?.id ?? null, system: standInSheet(e.type, state, e.quality) }; }));
 }
-/** Close it (GM); the encounter that was made for it goes too, if nobody has joined that. */
+/** Close it (GM); the encounter that was made for it goes too, with its air battle, if nobody has joined that. */
 export async function endGround() {
   const c = groundCombat();
   if (!game.user.isGM || !c) return;
-  if (c.flags['mech-foundry'].ground.made && !c.started && ![...(c.combatants ?? [])].length && !c.flags['mech-foundry'].air?.on && c.delete) await c.delete(); else await save({ on: false, units: null }, c);
+  if (c.flags['mech-foundry'].ground.made && !c.started && ![...(c.combatants ?? [])].length && c.delete) await c.delete(); else await save({ on: false, units: null }, c);
 }
 
 export { health, marksOf };

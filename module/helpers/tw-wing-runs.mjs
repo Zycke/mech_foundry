@@ -26,9 +26,11 @@ import { addHeat, ammoWrite, d6s, forward, heatOf, ledWing, mayLead, punch, quic
 
 const num = (v) => Number(v) || 0, sum = (list) => list.reduce((t, x) => t + num(x), 0), signed = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v)}`;
 /** How high they come in, and what strafing and bombs from there add to a strike's number. */
-const ALTITUDE = 3, HARDER = { strike: 0, strafe: 2, bomb: ALTITUDE, dive: 0 };
+const ALTITUDE = 3;
+export const HARDER = { strike: 0, strafe: 2, bomb: ALTITUDE, dive: 0 };
 export const RUNS = { strafe: 'Strafe', strike: 'Strike', bomb: 'Bomb', dive: 'Dive bomb' };
-const BOMBS = ['bomb', 'dive'], most = (type, hexes = 1) => type === 'dive' ? Infinity : hexes > 1 ? 2 * hexes : MOST_BOMBS, many = (n) => num(n.he) + num(n.cluster) + num(n.laser);
+export const BOMBS = ['bomb', 'dive'];
+const most = (type, hexes = 1) => type === 'dive' ? Infinity : hexes > 1 ? 2 * hexes : MOST_BOMBS, many = (n) => num(n.he) + num(n.cluster) + num(n.laser);
 
 /* ---------------- Who, and with what ---------------- */
 
@@ -45,7 +47,7 @@ export function readyFor(e, planned = []) {
 export const heldBy = (e, x) => { const held = bombsHeld((x.actor ?? e.actor).system); if (!x.actor) for (const k of BOMB_KINDS) held[k.key] = Math.max(0, held[k.key] - num(x.state?.[k.field])); return held; };
 export const bombsOf = (e, x) => many(heldBy(e, x));
 /** What it drops in a run: `load` is '' (whatever it has, high explosive first) or one kind. */
-const drops = (e, x, type, hexes = 1, load = '') => { const held = heldBy(e, x); return takeBombs(load ? { [load]: held[load] } : held, Infinity, most(type, hexes)); };
+export const drops = (e, x, type, hexes = 1, load = '') => { const held = heldBy(e, x); return takeBombs(load ? { [load]: held[load] } : held, Infinity, most(type, hexes)); };
 const strafes = (w) => ['energy', 'reengineered', 'flame', 'plasma'].includes(damageKind(w));
 /** What a fighter fires in this attack, as hot as it is: { groups, damage, heat }. */
 export function gunsFor(e, x, type) {
@@ -103,6 +105,15 @@ function against(e, doc) {
   return { mods, more: sum(mods.map(m => m.value)) };
 }
 
+/** Write down what the attacks cost a squadron: who has attacked (`done`: keys), who was `lost` to the heat, rounds, bombs and heat. */
+export async function keepRuns(e, done, lost = []) {
+  // (what is noted by place in the list goes with the list)
+  const struck = [...(Array.isArray(e.struck) ? e.struck : []), ...done], keep = e.list.filter(x => !lost.includes(x)), marks = e.real ? struck : keep.map((x, i) => struck.includes(keyOf(e, x)) ? `#${i}` : '').filter(Boolean);
+  for (const x of e.list) if (x.actor) { const data = { ...ammoWrite(x), ...(x.bombed ? bombWrite(x.actor.system, x.bombed) : {}), ...(lost.includes(x) ? { 'system.structuralIntegrity': { ...x.actor.system.structuralIntegrity, value: 0 } } : {}) }; if (Object.keys(data).length) await writeDoc(x.actor, data); }
+  e.list = keep; e.planes = keep.length;
+  await game.combat.update({ [`flags.mech-foundry.air.wings.${e.id}`]: { ...wingRecord(e, wings()[e.id]), struck: marks, ...(e.planes ? {} : { through: false }) } });
+}
+
 /**
  * Make the attacks that were set up (the GM's client does it for a player who leads the squadron). A `strike` may give its target as `doc`. Returns { hits, notes }, or null.
  */
@@ -153,11 +164,7 @@ export async function wingAttacks(entry, attacks) {
   }
   if (!done.length) return null;
   for (const { doc, side, groups } of tally.values()) frags.push({ title: `${doc.name || doc.actor.name}: ${sum(groups)} damage`, ...await resolveDamageAgainst(doc.actor, side, groups, rolls, doc.name || doc.actor.name) });
-  // (what is noted by place in the list goes with the list)
-  const struck = [...(Array.isArray(e.struck) ? e.struck : []), ...done], keep = e.list.filter(x => !lost.includes(x)), marks = e.real ? struck : keep.map((x, i) => struck.includes(keyOf(e, x)) ? `#${i}` : '').filter(Boolean);
-  for (const x of e.list) if (x.actor) { const data = { ...ammoWrite(x), ...(x.bombed ? bombWrite(x.actor.system, x.bombed) : {}), ...(lost.includes(x) ? { 'system.structuralIntegrity': { ...x.actor.system.structuralIntegrity, value: 0 } } : {}) }; if (Object.keys(data).length) await writeDoc(x.actor, data); }
-  e.list = keep; e.planes = keep.length;
-  await game.combat.update({ [`flags.mech-foundry.air.wings.${e.id}`]: { ...wingRecord(e, wings()[e.id]), struck: marks, ...(e.planes ? {} : { through: false }) } });
+  await keepRuns(e, done, lost);
   if (e.planes) await placeWing(game.combat, e.id, attacks[0].p ?? tokenCenter(attacks[0].doc), attacks.some(a => a.type === 'dive') ? { altitude: 1 } : {});
   if (used.size) notes.push(`Spent: ${spentText({ fuel: 0, ammo: used })}.`);
   await postCard(e.actor, `${e.name}: ground attack`, { results: [], notes, frags, icon: 'fa-jet-fighter' }, rolls);
