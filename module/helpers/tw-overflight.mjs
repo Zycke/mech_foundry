@@ -17,6 +17,7 @@ import { landingMarks } from "./tw-landing-marks.mjs";
 import { sitePicture } from "./tw-landed.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
+import { follows } from "./tw-squad.mjs";
 import { wingOf } from "./tw-wings.mjs";
 
 const num = (v) => Number(v) || 0;
@@ -39,7 +40,7 @@ async function sync(actor) {
     if (landed(actor)) return void await ghost.update({ alpha: 1, 'flags.mech-foundry.overflight': '' }, { mfSystem: true });
     if (unitDestroyed(actor)) return;
   }
-  const unit = combat && airUnits(combat).find(u => u.actor.uuid === actor.uuid), line = unit?.state && !unit.lost && !wingOf(actor) ? lineOf(actor) : null;
+  const unit = combat && airUnits(combat).find(u => u.actor.uuid === actor.uuid), line = unit?.state && !unit.lost && !wingOf(actor) && !follows(actor) ? lineOf(actor) : null;
   if (!line) return void await ghost?.delete?.();
   if (ghost || !scene?.createEmbeddedDocuments || actor.isToken || [...(scene.tokens ?? [])].some(t => t.actor?.uuid === actor.uuid)) return;
   const proto = actor.prototypeToken?.toObject?.() ?? {}, across = isShip(actor) ? 3 * sceneHexPixels(scene) / (num(scene.grid?.size) || 100) : 0, width = across || num(proto.width) || 1, height = across || num(proto.height) || 1, near = [...(combat.combatants ?? [])].map(c => c.token).find(t => t?.parent === scene);

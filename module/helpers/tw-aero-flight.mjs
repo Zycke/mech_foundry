@@ -433,7 +433,7 @@ export async function aeroManeuver(actor, preset = null) {
   if (reasons.length) update['flags.mech-foundry.psr'] = queuePSR(actor, reasons);
   beginRecording();
   await writeDoc(actor, update);
-  await postCard(actor, 'Maneuver', { results: [], notes: [...notes, reasons.length ? `Control Roll${reasons.length > 1 ? 's' : ''} required: ${reasons.map(x => x.label).join(', ')}.` : 'No Control Roll needed.'] }, []);
+  if (!r.quiet || reasons.length) await postCard(actor, 'Maneuver', { results: [], notes: [...notes, reasons.length ? `Control Roll${reasons.length > 1 ? 's' : ''} required: ${reasons.map(x => x.label).join(', ')}.` : 'No Control Roll needed.'] }, []);
   const control = reasons.length ? await rollPendingControl(actor) : null;
   return { thrust, reasons, control, notes };
 }

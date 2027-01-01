@@ -2,6 +2,7 @@
  * A word at the top of the screen when it is the turn of one of this user's units, and when such a unit has nothing left to do in the phase, with a button to end its turn.
  * Both can be switched off (client settings); by default players get them, and the GM doesn't.
  */
+import { onHold, orderOf } from "../helpers/tw-orders.mjs";
 import { endTurn, isUp, oneAtATime } from "../helpers/tw-phase-lock.mjs";
 import { nothingLeft } from "../helpers/tw-left.mjs";
 import { maySpeakFor } from "../helpers/tw-join.mjs";
@@ -17,6 +18,8 @@ export const prompted = () => { const how = get("turnPrompt", "players"); return
 /** The unit whose turn it is, if it is this user's. */
 function current() {
   const combat = game.combat, actor = combat?.started ? combat.combatant?.actor : null;
+  const order = actor ? orderOf(actor) : null;
+  if (order && !order.asks && !onHold(combat)) return null; // (it plays its turn by itself)
   return actor && combat.hasUnits && TURNS.includes(combat.phaseName) && oneAtATime() && maySpeakFor(actor) ? { combat, actor, name: combat.combatant.name ?? actor.name, key: `${combat.id}|${combat.round}|${combat.phaseName}|${combat.combatant.id}` } : null;
 }
 /** What it has to work with in this phase. */

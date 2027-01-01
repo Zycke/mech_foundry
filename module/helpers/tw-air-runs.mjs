@@ -24,7 +24,8 @@
  */
 import { rolled } from "./dice.mjs";
 import { BOMB_KINDS, bombCount, bombText, bombWrite, bombsHeld, takeBombs } from "./tw-bombs.mjs";
-import { airToGroundMods, aeroAttackMods, aeroFireBlock, flies, isAero } from "./tw-aero.mjs";
+import { errand, runsErrand, squadName, squadOf } from "./tw-squad.mjs";
+import { airToGroundMods, aeroAttackMods, aeroFireBlock, aeroSinks, flies, isAero } from "./tw-aero.mjs";
 import { airBattle, airState, airShot, airUnits, altitudeOf, airPoint, bestNumber, hovers } from "./tw-air.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { crewConditionMods, skillMod } from "./tw-skills.mjs";
@@ -201,12 +202,23 @@ const tokenOf = (doc) => doc.object ?? { id: doc.id, name: doc.name, actor: doc.
 
 /* ---------------- The runs ---------------- */
 
-/** Make a run. The user picks the place; `at` gives it (tests). Returns what was attacked, or null. */
-export async function attackRun(actor, type, { ids = null, at = null, bombs = 1, hexes = 1 } = {}) {
+/**
+ * Make a run. The user picks the place; `at` gives it. Returns what was attacked, or null. `auto`: without asking anything.
+ * In a squadron the others make the same attack after the leader, each by itself (Strategic Operations p. 29).
+ */
+export async function attackRun(actor, type, options = {}) {
+  const list = options.auto ? [] : squadOf(actor), spot = {}, before = Object.keys(firedThisTurn(actor)).length, done = await oneRun(actor, type, { ...options, spot }), made = ['bomb', 'dive'].includes(type) || Object.keys(firedThisTurn(actor)).length > before;
+  if (done && made && spot.p && !isShip(actor)) for (const a of list.filter(x => x !== actor)) if (!runBlock(a, type)) await errand('run', [actor, a], { type, at: spot.p, bombs: options.bombs ?? 1, hexes: options.hexes ?? 1 }, runNow);
+  return done;
+}
+const runNow = ([, a], { type, at, bombs, hexes }) => ['strafe', 'strike', 'bomb', 'dive'].includes(type) && !runBlock(a, type) ? oneRun(a, type, { at: { x: num(at?.x), y: num(at?.y) }, bombs, hexes, auto: true }) : null;
+/** During init. */
+export const registerSquadRuns = () => runsErrand('run', runNow);
+async function oneRun(actor, type, { ids = null, at = null, bombs = 1, hexes = 1, auto = false, spot = {} } = {}) {
   const doc = groundToken(actor), scene = doc?.parent ?? globalThis.canvas?.scene, state = airState(actor), head = state?.head ?? (doc ? tokenFacing(doc) : 0), px = sceneHexPixels(scene);
   const why = runBlock(actor, type), left = dogfightsLeft(actor).map(u => u.name);
   if (why) { ui.notifications.warn(why); return null; }
-  if (left.length) {
+  if (left.length && !auto) {
     const text = `Dogfights come first: ${left.join(', ')} can still fire at ${actor.name}, or hold fire (on the air map).`;
     if (!game.user.isGM) { ui.notifications.warn(text); return null; }
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'Before the dogfights?' }, content: `<p>${esc(text)}</p><p>Make the run anyway?</p>`, rejectClose: false })) return null;
@@ -214,21 +226,23 @@ export async function attackRun(actor, type, { ids = null, at = null, bombs = 1,
   if (type === 'strafe') {
     const p = at ?? await place(scene, { type: 'line', x: 0, y: 0, length: STRIP * px, width: px, rotation: ((head * 60 - 90) % 360 + 360) % 360 }, `Place the strip ${actor.name} strafes: it runs the way it flies, 5 hexes from where you click. It can't be turned: only the fighter's own heading counts. Right-click or Escape to cancel.`);
     if (p && isShip(actor)) { const met = inStrip(scene, { x: p.x, y: p.y }, head); if (!met.length) { ui.notifications.warn('Nobody is in that strip.'); return null; } return (await import("../apps/ship-fire.mjs")).openStrafe(actor, met.map(t => tokenOf(t.doc))); }
-    return p ? strafe(actor, scene, doc, head, { x: p.x, y: p.y }, ids) : null;
+    if (p) spot.p = { x: p.x, y: p.y };
+    return p ? strafe(actor, scene, doc, head, { x: p.x, y: p.y }, ids, auto) : null;
   }
   const row = type === 'bomb' ? rowOf(sum(Object.values(takeBombs(bombsHeld(actor.system), bombs)).map(value => ({ value }))), hexes) : 1;
   const p = at ?? await place(scene, row > 1 ? rowShape(px, head, row) : { type: 'circle', x: 0, y: 0, radius: px / 2 }, row > 1 ? `Place the row of ${row} hexes ${actor.name} bombs: it runs the way it flies, from where you click. Right-click or Escape to cancel.` : ['bomb', 'dive'].includes(type) ? `Place the hex ${actor.name} bombs. Right-click or Escape to cancel.` : `Click the unit ${actor.name} attacks. Right-click or Escape to cancel.`);
   if (!p) return null;
+  spot.p = { x: p.x, y: p.y };
   if (isShip(actor)) { const t = unitAt(scene, { x: p.x, y: p.y }); if (!t) { ui.notifications.warn('Nobody is there.'); return null; } return (await import("../apps/ship-fire.mjs")).openStrike(actor, tokenOf(t)); }
-  return ['bomb', 'dive'].includes(type) ? dropBombs(actor, scene, head, { x: p.x, y: p.y }, bombs, type === 'dive', row) : strike(actor, scene, doc, head, { x: p.x, y: p.y }, ids);
+  return ['bomb', 'dive'].includes(type) ? dropBombs(actor, scene, head, { x: p.x, y: p.y }, bombs, type === 'dive', row) : strike(actor, scene, doc, head, { x: p.x, y: p.y }, ids, auto);
 }
 
-async function strafe(actor, scene, doc, head, p, ids) {
+async function strafe(actor, scene, doc, head, p, ids, auto = false) {
   const targets = inStrip(scene, p, head), guns = strafers(actor);
   if (!targets.length) { ui.notifications.warn('Nobody is in that strip.'); return null; }
   const first = ids?.filter(id => guns.some(w => w.id === id)) ?? [], on = first.length ? first : guns.map(w => w.id), rows = targets.map(t => ({ ...t, ...runNumber(actor, t.doc, 'strafe') }));
-  const picked = await askForm({
-    title: `Strafing run: ${actor.name}`, label: 'Make the run', icon: 'fa-solid fa-plane',
+  const picked = auto ? coolGuns(actor).filter(id => guns.some(w => w.id === id)) : await askForm({
+    title: `Strafing run: ${squadName(actor)}`, label: 'Make the run', icon: 'fa-solid fa-plane',
     content: `<div class="tw-attack-dialog"><p>Every weapon attacks everyone in the strip, friends too.</p>
       <ul class="tw-run-list">${rows.map(t => `<li><b>${esc(t.name)}</b> <strong>${Math.max(2, t.tn)}+</strong><br><span class="tw-hint">${esc(t.mods.map(m => `${m.label} ${m.key === 'gunnery' ? m.value : `${m.value > 0 ? '+' : '−'}${Math.abs(m.value)}`}`).join(', '))}</span></li>`).join('')}</ul>
       ${guns.map(w => `<div class="form-group"><label>${esc(w.name)} <span class="tw-hint">${num(w.damage)} damage, ${num(w.heat)} heat</span></label><input type="checkbox" name="gun_${w.id}" ${on.includes(w.id) ? 'checked' : ''} /></div>`).join('')}</div>`,
@@ -248,12 +262,17 @@ export function unitAt(scene, p) {
   return [...(scene?.tokens ?? [])].filter(t => t.actor?.system && GROUND.has(t.actor.type) && !isAero(t.actor) && !unitDestroyed(t.actor) && !attachment(t.actor)).map(t => ({ t, d: Math.hypot(tokenCenter(t).x - p.x, tokenCenter(t).y - p.y) })).filter(x => x.d <= px * 0.75).sort((a, b) => a.d - b.d)[0]?.t ?? null;
 }
 
-async function strike(actor, scene, doc, head, p, ids) {
+/** The guns that point ahead, as many as its heat sinks carry. */
+function coolGuns(actor) {
+  let room = aeroSinks(actor.system) - num(actor.system.heat?.value);
+  return unitWeapons(actor).filter(w => num(w.damage) > 0 && !/aft|rear/i.test(w.location ?? '') && !weaponBlock(actor, w)).sort((a, b) => num(b.damage) / (num(b.heat) + 1) - num(a.damage) / (num(a.heat) + 1)).filter(w => num(w.heat) <= room && ((room -= num(w.heat)), true)).map(w => w.id);
+}
+async function strike(actor, scene, doc, head, p, ids, auto = false) {
   const px = sceneHexPixels(scene), near = inStrip(scene, { x: p.x - along(head).x * px / 2, y: p.y - along(head).y * px / 2 }, head, 1).map(t => ({ ...t, d: Math.hypot(tokenCenter(t.doc).x - p.x, tokenCenter(t.doc).y - p.y) })).sort((a, b) => a.d - b.d)[0];
   if (!near) { ui.notifications.warn('Nobody is there.'); return null; }
   const line = runLine(scene, head, p), before = Object.keys(firedThisTurn(actor)).length;
   await settleToken(actor, line);
-  await fireWeapons(actor, ids ?? [], { target: tokenOf(near.doc), run: { type: 'strike', from: pseudo(actor, doc, line.a, head) } });
+  await fireWeapons(actor, ids ?? (auto ? coolGuns(actor) : []), { target: tokenOf(near.doc), run: { type: 'strike', from: pseudo(actor, doc, line.a, head), auto } });
   // It comes down an altitude doing it.
   if (Object.keys(firedThisTurn(actor)).length > before) await writeDoc(actor, { 'system.flight.altitude': Math.max(1, altitudeOf(actor) - 1) });
   return [near.name];
