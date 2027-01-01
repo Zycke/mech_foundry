@@ -27,7 +27,9 @@ import { supplyContext } from './location-sheet.mjs';
 import { applyTabs, openTab } from './tabs.mjs';
 import { UNIT_STATUSES, readiness, findNode, mtoeChart, crewRating, crewsOf, shipCrew, spaceProblem, unitXP, veterancy } from '../helpers/mtoe.mjs';
 import { revealSelected, watchChart } from './mtoe-chart.mjs';
-import { candidates, commandersOf } from '../helpers/command.mjs';
+import { candidates, commands, commandersOf } from '../helpers/command.mjs';
+import { groundBattle, groundUnits, joinCompany } from '../helpers/ground-battle.mjs';
+import { openGround } from '../apps/ground-battle.mjs';
 
 /** Equipment item types a company can own, in the Assets tab's groups. */
 const ASSET_TYPES = ['weapon', 'armor', 'ammo', 'electronics', 'healthcare', 'prosthetics', 'drugpoison', 'fuel', 'supplies', 'vehicle'];
@@ -425,6 +427,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
       vehicleLabel: def.vehicleLabel, dropLabel: def.key === 'installation' ? 'an installation' : def.vehicleLabel,
       parentId: box.parentId || '', status: box.status || UNIT_STATUSES[0].key, ready: UNIT_STATUSES[readiness(box)].key, byLosses: readiness(box) > Math.max(0, UNIT_STATUSES.findIndex(x => x.key === box.status)),
       people, roster, vehicles: def.paired ? [] : vehicles, allVehicles: vehicles, spare,
+      canFight: !!groundBattle() && commands(game.user, this.actor, box.id) && groundUnits(this.actor, box.id).some(x => x.ready.length),
       canDeploy: (game.user.isGM || !!game.user.can?.('TOKEN_CREATE')) && blockTree(all, box.id).some(b => (b.units || []).length || (b.personnel || []).length),
       strength: living(box).length, killed: awaitingMemorial(this.actor).filter(p => p.boxId === box.id).length,
       gmEdit: this.#gmEdit && game.user.isGM && this.isEditable, problem: spaceProblem(box),
@@ -772,6 +775,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.duplicate-mtoe-box', this._onDuplicateBox.bind(this));
     html.on('click', '.make-actors', (ev) => { ev.preventDefault(); return musterUnit(this.actor, ev.currentTarget.dataset.boxId); });
     html.on('click', '.deploy-mtoe-box', (ev) => { ev.preventDefault(); return deployUnit(this.actor, ev.currentTarget.dataset.boxId); });
+    html.on('click', '.fight-mtoe-box', async (ev) => { ev.preventDefault(); if (await joinCompany(this.actor, ev.currentTarget.dataset.boxId)) openGround(); this.render(false); });
     html.on('click', '.transfer-mtoe-box', this._onTransferBox.bind(this));
     html.on('click', '.mtoe-camo', (ev) => { ev.preventDefault(); openCamoPicker({ company: this.actor, box: ev.currentTarget.dataset.boxId }); });
     html.on('click', '.mtoe-camo-match', (ev) => { ev.preventDefault(); ev.currentTarget.disabled = true; matchCompanyUnit(this.actor, ev.currentTarget.dataset.boxId); });

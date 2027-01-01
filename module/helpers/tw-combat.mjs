@@ -39,7 +39,7 @@ import {
   STEALTH_HEAT, armorAt, armorLine, armorTracker, barrier, damageKind, fireResistant, shedsHeat, piercingMod, stealthActive, stealthOn, tableCritMod
 } from "./tw-armor.mjs";
 import { facingChanges, mechLocChanges, poolChange, volleyCard, roundLabel, ammoFooter, heatCard, rollCard, rollSummary, summaryContext, volleySummary, withSummary } from "./tw-cards.mjs";
-import { currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
+import { workedOut, currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
 import { isTaser, taserDown, taserEffect, taserState } from "./tw-taser.mjs";
 import { hullAtRisk, LEGS, overWater, unarmored, waterShot, wetLocations } from "./tw-water.mjs";
 import { isProto, protoVolleyConflict, protoWeaponBlock, protoWeapons } from "./tw-proto.mjs";
@@ -879,6 +879,7 @@ const stunFromCombat = (conditions, combat) => !!conditions.stunned && num(condi
  * Outside a running combat there are no turns to lose, so nothing is recorded.
  */
 function stunCrew(conditions) {
+  if (workedOut()) { conditions.stunNext = true; return; } // (ground-sheets.mjs keeps count)
   const combat = game.combat;
   if (!combat?.started) return;
   const round = num(combat.round);
@@ -1419,7 +1420,7 @@ export function weaponExplosion(weapon, slots = 0) {
  * net them against heat-sink dissipation, update system.heat, auto-shutdown at
  * 30+, and post a breakdown card. Heat Point Table (core rulebook p. 102).
  */
-export async function resolveMechHeat(actor, preset = null) {
+export async function resolveMechHeat(actor, preset = null, { quiet = false } = {}) {
   if (!actor) return;
   const sys = actor.system;
   const current = num(sys.heat?.value);
@@ -1488,7 +1489,7 @@ export async function resolveMechHeat(actor, preset = null) {
   const newHeat = Math.max(0, current + gain - r.sinks - num(r.cooling));
   const effects = mechHeatEffects(newHeat);
 
-  beginRecording();
+  if (!quiet) beginRecording();
   // Shutdown: automatic at 30+, otherwise an avoid roll from 14+ (Heat Scale).
   // A 'Mech already shut down tries to restart instead: automatic below 14 heat,
   // otherwise a roll against the same avoid number (never at 30+, and not
@@ -1582,6 +1583,7 @@ export async function resolveMechHeat(actor, preset = null) {
     { label: r.cooling === water ? 'Water' : 'Other cooling', value: -num(r.cooling) }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
 
+  if (quiet) return { heat: newHeat, shutsDown, restarts, exploded: !!ammoCheck?.explodes };
   const hc = heatCard({ round: roundLabel(), lines, newHeat, effects, autoShutdown: effects.auto && shutsDown, shutdownCheck, startupCheck, restarts, ammoCheck, ammoFrag, pilotDamage, warriorLines }, actor.name);
   const cardContent = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/tw-heat.hbs", hc);
   await ChatMessage.create({
@@ -3210,6 +3212,12 @@ export function groundShot(actor, weapon, target, { range, side, map = null, aut
   return resolveWeaponShot(actor, weapon, target, { mode: strike ? 'a2g' : 'ground', a2gType: strike || 'strike', repeat: true, auto, heat: 0, range, direction: side, other, modes: {}, ew: {},
     terrain: map ? { lightWoods: map.lightWoods, heavyWoods: map.heavyWoods, targetWoods: map.targetWoods, partialCover: map.partialCover, solidCover: map.solidCover, secondary: 'none', inOpen: map.inOpen, extras: map.extras ?? [], extra: null, targetFortified: !!map.targetFortified } : {} }, rolls);
 }
+/** One weapon in a battle that is worked out (ground-sheets.mjs), with its rounds and heat. `auto`: what every weapon shares. */
+export function fieldShot(actor, weapon, target, { range, side, auto = [], terrain = {}, other = 0 }, rolls = []) {
+  return resolveWeaponShot(actor, weapon, target, { mode: 'ground', auto, heat: heatToHitMod(actor), range, direction: side, other, modes: {}, ew: {}, terrain: { secondary: 'none', extras: [], extra: null, ...terrain } }, rolls);
+}
+/** The modifiers of an attack that every weapon shares. */
+export const sharedMods = (actor, targetActor) => autoAttackMods(actor, null, targetActor).filter(m => !WEAPON_SPECIFIC.includes(m.key));
 /** What it needs: { tn, oor, bracket, chance }; `extra`: what every weapon shares. */
 export function groundNumber(actor, weapon, targetActor, { range, extra = 0, strike = false }) {
   return previewTN({ gunnery: gunneryFor(actor), autoSum: extra, heat: 0, range, other: 0, terrain: 0 }, weaponPreviewRow(actor, weapon, targetActor, strike ? 'a2g' : 'ground'));

@@ -613,6 +613,12 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Ground battles worked out round by round** (0.10.140, `helpers/ground-battle.mjs`, `ground-sheets.mjs`, `ground-simple.mjs`, `apps/ground-battle.mjs`, `tests/ground-battle.test.mjs`):
+      three sectors with a terrain each, whole lances and platoons by orders, no map or tokens; kept in the flag `ground` of an encounter. Detailed: every weapon on copies of the
+      sheets, by the rules of the map (shots, locations, criticals, falls, heat, crew). Simple: damage groups and Destroy Checks, for 'Mechs too, fitted to Detailed. Maneuvers, morale
+      and the sectors are house rules. Players send in and order what they command. Afterwards: casualties, debrief, wrecks as actors to recover.
+      Next: air support (attack runs on a sector, flak), then landings, drops and orbital fire, then several battlefields linked by the calendar.
+      Not in: artillery, mines, TAG and Narc, ECM and C3, anti-'Mech attacks by infantry, punches and charges, infantry riding, jump jets ('Mechs), fires, objectives, ammunition choice.
 - [x] **Players in command of company units** (0.10.139, `helpers/command.mjs`, `tests/command.test.mjs`): the GM names a player "In command" of an MTOE unit; they own every actor in it and
       in the units under it, and get back what they had when relieved. A squadron is theirs to lead then.
 - [x] **Cluster and laser-guided bombs, rows of hexes** (0.10.139, `helpers/tw-bombs.mjs`, `tests/two-maps.test.mjs`; Total Warfare p. 246): each kind has its own count, load and stock item.
