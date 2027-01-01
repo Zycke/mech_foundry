@@ -11,7 +11,7 @@
  * stay put, follow tokens and give way to the sidebar and the players' list.
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
-import { aeroSinks, aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
+import { aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
 import { aimsAt, fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
