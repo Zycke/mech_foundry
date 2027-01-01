@@ -14,6 +14,7 @@
  * What changes on the map is one hex (15 m around a point), drawn as a region
  * of its own, so a GM can move or delete it.
  */
+import { rolled } from "./dice.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc, writeToken } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { movedThisTurn, pilotUnconscious, vehicleDrivingMods } from "./tw-movement.mjs";
@@ -54,7 +55,7 @@ function drivingRoll(actor, hex) {
 async function check(label, mods, rolls, auto = '') {
   const res = { label, mods, tn: sum(mods) };
   if (auto) return { ...res, auto, success: false };
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   return { ...res, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: roll.total >= res.tn };
 }
@@ -185,7 +186,7 @@ export async function magmaDamage(actor, { rolls, frags, notes }) {
   const locs = actor.system.conditions?.prone ? ['head', 'ct', 'lt', 'rt', 'la', 'ra', 'll', 'rl'] : ['ll', 'rl'];
   for (const loc of locs) {
     if (num(actor.system.structure?.[loc]?.max) > 0 && num(actor.system.structure[loc].value) <= 0) continue;
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     const at = async () => ({ roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label: MECH_LOC_LABEL[loc], crit: false, rear: false });
     frags.push(await resolveDamageAgainst(actor, 'front', [roll.total], rolls, actor.name, { noIntercept: true, kind: 'fall', locationRoller: at }));
   }
@@ -194,11 +195,11 @@ export async function magmaDamage(actor, { rolls, frags, notes }) {
 
 /** Hazardous Liquid Pools Table: how strong it is this time, and its damage in 5-point groups. */
 export async function liquidDamage(actor, depth, { rolls, frags, notes }) {
-  const strength = await new Roll("1d6").evaluate();
+  const strength = await rolled("1d6");
   rolls.push(strength);
   const [name, dice, plus, half] = { 3: ['weak', '1d6', 0, 2], 4: ['strong', '1d6', 0, 1], 5: ['very strong', '1d6', 2, 1], 6: ['deadly', '2d6', 0, 1] }[strength.total] ?? ['', '', 0, 1];
   if (!name) { notes.push(`Hazardous liquid (a ${strength.total}): harmless this time.`); return; }
-  const roll = await new Roll(dice).evaluate();
+  const roll = await rolled(dice);
   rolls.push(roll);
   const damage = Math.max(1, (Math.floor(roll.total / half) + plus) * (actor.type === 'infantry' ? 2 : 1));
   const standing = actor.type === 'mech' && !actor.system.conditions?.prone && depth <= 1;
@@ -240,7 +241,7 @@ export async function resolveHazards(actor, doc, hazards = [], { scene = doc?.pa
   beginRecording();
   const rolls = [], results = [], notes = [], frags = [], out = { rolls, frags, notes };
   let fall = null, stop = null, collapse = null;
-  const d6 = async () => { const r = await new Roll("1d6").evaluate(); rolls.push(r); return r.total; };
+  const d6 = async () => { const r = await rolled("1d6"); rolls.push(r); return r.total; };
   for (const h of list) {
     if (unitDestroyed(actor)) break;
     const hex = hexAt(h.p, terrainRegions(scene));
@@ -437,7 +438,7 @@ export async function spreadFires(combat, scene = combat?.scene ?? globalThis.ca
     if (!onMap(p, scene) || near(p)) return false;
     const hex = hexAt(p, regions);
     if (!burnable(hex) || hex.snow) return false;
-    const roll = await new Roll("2d6").evaluate(), need = tn + mod + (hex.jungle ? 1 : 0) - (hex.fields ? 1 : 0);
+    const roll = await rolled("2d6"), need = tn + mod + (hex.jungle ? 1 : 0) - (hex.fields ? 1 : 0);
     rolls.push(roll);
     if (roll.total < need) return false;
     lit.push(p);

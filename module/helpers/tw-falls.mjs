@@ -2,6 +2,7 @@
  * Rolling Piloting Skill Rolls, falls, standing up and waking up
  * (core rulebook pp. 51, 110–117).
  */
+import { rolled } from "./dice.mjs";
 import { shake } from "./tw-faults.mjs";
 import {
   applyCrewDamage, CREW_DAMAGE
@@ -68,7 +69,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   levels = Math.max(0, num(levels));
   const wet = wetLocations(actor).length > 0, full = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
   const damage = wet ? Math.floor(full / 2) : full;
-  const fr = await new Roll("1d6").evaluate();
+  const fr = await rolled("1d6");
   rolls.push(fr);
   const dir = rearOnly || fr.total === 1 ? 'rear' : 'front';
 
@@ -86,7 +87,7 @@ export async function resolveFall(actor, { levels = 0, rearOnly = false, rolls =
   else if (tn > 12) warrior.auto = 'target over 12 — automatic damage';
   if (warrior.auto) warrior.success = false;
   else {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     Object.assign(warrior, { total: r.total, dice: diceOf(r), success: r.total >= tn });
   }
@@ -142,7 +143,7 @@ export async function rollPendingPSR(actor, { quiet = false } = {}) {
     if (prone) { results.push(res); continue; }
     if (res.auto) res.success = false;
     else {
-      const roll = await new Roll("2d6").evaluate();
+      const roll = await rolled("2d6");
       rolls.push(roll);
       Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
     }
@@ -174,7 +175,7 @@ export async function standUp(actor) {
   const mods = [...pilotingMods(actor), { label: 'Attempt to stand', value: -1 }, ...psrDamageMods(sys), ...groundMods(actor)];
   if (plus20) mods.push({ label: '20+ damage this phase', value: 1 });
   const res = { label: 'Attempt to stand', mods, tn: sum(mods) };
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
   if (res.success) {
@@ -227,7 +228,7 @@ export async function wakeRoll(actor, { auto = false } = {}) {
   if (auto && crew.unconsciousKey && crew.unconsciousKey === currentTurnKey()) return null;
   const tn = consciousnessNumber(crew.hits);
   beginRecording();
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   const success = roll.total >= tn;
   if (success) { crew.unconscious = false; crew.unconsciousKey = ''; await writeDoc(actor, { [path]: crew }); }
   await postCard(actor, 'Consciousness Recovery', {

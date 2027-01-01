@@ -8,6 +8,7 @@
  * On the ship that is boarded: flag `boarding` { by, side, aim ('' take her, 'wreck', or a system), party: [{ kind, label, n, each, uuid }], guard: [same],
  * a, d (points left), a0, d0, hold (foothold), out (withdrawing), round }.
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { inflictCrits, resolveDamageAgainst } from "./tw-combat.mjs";
@@ -116,7 +117,7 @@ export async function boardingEndPhase(combat) {
     const from = await fromUuid(b.by), clear = () => writeDoc(ship, { 'flags.mech-foundry.boarding': { by: '' } });
     if (u.lost || !airState(ship)) { await clear(); continue; }
     beginRecording();
-    const roll = await new Roll("2d6").evaluate(), r = boardingRound({ ...b, mod: shipMod(ship) }, roll.total), rolls = [roll], frags = [], notes = [`${fmt(b.a)} against ${fmt(b.d)}${shipMod(ship) > 1 ? ` × ${fmt(shipMod(ship))}` : ''}: ${ODDS[r.col]}. 2D6 = ${roll.total}.`];
+    const roll = await rolled("2d6"), r = boardingRound({ ...b, mod: shipMod(ship) }, roll.total), rolls = [roll], frags = [], notes = [`${fmt(b.a)} against ${fmt(b.d)}${shipMod(ship) > 1 ? ` × ${fmt(shipMod(ship))}` : ''}: ${ODDS[r.col]}. 2D6 = ${roll.total}.`];
     const a = Math.max(0, b.a - r.lostA), d = Math.max(0, b.d - r.lostD), gone = b.d0 ? 1 - d / b.d0 : 1, hits = crewHits(gone);
     notes.push(`The boarders lose ${fmt(r.lostA)} points, the defenders ${fmt(r.lostD)}.`);
     if (r.hold && !b.hold && r.over !== 'defenders') notes.push('The boarders have a foothold: the defenders no longer have half losses.');
@@ -126,7 +127,7 @@ export async function boardingEndPhase(combat) {
     if (crewNow !== num(ship.system.crew?.hits)) { await writeDoc(ship, { 'system.crew': { ...ship.system.crew, hits: crewNow } }); notes.push(`Crew: ${crewNow} of ${CREW_BOXES} boxes hit.`); }
     if (r.crits) { const lines = await inflictCrits(ship, r.crits, rolls, { system: b.aim === 'wreck' ? '' : b.aim }); notes.push(`They get at her systems: ${lines.join('; ')}.`); }
     // A 12: the fighting damages the ship herself.
-    const s = await new Roll("2d6").evaluate();
+    const s = await rolled("2d6");
     rolls.push(s);
     if (s.total === 12) {
       if (isDropShip(ship) || ship.system.shipType === 'warship') { await writeDoc(ship, { 'system.structuralIntegrity': { ...ship.system.structuralIntegrity, value: Math.max(0, num(ship.system.structuralIntegrity?.value) - 1) } }); notes.push('The fighting damages her structure: 1 point.'); }

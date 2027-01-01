@@ -8,6 +8,7 @@
  * - Ground units that were told to (`aa`) fire at the squadrons attacking in their sector instead of at the enemy on the ground: the range is how far off the unit attacked
  *   is, and 2 hexes for each of 3 altitudes (1 for a dive). What hits lands on the squadron at the end of the round.
  */
+import { anyOf, chance, rolled } from "./dice.mjs";
 import { BOMBS, HARDER, RUNS, bombsOf, drops, gunsFor, keepRuns, keyOf, readyFor } from "./tw-wing-runs.mjs";
 import { TROOPS, dead } from "./ground-sheets.mjs";
 import { addHeat, mayLead, quickEntries, resolveQuick, spendShots, wings } from "./tw-air-quick.mjs";
@@ -22,7 +23,7 @@ import { thrustValue } from "./tw-aero.mjs";
 
 const KINDS = ['he', 'cluster', 'laser'];
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, v) => t + num(v), 0);
-const d6s = async (n = 1) => (await new Roll(`${n}d6`).evaluate()).total;
+const d6s = async (n = 1) => (await rolled(`${n}d6`)).total;
 
 /** Is an air battle part of this encounter, one that is worked out too? */
 export const withAir = (combat) => !!combat && combat === globalThis.game?.combat && airBattle(combat).on && airBattle(combat).mode === 'quick';
@@ -45,7 +46,7 @@ export function missions(combat, all) {
   const out = [];
   for (const e of squadrons(combat).filter(x => x.through && x.planes)) {
     const foes = all.filter(t => t.list.length && !t.off && (t.side < 0) !== (e.side < 0)), front = foes.filter(t => t.order !== 'reserve'), pool = front.length ? front : foes;
-    const t = foes.find(x => x.id === e.mission.target) ?? pool[Math.floor(Math.random() * pool.length)];
+    const t = foes.find(x => x.id === e.mission.target) ?? anyOf(pool);
     if (t) out.push({ e, mission: e.mission, t });
   }
   return out;
@@ -76,7 +77,7 @@ export async function attackGround({ e, mission, t }, { marksIn, coverOf, near, 
   const type = mission.type, list = readyFor(e), marks = marksIn(t).filter(x => !dead(x.copy)), close = near(t), done = [], lost = [], news = [], dropped = { he: 0, cluster: 0, laser: 0 };
   if (!list.length || !marks.length) return [];
   let hits = 0, shots = 0, friend = 0;
-  const first = Math.floor(Math.random() * marks.length);
+  const first = Math.floor(chance() * marks.length);
   const number = (x, m, where) => Math.max(2, x.card.skill + HARDER[type] + sum(sharedMods(e.actor, m.copy).filter(k => k.key !== 'attackerMove').map(k => k.value)) + sum(terrainMods({ secondary: 'none', extras: [], ...coverOf(where, m) }).map(k => k.value)));
   const sideOf = async () => { const r = await d6s(); return r <= 2 ? 'front' : r === 3 ? 'left' : r === 4 ? 'right' : 'rear'; };
   const hurt = async (m, groups, area) => hurtOne(m, groups, { side: await sideOf(), area, clear: !!coverOf(t, m).inOpen, detail });
@@ -91,14 +92,14 @@ export async function attackGround({ e, mission, t }, { marksIn, coverOf, near, 
         shots++;
         const need = Math.max(2, x.card.skill + HARDER[type]), total = await d6s(2);
         if (total >= need) { hits++; for (const m of k === 'cluster' ? [0, 1].map(j => marks[(first + i + j) % marks.length]).filter((m, j, l) => l.indexOf(m) === j) : [mark]) await hurt(m, [k === 'cluster' ? 5 : 10], true); }
-        else if (mates.length && await d6s() === 1) { friend++; await hurt(mates[Math.floor(Math.random() * mates.length)], [k === 'cluster' ? 5 : 10], true); }
+        else if (mates.length && await d6s() === 1) { friend++; await hurt(anyOf(mates), [k === 'cluster' ? 5 : 10], true); }
       }
       for (const k of KINDS) dropped[k] += num(gone[k]);
       x.bombed = gone;
       if (!x.actor) x.state = { ...(x.state ?? {}), ...Object.fromEntries([['he', 'bombs'], ['cluster', 'clusterBombs'], ['laser', 'laserBombs']].filter(([k]) => gone[k]).map(([k, f]) => [f, num(x.state?.[f]) + gone[k]])) };
     } else {
       const g = gunsFor(e, x, type), at = type === 'strafe' ? [0, 1].map(j => marks[(first + i + j) % marks.length]).filter((m, j, l) => l.indexOf(m) === j) : [mark];
-      if (mates.length && await d6s() <= 2) at.push(mates[Math.floor(Math.random() * mates.length)]);
+      if (mates.length && await d6s() <= 2) at.push(anyOf(mates));
       for (const m of at) {
         const own = mates.includes(m), tn = number(x, m, own ? close : t), got = [];
         for (let k = 0; k < g.groups; k++) { shots++; if (await d6s(2) >= tn) { hits++; got.push(g.damage); } }

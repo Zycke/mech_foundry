@@ -11,6 +11,7 @@
  * `system.attached` { uuid, mode: 'inside', key (the turn it got in), from (whom it last left) }. Its token is hidden meanwhile and goes where the vehicle
  * goes; token flag `aboard`: the vehicle. The GM's client sees to the tokens whenever `attached` changes, by an order, by a hit or by Undo.
  */
+import { rolled } from "./dice.mjs";
 import { attachment, attachedInfantry, infantryAttackDamage, liveTroopers } from "./tw-infantry.mjs";
 import { askForm } from "./form-dialog.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
@@ -126,7 +127,7 @@ const leftOf = (u) => { const n = liveTroopers(u); return n > 0 ? `${n} trooper$
 export async function cargoHit(carrier, damage, rolls) {
   const list = insideOf(carrier);
   if (!list.length) return carrier.system.hasCargo ? 'its cargo is destroyed' : 'nobody is in there';
-  const r = list.length > 1 ? await new Roll(`1d${list.length}`).evaluate() : null, u = list[r ? r.total - 1 : 0];
+  const r = list.length > 1 ? await rolled(`1d${list.length}`) : null, u = list[r ? r.total - 1 : 0];
   if (r) rolls.push(r);
   const res = await infantryAttackDamage(u, damage, rolls);
   return `${u.name}, inside, takes ${damage}: ${num(res?.remaining) > 0 ? `${res.remaining} trooper${res.remaining === 1 ? '' : 's'} left` : 'nobody is left'}`;
@@ -135,7 +136,7 @@ export async function cargoHit(carrier, damage, rolls) {
 export async function shakeInside(carrier, rolls) {
   const out = [];
   for (const u of insideOf(carrier)) {
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     rolls.push(r);
     if (r.total < 5) { out.push(`${u.name}, inside, comes to no harm (rolled ${r.total})`); continue; }
     await infantryAttackDamage(u, 1, rolls);
@@ -147,7 +148,7 @@ export async function shakeInside(carrier, rolls) {
 export async function insideLost(carrier, rolls) {
   const out = [], up = aloft(carrier), motive = carrier.system.movementType, sub = motive === 'submarine', ship = NAVAL.includes(motive);
   for (const u of insideOf(carrier)) {
-    const m = u.system.movement ?? {}, need = up ? 0 : !ship ? 4 : num(m.umu) ? sub ? 1 : 3 : sub ? 0 : num(m.vtol) ? 2 : num(m.jump) ? 1 : 0, r = need ? await new Roll("1d6").evaluate() : null, trap = r && r.total <= need ? strandedIn(carrier, u) : '';
+    const m = u.system.movement ?? {}, need = up ? 0 : !ship ? 4 : num(m.umu) ? sub ? 1 : 3 : sub ? 0 : num(m.vtol) ? 2 : num(m.jump) ? 1 : 0, r = need ? await rolled("1d6") : null, trap = r && r.total <= need ? strandedIn(carrier, u) : '';
     if (r) rolls.push(r);
     const lost = !r || r.total > need || !!trap;
     if (lost) await loseUnit(u);

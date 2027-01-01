@@ -93,4 +93,12 @@ console.log(`${BATTLES} battles of two DropShips`);
   }
   globalThis.Roll = Was; rounds.sort((x, y) => x - y); ok(!bad.length && !over, `half are over by turn ${rounds[rounds.length >> 1]} (${rounds[0]}-${rounds.at(-1)}), ${(crits / BATTLES / 2).toFixed(1)} systems damaged on a ship`, bad[0]);
 }
+console.log('Her sheet');
+{
+  const { readFileSync } = await import('node:fs'), read = (f) => readFileSync(new URL(`../templates/actor/${f}`, import.meta.url), 'utf8'), { mendArmor } = await import('../module/documents/actor.mjs');
+  ok(!/name="\{\{path\}\}"/.test(read('parts/ship-combat.hbs')) && /data-same-as="\{\{path\}\}"/.test(read('parts/ship-combat.hbs')), 'armor has one field, on the Vessel tab: two of one name are saved as a list');
+  const names = (t) => new Set([...t.matchAll(/name="(system\.[^"{]+)"/g)].map(m => m[1])), vessel = names(read('actor-naval_ship-sheet.hbs')); eq([...names(read('parts/ship-combat.hbs'))].filter(n => vessel.has(n)), [], 'and no other field is on both');
+  const L = (value, max) => ({ value, max }), s = { armor: { nose: L([231, 0], 231), left: L([0, 150], 211), right: L([null, 0], 211), aft: L(20, 202) }, structuralIntegrity: L(['', 0], 12) }; mendArmor(s);
+  eq([s.armor.nose.value, s.armor.left.value, s.armor.right.value, s.armor.aft.value, s.structuralIntegrity.value], [231, 150, 211, 20, 12], 'ships saved with such lists are mended: what was typed in, or whole where nothing is left of it');
+}
 done('ship combat');

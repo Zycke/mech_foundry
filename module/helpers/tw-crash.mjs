@@ -6,6 +6,7 @@
  * - Units aboard: lost with a ship that is destroyed in the air or in a crash; when it survives a crash, or is destroyed on the ground, each gets out on a 1-2.
  *   The GM is asked before anything is written off. Flag `wreck` { how: 'crash' | '', asked } on the craft.
  */
+import { rolled } from "./dice.mjs";
 import { airState, fieldHexes, inSpace } from "./tw-air.mjs";
 import { aboard } from "./tw-space.mjs";
 import { askForm } from "./form-dialog.mjs";
@@ -33,7 +34,7 @@ const num = (v) => Number(v) || 0, esc = (t) => foundry.utils.escapeHTML?.(Strin
 async function crashSite(actor, scene, rolls) {
   const at = airState(actor);
   if (!scene || !at || !(inSpace(actor) ? at.q === 0 : fieldHexes(scene).some(h => h.q === at.q && h.r === at.r))) return null;
-  const px = sceneHexPixels(scene), token = groundToken(actor), r = scene.dimensions?.sceneRect ?? { x: 0, y: 0, width: num(scene.width), height: num(scene.height) }, n = await new Roll("2d6").evaluate(), way = await new Roll(`${n.total}d6`).evaluate();
+  const px = sceneHexPixels(scene), token = groundToken(actor), r = scene.dimensions?.sceneRect ?? { x: 0, y: 0, width: num(scene.width), height: num(scene.height) }, n = await rolled("2d6"), way = await rolled(`${n.total}d6`);
   rolls.push(n, way);
   let p = token?.parent === scene ? tokenCenter(token) : { x: r.x + r.width / 2, y: r.y + r.height / 2 }, heading = num(at.head) * 60;
   for (const { result } of way.dice[0]?.results ?? []) { p = stepPoint(p, heading, 8, px); heading = (heading + [-120, -60, 0, 0, 60, 120][result - 1] + 360) % 360; }
@@ -50,7 +51,7 @@ async function underneath(actor, scene, { p, heading }, points, out) {
   for (const doc of [...(scene.tokens ?? [])]) {
     const a = doc.actor, c = tokenCenter(doc), d = Math.hypot(c.x - p.x, c.y - p.y) / px;
     if (!a || a.uuid === actor.uuid || d > (big ? 1.5 : 0.7) || ['character', 'npc', 'company', 'installation'].includes(a.type) || attachment(a) || unitDestroyed(a) || (num(a.system.flight?.altitude) > 0) || (flies(a) && unitElevation(a, doc) > 0)) continue;
-    const name = doc.name || a.name, r = await new Roll("1d6").evaluate(), troops = TROOPS.includes(a.type), clear = r.total <= (troops ? 3 : 2), half = Math.floor(points / 2), under = d <= 0.7;
+    const name = doc.name || a.name, r = await rolled("1d6"), troops = TROOPS.includes(a.type), clear = r.total <= (troops ? 3 : 2), half = Math.floor(points / 2), under = d <= 0.7;
     rolls.push(r);
     if (under && big && a.type !== 'mech') { await loseUnit(a); notes.push(`${name} is right underneath, and gone.`); continue; }
     if (clear) notes.push(`${name} gets out of the way (${r.total}).`);
@@ -64,7 +65,7 @@ async function underneath(actor, scene, { p, heading }, points, out) {
 export async function crash(actor, scene = globalThis.canvas?.scene) {
   beginRecording();
   const out = { rolls: [], notes: [], frags: [], collapses: [], moves: [] }, { rolls, notes, frags } = out, big = isShip(actor), v = num(actor.system.flight?.velocity) || 2, loose = !!actor.system.conditions?.outOfControl, token = groundToken(actor);
-  const site = await crashSite(actor, scene, rolls), r = await new Roll("2d6").evaluate(), points = r.total * 10 * v;
+  const site = await crashSite(actor, scene, rolls), r = await rolled("2d6"), points = r.total * 10 * v;
   rolls.push(r);
   notes.push(`${actor.name} flies into the ground at velocity ${v}: ${points} points.`);
   await writeDoc(actor, { 'flags.mech-foundry.wreck': { how: 'crash', asked: false }, 'system.flight.altitude': 0, 'system.flight.inAtmosphere': false }); // (no Control Rolls for this damage)
@@ -96,7 +97,7 @@ export async function crash(actor, scene = globalThis.canvas?.scene) {
 export async function askLoss(craft, how, riders = [...ridersAboard(craft, landedToken(craft)?.parent ?? globalThis.canvas?.scene), ...(isShip(craft) ? aboard(craft) : [])]) {
   if (!riders.length) return null;
   const rows = [];
-  for (const a of riders) { const r = how === 'air' ? null : (await new Roll("1d6").evaluate()).total; rows.push({ a, r, out: r === null || r > 2 }); }
+  for (const a of riders) { const r = how === 'air' ? null : (await rolled("1d6")).total; rows.push({ a, r, out: r === null || r > 2 }); }
   const r = await askForm({ title: `${craft.name}: units aboard`, label: 'Write them off', icon: 'fa-solid fa-skull-crossbones', content: `<div class="mf-recover mf-deploy"><p><b>${esc(craft.name)}</b> ${{ air: 'is destroyed. By the rules everybody aboard is lost with it.', crash: 'has survived a crash. By the rules each unit aboard is lost on a 3 or more.', ground: 'is destroyed on the ground. Each unit aboard gets out on a 1 or 2, as from a crash.' }[how]}</p><h4>Lost</h4>
       ${rows.map((x, i) => `<label class="row"><input type="checkbox" name="u_${i}" ${x.out ? 'checked' : ''} /><span><b>${esc(x.a.name)}</b>${x.r === null ? '' : ` <small>rolled ${x.r}${x.out ? '' : ', gets out'}</small>`}</span></label>`).join('')}
       <p class="tw-hint">Untick whoever you want to spare. Cancel leaves everybody as they are; crews and passengers without a unit of their own stay in your hands.</p></div>`,
@@ -128,7 +129,7 @@ export async function askCargo(ship) {
   await ship.update({ 'system.crits.cargoHit': '' });
   const share = units ? [] : cargoShare(ship, n), riders = units ? [...ridersAboard(ship, landedToken(ship)?.parent ?? globalThis.canvas?.scene), ...aboard(ship)] : [], hit = new Set(), many = Math.ceil(riders.length * n / 100 - 1e-9);
   if (!(units ? riders : share).length) return null;
-  while (hit.size < many) hit.add((await new Roll(`1d${riders.length}`).evaluate()).total - 1);
+  while (hit.size < many) hit.add((await rolled(`1d${riders.length}`)).total - 1);
   const row = (i, name, note, on) => `<label class="row"><input type="checkbox" name="u_${i}" ${on ? 'checked' : ''} /><span><b>${esc(name)}</b>${note ? ` <small>${esc(note)}</small>` : ''}</span></label>`;
   const r = await askForm({ title: `${ship.name}: cargo hit`, label: 'Write it off', icon: 'fa-solid fa-boxes-stacked', content: `<div class="mf-recover mf-deploy"><p>${units ? `${n}% of the units in the bays of <b>${esc(ship.name)}</b>: ${many} of ${riders.length}, picked at random.` : `${n}% of everything in the holds of <b>${esc(ship.name)}</b>.`}</p>
       ${units ? riders.map((a, i) => row(i, a.name, '', hit.has(i))).join('') : share.map((x, i) => row(i, x.line.label, x.line.pieces ? `${x.lose} of ${x.line.tons}` : `${x.lose} t of ${x.line.tons} t`, true)).join('')}

@@ -12,6 +12,7 @@
  * (Tactical Operations; MegaMek ServerHelper.detectMinefields).
  * The GM's client does it.
  */
+import { rolled } from "./dice.mjs";
 import { enemyECM, ecmSources, sideOf } from "./tw-ecm.mjs";
 import { unitGear } from "./tw-gear.mjs";
 import { stealthActive } from "./tw-armor.mjs";
@@ -86,7 +87,7 @@ export async function probeSweep(combat) {
     }
     for (const f of mineRegions(scene)) {
       if (f.revealed || !inReach(f, at, reach, px)) continue;
-      const r = await new Roll("2d6").evaluate(), tn = f.region.flags?.['mech-foundry']?.mines?.delivered ? 7 : 10;
+      const r = await rolled("2d6"), tn = f.region.flags?.['mech-foundry']?.mines?.delivered ? 7 : 10;
       if (r.total < tn) continue;
       await revealField(scene, f.uuid);
       out.push('a minefield');

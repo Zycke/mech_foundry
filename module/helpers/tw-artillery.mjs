@@ -25,6 +25,7 @@
  *   IV missiles set their hex and the six around it on fire: 10 heat to whoever
  *   is there.
  */
+import { rolled } from "./dice.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { actorToken, facingContext, firedThisTurn, gunneryFor, heatToHitMod, resolveDamageAgainst, unitWeapons, weaponBlock } from "./tw-combat.mjs";
@@ -78,7 +79,7 @@ export const ARTILLERY_MOD = 4;
 export async function scatter(scene, p, hexes, rolls) {
   const n = Math.max(0, Math.round(num(hexes)));
   if (!n) return { p, n, onMap: true };
-  const r = await new Roll("1d6").evaluate();
+  const r = await rolled("1d6");
   rolls.push(r);
   const at = stepPoint(p, (r.total - 1) * 60, n, sceneHexPixels(scene));
   return { p: at, n, onMap: onMap(at, scene) };
@@ -124,7 +125,7 @@ export const spotted = (actor, scene, p) => num((actor.flags?.['mech-foundry']?.
 const BLASTED = new Set(['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry', 'aerospace_fighter', 'small_craft', 'naval_ship']);
 /** A shot from above: the special 'Mech hit location table (Total Warfare p. 175). */
 const FROM_ABOVE = [['la', 'Left Arm'], ['lt', 'Left Torso'], ['ct', 'Center Torso'], ['rt', 'Right Torso'], ['ra', 'Right Arm'], ['head', 'Head']];
-const aboveRoller = async () => { const roll = await new Roll("1d6").evaluate(), [loc, label] = FROM_ABOVE[roll.total - 1]; return { roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label, crit: false, rear: false }; };
+const aboveRoller = async () => { const roll = await rolled("1d6"), [loc, label] = FROM_ABOVE[roll.total - 1]; return { roll, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], loc, label, crit: false, rear: false }; };
 /** Is it in the air, out of reach of a blast on the ground? */
 const airborne = (actor, doc) => !!doc?.flags?.['mech-foundry']?.falling || !landed(actor) && (actor.type === 'naval_ship' || num(actor.system?.flight?.altitude) > 0) || (flies(actor) && unitElevation(actor, doc) > 0);
 
@@ -235,7 +236,7 @@ export async function landMission(actor, m, scene = game.scenes?.get?.(m.sceneId
   const res = { label: `${m.weapon} at its hex`, mods, tn: sum(mods) };
   if (known?.hit && !m.orbital) Object.assign(res, { auto: 'this unit has hit that hex before — automatic hit', success: true });
   else {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     rolls.push(roll);
     Object.assign(res, { total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: roll.total >= res.tn });
   }
@@ -294,11 +295,11 @@ async function landHoming(actor, m, scene) {
     const lures = [...(scene.tokens ?? [])].filter(d => d.actor && d !== lit[0].doc && narcPods(d.actor, 'nemesis').length).map(d => ({ doc: d, c: tokenCenter(d) })).filter(x => Math.hypot(x.c.x - lit[0].c.x, x.c.y - lit[0].c.y) <= px * 1.5);
     let mark = lit[0];
     if (lures.length) {
-      const l = await new Roll("1d6").evaluate();
+      const l = await rolled("1d6");
       rolls.push(l);
       if (l.total <= 3) { mark = lures[(l.total - 1) % lures.length]; notes.push(`${mark.doc.name || mark.doc.actor.name}'s Nemesis pod draws the round (${l.total}, 1–3).`); }
     }
-    const { doc, c } = mark, name = doc.name || doc.actor.name, roll = await new Roll("2d6").evaluate();
+    const { doc, c } = mark, name = doc.name || doc.actor.name, roll = await rolled("2d6");
     rolls.push(roll);
     const res = { label: `Homes in on ${name}`, mods: [{ label: 'Homing round', value: 4 }], tn: 4, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: roll.total >= 4 };
     results.push(res);

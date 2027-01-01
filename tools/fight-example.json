@@ -1,0 +1,11 @@
+{
+  "detail": true, "gap": 20, "retreat": "auto",
+  "terrain": { "center": "hills" },
+  "friendly": [
+    { "file": "units/Hunchback HBK-4G.mtf", "count": 4, "quality": "regular", "name": "Hammer Lance", "order": "advance" },
+    { "file": "units/LRM Carrier.blk", "count": 2, "order": "support" }
+  ],
+  "hostile": [
+    { "file": "units/Wolverine WVR-6R.mtf", "count": 4, "quality": "veteran", "name": "Red Lance", "order": "flank" }
+  ]
+}

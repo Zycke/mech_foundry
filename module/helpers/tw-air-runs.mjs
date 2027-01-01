@@ -22,6 +22,7 @@
  *   and 2 hexes for every altitude. Terrain and firing arcs don't matter, the side it shows does;
  *   rear and other weapons can't both fire at fighters in a turn.
  */
+import { rolled } from "./dice.mjs";
 import { BOMB_KINDS, bombCount, bombText, bombWrite, bombsHeld, takeBombs } from "./tw-bombs.mjs";
 import { airToGroundMods, aeroAttackMods, aeroFireBlock, flies, isAero } from "./tw-aero.mjs";
 import { airBattle, airState, airShot, airUnits, altitudeOf, airPoint, bestNumber, hovers } from "./tw-air.mjs";
@@ -261,7 +262,7 @@ async function strike(actor, scene, doc, head, p, ids) {
 /** Do the bombs that miss fall short (-1) or long (1)? */
 async function missWay(results, { rolls, notes }) {
   if (!results.some(r => !r.success)) return 1;
-  const r = await new Roll("1d6").evaluate(), way = r.total <= 3 ? -1 : 1;
+  const r = await rolled("1d6"), way = r.total <= 3 ? -1 : 1;
   rolls.push(r);
   notes.push(`Misses fall ${way < 0 ? 'short' : 'long'} (${r.total}).`);
   return way;
@@ -290,9 +291,9 @@ export async function scatterBombs(scene, p, head, results, { rolls, notes, frag
   for (const r of results) {
     // From a dive each goes its own way; from a level run they fall short or long.
     let to = d, where = '';
-    if (dive && !r.success) { const x = await new Roll("1d6").evaluate(); rolls.push(x); to = along(x.total - 1); where = `off to the ${['north', 'northeast', 'southeast', 'south', 'southwest', 'northwest'][x.total - 1]}`; }
+    if (dive && !r.success) { const x = await rolled("1d6"); rolls.push(x); to = along(x.total - 1); where = `off to the ${['north', 'northeast', 'southeast', 'south', 'southwest', 'northwest'][x.total - 1]}`; }
     // (in a row each has its own way to miss)
-    if (row && !dive && !r.success) { const x = await new Roll("1d6").evaluate(); rolls.push(x); way = x.total <= 3 ? -1 : 1; }
+    if (row && !dive && !r.success) { const x = await rolled("1d6"); rolls.push(x); way = x.total <= 3 ? -1 : 1; }
     const from = r.p ?? p, off = r.success ? 0 : (r.tn - r.total) * (dive ? 1 : way), q = { x: from.x + to.x * off * px, y: from.y + to.y * off * px };
     if (off) notes.push(onMap(q, scene) ? `${r.label} lands ${Math.abs(off)} hex${Math.abs(off) === 1 ? '' : 'es'} ${where || (off < 0 ? 'short' : 'long')}.` : `${r.label} misses the map.`);
     if (!onMap(q, scene)) continue;
@@ -310,7 +311,7 @@ async function dropBombs(actor, scene, head, p, bombs, dive = false, hexes = 1) 
   beginRecording();
   const rolls = [], notes = [], frags = [], results = [], { collapseBuilding } = await import("./tw-buildings.mjs"), falls = [];
   for (const [i, b] of list.entries()) {
-    const own = b.kind === 'laser' && litAt(scene, b.p, side) ? [...mods, GUIDED] : mods, tn = sum(own), r = await new Roll("2d6").evaluate(), what = [b.kind === 'he' ? '' : b.name, hexes > 1 ? `hex ${b.at + 1}` : ''].filter(Boolean).join(', ');
+    const own = b.kind === 'laser' && litAt(scene, b.p, side) ? [...mods, GUIDED] : mods, tn = sum(own), r = await rolled("2d6"), what = [b.kind === 'he' ? '' : b.name, hexes > 1 ? `hex ${b.at + 1}` : ''].filter(Boolean).join(', ');
     rolls.push(r);
     results.push({ label: `${n > 1 ? `Bomb ${i + 1}` : 'The bomb'}${what ? ` (${what})` : ''}`, mods: own, tn, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= tn, kind: b.kind, ...(hexes > 1 ? { p: b.p } : {}) });
   }

@@ -11,6 +11,7 @@
  * On their way: combat flag `drops` [{ id, uuid, name, from, scene, x, y, side, lands, enters (round, 0: not from space), harm, alt (the altitude it left at, 0: from
  * further up), since (the round) }]; tw-falling.mjs has their tokens. Flag `dropped` { key } on the unit.
  */
+import { rolled } from "./dice.mjs";
 import { AOEHelper } from "./aoe-helper.mjs";
 import { placeTokens } from "../apps/deploy.mjs";
 import { airBattle, airState, altitudeOf, inSpace, rowOf, zoneOf } from "./tw-air.mjs";
@@ -121,7 +122,7 @@ export async function landDrops(combat) {
 }
 /** What a unit rolls against to come down in one piece. */
 export const landingRoll = (actor, harm = 0) => [...(PILOTED.includes(actor.type) ? [...pilotingMods(actor), ...(actor.type === 'mech' ? psrDamageMods(actor.system) : [])] : [{ label: 'Landing', value: 5 }]), { label: 'Hurt on the way in', value: Math.floor(num(harm) / 20) }].filter((m, i) => !i || m.value);
-const rollFor = async (label, mods, rolls) => { const r = await new Roll("2d6").evaluate(), tn = sum(mods); rolls.push(r); return { label, mods, tn, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= tn, mof: Math.max(0, tn - r.total) }; };
+const rollFor = async (label, mods, rolls) => { const r = await rolled("2d6"), tn = sum(mods); rolls.push(r); return { label, mods, tn, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= tn, mof: Math.max(0, tn - r.total) }; };
 /** A cocoon meets the atmosphere: it burns (120 points and 10 more a point; it holds 100) or it doesn't. False: nobody is left. */
 async function throughAir(d) {
   const actor = await fromUuid(d.uuid);
@@ -135,12 +136,12 @@ async function throughAir(d) {
 /** Damage to one who isn't a 'Mech from a fall of so many levels. */
 async function hardLanding(actor, levels, rolls, notes) {
   if (actor.type === 'infantry') {
-    const n = Math.ceil(levels / 2) * ({ foot: 3, motorized: 2 }[actor.system.platoonType] ?? 1), r = await new Roll(`${n}d6`).evaluate(), t = actor.system.troopers ?? {};
+    const n = Math.ceil(levels / 2) * ({ foot: 3, motorized: 2 }[actor.system.platoonType] ?? 1), r = await rolled(`${n}d6`), t = actor.system.troopers ?? {};
     rolls.push(r); await writeDoc(actor, { 'system.troopers': { ...t, value: Math.max(0, num(t.value) - r.total) } }); notes.push(`The platoon loses ${r.total} troopers.`);
     return null;
   }
   if (actor.type === 'battle_armor') return { title: `${actor.name}: ${Math.ceil(levels / 2)} to every trooper`, ...await resolveDamageAgainst(actor, 'front', [Math.ceil(levels / 2)], rolls, actor.name, { areaEffect: true }) };
-  const r = await new Roll("1d6").evaluate(), n = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
+  const r = await rolled("1d6"), n = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
   rolls.push(r);
   return { title: `${actor.name}: ${n} damage`, ...await resolveDamageAgainst(actor, FACING_AFTER_FALL[r.total]?.dir ?? 'front', fiveGroups(n), rolls, actor.name, { noIntercept: true, kind: 'fall' }) };
 }
@@ -154,7 +155,7 @@ export async function comeDown(d) {
   let p = { x: d.x, y: d.y }, hit = false;
   if (r.mof > 7) { await loseUnit(actor); notes.push(`${actor.name} smashes into the ground and is lost.`); return done({ ok: false, lost: true }); }
   if (r.mof) {
-    const far = await new Roll(`${r.mof}d6`).evaluate(), way = await new Roll("1d6").evaluate(), deg = (way.total - 1) * 60;
+    const far = await rolled(`${r.mof}d6`), way = await rolled("1d6"), deg = (way.total - 1) * 60;
     rolls.push(far, way); p = stepPoint(p, deg, far.total, px);
     notes.push(`${actor.name} comes down hard, ${many(far.total, 'hex').replace('hexs', 'hexes')} ${compass(deg)} of where it was headed.`);
     if (!onMap(p, scene)) { notes.push(`That is off the map: it is out of this battle.`); frags.push(await hardLanding(actor, r.mof, rolls, notes)); if (!frags[0]) frags.length = 0; return done({ ok: false, off: true }); }

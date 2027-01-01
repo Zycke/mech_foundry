@@ -48,6 +48,7 @@
 
         {{!-- Armor arcs --}}
         <div class="items-header ship-armor-head"><h3>Armor</h3>
+          {{#if isGM}}<button type="button" class="repair-all" title="For the GM: as good as new at once, without time, parts or rolls"><i class="fas fa-wand-magic-sparkles"></i> Repair all</button>{{/if}}
           <label title="Sets what the armor weighs: {{armorPoints}} points per ton on this ship">Type
             <select name="system.armorType" {{#unless editable}}disabled{{/unless}}>{{#each armorTypes}}<option value="{{this.key}}" {{#if (eq this.key ../system.armorType)}}selected{{/if}}>{{this.label}}</option>{{/each}}</select></label>
         </div>

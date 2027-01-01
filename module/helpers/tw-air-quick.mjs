@@ -46,6 +46,7 @@
  * take this round), shut, bombs (dropped) } and more for detailed rounds } }, a fighter's job in its own
  * flag `air` { job, target, worn, spent }.
  */
+import { chance, rolled } from "./dice.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
 import { conventional, fuelData, fuelHeld, fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
 import { flakChecks, membersOf, placeWing, removeWings, wingHead, wingWith } from "./tw-wings.mjs";
@@ -340,7 +341,7 @@ export function assign(entries) {
   return plan;
 }
 
-export const d6s = async (n, rolls) => { const r = await new Roll(`${n}d6`).evaluate(); rolls?.push(r); return r.total; };
+export const d6s = async (n, rolls) => { const r = await rolled(`${n}d6`); rolls?.push(r); return r.total; };
 
 /** A Destroy Check for the damage a fighter took: null below its Threshold, else { need, total, down }. */
 export async function destroyCheck(card, worn, damage, rolls) {
@@ -352,7 +353,7 @@ export async function destroyCheck(card, worn, damage, rolls) {
 /** A fighter's armor lost in quick rounds, with the damage it just took. */
 export const spentBy = (x) => x.spent + Math.min(armorOf(x.actor), Math.round(x.took));
 /** Where a volley at `n` fighters starts; the next attackers take those after it. */
-export const firstMark = (n) => Math.floor(Math.random() * n) % Math.max(1, n);
+export const firstMark = (n) => Math.floor(chance() * n) % Math.max(1, n);
 
 export const forward = (w) => !/aft|rear/i.test(w.location ?? '');
 /** The shots of a round for a fighter that attacked by damage groupings: kept in `ammo` (its weapons), told in `into`. */

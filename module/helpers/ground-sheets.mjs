@@ -4,6 +4,7 @@
  *
  * A fighter of a battle, `x`: { actor (null: a stand-in), name, state (kept between rounds), copy, first (the copy's system before the round) }.
  */
+import { rolled } from "./dice.mjs";
 import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
 import { fieldShot, groundNumber, gunneryFor, locationGone, movementHeat, resolveDamageAgainst, resolveMechHeat, sharedMods, unitWeapons, weaponBlock, weaponTracksAmmo } from "./tw-combat.mjs";
 import { crewConditionMods, pilotingMods, skillSource } from "./tw-skills.mjs";
@@ -188,7 +189,7 @@ export async function volley(x, t, view, { all = false } = {}, tally) {
 export async function kick(x, t, side, tally) {
   const a = x.copy;
   if (a.type !== 'mech' || !['mech', 'ground_vehicle'].includes(t.copy.type) || dead(a) || dead(t.copy) || pilotUnconscious(a) || a.system.conditions?.prone || a.system.conditions?.shutdown || legDamage(a).gone || legDamage(a).hips) return;
-  const { mods, act } = physicalMods(a, t.copy, { type: 'kick', arm: null, weaponKey: null, piloting: num(crewOf(a).piloting), auto: sharedMods(a, t.copy), terrain: {}, other: 0, levelDiff: 0 }), tn = sum(mods.map(m => m.value)), r = await new Roll('2d6').evaluate();
+  const { mods, act } = physicalMods(a, t.copy, { type: 'kick', arm: null, weaponKey: null, piloting: num(crewOf(a).piloting), auto: sharedMods(a, t.copy), terrain: {}, other: 0, levelDiff: 0 }), tn = sum(mods.map(m => m.value)), r = await rolled('2d6');
   tally.kicks = num(tally.kicks) + 1;
   if (r.total < tn) { a.flags['mech-foundry'].psr = queuePSR(a, [{ key: 'missedKick', label: 'Missed a kick', mod: 0 }]); return; }
   const damage = physicalDamage(a, 'kick', { halvings: act?.halvings ?? 0 });
@@ -203,7 +204,7 @@ export async function getUp(x) {
   if (c.type !== 'mech' || !c.system.conditions?.prone) return false;
   const { gone } = legDamage(c), arms = ['la', 'ra'].filter(a => locationGone(c, a)).length;
   if (gone > 1 || (gone && arms > 1) || gyroState(c.system).destroyed || c.system.conditions.shutdown || !awake(c)) return true;
-  const tn = sum([...pilotingMods(c), ...psrDamageMods(c.system)].map(m => m.value)) - 1, r = await new Roll('2d6').evaluate();
+  const tn = sum([...pilotingMods(c), ...psrDamageMods(c.system)].map(m => m.value)) - 1, r = await rolled('2d6');
   if (r.total >= tn) { c.system.conditions = { ...c.system.conditions, prone: false }; return false; }
   await resolveFall(c, {});
   return true;
@@ -222,7 +223,7 @@ export async function aftermath(x) {
   if (x.stun) { delete c.system.conditions.stunNext; out.push('crew stunned'); }
   if (pilotUnconscious(c) && !x.wasOut) out.push('warrior out cold');
   else if (pilotUnconscious(c) && c.type === 'mech') { // (a roll to come round)
-    const r = await new Roll('2d6').evaluate(), need = { 1: 3, 2: 5, 3: 7, 4: 10, 5: 11 }[num(crewOf(c).hits)] ?? 12;
+    const r = await rolled('2d6'), need = { 1: 3, 2: 5, 3: 7, 4: 10, 5: 11 }[num(crewOf(c).hits)] ?? 12;
     if (r.total >= need) c.system.pilot = { ...c.system.pilot, unconscious: false, unconsciousKey: '' };
   }
   return out;

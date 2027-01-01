@@ -23,6 +23,7 @@
  *   battle armor ×2) in 5-point groups (Punch Location Table for 'Mechs
  *   inside), and units above the ground floor fall.
  */
+import { rolled } from "./dice.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { hexAt, regionHas, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
 import { GROUND_HEX_M, metersToHexes, pixelsPerMeter } from "./tw-scale.mjs";
@@ -132,7 +133,7 @@ export async function resolveBuildingWalls(actor, walls, { backward = false, sce
     const res = { label: `${w.entering ? "Enter" : "Leave"} ${rec.region?.name || "building"}`, mods, tn: sum(mods) };
     if (pilotUnconscious(actor)) { res.auto = "warrior unconscious — automatic failure"; res.success = false; }
     else {
-      const roll = await new Roll("2d6").evaluate();
+      const roll = await rolled("2d6");
       rolls.push(roll);
       Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
     }

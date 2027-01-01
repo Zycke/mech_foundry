@@ -12,6 +12,7 @@
  * Piloting Skill Roll for entering it. The world setting "Move Displaced Units"
  * turns this off: then the chat card says what to move.
  */
+import { rolled } from "./dice.mjs";
 import { writeDoc, writeToken } from "./gm-relay.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { bearing, relativeAngle, tokenFacing } from "./tw-facing.mjs";
@@ -193,7 +194,7 @@ export async function carryOut(moves, { notes = [], rolls = [] } = {}) {
 
 /** A vehicle drops `levels`: 1 point per 10 tons × (levels + 1) in 5-point groups, on a side rolled like a 'Mech's fall. */
 async function vehicleFall(actor, levels, rolls) {
-  const r = await new Roll("1d6").evaluate();
+  const r = await rolled("1d6");
   rolls.push(r);
   const damage = Math.ceil(num(actor.system.tonnage) / 10) * (levels + 1);
   return resolveDamageAgainst(actor, FACING_AFTER_FALL[r.total]?.dir ?? 'front', fiveGroups(damage), rolls, actor.name, { noIntercept: true, kind: 'fall' });

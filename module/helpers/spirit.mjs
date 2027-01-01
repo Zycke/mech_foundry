@@ -8,6 +8,7 @@
  * A company actor counts as one company. The modifiers go to dice in the book; here they change the number to roll the other way.
  * Whoever wants to leave is only listed: the GM lets them go, or has them stay.
  */
+import { rolled } from "./dice.mjs";
 import { kitchensOf } from "./support-gear.mjs";
 import { skillSource } from "./tw-skills.mjs";
 import { STAFF_TYPES, blockType, companiesOf, companyLocations, departmentType, living } from "./locations.mjs";
@@ -58,7 +59,7 @@ export function standing(company, now) {
   return [{ label: `${QUALITIES[q]} force`, value: q - 1 }, { label: ALLEGIANCE[s.allegiance][0], value: ALLEGIANCE[s.allegiance][1] }, { label: `${LOYALTY[s.loyalty][0]} loyalty`, value: LOYALTY[s.loyalty][1] }, { label: 'Military police', value: s.police ? 1 : 0 }, { label: 'Others have deserted', value: since(s.deserted) ? -1 : 0 }, { label: 'Others have mutinied', value: since(s.mutinied) ? -3 : 0 }].filter(m => m.value);
 }
 
-const die = async (f, rolls) => { const r = await new Roll(f).evaluate(); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
+const die = async (f, rolls) => { const r = await rolled(f); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
 const shift = (s, by) => { s.morale = Math.min(7, Math.max(1, s.morale + by)); };
 const said = (s, was) => was === s.morale ? '' : `Morale ${MORALE[was].label.toLowerCase()} → ${MORALE[s.morale].label.toLowerCase()}.`;
 const note = (s, t, text) => { if (text) s.log = [{ t, text }, ...s.log].slice(0, 30); };

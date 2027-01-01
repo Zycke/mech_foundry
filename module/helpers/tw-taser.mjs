@@ -10,6 +10,7 @@
  * - Reactive, hardened and ferro-lamellor armor stop the effect, reflective
  *   adds 2, impact-resistant 1, and ablative takes 2 off.
  */
+import { rolled } from "./dice.mjs";
 import { armorTypeOf } from "./armor-types.mjs";
 import { baTroopers, damageTrooper, troopersForWrite } from "./tw-infantry.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -32,7 +33,7 @@ export async function taserEffect(target, { suit = false, troopers = [], rolls, 
   const type = target?.type, armor = armorTypeOf(type, target?.system ?? {}), name = target?.name;
   if (!type || type === 'infantry') return;
   if (['reactive', 'hardened', 'ferroLamellor'].includes(armor)) { notes.push(`${name}'s armor keeps the taser's charge out.`); return; }
-  const mod = { reflective: type === 'battle_armor' ? 0 : 2, impact: 1, ablative: -2 }[armor] ?? 0, r = await new Roll("2d6").evaluate(), total = r.total + mod;
+  const mod = { reflective: type === 'battle_armor' ? 0 : 2, impact: 1, ablative: -2 }[armor] ?? 0, r = await rolled("2d6"), total = r.total + mod;
   rolls.push(r);
   const text = `${total}${mod ? ` with ${mod > 0 ? '+' : '−'}${Math.abs(mod)} for its armor` : ''}`;
   if (type === 'battle_armor') {

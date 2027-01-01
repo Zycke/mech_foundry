@@ -24,7 +24,7 @@
   </div>
   <div class="cols">
     <section><h4>Armor <small>threshold: more than that in one hit may break something</small></h4>
-      {{#each c.armor}}<div class="ar {{tone}}"><span>{{label}}</span><input type="number" min="0" name="{{path}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /><i>/ {{max}}</i><div class="bar"><i style="width: {{pct}}%"></i></div><small>{{threshold}}</small></div>{{/each}}
+      {{#each c.armor}}<div class="ar {{tone}}"><span>{{label}}</span><input type="number" min="0" data-same-as="{{path}}" value="{{value}}" aria-label="{{label}}" {{#unless ../editable}}disabled{{/unless}} /><i>/ {{max}}</i><div class="bar"><i style="width: {{pct}}%"></i></div><small>{{threshold}}</small></div>{{/each}}
     </section>
     <section><h4>Systems</h4>
       {{#each c.crits}}<div class="sy{{#if hurt}} hurt{{/if}}" title="{{does}}"><span>{{label}}</span><div class="pips">{{#each pips}}<button type="button" class="ship-pip{{#if this}} on{{/if}}" data-path="{{../path}}" data-level="{{add @index 1}}" aria-label="{{../label}}, {{add @index 1}}" {{#unless ../../editable}}disabled{{/unless}}></button>{{/each}}</div></div>{{/each}}

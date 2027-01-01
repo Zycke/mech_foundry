@@ -3,6 +3,7 @@
  * hit location table with its near misses, armor then structure, the excess
  * going on to the torso, critical hits by location, and what they do to the pilot.
  */
+import { rolled } from "./dice.mjs";
 import { CREW_DAMAGE, applyCrewDamage } from "./atow-conversion.mjs";
 import { warriorDamage } from "./tw-psr.mjs";
 import { PROTO_LOCATION, PROTO_LOCATIONS, isGlider, protoDestroyed, protoGone, protoHitLocation, protoWeaponLocation } from "./tw-proto.mjs";
@@ -27,7 +28,7 @@ export async function resolveProtoDamage(target, groupSizes, rolls, { burn = 0, 
   const groups = [], critResults = [], warriorLines = [];
   let crewHits = 0, clampLost = false;
 
-  const roll = async (formula) => { const r = await new Roll(formula).evaluate(); rolls.push(r); return r; };
+  const roll = async (formula) => { const r = await rolled(formula); rolls.push(r); return r; };
   const hurtPilot = async (points, source) => {
     if (points <= 0) return;
     crewHits += points;

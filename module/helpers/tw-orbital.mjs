@@ -12,6 +12,7 @@
  *
  * It lands like artillery (tw-artillery.mjs landMission).
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airState, inSpace, siteView } from "./tw-air.mjs";
 import { aeroAttackMods, aeroFireBlock, aeroRangeBracket } from "./tw-aero.mjs";
 import { inArc, weaponArc } from "./tw-facing.mjs";
@@ -72,7 +73,7 @@ export async function fireOrbital(ship, ids, p, scene, o = {}) {
     const w = weapons.find(x => x.id === r.id), v = volleyOf(w);
     if (v.volleys !== Infinity) { w.ammoMax ??= w.ammo; w.ammo = v.ammo; }
     if (combat) bays[r.id] = combat.round;
-    const rounds = r.way === 'beam' ? 0 : r.way === 'shell' ? 1 : (await new Roll("1d6").evaluate()).total;
+    const rounds = r.way === 'beam' ? 0 : r.way === 'shell' ? 1 : (await rolled("1d6")).total;
     const m = { id: foundry.utils.randomID(), combat: combat?.id ?? '', weapon: r.name, kind: orbitalBlast(r.name, r.damage), munition: '', sceneId: scene.id, x: Math.round(p.x), y: Math.round(p.y), from: { x: p.x, y: p.y }, side, direct: false, near: false, orbital: true, spread: r.way === 'missile' ? 1 : 2, mods: r.mods.map(({ label, value }) => ({ label, value })), lands: num(combat?.round) + rounds };
     (combat && (rounds || ['Initiative', 'Movement'].includes(combat.phaseName)) ? later : now).push({ m, way: r.way });
   }
