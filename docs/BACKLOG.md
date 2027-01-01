@@ -613,6 +613,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **The window of a ground battle** (0.10.143): panels for space, the air and the ground, cards that open and close with the order in their line, a page for the report (the last ten
+      rounds), a map that can be hidden, any size (kept per user). Squadrons and ships are added and led from it.
+- [x] **Turns in space** (0.10.143, `spaceTurn` in `helpers/tw-layers.mjs`): a round on the ground and in the air is 10 seconds, one in space a minute. In battles that are worked out space
+      has its turn in every sixth round when there is anybody below. Not in: the same for ships flown hex by hex over a battle map, who still have a turn every round.
 - [x] **Ships over ground battles** (0.10.142, `helpers/ground-space.mjs`, `tests/ground-space.test.mjs`; Strategic Operations pp. 20-22, 91-95, Total Warfare pp. 86-88): a ship in space fires capital
       weapons at a unit once in six rounds and drops troops in cocoons (6 rounds); a DropShip in the air drops troops (2 rounds) or lands, and then fights as a unit her troops come out of.
       Who comes down can be fired at. Also by drop: any company unit or force the GM adds. Simplified: no cocoons burning up, no doors jamming, no exhaust, a round ship fires half her bays.

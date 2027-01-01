@@ -26,8 +26,8 @@ const d6s = async (n = 1) => (await new Roll(`${n}d6`).evaluate()).total;
 
 /** Is an air battle part of this encounter, one that is worked out too? */
 export const withAir = (combat) => !!combat && combat === globalThis.game?.combat && airBattle(combat).on && airBattle(combat).mode === 'quick';
-/** The squadrons that could support the ground: those in the air, not in space: [{ …entry, mission }]. */
-export const squadrons = (combat) => withAir(combat) ? quickEntries(combat).filter(e => e.wing && !e.deep).map(e => {
+/** The squadrons that could support the ground, those in the air (`all`: and those in space): [{ …entry, mission }]. */
+export const squadrons = (combat, all = false) => withAir(combat) ? quickEntries(combat).filter(e => e.wing && (all || !e.deep)).map(e => {
   const mission = { type: 'strike', target: '', ...(wings(combat)[e.id]?.mission ?? {}) };
   // (out of bombs they strike)
   if (BOMBS.includes(mission.type) && !e.list.some(x => bombsOf(e, x))) mission.type = 'strike';
@@ -35,8 +35,10 @@ export const squadrons = (combat) => withAir(combat) ? quickEntries(combat).filt
 }) : [];
 export { RUNS, mayLead };
 
-/** The round in the air. Returns what to tell. */
-export async function airRound(combat) { const r = withAir(combat) ? await resolveQuick({ rounds: 1, ground: true }) : null; return (r?.notes ?? []).filter(t => !/^Nobody engages|spent: [\d.]+ fuel\.$/.test(t)); }
+/** Craft lost so far: [friendly, hostile]. */
+export const airLosses = (combat) => [false, true].map(foe => !withAir(combat) ? 0 : sum(Object.values(wings(combat)).filter(w => w && (num(w.side) < 0) === foe).map(w => w.lost)) + quickEntries(combat).filter(e => !e.wing && (e.side < 0) === foe && !e.planes).length);
+/** The round in the air, and in space when it has a turn. Returns what to tell. */
+export async function airRound(combat, space = true) { const r = withAir(combat) ? await resolveQuick({ rounds: 1, ground: true, space }) : null; return (r?.notes ?? []).filter(t => !/^Nobody engages|spent: [\d.]+ fuel\.$/.test(t)); }
 
 /** Who attacks whom this round: [{ e, mission, t }]. `all`: the ground units. */
 export function missions(combat, all) {

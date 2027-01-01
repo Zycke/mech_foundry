@@ -53,7 +53,7 @@ console.log('Ships');
 console.log('From orbit');
 {
   await SP.orderShip(ship(war), { type: 'bombard', target: by('Reds').id }); eq([ship(war).mission.type, ship(war).job], ['bombard', 'station'], 'she holds back up there'); dice.length = 0;
-  const r = await G.resolveGround(); ok(r.notes.some(n => /^War fires from orbit at Reds: 4× Naval Laser 55/.test(n)) && r.notes.some(n => /^From orbit, War: /.test(n)), 'lasers land at once', r.notes); eq([SP.waits(G.groundBattle(), war), flag().orbital.War], [5, 1], 'then she waits: once in six rounds'); const r2 = await G.resolveGround(); ok(!r2.notes.some(n => /orbit/.test(n)), 'nothing the round after');
+  const r = await G.resolveGround(); ok(r.notes.some(n => /^War fires from orbit at Reds: 4× Naval Laser 55/.test(n)) && r.notes.some(n => /^From orbit, War: /.test(n)), 'lasers land at once', r.notes); eq(SP.waits(G.groundBattle()), 5, 'then five rounds pass below: a turn in space is a minute'); const r2 = await G.resolveGround(); ok(!r2.notes.some(n => /orbit/.test(n)), 'nothing the round after');
   const hurt = []; dice.push(12); const on = await SP.impact({ ship: 'War', name: 'x', damage: 100, tn: 8, spread: 2, sector: 'center', at: 5 }, [{ e: { name: 'U', at: 5 }, list: [1, 2, 3] }, { e: { name: 'F', at: 9 }, list: [4] }, { e: { name: 'Far', at: 12 }, list: [5] }], async (x, n) => hurt.push([x, n])); eq([on.off, hurt], [0, [[1, 60], [2, 100], [3, 60], [4, 20]]], 'a fifth less for every hex, on friend and foe');
 }
 console.log('Dropped');

@@ -58,7 +58,7 @@ import { airBattle, airState, airUnits, launch } from "./tw-air.mjs";
 import { gunneryFor, heatToHitMod } from "./tw-combat.mjs";
 import { AERO_HEAT, avoidFor } from "./tw-aero-flight.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
-import { bothMaps, layerWhy, toLayer } from "./tw-layers.mjs";
+import { bothMaps, layerWhy, spaceTurn, toLayer } from "./tw-layers.mjs";
 import { unitGear } from "./tw-gear.mjs";
 import { postCard } from "./tw-falls.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -505,8 +505,8 @@ export async function withdraw(entry, { only = false } = {}) {
 /** A line of what happened, in words. */
 export const tell = (l) => l.text ?? `${l.what} — ${l.target}: ${l.attackers.join('; ')}. ${l.damage ? `${l.damage} damage` : 'No damage'}${l.names?.length ? `, shot down: ${l.names.join(', ')}` : l.down ? `, ${l.down === 1 && !l.left ? 'shot down' : `${l.down} shot down`}` : l.held ? ', it holds together' : ''}${l.left && (l.down || l.held) && l.left > 1 ? ` (${l.left} left)` : ''}.`;
 
-/** Fight a round (GM), or `rounds` of them until one side is out of the air: writes the losses and posts the card. `ground`: as part of a round of a ground battle (ground-air.mjs), which tells of it and has no other phases. */
-export async function resolveQuick({ rounds = 1, ground = false } = {}) {
+/** Fight a round (GM), or `rounds` of them until one side is out of the air: writes the losses and posts the card. `ground`: as part of a round of a ground battle (ground-air.mjs), which tells of it and has no other phases; `space`: whether it is a turn in space then. */
+export async function resolveQuick({ rounds = 1, ground = false, space = true } = {}) {
   const combat = game.combat;
   if (!game.user.isGM || airBattle(combat).mode !== 'quick') return null;
   await flakChecks(combat);
@@ -521,20 +521,26 @@ export async function resolveQuick({ rounds = 1, ground = false } = {}) {
   const spent = newSpent();
   let paused = false;
   for (const e of entries) e.advice = '';
+  // Both maps: space has its turn in every sixth round.
+  let clock = num(combat.flags['mech-foundry'].air.clock), tick = true;
+  const both = () => { const l = entries.filter(e => e.planes && !e.home); return l.some(e => e.deep) && l.some(e => !e.deep); }, acting = () => up().filter(e => !e.deep || tick);
   while (n < rounds && !paused && (n === 0 || layers().some(contested)) && quiet < 3) {
-    for (const e of up()) for (const x of e.list) { const sys = (x.actor ?? e.actor).system; if (tracksFuel(sys)) sideOf(spent, e.side).fuel += roundFuel(sys); }
+    const two = ground || both();
+    tick = ground ? space : !two || spaceTurn(clock);
+    clock = two ? clock + 1 : 0;
+    for (const e of acting()) for (const x of e.list) { const sys = (x.actor ?? e.actor).system; if (tracksFuel(sys)) sideOf(spent, e.side).fuel += roundFuel(sys); }
     const lame = new Set(entries.flatMap(e => cripples(e)));
     // Space and the air below are fought in the same round, each for itself.
-    const r = { lines: [] }, maps = layers();
+    const r = { lines: [] }, maps = split(acting());
     for (const l of maps) {
       const one = detail ? await fightDetailed(l, { space: l[0].deep, single: rounds === 1 && !ground, breakOff: policy === 'auto' }) : await fightRound(l, { rolls: rounds === 1 ? rolls : null });
-      if (maps.length > 1 && one.lines.length) r.lines.push({ text: l[0].deep ? 'In space:' : 'In the air:' });
+      if (maps.length > 1 && one.lines.length) r.lines.push({ text: l[0].deep ? 'In space, a turn of a minute:' : 'In the air:' });
       r.lines.push(...one.lines);
     }
     if (!detail) {
       for (const e of entries) for (const x of before.get(e)) spendShots(x, e, sideOf(spent, e.side).ammo);
       // Heat: a fighter on its own has its Heat Phase for that, unless this is more than its turn.
-      for (const e of up()) {
+      for (const e of acting()) {
         const news = new Map();
         for (const x of [...e.list]) {
           const built = num(x.built);
@@ -549,7 +555,7 @@ export async function resolveQuick({ rounds = 1, ground = false } = {}) {
       }
     }
     n++;
-    quiet = r.lines.length ? 0 : quiet + 1;
+    quiet = r.lines.length || (!tick && layers().some(l => l[0].deep && contested(l))) ? 0 : quiet + 1;
     if (rounds > 1 && r.lines.length) notes.push(`Round ${n}`);
     notes.push(...r.lines.map(tell));
     if (policy !== 'never') for (const l of split(present())) notes.push(...await morale(l, rounds === 1 ? rolls : null, { ask: policy === 'ask' }));
@@ -563,12 +569,12 @@ export async function resolveQuick({ rounds = 1, ground = false } = {}) {
       // Fighting on is for the GM to say.
       paused = rounds > 1 && entries.some(e => e.advice);
     }
-    for (const e of moving()) {
+    for (const e of moving().filter(x => !x.deep || tick)) {
       notes.push(`${e.name}: ${e.goes === 'space' ? 'up in space' : 'down in the air'}.`);
       Object.assign(e, { deep: e.goes === 'space', goes: '', moved: true, through: false, target: '', ...(isShip(e.actor) ? {} : { job: 'intercept' }) });
     }
     // (one round at a time, the End Phase sees to the fuel)
-    if (rounds > 1 || ground) for (const e of up()) { e.flew = num(e.flew) + 1; if (e.fuel !== null && --e.fuel <= 0) { e.home = true; notes.push(`${e.name} is out of fuel and goes home.`); } }
+    if (rounds > 1 || ground) for (const e of acting()) { e.flew = num(e.flew) + 1; if (e.fuel !== null && --e.fuel <= 0) { e.home = true; notes.push(`${e.name} is out of fuel and goes home.`); } }
   }
   const gone = entries.filter(e => e.planes < before.get(e).length);
   if (!notes.length) notes.push('Nobody engages this round.');
@@ -602,7 +608,7 @@ export async function resolveQuick({ rounds = 1, ground = false } = {}) {
     if (was?.copy) await writeBack(was, { alone: true, single: rounds === 1 && !ground }, data);
     else await markFighter(e.actor, was ? { down: !e.planes, took: was.took } : {}, { ...data, ...(was ? ammoWrite(was) : {}) });
   }
-  await combat.update({ 'flags.mech-foundry.air': { ...air, wings: list, fought: key && air.resolved === key ? num(air.fought) + 1 : 1, ...(rounds > 1 || ground ? { burned: key ?? '' } : {}), resolved: key ?? '', last: notes.slice(0, 40) } });
+  await combat.update({ 'flags.mech-foundry.air': { ...air, wings: list, clock, fought: key && air.resolved === key ? num(air.fought) + 1 : 1, ...(rounds > 1 || ground ? { burned: key ?? '' } : {}), resolved: key ?? '', last: notes.slice(0, 40) } });
   if (ground) return { entries, notes, gone, rounds: n };
   const { settleToken } = await import("./tw-air-runs.mjs");
   for (const e of entries) if (!e.wing && !isShip(e.actor)) await settleToken(e.actor);

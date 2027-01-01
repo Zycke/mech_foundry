@@ -7453,7 +7453,8 @@ body.mf-hud-on #hotbar { display: none !important; }
 
 /* The ground battle (apps/ground-battle.mjs), in the clothes of the air map. */
 .mf-ground-window .window-content { padding: 0; background: #0f1318; overflow: hidden; }
-.mfg-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.mfg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mfg-main > nav, .mfg-main > .mfg-field { flex: none; }
 .mfg-field { display: flex; flex-direction: column; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
 .mfg-lane { display: grid; grid-template-columns: 118px minmax(0, 1fr); border-top: 1px solid rgba(0, 0, 0, 0.5); background: #4b5937; }
 .mfg-lane.hills { background: #5c5638; } .mfg-lane.woods { background: #2c4630; } .mfg-lane.city { background: #474b52; } .mfg-lane.rough { background: #5a4a3a; }
@@ -7475,3 +7476,59 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mfg-end ul { margin: 2px 0 8px; } .mfg-end h4 { margin: 4px 0 0; } .mfg-end .chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
 .mf-air .mfg-chip.down { border-style: dashed; opacity: 0.85; }
 .mf-ground .outs { flex-wrap: wrap; }
+
+/* Its tabs, panels and cards; it takes any size from 480 x 360 up. */
+.mf-ground-window { min-width: 480px; min-height: 360px; }
+.mf-ground-window .window-content { container: ground / inline-size; }
+.mf-ground-window .window-resize-handle, .mf-air-window .window-resize-handle { z-index: 10; }
+.mfg-views { display: flex; gap: 4px; padding: 6px 10px 0; background: #0f1318; border-bottom: 1px solid #59e0d0; }
+.mf-air .mfg-views button { padding: 5px 14px; border-color: rgba(89, 224, 208, 0.45); border-bottom: none; border-radius: 4px 4px 0 0; background: none; font-weight: 600; }
+.mf-air .mfg-views button.on { background: #59e0d0; color: #0d2326; }
+.mfg-new { color: #ffa62b; font-size: 8px; vertical-align: middle; }
+.mfg-cards { flex: 1; min-height: 0; overflow: hidden auto; padding: 8px 10px 12px; background: radial-gradient(circle at 50% 20%, #23384a, #142029 80%); scrollbar-width: thin; }
+.mfg-panel { margin-bottom: 8px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; background: rgba(8, 13, 18, 0.45); }
+.mfg-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; background: rgba(8, 13, 18, 0.55); border-radius: 5px; }
+.mfg-panel > header small { flex: 1; min-width: 60px; color: #b9cac8; font-size: 12px; }
+.mf-air .mfg-panel > header button { min-height: 24px; padding: 2px 8px; }
+.mf-air .mfg-fold { display: flex; align-items: center; gap: 6px; border-color: transparent; background: none; text-align: left; }
+.mf-air .mfg-fold:hover { background: rgba(89, 224, 208, 0.12); }
+.mfg-fold .fa-chevron-down, .mfg-fold .fa-chevron-right { width: 10px; font-size: 10px; color: #59e0d0; }
+.mfg-panel > header .mfg-fold { font-size: 14px; }
+.mfg-panel > header .mfg-fold span { padding: 0 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); font-size: 12px; }
+.mfg-panel.space > header { box-shadow: inset 3px 0 #b08cff; } .mfg-panel.air > header { box-shadow: inset 3px 0 #7db8ff; } .mfg-panel.ground > header { box-shadow: inset 3px 0 #a3c46a; }
+.mfg-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 8px 8px; }
+.mfg-sides > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mfg-sides .friend h5 { color: #7db8ff; } .mfg-sides .foe h5 { color: #ff9a8c; }
+.mf-ground .mf-air-entry { gap: 0; padding: 2px 6px 2px 2px; }
+.mf-ground .mf-air-entry.open { padding-bottom: 7px; }
+.mfg-row { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.mf-air .mfg-row .mfg-fold { flex: 1 1 90px; min-width: 0; min-height: 24px; padding: 2px 4px; }
+.mfg-row .mfg-fold b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.mf-air .mfg-row .mfg-fold:disabled { opacity: 1; }
+.mfg-row .kind { color: #ffcf87; font-size: 12px; }
+.mfg-row .n { flex: none; padding: 0 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.14); font-weight: 700; font-size: 12px; white-space: nowrap; }
+.mfg-row .pct { flex: none; min-width: 34px; text-align: right; font-weight: 700; color: #8fe09a; } .mfg-row .pct.hurt { color: #ffb070; } .mfg-row .pct.weak { color: #ff8d7c; }
+.mfg-row .away { flex: none; color: #ffb070; font-size: 12px; white-space: nowrap; }
+.mf-air .mfg-row select { flex: 0 1 128px; height: 24px; }
+.mfg-row .does { flex: none; font-style: normal; font-weight: 600; color: #dbe6e5; }
+.mfg-body { display: flex; flex-direction: column; gap: 6px; padding: 3px 4px 0 22px; }
+.mfg-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 5px; }
+.mf-air .mfg-opts select, .mf-air .mfg-opts button { width: 100%; min-width: 0; }
+.mfg-opts.small { display: flex; flex-wrap: wrap; } .mf-air .mfg-opts.small button { width: auto; min-height: 22px; padding: 1px 8px; font-size: 12px; } .mfg-opts:empty { display: none; }
+.mf-air .mfg-brief { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; text-align: left; font-weight: 600; border-color: rgba(255, 207, 135, 0.5); background: #241f12; }
+.mfg-brief span { color: #59e0d0; font-weight: 400; text-decoration: underline; }
+.mfg-report { flex: 1; min-height: 0; overflow: hidden auto; padding: 10px 16px; font-size: 13.5px; scrollbar-width: thin; }
+.mfg-report section { max-width: 900px; margin-bottom: 14px; }
+.mfg-report h4 { margin: 0 0 2px; padding: 0 0 2px; border-bottom: 1px solid rgba(255, 207, 135, 0.5); color: #ffcf87; font: 700 14px/1.4 "Roboto Condensed", Signika, Roboto, sans-serif; }
+.mfg-report p.head { margin-top: 6px; color: #9fb3b1; font-weight: 700; } .mfg-report p.bad { color: #ffb5a9; } .mfg-report p.dim { color: #93a5a3; font-size: 12.5px; }
+@container ground (max-width: 900px) {
+  .mf-ground { grid-template-columns: minmax(0, 1fr) 210px; }
+  .mfg-sides { grid-template-columns: minmax(0, 1fr); }
+  .mfg-lane { grid-template-columns: 92px minmax(0, 1fr); }
+}
+@container ground (max-width: 640px) {
+  .mf-ground { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .mf-ground .mf-air-side { max-height: 168px; border-left: none; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+  .mfg-panel > header small { display: none; }
+}
+.mf-air .mfg-views button.mfg-map { margin-left: auto; border: none; padding: 4px 8px; font-weight: 400; color: #b9cac8; }

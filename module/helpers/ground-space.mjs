@@ -8,11 +8,11 @@
  * - A DropShip in the air needs 2 rounds to land at her own side of a sector: a Control Roll by the ground (Total Warfare pp. 86-88), 10 damage for each point it fails by. Down, she is a
  *   unit of the battle: immobile, firing the bays that point at the enemy, and her troops come out beside her.
  * - Whoever is coming down can be fired at by units told to fire at aircraft.
- * - Orbital fire (Strategic Operations pp. 91-95; tw-orbital.mjs): capital bays at where the target is now, as many as the heat sinks allow, once in six rounds. Lasers land at once, shells a
+ * - Orbital fire (Strategic Operations pp. 91-95; tw-orbital.mjs): capital bays at where the target is now, as many as the heat sinks allow. A turn in space is a minute, six rounds on the ground: ships up there fight, fire at the ground and drop troops in every sixth round. Lasers land at once, shells a
  *   round later, missiles after 1 to 6. Full damage where it lands, a fifth less a hex, out to four hexes, on friend and foe.
  */
 import { aboardUnits } from "./ground-places.mjs";
-import { addLayer, layerWhy } from "./tw-layers.mjs";
+import { addLayer, layerWhy, toSpaceTurn } from "./tw-layers.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
@@ -35,7 +35,6 @@ const d6s = async (n = 1) => (await new Roll(`${n}d6`).evaluate()).total;
 export const DEPTHS = { near: ['Near your own lines', -8], middle: ['Between the lines', 0], deep: ['Behind the enemy', 10] };
 /** Rounds on the way down. */
 export const FALL = { air: 2, space: 6 };
-const REST = 6;
 /** What a landing on the terrain of a sector adds (Landing Modifiers Table). */
 const LANDING = { open: ['Clear ground', 2], hills: ['Uneven ground', 3], woods: ['Woods', 4], city: ['Buildings', 3], rough: ['Rough ground', 3] };
 
@@ -196,5 +195,5 @@ export function salvoText(list) {
 }
 /** "2× Naval Laser 55 ×3, AR10": the same bays together. */
 export const bayNames = (list) => [...new Set(list)].map(n => { const k = list.filter(x => x === n).length; return k > 1 ? `${n} (${k} bays)` : n; }).join(', ');
-/** May she fire yet? Rounds to wait. */
-export const waits = (b, ship, round = num(b?.round) + 1) => { const last = num(b?.orbital?.[ship.id]); return last ? Math.max(0, last + REST - round) : 0; };
+/** Rounds until ships in space have their next turn: what they do for the ground they do then. */
+export const waits = (b) => toSpaceTurn(b?.round);
