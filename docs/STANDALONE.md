@@ -19,7 +19,7 @@ Notes for a possible rebuild outside of Foundry. Nothing here changes what this 
 
 | | Step | State |
 |---|---|---|
-| 1 | Dice from one place, from a seed when something is worked out; a battle as a file; fighting it from the command line | done in 0.10.144 |
+| 1 | Dice from one place, from a seed when something is worked out; a battle as a file; fighting it from the command line | done in 0.10.145 |
 | 2 | Battles that are worked out as plain functions of (state, orders, dice), without anything global | |
 | 3 | Results as events; chat cards drawn from them; undo by them | |
 | 4 | Players send orders, not fields to write | partly: ground battles do |

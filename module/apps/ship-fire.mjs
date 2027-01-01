@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { rolled } from "../helpers/dice.mjs";
 import { groundRows, groundTargets, landedArc, landedToken, shootGround } from "../helpers/tw-landed.mjs";
 import { dockedArcs } from "../helpers/tw-contact.mjs";
 import { airShot, airState, airBattle, airTarget, airUnits, altitudeOf, hovers, inSpace, missileUnits, sameMap } from "../helpers/tw-air.mjs";
@@ -106,7 +107,7 @@ export async function shootBay(actor, target, r, o, rolls) {
     if (shield.more) { r.own.push({ label: 'Point defense', value: shield.more }); r.tn += shield.more; }
     if (shield.cut) { d.damage = Math.max(0, d.damage - shield.cut); d.groups = [...Array(Math.floor(d.damage / 5)).fill(5), ...(d.damage % 5 ? [d.damage % 5] : [])]; }
     if (used) notes.push(`Point defense (${shield.pd.bays.map(b => b.name).join(', ')}) ${shield.gone ? 'shoots all of it down' : shield.cut ? `stops ${shield.cut} points` : `makes it ${shield.more} harder`}.`);
-    const roll = await new Roll("2d6").evaluate(), hit = !shield.gone && roll.total >= r.tn;
+    const roll = await rolled("2d6"), hit = !shield.gone && roll.total >= r.tn;
     rolls.push(roll);
     let hitResult = null;
     if (r.short) notes.push('Not all of its weapons had rounds left.');

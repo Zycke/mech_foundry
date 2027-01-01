@@ -18,6 +18,7 @@ console.log('Dice');
 console.log('The rules ask nobody else for dice');
 {
   const dir = new URL('../module/helpers/', import.meta.url), own = ['dice.mjs', 'dice-mechanics.mjs', 'aoe-helper.mjs']; eq(readdirSync(dir).filter(f => f.endsWith('.mjs') && !own.includes(f) && /new Roll\(/.test(readFileSync(new URL(f, dir), 'utf8'))), [], 'no module of the rules makes a roll of its own');
+  const apps = new URL('../module/apps/', import.meta.url); eq(readdirSync(apps).filter(f => /new Roll\(/.test(readFileSync(new URL(f, apps), 'utf8'))), [], 'nor does a window (ships fire from one)');
   eq(readdirSync(dir).filter(f => /^(ground-|tw-air-|tw-combat|tw-wing)/.test(f) && /Math\.random/.test(readFileSync(new URL(f, dir), 'utf8'))), [], 'nor do battles leave anything to another chance');
 }
 console.log('Saved, and fought again');
