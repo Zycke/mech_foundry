@@ -613,6 +613,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Found while the rules were written down** (0.10.149, `tests/rules-fixes.test.mjs`): a jammed turret only fires the way it points; a craft whose engine is destroyed stays shut down (TW p. 240);
+      heat sink hits on fighters, thruster and door hits on small craft count and can be repaired; troops that are dropped don't fire in the round they land in simple battles either; who went home
+      crippled isn't a loss for the next morale roll when several rounds are worked out at once; a hot 'Mech counts its heat before it picks its shots; empty Engineering departments don't repair a
+      ship; maintenance ordered by itself counts Clan technology; rigged jump jets make Piloting rolls harder. Checked and right: A6 in the table of stars is as Campaign Operations prints it.
+      Open: Life Support damage on Control Rolls is +1 in the table on TW p. 93 (as here) but +2 in the text on p. 240 and on the record sheet; jury-rigs at "half effect" are only told.
 - [x] **Repair all** (0.10.148, `helpers/repair-all.mjs`, `tests/repair-all.test.mjs`): a button for the GM on every unit sheet and on the MTOE unit: damage, heat, conditions, faults and marks of the
       fight gone at once; optionally bins and tanks full and crews healed (linked characters and the people of the MTOE unit too). For testing. It doesn't touch the standing of a unit in a
       worked-out battle that is going on, nor bring back people who were moved to the memorial.

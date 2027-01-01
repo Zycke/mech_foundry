@@ -20,7 +20,7 @@
 import { rolled } from "./dice.mjs";
 import { crewOut, isDefensive, isShip, shipThrust, volleyOf } from "./tw-ship.mjs";
 import { BOMB_KINDS } from "./tw-bombs.mjs";
-import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
+import { aeroRangeBracket, aeroSinks, safeThrust } from "./tw-aero.mjs";
 import { regainControl, resolveAeroHeat, rollPendingControl } from "./tw-aero-flight.mjs";
 import { aeroShot, gunneryFor, resolveAeroAttack, weaponBlock } from "./tw-combat.mjs";
 import { CREW_DAMAGE, applyCrewDamage } from "./atow-conversion.mjs";
@@ -98,7 +98,7 @@ const asItIs = (c) => shadow(c, c.name, clone(c.system), clone(c.flags), c);
 /** Average damage of a weapon's shot. */
 const punch = (w) => num(w.damage) * (num(w.clusterSize) > 0 ? num(w.clusterSize) * 0.6 : 1);
 const canFight = (c) => isShip(c) ? !dead(c) && !crewOut(c) && !c.system.conditions.shutdown && num(c.system.crits?.fcs) < 3 : !dead(c) && !pilotUnconscious(c) && !c.system.conditions.shutdown && num(c.system.crits?.fcs) < 3;
-const sinksOf = (sys) => num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1);
+const sinksOf = (sys) => aeroSinks(sys);
 
 /** Everything a fighter fires at another from there. Adds to `tally` { hits, shots, damage, crits }. */
 async function openFire(a, x, target, { at, side, rear = false }, tally) {

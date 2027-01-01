@@ -171,6 +171,10 @@ function aeroJobs(actor, add, { tons, clan }) {
   hit('fcs', 'Fire control', way(1, 120, 1, '+1 to hit', 'toHit'), way(0, 120));
   hit('sensors', 'Sensors', way(-1, 120, 1, '+1 to hit', 'toHit'), way(0, 260));
   hit('engine', 'Engine', way(1, 300, 2, 'Safe Thrust 1 lower'), way(-1, 360, 1, '1 heat more a turn'));
+  hit('heatSinks', 'Heat sinks', way(-1, 90), way(-2, 20));
+  // (the book has no row for these two on a small craft: a large craft's)
+  for (const [key, name] of [['thrusterLeft', 'Left thrusters'], ['thrusterRight', 'Right thrusters']]) hit(key, name, way(-1, 90), way(-2, 600));
+  hit('doors', 'Bay doors', way(-3, 60), way(-1, 600));
   hit('landingGear', 'Landing gear', way(3, 120, 3, '+2 on Control Rolls to land'), way(0, 120));
   hit('lifeSupport', 'Life support', way(1, 120), way(-1, 180));
 }
@@ -317,7 +321,7 @@ export function placeState(location) {
 const clock = (id, used, overtime) => { const u = num(used.get(id)), over = overtime.includes(id); return { left: CYCLE + (over ? OVERTIME : 0) - u, overtime: over, late: over && u >= CYCLE }; };
 /** A ship's crew as the team that repairs the ship itself, with the experience of its engineers. */
 export function crewTeam(ship) {
-  const { used, rank, overtime } = placeState(ship), eng = (ship.system.departments ?? []).filter(d => departmentType(d.type).key === 'engineering');
+  const { used, rank, overtime } = placeState(ship), eng = (ship.system.departments ?? []).filter(d => departmentType(d.type).key === 'engineering' && num(d.assignedPrimary) + num(d.assignedOfficers) > 0); // (an empty department knows nothing)
   return { id: 'crew', name: 'The ship\'s crew', rank: eng.length ? Math.max(...eng.map(d => veterancy(d.xp).index)) : rank, size: 7, short: 0, ...clock('crew', used, overtime) };
 }
 /** Who can work on a unit at a location. */

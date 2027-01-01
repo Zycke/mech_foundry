@@ -6,7 +6,7 @@
  */
 import { rolled } from "./dice.mjs";
 import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
-import { fieldShot, groundNumber, gunneryFor, locationGone, movementHeat, resolveDamageAgainst, resolveMechHeat, sharedMods, unitWeapons, weaponBlock, weaponTracksAmmo } from "./tw-combat.mjs";
+import { fieldShot, groundNumber, gunneryFor, heatToHit, locationGone, movementHeat, resolveDamageAgainst, resolveMechHeat, sharedMods, unitWeapons, weaponBlock, weaponTracksAmmo } from "./tw-combat.mjs";
 import { crewConditionMods, pilotingMods, skillSource } from "./tw-skills.mjs";
 import { crewedGuns, infantryMP, liveTroopers, platoonWeapon } from "./tw-infantry.mjs";
 import { gyroState, psrDamageMods, queuePSR } from "./tw-psr.mjs";
@@ -169,10 +169,10 @@ export const canFire = (x) => awake(x.gun) && !x.gun.system.conditions?.shutdown
  * Everything one unit fires at another: `view` { range, side, terrain, lob (only what fires over others) }. `all`: whatever the heat. Adds to `tally`.
  */
 export async function volley(x, t, view, { all = false } = {}, tally) {
-  const a = x.gun, sys = a.system, target = { name: t.name, actor: t.copy }, auto = sharedMods(a, t.copy), extra = sum(auto.map(m => m.value)) + sum(terrainMods({ secondary: 'none', extras: [], ...view.terrain }).map(m => m.value));
+  const a = x.gun, sys = a.system, hot = a.type === 'mech' ? heatToHit(sys.heat?.value) : 0, target = { name: t.name, actor: t.copy }, auto = sharedMods(a, t.copy), extra = sum(auto.map(m => m.value)) + sum(terrainMods({ secondary: 'none', extras: [], ...view.terrain }).map(m => m.value));
   const tracks = a.type === 'mech', room = !tracks || all ? Infinity : sinksOf(sys) + 4 - num(sys.heat?.value) - movementHeat(sys, x.moved?.mode, x.moved?.hexes) - 5 * num(sys.systemHits?.engine);
   const guns = gunsOf(a).filter(w => !weaponBlock(a, w)).map(w => ({ w, lob: !!view.lob && firesIndirectly(w), n: groundNumber(a, w, t.copy, { range: view.range, extra }) }))
-    .filter(g => !g.n.oor && g.n.tn + (g.lob ? 1 : 0) <= (weaponTracksAmmo(a, g.w) ? 10 : 11) && (!view.lob || g.lob)).sort((p, q) => q.n.chance * punch(q.w) / (num(q.w.heat) + 1) - p.n.chance * punch(p.w) / (num(p.w.heat) + 1));
+    .filter(g => !g.n.oor && g.n.tn + hot + (g.lob ? 1 : 0) <= (weaponTracksAmmo(a, g.w) ? 10 : 11) && (!view.lob || g.lob)).sort((p, q) => q.n.chance * punch(q.w) / (num(q.w.heat) + 1) - p.n.chance * punch(p.w) / (num(p.w.heat) + 1));
   for (const { w, lob } of guns) {
     if (tracks && num(w.heat) && x.heatUp + num(w.heat) > room) continue;
     if (weaponBlock(a, w)) continue; // (a platoon has fired its own weapons or its field guns)

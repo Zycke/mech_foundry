@@ -12,6 +12,7 @@
 import { isShip, shipSkill } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultMods } from "./tw-workshop.mjs";
+import { jumpFault } from "./tw-faults.mjs";
 import {
   actorSkillRating, AERO_GUNNERY_SKILLS, AERO_PILOTING_SKILLS, BATTLESUIT_ANTIMECH_SKILLS, BATTLESUIT_GUNNERY_SKILLS,
   INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN, MECH_GUNNERY_SKILLS, MECH_PILOTING_SKILLS, MECH_SKILL_BASE_TN,
@@ -110,5 +111,5 @@ export function crewConditionMods(actor) {
 
 /** A Piloting / Driving roll's opening modifiers: the rating plus the linked warrior's condition. */
 export function pilotingMods(actor) {
-  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor), ...faultMods(actor, 'piloting'), ...spiritRolls(actor)];
+  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor), ...faultMods(actor, 'piloting'), ...jumpFault(actor), ...spiritRolls(actor)];
 }

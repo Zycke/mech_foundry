@@ -769,6 +769,7 @@
         "overflow": 0
       },
       "crits": {
+        "heatSinks": 0,
         "avionics": 0,
         "fcs": 0,
         "sensors": 0,
@@ -868,6 +869,9 @@
         "overflow": 0
       },
       "crits": { "doors": 0,
+        "thrusterLeft": 0,
+        "thrusterRight": 0,
+        "heatSinks": 0,
         "avionics": 0,
         "fcs": 0,
         "sensors": 0,

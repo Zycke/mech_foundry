@@ -28,6 +28,8 @@ const AERO_CRITS = [
   { key: 'sensors', label: 'Sensors', max: 3 },
   { key: 'engine', label: 'Engine', max: 3 }
 ];
+/** … and those only a small craft has. Its engine takes six hits. */
+const SMALL_CRAFT_CRITS = [{ key: 'thrusterLeft', label: 'Left thrusters', max: 4 }, { key: 'thrusterRight', label: 'Right thrusters', max: 4 }];
 
 const PILOT_HIT_MAX = 6;
 
@@ -105,7 +107,9 @@ export class MechFoundryAerospaceFighterSheet extends LocationSheetMixin(MechFou
     Object.assign(context.flight, { tooMany: !!room && hung > room, wingText: `${hung}${room ? ` of ${room}` : ''} place${(room || hung) === 1 ? '' : 's'} under the wings used${hung ? `: Safe Thrust −${Math.ceil(hung / 5)}` : ''}` });
 
     // Critical-hit pip trackers + flags.
-    context.aeroCrits = AERO_CRITS.map(def => {
+    const small = this.actor.type === 'small_craft';
+    context.smallCraft = small;
+    context.aeroCrits = (small ? [...AERO_CRITS.map(c => c.key === 'engine' ? { ...c, max: 6 } : c), ...SMALL_CRAFT_CRITS] : AERO_CRITS).map(def => {
       const taken = Math.max(0, Math.min(def.max, Number(sys.crits?.[def.key]) || 0));
       return { ...def, pips: Array.from({ length: def.max }, (_, i) => i < taken) };
     });

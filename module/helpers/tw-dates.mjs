@@ -54,6 +54,7 @@ export function payDays(company, from, to) {
 /* ---------------- Journeys ---------------- */
 
 /** Days from the standard jump point to the life zone at 1 G, from M9 to A0; the hours to recharge there are 210 less one for each class. */
+// (A6 doesn't fit between its neighbors, but that is what the table in Campaign Operations has.)
 const TRANSIT = [1.96, 2.09, 2.22, 2.34, 2.45, 2.56, 2.67, 2.86, 2.96, 3.14, 3.31, 3.47, 3.70, 3.91, 4.12, 4.31, 4.62, 4.85, 5.18, 5.48, 5.82, 6.19, 6.57, 7.01, 7.47, 7.96, 8.53, 9.12, 9.75, 10.43, 11.19, 12.01, 12.89, 13.87, 14.94, 16.10, 17.36, 18.75, 20.26, 21.94, 23.75, 25.77, 27.98, 32.76, 33.12, 36.09, 39.38, 43.02, 47.06, 51.54];
 /** The classes of stars: [{ key: 'G2', days, hours }]. */
 export const STARS = TRANSIT.map((days, i) => ({ key: `${'MKGFA'[Math.floor(i / 10)]}${9 - i % 10}`, days, hours: 210 - i }));

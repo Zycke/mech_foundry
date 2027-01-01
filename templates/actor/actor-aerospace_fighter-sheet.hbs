@@ -126,6 +126,8 @@
           <div class="flags" style="margin-top:8px">
             <label class="chk"><input type="checkbox" name="system.crits.landingGear" {{checked crits.landingGear}} {{#unless editable}}disabled{{/unless}}> Landing Gear</label>
             <label class="chk"><input type="checkbox" name="system.crits.lifeSupport" {{checked crits.lifeSupport}} {{#unless editable}}disabled{{/unless}}> Life Support</label>
+            <label title="They get rid of less heat until repaired">Heat sinks lost <input type="number" class="tiny" min="0" name="system.crits.heatSinks" value="{{crits.heatSinks}}" {{#unless editable}}disabled{{/unless}}></label>
+            {{#if smallCraft}}<label title="Nobody gets in or out through a door that is stuck">Doors stuck <input type="number" class="tiny" min="0" name="system.crits.doors" value="{{crits.doors}}" {{#unless editable}}disabled{{/unless}}></label>{{/if}}
           </div>
         </div>
       </div>

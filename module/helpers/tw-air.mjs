@@ -173,7 +173,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   let moved = 0, straight = 0, turnedHere = false, here = 0;
   function turnsDone() { return turns.length > 0; }
   // Damaged thrusters make turning the other way dearer; rolled over, left is right.
-  const jets = (left) => heavy && 'thrusterLeft' in crits ? num(left !== rolled ? crits.thrusterRight : crits.thrusterLeft) : 0;
+  const jets = (left) => heavy ? num(left !== rolled ? crits.thrusterRight : crits.thrusterLeft) : 0;
   const turnCost = (left = null) => space && drifter(actor) ? 0 : space ? facingCost(speed) + (left === null ? 0 : jets(left)) : straight >= free ? 0 : Math.ceil(velocity / 2);
   const slow = space ? drifter(actor) : '', saved = tenth(num(state.bank) + (num(crits.engine) >= 6 ? 0 : TRICKLE));
   if (slow) {

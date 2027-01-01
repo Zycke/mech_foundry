@@ -86,6 +86,10 @@ const shipTank = (sys) => !!sys?.movement && 'initialFuel' in sys.movement;
 /** The points it has left. */
 export const fuelHeld = (sys) => shipTank(sys) ? num(sys.movement.currentFuel) : num(sys?.fuel) + num(sys?.tankFuel);
 export const fuelTank = (sys) => shipTank(sys) ? Math.max(num(sys.movement.initialFuel), num(sys.movement.currentFuel)) : Math.max(num(sys?.fuelMax), num(sys?.fuel)) + num(sys?.tanks) * podFuel(sys);
+/** What the heat sinks of a fighter or small craft get rid of in a turn: less those shot out (`crits.heatSinks`, Total Warfare p. 240). */
+export const aeroSinks = (sys) => Math.max(0, num(sys?.heatSinks?.count) - num(sys?.crits?.heatSinks)) * (sys?.heatSinks?.type === 'double' ? 2 : 1);
+/** Is its engine gone for good? 3 hits on a fighter, 6 on a small craft. */
+export const engineGone = (actor) => num(actor?.system?.crits?.engine) >= (actor?.type === 'aerospace_fighter' ? 3 : 6);
 /** The points in a full external tank: half a ton (Strategic Operations p. 33). `system.tanks` hang under the wings, with `system.tankFuel` in all of them. */
 export const podFuel = (sys) => fuelType(sys).perTon / 2;
 /** What hanging so many bombs or (full) external tanks under the wings writes. */

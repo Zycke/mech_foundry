@@ -175,7 +175,7 @@ export function weaponArc(actor, weapon) {
     return { arc: 'forward', twists: true };
   }
   if (t === 'ground_vehicle') {
-    if (/^(t|tur|turret)/.test(loc)) return { arc: actor.system?.crits?.turretLocked ? 'forward' : 'all', twists: false };
+    if (/^(t|tur|turret)/.test(loc)) return { arc: actor.system?.crits?.turretLocked || actor.system?.conditions?.turretJammed ? 'forward' : 'all', twists: false }; // (stuck: it is taken to point forward)
     if (/^(rear|rr|back|aft)$/.test(loc)) return { arc: 'rear', twists: false };
     if (/^(left|l|ls|left side|lside)$/.test(loc)) return { arc: 'leftSide', twists: false };
     if (/^(right|r|rs|right side|rside)$/.test(loc)) return { arc: 'rightSide', twists: false };

@@ -21,7 +21,7 @@ import { aboard, landIn, landingAt, launchFrom, launchState, layScreen, screenBa
 import { isDefensive, isDropShip, isShip, landed, rounded, shipSinks, shipTurn } from "../helpers/tw-ship.mjs";
 import { openShipFire, shipNumber } from "./ship-fire.mjs";
 import { SPECIAL_MANEUVERS } from "../helpers/tw-aero-flight.mjs";
-import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurnState, flies, isAero, safeThrust, vstol } from "../helpers/tw-aero.mjs";
+import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroSinks, aeroTurnState, flies, isAero, safeThrust, vstol } from "../helpers/tw-aero.mjs";
 import { airBattle, airPoint, airShot, airState, airTarget, airUnits, altitudeOf, bestNumber, FACES, fieldHexes, flightPlan, flyPlan, flyRandom, hasFlown, hexAtPoint, hovers, inSpace, launch, MANEUVERS, missileUnits, sameMap, screensOf, setAirTarget, stepsTo, tumbles, turned } from "../helpers/tw-air.mjs";
 import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, hitChance, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { bombsOf, drawRuns, heldBy, keyOf, planRuns, readyFor, RUNS, runWhy, wingAttacks } from "../helpers/tw-wing-runs.mjs";
@@ -567,7 +567,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       const why = weaponBlock(actor, w), h = hit[w.id], off = !!why || !!h?.oor;
       return { id: w.id, name: w.name || 'Weapon', heat: num(w.heat) ? `${num(w.heat)}H` : '', off, on: !off && chosen.has(w.id), number: why ? '—' : h?.text ?? '—', title: why || h?.title || '' };
     });
-    const adding = weapons.filter(w => rows.find(r => r.id === w.id)?.on).reduce((t, w) => t + num(w.heat), 0), sys = actor.system, sinks = num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1), now = num(sys.heat?.value);
+    const adding = weapons.filter(w => rows.find(r => r.id === w.id)?.on).reduce((t, w) => t + num(w.heat), 0), sys = actor.system, sinks = aeroSinks(sys), now = num(sys.heat?.value);
     const spent = Object.values(firedThisTurn(actor)).reduce((t, h) => t + num(h), 0), after = Math.max(0, now + spent + adding - sinks);
     const mods = [{ label: 'Gunnery', value: gunnery, cls: '' }, { label: `Range: ${shot.range} hexes`, value: aeroRangeBracket(shot.range, { aeroRange: 'extreme' }).mod }, ...(angle ? [angle] : []), ...aeroAttackMods(actor, aim), ...(heat ? [{ label: 'Heat', value: heat }] : [])];
     return { run, holding, targets, weapons: rows, ready: rows.some(r => r.on), heat: `${now} + ${spent + adding} − ${sinks} sinks`, after, heatCls: after >= 14 ? 'bad' : '',

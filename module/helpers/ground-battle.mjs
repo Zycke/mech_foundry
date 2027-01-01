@@ -354,7 +354,8 @@ export async function fightGround(all, { terrain, detail = true, spentBy = null,
     begin(x);
   }
   let shots = 0;
-  for (const e of up.filter(x => !['reserve', 'withdraw'].includes(x.order) || x.to || x.aa)) {
+  // Troops that were dropped do nothing in the round they land.
+  for (const e of up.filter(x => (!x.justDown || x.ship) && (!['reserve', 'withdraw'].includes(x.order) || x.to || x.aa))) {
     if (e.aa) { const n = await fireUp(e, first.get(e), over, falling, detail); if (n) { shots += n; continue; } }
     if (['reserve', 'withdraw'].includes(e.order) && !e.to) continue;
     const marks = targetsOf(e, up, terrain), by = new Map();
@@ -413,9 +414,11 @@ export async function fightGround(all, { terrain, detail = true, spentBy = null,
 /* ---------------- Enough? ---------------- */
 
 const skillOf = (e) => e.real ? sum(e.list.map(x => gunneryFor(x.actor))) / Math.max(1, e.list.length) : QUALITY[e.quality]?.[1] ?? 4;
+const gone = (e) => num(e.gone) + (e.left?.length ?? 0);
 /** What a unit needs on 2D6 to stay after new losses, or null (house rule, as in the air): from a quarter lost on, 3, 1 more for every tenth, by its Gunnery, and by the odds. */
 export function stayNumber(e, all) {
-  const n = num(e.count), lost = n - e.list.length - num(e.gone), own = sum(there(all).filter(x => !foes(x, e)).map(x => x.list.length)), foe = sum(there(all).filter(x => foes(x, e)).map(x => x.list.length));
+  // (who went home is not lost, be it in this round of several or in one before)
+  const n = num(e.count), lost = n - e.list.length - gone(e), own = sum(there(all).filter(x => !foes(x, e)).map(x => x.list.length)), foe = sum(there(all).filter(x => foes(x, e)).map(x => x.list.length));
   if (!e.list.length || lost <= num(e.tested) || lost * 4 < n) return null;
   return 3 + Math.round(lost / n * 10) + Math.round(skillOf(e) - 4) + (foe >= own * 2 ? 1 : own >= foe * 2 ? -1 : 0);
 }
@@ -426,7 +429,7 @@ async function nerve(all, policy) {
     const need = stayNumber(e, all), lame = cripples(e);
     if (policy === 'auto' && lame.length) { e.left = [...(e.left ?? []), ...lame]; e.list = e.list.filter(x => !lame.includes(x)); told.push(`${e.name}: ${e.real ? lame.map(x => x.name).join(', ') : lame.length} crippled, on the way home.`); }
     if (need === null || !e.list.length || e.order === 'withdraw') continue;
-    e.tested = num(e.count) - e.list.length - num(e.gone);
+    e.tested = num(e.count) - e.list.length - gone(e);
     const total = await d6(2);
     if (total >= need) continue;
     const why = `${e.tested} of ${e.count} lost (rolled ${total}, ${need}+ to stay)`;

@@ -382,7 +382,7 @@ criticals and cluster grouping:
 - **Map scale** (`module/helpers/tw-scale.mjs`): scenes are gridless / metric (system
   default 1 unit = 1 m, shared with character-scale play). Unit-scale distances convert to
   hexes of **30 m** (ground) or **500 m** (aerospace vs aerospace on the low-altitude map);
-  any part of a hex counts (91 m = 4 hexes, with ~1.5 m slack), and under 15 m is the same
+  any part of a hex counts (95 m = 4 hexes, with 1.5 m slack), and under 15 m is the same
   hex. Scenes in km / ft convert through metres; a scene whose units are "hex" is read as
   hexes. Area-attack radii are in 30 m hexes.
 - **Movement & Attack Modifiers** (`module/helpers/tw-movement.mjs`, TW pp. 117–118): metres
