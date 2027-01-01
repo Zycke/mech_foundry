@@ -25,6 +25,8 @@
  *   air. Shots don't go from one to the other.
  * - Round DropShips hang on their drive there: 2 thrust to stay at an altitude, 1 to drift a hex, no velocity (Total Warfare p. 84).
  *
+ * - In a battle with vectors (tw-vectors.mjs) craft keep their momentum: `drift` in the flag below. Asteroids and debris: tw-rocks.mjs.
+ *
  * Where a fighter is: actor flag `air` = { combat, q, r, head (0-5), done (the turn
  * it has flown), trail: [[q, r] …], run (it attacks the ground this turn), entered,
  * low (on the air map of a battle in space), site (where a DropShip comes down: tw-landed.mjs) }.
@@ -43,6 +45,8 @@ import { writeDoc } from "./gm-relay.mjs";
 import { membersOf, wingWith } from "./tw-wings.mjs";
 import { actorMarks } from "./tw-air-detail.mjs";
 import { newSpent, sideOf, spentLines } from "./tw-supplies.mjs";
+import { byVectors, courseOf, driftOf, tumble, vectorPlan, vectorsOn } from "./tw-vectors.mjs";
+import { debrisMod, flewThrough, leaveDebris, rockBlocks, rocksOf, rockUnits } from "./tw-rocks.mjs";
 
 const num = (v) => Number(v) || 0;
 export const CEILING = 10;
@@ -142,6 +146,7 @@ export function flightPlan(actor, state, plan = {}, { space = false, field = [{ 
   // From the air map of a battle in space it can climb back up there.
   const top = CEILING + (!space && !conventional(actor) && state.low && airBattle().planet !== null ? 1 : 0);
   if (!space && rounded(actor)) return hoverPlan(actor, state, plan, { field, top });
+  if (space && vectorsOn() && !actor.system?.missile) return vectorPlan(actor, state, plan);
   const sys = actor.system ?? {}, v0 = num(sys.flight?.velocity), a0 = altitudeOf(actor), safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : sys.missile ? num(sys.thrust.max) : Math.ceil(safe * 1.5);
   const velocity = Math.max(0, num(plan.velocity ?? v0)), altitude = space ? a0 : num(plan.altitude ?? a0), man = SPECIAL_MANEUVERS[plan.maneuver] && MANEUVERS.includes(plan.maneuver) ? plan.maneuver : '';
   // In space the change can wait for the end of the flight; then this turn is flown, and turned, at the old velocity.
@@ -273,6 +278,7 @@ const lastKey = () => { const c = globalThis.game?.combat; return c?.started ? `
 /** The steps a click on a hex adds to a plan: straight ahead that far, or one turn and on. Null when it can't get there so. */
 export function stepsTo(actor, state, plan, target, opts) {
   const now = flightPlan(actor, state, plan, opts);
+  if (now.vector) return null;
   if (now.hover) { const n = AHEAD.findIndex((_a, i) => { const h = hexAhead(state, i); return h.q === target.q && h.r === target.r; }); return n < 0 ? null : [`H${n}`]; }
   for (const turn of [[], ['L'], ['R']]) for (let n = 1; n <= now.left; n++) for (let k = 0; k <= (turn.length ? now.left - n : 0); k++) {
     const moves = turn.length ? [...Array(k).fill('F'), ...turn, ...Array(n).fill('F')] : Array(n).fill('F'), f = flightPlan(actor, state, { ...plan, moves: [...(plan.moves ?? []), ...moves] }, opts);
@@ -309,8 +315,12 @@ export function siteView(ship) {
 function between(actor, target) {
   const a = airState(actor), b = airState(target);
   if (!a || !b || actor === target || !inSpace(actor) || !inSpace(target)) return [];
-  const n = Math.max(screenAt(a), screenAt(b)), thick = airBattle().planet === null ? 0 : weigh(hexLine(a, b), h => Number(aloft(h)));
-  return [...(thick ? [{ key: 'air', label: `Through ${thick} hex${thick === 1 ? '' : 'es'} of air`, value: 2 * thick }] : []), ...(n ? [{ key: 'screen', label: 'Into or out of a screen', value: 1 + n, hint: '+1 for each canister after the first' }] : [])];
+  const line = hexLine(a, b), junk = rocksOf().length ? debrisMod(line) : 0;
+  // By vectors the angle counts from the way it goes, not from its nose (Strategic Operations p. 54): what that changes.
+  let bend = 0;
+  if (vectorsOn() && !target.missile && !target.rock) { const c = courseOf(driftOf(target, b)), from = airPoint(a), to = airPoint(b); if (c !== null && airDistance(a, b)) bend = num(aeroAngleMod(target, attackSide(target, c / 60, to, from))?.value) - num(aeroAngleMod(target, airShot(actor, target)?.side)?.value); }
+  const n = Math.max(screenAt(a), screenAt(b)), thick = airBattle().planet === null ? 0 : weigh(line, h => Number(aloft(h)));
+  return [...(bend ? [{ key: 'drift', label: 'It goes another way than it points', value: bend, hint: 'the angle counts from its course' }] : []), ...(junk ? [{ key: 'debris', label: 'Debris in the way', value: junk }] : []), ...(thick ? [{ key: 'air', label: `Through ${thick} hex${thick === 1 ? '' : 'es'} of air`, value: 2 * thick }] : []), ...(n ? [{ key: 'screen', label: 'Into or out of a screen', value: 1 + n, hint: '+1 for each canister after the first' }] : [])];
 }
 setMapMods(between);
 
@@ -337,10 +347,10 @@ export function airShot(actor, target, plan = {}) {
   to.side = side;
   if (a.rolled) { const t = (a.head * 60 + angle - 90) * Math.PI / 180, d = Math.hypot(to.center.x - from.center.x, to.center.y - from.center.y); to.bears = { x: from.center.x + d * Math.cos(t), y: from.center.y + d * Math.sin(t) }; }
   if (apart) return { from, to, facing: a.head, hexes, range: hexes, angle, side, capitalOnly: false, why: `${target.name} is ${space ? 'down in the air' : 'out in space'}, and ${actor.name} isn't.` };
-  const cloud = space && screensOf().length && hexLine(a, b).slice(1, -1).some(screenAt);
+  const rock = space && rocksOf().length && rockBlocks(hexLine(a, b)), cloud = space && screensOf().length && hexLine(a, b).slice(1, -1).some(screenAt);
   // Air counts for more hexes, and standard weapons don't reach through the interface.
   const way = !space || airBattle().planet === null ? [] : hexLine(a, b), thin = weigh(way, h => ({ interface: 2, air: 5, ground: 5 })[zoneOf(h)] ?? 0), capitalOnly = way.slice(1, -1).some(h => zoneOf(h) === 'interface');
-  return { from, to, facing: a.head, hexes, range: hexes + level + thin, angle, side, capitalOnly, why: capitalOnly && !isShip(actor) ? 'Only capital weapons reach through the edge of the atmosphere.' : cloud ? 'A screen is in the way.' : level && level >= hexes ? `${target.name} is too far ${high(target) > high(actor) ? 'above' : 'below'} ${actor.name} for a shot from this close.` : '' };
+  return { from, to, facing: a.head, hexes, range: hexes + level + thin, angle, side, capitalOnly, why: capitalOnly && !isShip(actor) ? 'Only capital weapons reach through the edge of the atmosphere.' : cloud ? 'A screen is in the way.' : rock ? 'An asteroid is in the way.' : level && level >= hexes ? `${target.name} is too far ${high(target) > high(actor) ? 'above' : 'below'} ${actor.name} for a shot from this close.` : '' };
 }
 /** Which way a target lies from a fighter's nose, in degrees (0 ahead, positive to the right). */
 export function offNose(actor, target) {
@@ -386,7 +396,7 @@ export function missileUnits(combat = globalThis.game?.combat) {
 
 // The fighter this user aims at, by the one that aims (this client only).
 const aims = new Map();
-export const airTarget = (actor) => { let t = aims.get(actor?.uuid); if (t?.missile) t = missileUnits().find(u => u.actor.uuid === t.uuid)?.actor; return t && airState(actor) && airState(t) && !unitDestroyed(t) ? t : null; };
+export const airTarget = (actor) => { let t = aims.get(actor?.uuid); if (t?.missile || t?.rock) t = [...missileUnits(), ...rockUnits()].find(u => u.actor.uuid === t.uuid)?.actor; return t && airState(actor) && airState(t) && !unitDestroyed(t) ? t : null; };
 export const setAirTarget = (actor, target) => { if (target) aims.set(actor.uuid, target); else aims.delete(actor?.uuid); };
 
 /* ---------------- Dice and writes ---------------- */
@@ -442,12 +452,13 @@ export async function flyPlan(actor, plan, { space = inSpace(actor), field = fie
   const stays = state.site && f.altitude === 1 && f.end.q === state.q && f.end.r === state.r;
   await writeDoc(actor, {
     'system.flight.altitude': f.altitude - (f.preset.stalled ? 1 : 0), 'system.flight.inAtmosphere': !space || ['air', 'ground'].includes(zoneOf(f.end)),
-    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank, site: stays ? state.site : null, dv: { key, n: Math.abs(f.velocity - v0) } }
+    'flags.mech-foundry.air': { ...state, entering: false, q: f.end.q, r: f.end.r, head: f.end.head, done: key, trail: f.path.map(h => [h.q, h.r]), run: run && f.over, over: f.over, rolled: f.rolled, late: f.late ? key : '', bank: f.bank, site: stays ? state.site : null, dv: { key, n: f.vector ? airDistance(f.vector.before, f.vector.drift) : Math.abs(f.velocity - v0) }, ...(f.vector ? { drift: f.vector.drift } : {}) }
   });
   await aeroManeuver(actor, { ...f.preset, velocity: f.velocity });
   if (airBattle().planet !== null && space) await (await import("./tw-planet.mjs")).afterAir(actor);
   if (run && f.over) await writeDoc(actor, { 'flags.mech-foundry.aeroTurn': { ...(actor.flags['mech-foundry'].aeroTurn ?? {}), airToGround: true, key } });
   if (!space && altitudeOf(actor) <= 0) await (await import("./tw-crash.mjs")).crash(actor);
+  if (space) await flewThrough(actor, f.path);
   await along(actor, f.thrust);
   await settle(actor);
   return f;
@@ -460,6 +471,15 @@ const along = async (actor, thrust = 0) => { if (airUnits().some(u => u.state?.d
 export async function flyRandom(actor) {
   const state = airState(actor), key = currentTurnKey(), rolls = [], wild = tumbles(actor), name = foundry.utils.escapeHTML?.(actor?.name) ?? actor?.name;
   if (!state || state.docked || hasFlown(actor)) return null;
+  // By vectors: on the way it was going, and perhaps spinning.
+  if (byVectors(actor)) {
+    const t = await tumble(actor, wild), path = hexLine(state, { q: state.q + t.drift.q, r: state.r + t.drift.r }), end = path.at(-1), { collide: strike } = await import("./tw-contact.mjs");
+    for (let i = 1; i < path.length - 1; i++) if (airUnits().some(u => u.state && !u.lost && u.actor.uuid !== actor.uuid && u.state.q === path[i].q && u.state.r === path[i].r)) { await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...path[i], head: t.head, drift: t.drift, done: key, trail: path.slice(0, i + 1).map(h => [h.q, h.r]) } }); if (await strike(actor)) return path[i]; }
+    await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, q: end.q, r: end.r, head: t.head, drift: t.drift, done: key, trail: path.map(h => [h.q, h.r]), run: false, over: false }, 'system.flight.velocity': airDistance({ q: 0, r: 0 }, t.drift) });
+    await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls: t.roll ? [t.roll] : [], content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane"></i> ${name} is out of control: ${t.text}${t.roll ? ` (${t.roll.total})` : ''}, ${path.length - 1} hex${path.length === 2 ? '' : 'es'} on.</div>` });
+    await strike(actor); await flewThrough(actor, path); await along(actor);
+    return end;
+  }
   const { collide } = await import("./tw-contact.mjs"), before = state, deep = inSpace(actor);
   let at = { q: state.q, r: state.r, head: state.head };
   const trail = [[at.q, at.r]];
@@ -481,6 +501,7 @@ export async function flyRandom(actor) {
   await writeDoc(actor, { 'flags.mech-foundry.air': { ...state, entering: false, ...at, done: key, trail, run: false, site: null, over: trail.some(([q, r]) => inField({ q, r }, field)) } });
   await ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), rolls, content: `<div class="mech-foundry tw-phase-psr"><i class="fas fa-plane"></i> ${name} is out of control and ${wild ? `tumbles ${n} hexes (${rolls.map(r => r.total).join(', ')})` : `goes straight on, ${n} hex${n === 1 ? '' : 'es'}`}.</div>` });
   if (airBattle().planet !== null && deep) await (await import("./tw-planet.mjs")).afterAir(actor);
+  if (deep) await flewThrough(actor, trail.map(([q, r]) => ({ q, r })));
   await along(actor);
   await settle(actor);
   return at;
@@ -512,6 +533,7 @@ export async function airEndPhase(combat) {
   await flakChecks(combat);
   await removeWings(combat);
   await tellRound(combat, key);
+  await leaveDebris(combat);
   // Screens thin out: 2D6 each, gone on 7 or more.
   if (screensOf(combat).length) {
     const stay = [];

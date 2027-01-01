@@ -4,6 +4,7 @@ import { refuelEndPhase } from "../helpers/tw-refuel.mjs";
 import { landDrops } from "../helpers/tw-drop.mjs";
 import { landUpshots } from "../helpers/tw-upfire.mjs";
 import { missilesStrike } from "../helpers/tw-missiles.mjs";
+import { moveRocks } from "../helpers/tw-rocks.mjs";
 import { gravityEndPhase } from "../helpers/tw-planet.mjs";
 import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
 import { boardingEndPhase } from "../helpers/tw-boarding.mjs";
@@ -143,7 +144,7 @@ export class MechFoundryCombat extends Combat {
     await this.update({ 'flags.mech-foundry.phase': i, ...(this.started && this.hasUnits && this.turn !== null && this.turn !== first ? { turn: first } : {}) });
     await this._announcePhase();
     // Heat Phase: every 'Mech and aerospace unit resolves its heat.
-    if (this.phaseName === 'Movement') await tryUnstick(this);
+    if (this.phaseName === 'Movement') { await tryUnstick(this); await moveRocks(this); }
     // Artillery: shells land as the Weapon Attack Phase starts, homing rounds once TAG has had its turn.
     if (this.phaseName === 'Weapon Attack') { await floodPhase(this); await landArtillery(this); await landUpshots(this); }
     if (this.phaseName === 'Physical Attack') await landArtillery(this, { homing: true });
@@ -201,7 +202,7 @@ export class MechFoundryCombat extends Combat {
     if (this.phaseIndex !== this.firstPhase) await this.setFlag('mech-foundry', 'phase', this.firstPhase);
     await this._straighten(); // (the End Phase may have been skipped)
     await this._announcePhase();
-    if (this.phaseName === 'Movement') await tryUnstick(this);
+    if (this.phaseName === 'Movement') { await tryUnstick(this); await moveRocks(this); }
   }
 
   /** Heat Phase: resolve heat for each 'Mech / aerospace unit that hasn't yet (GM client). */

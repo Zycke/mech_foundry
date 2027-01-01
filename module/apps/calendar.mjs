@@ -7,7 +7,7 @@ import { askForm } from "../helpers/form-dialog.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { payroll } from "../helpers/locations.mjs";
 import { REPEATS, STARS, allNotes, journey, journeyNotes, notesBetween, payDays, saveNotes, timeOfIso } from "../helpers/tw-dates.mjs";
-import { arrivals } from "../helpers/star-traffic.mjs";
+import { arrivals, nextMeeting } from "../helpers/star-traffic.mjs";
 import { unitsHere } from "../helpers/refuel.mjs";
 import { DAY, HOUR, MORNING, advance, clockIdle, clockNow, dateOf, forecast, isoOf, setDate, timeOfDate, whenText, workplaces } from "../helpers/tw-clock.mjs";
 import { patientsAt, upkeepDue, upkeepMinutes, wrecked } from "../helpers/tw-upkeep.mjs";
@@ -53,8 +53,10 @@ let busy = false;
 /** Move the clock on and wait for its work; one at a time. */
 export async function passTime(seconds, redraw = () => {}) {
   if (busy || !game.user.isGM || !(seconds > 0)) return false;
+  // Somebody crosses the way of a ship before then: the clock stops there.
+  const meets = nextMeeting(clockNow(), clockNow() + seconds);
   busy = true; redraw();
-  try { await advance(seconds); await clockIdle(); } finally { busy = false; redraw(); }
+  try { await advance(meets ? Math.max(1, meets - clockNow()) : seconds); await clockIdle(); } finally { busy = false; redraw(); }
   return true;
 }
 export const clockBusy = () => busy;

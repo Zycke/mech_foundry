@@ -9,6 +9,7 @@
  * used to either system, and turn the linked character's A Time of War injury
  * and fatigue modifiers into Total Warfare target-number modifiers.
  */
+import { strainMods } from "./tw-strain.mjs";
 import { leaderOf, leaderOut } from "./tw-leader.mjs";
 import { isShip, shipSkill } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
@@ -113,5 +114,5 @@ export function crewConditionMods(actor) {
 
 /** A Piloting / Driving roll's opening modifiers: the rating plus the linked warrior's condition. */
 export function pilotingMods(actor) {
-  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor), ...faultMods(actor, 'piloting'), ...jumpFault(actor), ...spiritRolls(actor)];
+  return [skillMod(actor, 'piloting'), ...crewConditionMods(actor), ...faultMods(actor, 'piloting'), ...jumpFault(actor), ...spiritRolls(actor), ...strainMods(actor)];
 }

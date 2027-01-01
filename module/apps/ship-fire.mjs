@@ -2,10 +2,11 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { rockUnits } from "../helpers/tw-rocks.mjs";
 import { rolled } from "../helpers/dice.mjs";
 import { groundRows, groundTargets, landedArc, landedToken, shootGround } from "../helpers/tw-landed.mjs";
 import { dockedArcs } from "../helpers/tw-contact.mjs";
-import { airShot, airState, airBattle, airTarget, airUnits, altitudeOf, hovers, inSpace, missileUnits, sameMap } from "../helpers/tw-air.mjs";
+import { airDistance, airShot, airState, airBattle, airTarget, airUnits, altitudeOf, hovers, inSpace, missileUnits, sameMap } from "../helpers/tw-air.mjs";
 import { AERO_HEX_M } from "../helpers/tw-scale.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurnState, aeroWeaponMods, flies } from "../helpers/tw-aero.mjs";
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
@@ -37,6 +38,7 @@ export function shipTargets(actor) {
   if (aim) add(aim);
   for (const t of game.user?.targets ?? []) add(t.actor, t);
   for (const u of here ?? []) add(u.actor);
+  if (here && inSpace(actor)) for (const u of rockUnits()) out.push({ actor: u.actor, token: null, name: `${u.name}, ${airDistance(u.state, me.state)} hexes` });
   for (const c of here ? [] : game.combat?.combatants ?? []) if (!c.hidden) add(c.actor, tokens.find(t => t.document?.id === c.tokenId) ?? null);
   if (!here) for (const t of tokens) add(t.actor, t);
   return out;
