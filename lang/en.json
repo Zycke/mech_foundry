@@ -270,6 +270,7 @@
   "MECHFOUNDRY.SettingCardsOn": "My units always (GM: those selected), others while pointing at them",
   "MECHFOUNDRY.SettingCardsHover": "Only while pointing at a unit",
   "MECHFOUNDRY.SettingCardsOff": "Never",
+  "MECHFOUNDRY.StarMap": "System Map",
   "MECHFOUNDRY.KeyTerrain": "Show Terrain",
   "MECHFOUNDRY.KeyTerrainHint": "Outlines and names the terrain on the map, and tells what is under the mouse.",
   "MECHFOUNDRY.KeyRanges": "Show Weapon Ranges",

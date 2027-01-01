@@ -1,3 +1,5 @@
+import { whereabouts } from '../helpers/star-traffic.mjs';
+import { openShipOnMap } from '../apps/star-map.mjs';
 import { askRepairAll, unitsUnder } from "../helpers/repair-all.mjs";
 import { kitchensOf } from '../helpers/support-gear.mjs';
 import { ScrollKeeperMixin } from "./scroll-keeper.mjs";
@@ -304,6 +306,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
 
       const here = personnelAt(actor), posted = staffPosted(actor);
       locations.push({
+        where: whereabouts(actor),
         id: loc.id,
         actorId: loc.actorId,
         exists: !!actor,
@@ -745,6 +748,7 @@ export class MechFoundryCompanySheet extends ScrollKeeperMixin(HandlebarsApplica
     html.on('click', '.mtoe-panel-close', (ev) => { ev.preventDefault(); this._selectUnit(null); });
     html.on('click', '.item-edit', this._onItemEdit.bind(this));
     html.on('click', '.mtoe-unit-open, .location-open', this._onUnitOpen.bind(this));
+    html.on('click', '.star-map-open', (ev) => { ev.preventDefault(); ev.stopPropagation(); openShipOnMap(game.actors.get(ev.currentTarget.dataset.actorId)); });
 
     if (!this.isEditable) return;
 

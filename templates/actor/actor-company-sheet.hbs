@@ -58,7 +58,7 @@
     <div class="tab" data-tab="locations" data-group="primary">
       <div class="tab-content">
 
-        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship, Small Craft or Installation actor here to add it as a location.</p>
+        <p class="drop-hint"><i class="fas fa-anchor"></i> Drag a Naval Ship, Small Craft or Installation actor here to add it as a location. <button type="button" class="star-map-open" title="Where your ships are in the star system, and where they are going"><i class="fas fa-sun"></i> System map</button></p>
 
         {{#each locations}}
         <div class="location-card {{#if this.expanded}}expanded{{else}}collapsed{{/if}}" data-loc-id="{{this.id}}">
@@ -69,7 +69,7 @@
             <img class="location-toggle" data-loc-id="{{this.id}}" src="{{this.img}}" width="40" height="40" />
             <div class="location-title location-toggle" data-loc-id="{{this.id}}">
               <span class="location-name">{{this.name}}</span>
-              <span class="location-type">{{this.typeLabel}}{{#unless this.exists}} — actor deleted{{/unless}}</span>
+              <span class="location-type">{{this.typeLabel}}{{#unless this.exists}} — actor deleted{{/unless}}{{#if this.where}} · <a class="star-map-open" data-actor-id="{{this.actorId}}" title="Show it on the system map">{{this.where}}</a>{{/if}}</span>
             </div>
             {{#if this.crew}}<span class="vet-badge vet-{{this.crew.label}}" title="{{this.crew.title}}">{{this.crew.label}}</span>{{/if}}
             {{#if this.departments.length}}<span class="loc-sum" title="Crew in departments / required"><i class="fas fa-users-gear"></i> {{this.crewAssignedTotal}}/{{this.crewRequiredTotal}}</span>{{/if}}
