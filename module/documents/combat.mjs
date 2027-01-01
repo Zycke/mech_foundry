@@ -4,6 +4,8 @@ import { refuelEndPhase } from "../helpers/tw-refuel.mjs";
 import { landDrops } from "../helpers/tw-drop.mjs";
 import { landUpshots } from "../helpers/tw-upfire.mjs";
 import { missilesStrike } from "../helpers/tw-missiles.mjs";
+import { follows } from "../helpers/tw-squad.mjs";
+import { rollsOwed } from "../helpers/tw-orders.mjs";
 import { moveRocks } from "../helpers/tw-rocks.mjs";
 import { gravityEndPhase } from "../helpers/tw-planet.mjs";
 import { dockingEndPhase, resolveRams } from "../helpers/tw-contact.mjs";
@@ -20,7 +22,7 @@ import { groundHeatPhase, spreadFires, tryUnstick } from "../helpers/tw-ground.m
 import { taserPhase } from "../helpers/tw-taser.mjs";
 import { thinSmoke } from "../helpers/tw-smoke.mjs";
 import { floodPhase } from "../helpers/tw-water.mjs";
-import { lowestFirst } from "../helpers/tw-phase-lock.mjs";
+import { lowestFirst, oneAtATime } from "../helpers/tw-phase-lock.mjs";
 import { landArtillery } from "../helpers/tw-artillery.mjs";
 import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
@@ -74,9 +76,17 @@ export class MechFoundryCombat extends Combat {
   get hasUnits() { return this.combatants.some(c => UNIT_TYPES.has(c.actor?.type)); }
 
   /** Is no combatant left to act after the current one? */
-  get isLastTurn() {
-    const skip = this.settings?.skipDefeated;
-    return !this.turns.slice((this.turn ?? -1) + 1).some(c => !(skip && c.isDefeated) && !this.isIdle(c));
+  get isLastTurn() { return this._nextIndex() < 0; }
+
+  /** Whose turn comes after this one in the phase (an index), or -1. Nobody in flight is passed over: a craft still to fly has its turn, wherever in the order it stands. */
+  _nextIndex() {
+    const skip = this.settings?.skipDefeated, can = (c) => !(skip && c.isDefeated) && !this.isIdle(c), later = this.turns.findIndex((c, i) => i > (this.turn ?? -1) && can(c));
+    return later >= 0 || !oneAtATime() ? later : this.turns.findIndex((c, i) => i !== this.turn && can(c) && this.owesFlight(c));
+  }
+  /** Does it still have to fly this turn? What is up in the air or in space can't stand still. */
+  owesFlight(c) {
+    const air = airBattle(this), state = c?.actor && air.on && air.mode === 'fly' && this.phaseName === 'Movement' && flies(c.actor) && !landed(c.actor) ? airState(c.actor, this) : null;
+    return !!state && !state.docked && !hasFlown(c.actor) && !unitDestroyed(c.actor);
   }
 
   /**
@@ -85,7 +95,9 @@ export class MechFoundryCombat extends Combat {
    */
   isIdle(c, phase = this.phaseName) {
     const a = c?.actor;
-    if (!flies(a) || landed(a) || !['Movement', 'Physical Attack'].includes(phase)) return false;
+    if (!flies(a) || landed(a) || !['Movement', 'Weapon Attack', 'Physical Attack'].includes(phase)) return false;
+    if (airBattle(this).on && airBattle(this).mode === 'fly' && follows(a)) return true; // (its squadron has one turn: the leader's)
+    if (phase === 'Weapon Attack') return false;
     if (phase === 'Physical Attack') return true;
     const air = airBattle(this), state = airState(a, this);
     return air.on && !!state && (air.mode === 'quick' || !!state.docked || hasFlown(a));
@@ -106,9 +118,11 @@ export class MechFoundryCombat extends Combat {
    */
   async nextTurn() {
     if (!this.started || !this.hasUnits) return super.nextTurn();
+    // A craft that hasn't flown: its turn isn't over by mistake.
+    if (oneAtATime() && this.combatant && this.owesFlight(this.combatant) && !await (await import("../helpers/tw-air.mjs")).askUnflown(this.combatant)) return this;
     if (!this.isLastTurn) {
       // Past those with nothing to do in one step: after the first the turn may no longer be this user's to pass on.
-      const skip = this.settings?.skipDefeated, from = (this.turn ?? -1) + 1, usual = this.turns.findIndex((c, i) => i >= from && !(skip && c.isDefeated)), next = this.turns.findIndex((c, i) => i >= from && !(skip && c.isDefeated) && !this.isIdle(c));
+      const skip = this.settings?.skipDefeated, from = (this.turn ?? -1) + 1, usual = this.turns.findIndex((c, i) => i >= from && !(skip && c.isDefeated)), next = this._nextIndex();
       if (next === usual) return super.nextTurn();
       await this.update({ round: this.round, turn: next }, { direction: 1 });
       return this;
@@ -131,6 +145,7 @@ export class MechFoundryCombat extends Combat {
     // Leaving the Movement Phase: queue the end-of-movement Piloting Skill Rolls
     // for 'Mechs that ran or jumped on damaged legs / gyros.
     if (this.phaseName === 'Movement') { await this._queueMovementPSRs(); await probeSweep(this); await missilesStrike(this); await landDrops(this); }
+    if (this.phaseName === 'Weapon Attack' && airBattle(this).on) await rollsOwed(this);
     await consciousnessChecks(this);
     if (airBattle(this).on) await flakChecks(this);
     if (airBattle(this).on && airBattle(this).mode === 'fly' && this.phaseName === 'Weapon Attack') await resolveRams(this);
@@ -245,7 +260,15 @@ export class MechFoundryCombat extends Combat {
 
   /** @override The order of turns changes with the phase (tw-phase-lock.mjs lowestFirst). */
   _onUpdate(changed, options, userId) {
-    if (foundry.utils.hasProperty(changed, 'flags.mech-foundry.phase') && this.hasUnits) this.setupTurns?.();
+    const has = (k) => foundry.utils.hasProperty(changed, `flags.mech-foundry.${k}`);
+    if (has('phase') && this.hasUnits) this.setupTurns?.();
+    // An air battle that begins or ends changes the order too: whoever is up stays up.
+    else if ((has('air.on') || has('air.mode')) && this.hasUnits && this.started) {
+      const up = this.combatant?.id;
+      this.setupTurns?.();
+      const i = this.turns.findIndex(c => c.id === up);
+      if (i >= 0 && i !== this.turn && game.users.activeGM?.isSelf) this.update({ turn: i });
+    }
     super._onUpdate?.(changed, options, userId);
   }
 

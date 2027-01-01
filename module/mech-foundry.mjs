@@ -10,6 +10,7 @@
  */
 
 // Import document classes
+import { registerOrders } from "./helpers/tw-orders.mjs";
 import { registerStarMap } from "./apps/star-map.mjs";
 import { registerStarTraffic } from "./helpers/star-traffic.mjs";
 import { registerSidePanels } from "./apps/side-panels.mjs";
@@ -696,6 +697,7 @@ registerGroundBattle();
 registerOverflights();
 registerWorkshop();
 registerCasualties();
+registerOrders();
 registerClock();
 registerCalendar();
 registerCoreTheme();

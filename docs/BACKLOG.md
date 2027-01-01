@@ -641,6 +641,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Fighters come home** (0.10.161, `helpers/tw-homecoming.mjs`, `tests/homecoming.test.mjs`): when a space battle ends the GM is asked where each fighter still out goes: its own ship, another of its side in
       the battle with an empty cubicle (suggested when its own is destroyed or has left), by itself, or lost. Before the casualties are told. Out of control ends; damage, ammo and fuel stay. A cubicle on a
       ship goes before where the unit is based; a unit whose craft all move is based on the new ship. No Control Rolls for it (house rule).
+- [x] **Squadrons that fly as one** (0.10.162, `helpers/tw-squad.mjs`, `tests/squads.test.mjs`): on the air and space maps, up to six fighters with one turn, one move and one attack roll for each kind of weapon
+      (Strategic Operations pp. 26-32). Decided: every fighter keeps its own sheet (the book turns armor into capital points), each weapon that hits finds its own place, and who is out of control falls out. Near
+      enough to join is 6 hexes, at the End Phase (house rule). Launched from a ship "as squadrons" or "one by one", likewise when a company's unit is added to the battle. Against the ground each makes the same attack.
+- [x] **Standing orders** (0.10.162, `helpers/tw-orders.mjs`): intercept, attack ships / anybody / one target / the ground, escort, hold, return and land, for craft, ships and squadrons. They play their turns by the
+      rules on the active GM's client, and stop to ask when crippled, low on fuel or without anybody left. Not in: bombing and strafing by order, tele-operated missiles, orders for ground units.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

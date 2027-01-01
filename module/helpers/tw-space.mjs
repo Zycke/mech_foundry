@@ -103,7 +103,7 @@ export async function launchFrom(ship, actor) {
     const lead = [...combat.combatants].find(c => c.actor?.uuid === ship.uuid);
     await combat.createEmbeddedDocuments('Combatant', [{ actorId: actor.id, name: actor.name, img: actor.img, ...(Number.isFinite(lead?.initiative) ? { initiative: lead.initiative } : {}), flags: { 'mech-foundry': { side } } }]);
   }
-  await writeDoc(actor, { 'flags.mech-foundry.pump': null, 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': !!ship.system.flight?.inAtmosphere, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, drift: at.drift ?? null, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '' } });
+  await writeDoc(actor, { 'flags.mech-foundry.pump': null, 'system.flight.velocity': num(ship.system.flight?.velocity), 'system.flight.altitude': 0, 'system.flight.inAtmosphere': !!ship.system.flight?.inAtmosphere, 'flags.mech-foundry.air': { combat: combat.id, q: at.q, r: at.r, head: at.head, drift: at.drift ?? null, done: '', trail: [], run: false, over: false, entering: false, side, from: ship.uuid, worn: 0, spent: 0, seen: 0, reach: '', advice: '', sq: null, order: null } });
   await writeDoc(ship, { 'flags.mech-foundry.hangar': { combat: combat.id, key: h.key, out: h.out + 1, back: h.back } });
   if (st.risk) {
     const r = await controlRoll(actor, 'Launching in a hurry', [{ label: `${st.risk} more than two a door`, value: st.risk }], rolls);

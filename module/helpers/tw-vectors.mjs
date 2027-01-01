@@ -9,8 +9,9 @@
  *
  * State (actor flag `air`): `drift` { q, r }; without one, the way it points at its velocity. `system.flight.velocity` is the size of the drift.
  */
+import { limitsOf } from "./tw-squad.mjs";
 import { AHEAD, airBattle, airDistance, airPoint, airState, drifter, hexLine, inSpace, turned } from "./tw-air.mjs";
-import { fuelFor, fuelHeld, onFuelLine, safeThrust, tracksFuel } from "./tw-aero.mjs";
+import { fuelFor, onFuelLine } from "./tw-aero.mjs";
 import { bearing } from "./tw-facing.mjs";
 import { rolled } from "./dice.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -43,7 +44,7 @@ export const STEPS = ["T", "L", "R", "J1", "J2", "J3", "J4", "J5", "Y", "E"];
  * `plan`: { moves: STEPS, late (after moving), evade, roll }.
  */
 export function vectorPlan(actor, state, plan = {}) {
-  const sys = actor.system ?? {}, crits = sys.crits ?? {}, heavy = actor.type !== "aerospace_fighter", safe = safeThrust(sys), spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : Math.ceil(safe * 1.5), late = !!plan.late;
+  const sys = actor.system ?? {}, crits = sys.crits ?? {}, heavy = actor.type !== "aerospace_fighter", limits = limitsOf(actor), safe = limits.safe, spent = !!state.dodged && state.dodged === currentTurnKey(), max = spent ? 0 : Math.ceil(safe * 1.5), late = !!plan.late;
   const before = driftOf(actor, state), slow = drifter(actor), saved = tenth(num(state.bank) + (num(crits.engine) >= 6 ? 0 : 0.2)), jets = { left: heavy ? num(crits.thrusterLeft) : 0, right: heavy ? num(crits.thrusterRight) : 0 };
   let head = turned(state.head, 0), drift = { ...before }, thrust = (plan.evade ? 2 : 0) + (plan.roll ? 1 : 0), pushed = false, flipped = false, error = "", burns = 0, rolledOver = !!state.rolled !== !!plan.roll;
   const turns = [];
@@ -71,10 +72,10 @@ export function vectorPlan(actor, state, plan = {}) {
   if (thrust > max && spent) error ||= "Getting out of the way took all its thrust: it can only drift on.";
   if (thrust > max) error ||= `${thrust} thrust is more than its Maximum Thrust (${max}).`;
   const line = thrust > 0 ? onFuelLine(actor) : ""; if (line) error ||= `${line}: no thrust this turn, or break off first.`;
-  const fuel = tracksFuel(sys) ? fuelHeld(sys) : null, burn = fuel === null ? 0 : fuelFor(sys, thrust);
+  const fuel = limits.fuel, burn = fuel === null ? 0 : fuelFor(sys, thrust);
   if (fuel !== null && burn > fuel) error ||= fuel ? `That takes ${burn} fuel, and it has ${fuel}.` : "Its tank is empty: it can only drift.";
   // It moves by the drift it has then, in a straight line.
-  const go = late ? before : drift, from = { q: num(state.q), r: num(state.r) }, path = hexLine(from, plus(from, go)).map(h => ({ ...h, head })), hexes = path.length - 1, warn = [], velocity = speedOfDrift(drift), over = thrust > num(sys.structuralIntegrity?.value);
+  const go = late ? before : drift, from = { q: num(state.q), r: num(state.r) }, path = hexLine(from, plus(from, go)).map(h => ({ ...h, head })), hexes = path.length - 1, warn = [], velocity = speedOfDrift(drift), over = thrust > limits.si;
   if (thrust > safe) warn.push("Over Safe Thrust: +2 to hit with its weapons, +1 on Control Rolls.");
   if (over) warn.push("Control Roll: more thrust than its Structural Integrity.");
   const c = costs(), bank = !slow ? 0 : slow === "station" ? sys.civilian ? turns.length ? 0 : Math.min(1, saved) : 0 : turns.length ? num(state.bank) : tenth(saved - burns);

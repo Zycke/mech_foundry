@@ -8,6 +8,7 @@
  * - the GM phase checklist in the combat tracker: what each unit has done in the
  *   current phase, what's still pending, with a manual "done" tick per unit.
  */
+import { follows } from "./tw-squad.mjs";
 import { isShip, landed, shipTurn } from "./tw-ship.mjs";
 import { currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-turn.mjs";
 import { onlyTwists } from "./tw-facing.mjs";
@@ -155,7 +156,7 @@ export function checklistRows(combat) {
   const rows = [];
   for (const c of combat?.combatants ?? []) {
     const a = c.actor;
-    if (!a || !PHASED_TYPES.has(a.type) || seen.has(c.id)) continue;
+    if (!a || !PHASED_TYPES.has(a.type) || seen.has(c.id) || follows(a)) continue; // (a squadron is one: its leader's line)
     seen.add(c.id);
     const row = { id: c.id, name: c.name || a.name, status: '', done: false, warn: '', pending: '' };
     if (unitDestroyed(a)) { rows.push({ ...row, status: 'destroyed', done: true }); continue; }

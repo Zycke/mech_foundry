@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { leadsOf, squadName, squadOf } from "../helpers/tw-squad.mjs";
 import { rockUnits } from "../helpers/tw-rocks.mjs";
 import { rolled } from "../helpers/dice.mjs";
 import { groundRows, groundTargets, landedArc, landedToken, shootGround } from "../helpers/tw-landed.mjs";
@@ -31,13 +32,13 @@ const SIDES = [['front', 'Nose'], ['left', 'Left side'], ['right', 'Right side']
 /** What there is to shoot at: those targeted first, then what flies in this battle and on this scene. */
 export function shipTargets(actor) {
   // On the space map: those there, not her own side.
-  const here = airState(actor) ? [...airUnits().filter(u => u.state && sameMap(u.actor, actor)), ...(inSpace(actor) ? missileUnits() : [])] : null, me = here?.find(u => u.actor === actor);
+  const here = airState(actor) ? [...leadsOf(airUnits()).filter(u => u.state && sameMap(u.actor, actor)), ...(inSpace(actor) ? missileUnits() : [])] : null, me = here?.find(u => u.actor === actor);
   const seen = new Set([actor?.uuid, ...(here ?? []).filter(u => (u.side < 0) === (me?.side < 0)).map(u => u.actor.uuid)]), out = [], tokens = globalThis.canvas?.tokens?.placeables ?? [];
   const add = (a, token = null) => { if (a && !seen.has(a.uuid) && flies(a) && !unitDestroyed(a) && !token?.document?.hidden) { seen.add(a.uuid); out.push({ actor: a, token, name: token?.name ?? token?.document?.name ?? a.name }); } };
   const aim = airTarget(actor);
   if (aim) add(aim);
   for (const t of game.user?.targets ?? []) add(t.actor, t);
-  for (const u of here ?? []) add(u.actor);
+  for (const u of here ?? []) if (add(u.actor) !== false && squadOf(u.actor).length) { const t = out.find(x => x.actor === u.actor); if (t) t.name = squadName(u.actor); }
   if (here && inSpace(actor)) for (const u of rockUnits()) out.push({ actor: u.actor, token: null, name: `${u.name}, ${airDistance(u.state, me.state)} hexes` });
   for (const c of here ? [] : game.combat?.combatants ?? []) if (!c.hidden) add(c.actor, tokens.find(t => t.document?.id === c.tokenId) ?? null);
   if (!here) for (const t of tokens) add(t.actor, t);

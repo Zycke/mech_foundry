@@ -114,4 +114,12 @@ console.log('Fire from the ground');
   game.user.targets = new Set();
 }
 ok(HEX === 100 && !!MockDocument, '');
+console.log('A squadron over the ground');
+{
+  const { withDice, seeded } = await import('../module/helpers/dice.mjs'), O = await import('../module/helpers/tw-orders.mjs'), Q = await import('../module/helpers/tw-squad.mjs'); O.watch.pace = 0;
+  const two = () => { clear(); dice.length = 0; const l = [fighter('G1', 1, { sq: { id: 's', name: 'Ghosts', n: 0 } }), fighter('G2', 1, { sq: { id: 's', name: 'Ghosts', n: 1 } })], m = mech('Atlas', 0, 0); battle([...l, m]); return [...l, m]; };
+  let [a, b, m] = two(); eq(Q.squadName(a), 'Ghosts (2)', 'two fighters as one'); await withDice(seeded(4), () => R.attackRun(a, 'strike', { at: { x: 0, y: 0 }, ids: ['l1'] })); eq([Object.keys(T.firedThisTurn(a)).length > 0, Object.keys(T.firedThisTurn(b)).length > 0, a.system.flight.altitude, b.system.flight.altitude], [true, true, 2, 2], 'the others make the same attack, each by itself');
+  [a, b, m] = two(); for (const x of [a, b]) x.flags['mech-foundry'].air.order = { kind: 'ground', to: '', ok: [] }; asked = []; eq(O.troubleOf(a), null, 'somebody to attack'); await withDice(seeded(6), () => O.playTurn(a, 'Weapon Attack')); eq([Object.keys(T.firedThisTurn(a)).length > 0, Object.keys(T.firedThisTurn(b)).length > 0], [true, true], 'by order too, without a question'); ok(lost(m) > 0, 'and it hurts', lost(m));
+  Object.assign(game.combat, { phaseName: 'Movement', round: 2 }); for (const x of [a, b]) { Object.assign(x.flags['mech-foundry'].air, { q: -4, r: 4, head: 1, over: false }); x.system.flight.altitude = 5; } const p = O.choosePlan(a); ok(p.flight.over && p.flight.altitude <= 5 && p.flight.altitude >= 2, 'it picks a way over the battle map, low enough', [p.flight.end, p.flight.altitude]);
+}
 done('attack run');

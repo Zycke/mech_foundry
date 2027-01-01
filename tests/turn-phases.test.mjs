@@ -244,6 +244,23 @@ console.log('What flies');
   await c.nextTurn(); eq(up(c), 'E', 'one that has flown already or is docked is passed over in the Movement Phase');
   c = set(new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }], { phase: 1 }), { on: true, mode: 'quick' }); eq([c.isLastTurn, (c.flags['mech-foundry'].phase = 2, c.isLastTurn)], [true, false], 'in the quick air battle nobody flies one by one');
   c = new MechFoundryCombat([{ actor: unit('mech') }, { actor: jet('A') }], { phase: 1 }); eq(c.isLastTurn, false, 'without an air battle a fighter has its turn as before');
+  // Two ships: the turn is the other one's as soon as the first has flown, and ending it then is no way past it.
+  {
+    const was = game.settings.get, wait0 = foundry.applications.api.DialogV2.wait, asked = []; let say = 'back'; game.settings.get = (s, k) => k === 'turnOrder' ? 'on' : was(s, k); foundry.applications.api.DialogV2.wait = async (o) => { asked.push(o); return say; };
+    const sail = (name) => unit('naval_ship', { shipType: 'dropship_spheroid', flight: { velocity: 3, altitude: 0 }, movement: { safeThrust: 4 }, structuralIntegrity: { value: 9, max: 9 } }, { name, flags: { 'mech-foundry': { air: { combat: 'C', q: 0, r: 0, head: 0, trail: [], done: '' } } } }), foe = sail('Foe'), own = sail('Own');
+    c = set(new MechFoundryCombat([{ actor: foe }, { actor: own }], { phase: 1 }), { on: true, mode: 'fly', space: true }); foe.flags['mech-foundry'].air.done = 'C:1'; await c.nextTurn(); eq([up(c), asked.length], ['Own', 0], 'the first has flown: the other one is up');
+    await c.nextTurn(); eq([up(c), c.phaseName, asked.length, /Own.*hasn't flown/.test(asked[0].content)], ['Own', 'Movement', 1, true], 'its turn doesn\'t end before it has flown, unless one says so');
+    say = 'coast'; await c.nextTurn(); eq([own.flags['mech-foundry'].air.r, c.phaseName], [-3, 'Weapon Attack'], 'it can fly straight on');
+    c = set(new MechFoundryCombat([{ actor: foe }, { actor: own }], { round: 2, phase: 1, turn: 1 }), { on: true, mode: 'fly', space: true }); say = 'skip'; await c.nextTurn(); eq([up(c), c.phaseName], ['Foe', 'Movement'], 'one that stands earlier in the order and hasn\'t flown isn\'t passed over'); await c.nextTurn(); eq([c.phaseName, foe.flags['mech-foundry'].air.done], ['Weapon Attack', 'C:2'], 'left where they are, both are done');
+    // By orders alone: the turns play themselves, and the phase goes on.
+    const O = await import('../module/helpers/tw-orders.mjs'); O.watch.pace = 0; for (const a of [foe, own]) Object.assign(a.flags['mech-foundry'].air, { order: { kind: 'hold', at: { q: 0, r: 0 }, ok: ['crippled'] } }); foe.prototypeToken = { disposition: -1 }; own.prototypeToken = { disposition: 1 }; asked.length = 0;
+    c = set(new MechFoundryCombat([{ actor: foe }, { actor: own }], { round: 3, phase: 1 }), { on: true, mode: 'fly', space: true }); game.users.activeGM.isSelf = true; for (let i = 0; i < 4; i++) { await O.run(); await wait(20); } eq([c.round, ['Physical Attack', 'Weapon Attack'].includes(c.phaseName), foe.flags['mech-foundry'].air.done, own.flags['mech-foundry'].air.done, asked.length], [3, true, 'C:3', 'C:3', 0], 'two ships with orders play their turns, one after the other');
+    c.flags['mech-foundry'].phase = 1; c.turn = 0; c.round = 4; c.flags['mech-foundry'].air.hold = true; await O.run(); eq(up(c) + foe.flags['mech-foundry'].air.done, 'FoeC:3', 'not while the GM holds them'); c.flags['mech-foundry'].air = { on: false }; game.settings.get = was; foundry.applications.api.DialogV2.wait = wait0;
+  }
+  // A squadron has one turn.
+  {
+    const wing = ['W1', 'W2', 'W3'].map((n, i) => jet(n, { sq: { id: 's', name: 'Wing', n: i } })); for (const a of wing) a.system.structuralIntegrity = { value: 5, max: 5 }; c = set(new MechFoundryCombat([{ actor: wing[0] }, { actor: wing[1] }, { actor: wing[2] }, { actor: unit('mech', {}, { name: 'M' }) }], { phase: 2 })); await c.nextTurn(); eq(up(c), 'M', 'a squadron has one turn, its leader\'s');
+  }
   // Sorted: the ground first, then what flies; the lowest of each moves first and attacks last.
   c = set(new MechFoundryCombat([{ actor: jet('J3'), initiative: 3 }, { actor: unit('mech', {}, { name: 'M9' }), initiative: 9 }, { actor: jet('J8'), initiative: 8 }, { actor: unit('mech', {}, { name: 'M5' }), initiative: 5 }]));
   const order = (phase) => { c.flags['mech-foundry'].phase = phase; for (const x of c.combatants) x.parent = c; return [...c.combatants].sort(c._sortCombatants).map(x => x.actor.name).join(' '); };

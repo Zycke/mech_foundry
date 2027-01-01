@@ -46,6 +46,7 @@
  * take this round), shut, bombs (dropped) } and more for detailed rounds } }, a fighter's job in its own
  * flag `air` { job, target, worn, spent }.
  */
+import { formSquad, inSixes } from "./tw-squad.mjs";
 import { chance, rolled } from "./dice.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
 import { aeroSinks, conventional, fuelData, fuelHeld, fuelRounds, fuelTank, isAero, roundFuel, thrustValue, tracksFuel } from "./tw-aero.mjs";
@@ -307,8 +308,15 @@ export async function flyAll(list, side, { low = false } = {}) {
   for (const u of list.map(has)) if (u && !u.state) await launch(u.actor, { low, side: u.side, index: airUnits().filter(x => x.state && (x.side < 0) === (u.side < 0)).length });
   return list.map(has).filter(u => u?.state).map(u => u.actor);
 }
-/** The craft of a company's MTOE unit, each to be flown by itself (GM). */
-export const flyCompany = async (company, boxId, { side = 1, low = false } = {}) => game.user.isGM ? flyAll(callUp(company, boxId, FLYERS).ready, side, { low }) : [];
+/** The craft of a company's MTOE unit, each to be flown by itself, or (`squad`) its fighters in squadrons (GM). */
+export async function flyCompany(company, boxId, { side = 1, low = false, squad = false } = {}) {
+  if (!game.user.isGM) return [];
+  const { box, ready } = callUp(company, boxId, FLYERS), up = await flyAll(ready, side, { low });
+  if (squad) await asSquads(up, box?.name || box?.callsign || company.name);
+  return up;
+}
+/** Those that are fighters fly as one from now on, six to a squadron. */
+export async function asSquads(list, name) { const sixes = inSixes(list.filter(a => a.type === 'aerospace_fighter')); for (const [i, l] of sixes.entries()) if (l.length > 1) await formSquad(l, { name: sixes.length > 1 ? `${name} ${i + 1}` : name }); }
 /** The fighters left of a company squadron of the quick battle leave it, to be flown one by one (GM). */
 export async function flyWing(id) {
   const w = wings()[id];
@@ -317,6 +325,7 @@ export async function flyWing(id) {
   await removeWings(game.combat, [id]);
   await game.combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...wings()[id], uuid: '' } });
   const up = await flyAll(list, num(w.side), { low: !!w.low });
+  await asSquads(up, w.name || 'Squadron');
   // Should they go back to the quick battle, they are as worn as they were; and as hot.
   for (const a of up) if (num(w.worns?.[a.id]) || num(w.spents?.[a.id]) || w.states?.[a.id]) await writeDoc(a, { 'flags.mech-foundry.air': { ...airState(a), worn: num(w.worns?.[a.id]), spent: num(w.spents?.[a.id]) }, ...(w.states?.[a.id]?.heat !== undefined ? { 'system.heat.value': num(w.states[a.id].heat) } : {}) });
   return up;

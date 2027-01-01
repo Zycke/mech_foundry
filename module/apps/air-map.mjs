@@ -5,6 +5,8 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { MOST, bestKinds, follows, formSquad, inSixes, joinSquad, launchSquad, leadOf, leadsOf, leaveSquad, splitSquad, squadBlock, squadGuns, squadGunnery, squadHeat, squadName, squadOf, squadsNear, fireSquad } from "../helpers/tw-squad.mjs";
+import { ORDERS, carryOn, giveOrder, onHold, orderOf, orderText } from "../helpers/tw-orders.mjs";
 import { askHome } from "../helpers/tw-homecoming.mjs";
 import { byVectors, courseOf, driftOf, vectorsOf, vectorsOn } from "../helpers/tw-vectors.mjs";
 import { ROCKS, rockLeft, rocksOf, rockName, rockUnits, scatter } from "../helpers/tw-rocks.mjs";
@@ -25,8 +27,8 @@ import { isDefensive, isDropShip, isShip, landed, rounded, shipSinks, shipTurn }
 import { openShipFire, shipNumber } from "./ship-fire.mjs";
 import { SPECIAL_MANEUVERS } from "../helpers/tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroSinks, aeroTurnState, flies, isAero, safeThrust, vstol } from "../helpers/tw-aero.mjs";
-import { airDistance, airBattle, airPoint, airShot, airState, airTarget, airUnits, altitudeOf, bestNumber, FACES, fieldHexes, flightPlan, flyPlan, flyRandom, hasFlown, hexAtPoint, hovers, inSpace, launch, MANEUVERS, missileUnits, sameMap, screensOf, setAirTarget, stepsTo, tumbles, turned } from "../helpers/tw-air.mjs";
-import { fireWeapons, firedThisTurn, gunneryFor, heatToHitMod, hitChance, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { AHEAD, airDistance, airBattle, airPoint, airShot, airState, airTarget, airUnits, altitudeOf, bestNumber, FACES, fieldHexes, flightPlan, flyPlan, flyRandom, hasFlown, hexAtPoint, hovers, inSpace, launch, MANEUVERS, missileUnits, sameMap, screensOf, setAirTarget, stepsTo, tumbles, turned } from "../helpers/tw-air.mjs";
+import { fireWeapons, firedThisTurn, heatToHitMod, hitChance, unitWeapons, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { bombsOf, drawRuns, heldBy, keyOf, planRuns, readyFor, RUNS, runWhy, wingAttacks } from "../helpers/tw-wing-runs.mjs";
 import { FLYERS, JOBS, JOB_HINTS, SHIP_JOBS, addCompanyWing, addWing, cardLine, cardLines, companySquadrons, flyAll, flyCompany, flyWing, setLayer, heatOf, mayLead, orderWing, retreatOf, jobTargets, quickEntries, resolveQuick, setFire, setJob, withdraw } from "../helpers/tw-air-quick.mjs";
 import { actorMarks, cripples, detailLine, standIns, entryMarks } from "../helpers/tw-air-detail.mjs";
@@ -53,7 +55,8 @@ const SIDE_TEXT = { front: 'its nose', rear: 'its tail', left: 'its left side', 
 
 /** Out of phase a player is told no and the GM asked. */
 /** Those on the map: units, and tele-operated missiles. */
-const everyone = (combat) => [...airUnits(combat), ...missileUnits(combat)];
+/** Everybody the map shows: a squadron is one, by the name of its squadron. */
+const everyone = (combat) => [...leadsOf(airUnits(combat)).map(u => u.state?.sq?.id ? { ...u, name: squadName(u.actor, u.name) } : u), ...missileUnits(combat)];
 
 /** Does it set down on the battle map, with units aboard: a DropShip or a small craft? */
 const setsDown = (a) => isDropShip(a) || a?.type === 'small_craft';
@@ -105,7 +108,17 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       join: function () { return this.#join(); },
       flywing: async function (_e, el) { this.#take(await flyWing(el.dataset.id)); },
       sortie: async function (_e, el) { const s = this.actor, f = globalThis.fromUuidSync?.(el.dataset.uuid); if (s && f && await inPhase(s, 'Movement', true)) { await launchFrom(s, f); this.render(); } },
-      board: async function () { const a = this.actor; if (a && await inPhase(a, 'Movement', true)) { const up = isUp(a); await landIn(a); this.render(); if (up && !airState(a)) await endTurn(a); } },
+      board: async function () { const a = this.actor, all = a ? squadOf(a) : []; if (a && await inPhase(a, 'Movement', true)) { const up = isUp(a); for (const x of all.length ? [...all].reverse() : [a]) if (!landingAt(x)?.why) await landIn(x); this.render(); if (up && !airState(a)) await endTurn(a); } },
+      sally: async function (_e, el) { const s = this.actor, unit = this.#hangarContext(s)?.units.find(x => x.id === el.dataset.id); if (!s || !unit || !await inPhase(s, 'Movement', true)) return; const kind = this.#sally, out = await launchSquad(s, unit.list.map(f => globalThis.fromUuidSync(f.uuid)), { name: unit.name, order: ORDERS[kind] && !ORDERS[kind].needs ? { kind, to: '', at: kind === 'hold' ? (({ q, r }) => ({ q, r }))(airState(s)) : null, asks: '', why: '', ok: [] } : null }); this.#take(out.slice(0, 1)); },
+      launchas: function (_e, el) { this.#apart = el.dataset.apart === '1'; this.render(); },
+      form: function () { return this.#form(); },
+      fallout: async function (_e, el) { const a = globalThis.fromUuidSync?.(el.dataset.uuid); if (a?.isOwner) { await leaveSquad(a); this.#uuid = a.uuid; this.render(); } },
+      split: async function () { const a = this.actor; if (a) { await splitSquad(a); this.render(); } },
+      rejoin: async function (_e, el) { const a = this.actor, lead = this.#find(el.dataset.uuid)?.actor; if (a && lead) { await joinSquad(a, lead); this.#uuid = lead.uuid; this.render(); } },
+      carryon: async function () { const a = this.actor; if (a) { await carryOn(a); this.render(); } },
+      order: async function (_e, el) { const a = this.actor; if (a) { await giveOrder(a, el.dataset.kind ?? ''); this.render(); } },
+      allorders: function () { return this.#allOrders(); },
+      holdorders: function () { return this.#battle({ hold: !onHold() }); },
       ram: async function (_e, el) { const a = this.actor, t = this.#find(el.dataset.uuid)?.actor; if (a && t && await inPhase(a, 'Weapon Attack') && await foundry.applications.api.DialogV2.confirm({ window: { title: 'Ram' }, content: `<p>${esc(el.title)}</p><p>First they need the nerve: 11+ on 2D6. Then ${esc(a.name)} can't fire, and rams as the phase ends.</p>`, rejectClose: false })) { await declareRam(a, t); this.render(); } },
       refuel: async function (_e, el) { const a = this.actor, s = this.#find(el.dataset.uuid)?.actor; if (a && s) { await askRefuel(a, s); this.render(); } },
       shed: async function () { const a = this.actor; if (a) { await askShed(a); this.render(); } },
@@ -171,6 +184,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @override */
   static PARTS = { body: { template: "systems/mech-foundry/templates/apps/air-map.hbs", scrollable: [".mf-air-side"] } };
 
+  #apart = false; #sally = '';
   #uuid = null; #plans = new Map(); #chosen = new Map(); #view = null; #timer = 0; #drag = null; #drop = null; #hexes = 1; #busy = false; #laying = null; #layer = null;
 
   /** @override */
@@ -184,7 +198,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /* ---- Who ---- */
 
-  #find(uuid) { return everyone().find(u => u.actor.uuid === uuid) ?? rockUnits().find(u => u.actor.uuid === uuid) ?? below().find(u => u.actor.uuid === uuid) ?? null; }
+  #find(uuid) { const one = globalThis.fromUuidSync?.(uuid); if (one && follows(one)) uuid = leadOf(one).uuid; return everyone().find(u => u.actor.uuid === uuid) ?? rockUnits().find(u => u.actor.uuid === uuid) ?? below().find(u => u.actor.uuid === uuid) ?? null; }
   /** The fighter in the panel: the one picked, else the user's first with something to do. */
   get actor() {
     const all = everyone().filter(u => u.actor.isOwner && !u.lost && u.state), picked = all.find(u => u.actor.uuid === this.#uuid), own = this.#layer === null ? all : all.filter(u => !u.state.low === this.#layer);
@@ -212,7 +226,11 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       if (airState(ship) && !landed(ship) && !hasFlown(ship) && !airState(ship).docked) return;
       if (own) { this.#uuid = own.actor.uuid; this.render(); return; }
     }
+    const phase = c.phaseName;
     await endTurn(ship);
+    // (the turn passes on by itself: say so)
+    const now = game.combat?.combatant;
+    if (phase === 'Movement' && game.combat?.phaseName === phase && now?.actor && !isUp(ship)) ui.notifications.info(`${ship.name} has flown. Now it is ${now.name || now.actor.name}'s turn.`);
   }
   /** It has fired from the command bar: on with the turn if there is nothing left to fire at. `before`: how many weapons it had fired. */
   async fired(actor, before) { this.#chosen.delete(actor.uuid); this.refresh(); if (airState(actor) && !isShip(actor) && shots(actor) > before && !this.#canFire(actor)) await this.#done(actor); }
@@ -265,8 +283,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const a = this.actor;
     if (!a || (!isShip(a) && !airTarget(a)) || !await inPhase(a, 'Weapon Attack')) return;
     if (isShip(a)) { await openShipFire(a); this.render(); return; }
-    const before = shots(a);
-    await fireWeapons(a, this.#fireContext(a).weapons.filter(w => w.on).map(w => w.id));
+    const before = shots(a), flock = squadOf(a).length ? new Set(this.#fireContext(a).weapons.filter(w => w.on).map(w => w.id)) : null;
+    if (flock) await fireSquad(a, airTarget(a), flock); else await fireWeapons(a, this.#fireContext(a).weapons.filter(w => w.on).map(w => w.id));
     this.#chosen.delete(a.uuid);
     this.render();
     if (shots(a) > before && !this.#canFire(a)) await this.#done(a);
@@ -335,8 +353,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const r = await askForm({ title: 'Add to the battle', label: 'Add', icon: 'fa-solid fa-plus', content: `<div class="tw-attack-dialog"><div class="form-group"><label>Unit or craft</label><select name="id">
         ${[...new Set(units.map(u => u.company))].map(c => group(c.name, units.filter(u => u.company === c).map(u => `<option value="${esc(`${c.id}:${u.box.id}`)}">${esc(u.box.name || 'Unit')} (${u.ready.length === u.all.length ? few(u.all.length) : `${u.ready.length} of ${u.all.length} ready`})</option>`))).join('')}
         ${kinds.map(([label, is]) => group(label, list.filter(is).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`))).join('')}</select></div>
-        <p class="tw-hint company">Each of them goes on the map by itself, at its side's edge, and is flown by itself.</p>
-        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div></div>`, read: (f) => ({ id: f.id.value, side: num(f.side.value) }),
+        <div class="form-group company"><label>They fly</label><select name="squad"><option value="1">As squadrons: one turn for up to ${MOST} fighters</option><option value="">One by one: a turn for each</option></select></div>
+        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1">Friendly</option></select></div></div>`, read: (f) => ({ id: f.id.value, side: num(f.side.value), squad: !!f.squad.value }),
       wire: (root) => { const id = root.querySelector('[name=id]'), side = root.querySelector('[name=side]'), sync = () => { const u = ours(id.value); side.value = u ? num(u.all[0].prototypeToken?.disposition) < 0 ? '-1' : '1' : num(game.actors.get(id.value)?.prototypeToken?.disposition) > 0 ? '1' : '-1'; showIf(root, '.company', !!u); }; id?.addEventListener('change', sync); sync(); } });
     if (!r) return;
     const u = ours(r.id), a = game.actors.get(r.id);
@@ -428,6 +446,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       upfire: battle.space && battle.planet !== null && time === 'fire' && (gm || upSources(combat).length > 0),
       place: !plan && state && actor && space ? placeText(actor, state) : '', planets: battle.space ? [['', 'No planet'], ...[6, 10, 15, 20, 30].map(n => [String(n), `A planet, ${n} hexes below the middle`])].map(([value, label]) => ({ value, label, selected: value === String(battle.planet ?? '') })) : null,
       refuel: actor && !actor.missile && state && !state.entering ? refuelContext(actor) : null,
+      squad: this.#squadContext(actor, state), wingmen: airUnits(combat).filter(u => u.state && !u.lost && u.actor.isOwner && follows(u.actor) && !leadOf(u.actor).isOwner).map(u => ({ uuid: u.actor.uuid, name: u.name, squad: squadName(u.actor) })), order: this.#orderContext(actor, state, units, me), anyOrders: units.some(u => u.state && !u.missile && u.actor.isOwner), held: gm && units.some(u => u.state?.order) ? { on: onHold(combat) } : null,
       wings: actor && !actor.missile && state && !state.entering ? wingsText(actor) : '', open: gm && battle.space && battle.planet === null && space ? { vectors: vectorsOn(combat), rocks: rocksOf(combat).filter(k => !k.debris).length } : null, drifts: space && vectorsOn(combat),
       contact: actor && state && !state.entering && space ? this.#contactContext(actor, state, units) : actor && state && time === 'fire' && this.#ramContext(actor).length ? { rams: this.#ramContext(actor) } : null,
       random: !!state && !state.docked && !state.entering && loose && !flown && time === 'fly' && !!combat.started, wild: !!actor && tumbles(actor), plan, fire,
@@ -438,7 +457,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       roster: units.filter(u => !low.some(l => l.actor === u.actor)).map(u => ({
         uuid: u.actor.uuid, name: u.name, own: u.actor.isOwner, on: u.actor === actor, up: u === up, over: !!u.state?.over && !u.lost && (time === 'fire' || hasFlown(u.actor)), side: u.side < 0 ? 'foe' : u.side > 0 ? 'friend' : 'other',
         text: u.lost ? 'lost' : !u.state ? wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not on the air map' : `${inSpace(u.actor, combat) ? '' : `alt ${altitudeOf(u.actor)} · `}vel ${num(u.actor.system.flight?.velocity)}${combat.started ? u.state.docked ? ' · docked' : hasFlown(u.actor) ? ' · flown' : ' · to fly' : ''}`,
-        launch: !u.missile && !u.state && !u.lost && u.actor.isOwner && !wingWith(combat, u.actor) && (battle.space || !isShip(u.actor) || isDropShip(u.actor)), away: !!u.state && !here(u), land: !!u.state && gm && !u.missile, marks: u.state && !u.lost ? this.#seen(u) : []
+        launch: !u.missile && !u.state && !u.lost && u.actor.isOwner && !wingWith(combat, u.actor) && (battle.space || !isShip(u.actor) || isDropShip(u.actor)), away: !!u.state && !here(u), land: !!u.state && gm && !u.missile, marks: u.state && !u.lost ? this.#seen(u) : [], order: u.state && !u.missile && (u.actor.isOwner || gm) && orderOf(u.actor) ? { text: orderText(orderOf(u.actor)), asks: orderOf(u.actor).asks } : null
       }))
     };
   }
@@ -484,7 +503,10 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!list.length) return null;
       const st = launchState(actor);
       const fuel = new Map(inBay(actor).map(x => [x.actor.uuid, x]));
-      return { list: list.map(a => ({ uuid: a.uuid, name: a.name, fuel: fuel.get(a.uuid)?.wants ? `${fuel.get(a.uuid).pct}%` : '', pumping: !!fuel.get(a.uuid)?.pumping })), why: st.why, text: st.why ? '' : st.free ? `${st.free} more this turn without risk (${st.doors} door${st.doors === 1 ? '' : 's'})` : `Any more this turn need a Control Roll, +${st.risk}`, risk: !st.why && !st.free };
+      const unitOf = (a) => { for (const c of game.actors) if (c.type === 'company') { const b = (c.system.mtoe ?? []).find(x => (x.units ?? []).some(u => u.actorId === a.id)); if (b) return b; } return null; }, boxes = new Map();
+      for (const a of list.filter(x => x.type === 'aerospace_fighter')) { const b = unitOf(a), id = b?.id ?? 'none'; boxes.set(id, { id, name: b?.name || b?.callsign || `${actor.name}'s fighters`, list: [...(boxes.get(id)?.list ?? []), a] }); }
+      const units = [...boxes.values()].flatMap(b => inSixes(b.list).map((l, i, all) => ({ id: `${b.id}:${i}`, name: all.length > 1 ? `${b.name} ${i + 1}` : b.name, n: l.length, now: Math.min(l.length, st.free), list: l.map(a => ({ uuid: a.uuid, name: a.name })), names: l.map(a => a.name).join(', ') })));
+      return { units, apart: this.#apart || !units.length, choice: units.length > 0, sally: [['', 'Flown by hand'], ...Object.entries(ORDERS).filter(([k, x]) => !x.hidden && !x.needs && !x.air && k !== 'home').map(([k, x]) => [k, x.label])].map(([value, label]) => ({ value, label, selected: value === this.#sally })), list: list.filter(a => this.#apart || !units.length || a.type !== 'aerospace_fighter').map(a => ({ uuid: a.uuid, name: a.name, fuel: fuel.get(a.uuid)?.wants ? `${fuel.get(a.uuid).pct}%` : '', pumping: !!fuel.get(a.uuid)?.pumping })), why: st.why, text: st.why ? '' : st.free ? `${st.free} more this turn without risk (${st.doors} door${st.doors === 1 ? '' : 's'})` : `Any more this turn need a Control Roll, +${st.risk}`, risk: !st.why && !st.free };
     }
     const l = landingAt(actor);
     return l ? { land: l.ship.name, why: l.why, thrust: num(aeroTurnState(l.ship).thrust) > 0 } : null;
@@ -538,8 +560,8 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const p = this.plan(actor), opts = this.#opts(), f = flightPlan(actor, state, p, opts), v0 = num(actor.system.flight?.velocity), a0 = altitudeOf(actor), pc = (n) => `${Math.round(Math.min(1, n / Math.max(1, f.max)) * 100)}%`;
     const at = { [actor.uuid]: { state: { ...state, ...f.end, trail: f.path.map(h => [h.q, h.r]) }, altitude: f.altitude } }, number = (x) => x === null ? '—' : `${Math.max(2, x)}+`;
     const prey = actor.missile && !f.left ? preyAt(actor.missile, f.end) : null, seen = actor.missile ? prey ? [{ text: `In ${prey.name}'s hex: it strikes`, number: `${strikeNumber(actor.missile, { spent: f.thrust, fuel: num(actor.missile.fuel) - f.thrust }).tn}+`, cls: 'good' }] : [] : f.left ? [] : units.filter(u => u.state && !u.lost && (u.side < 0) !== (me.side < 0) && sameMap(u.actor, actor)).flatMap(u => {
-      const to = airShot(actor, u.actor, at), back = airShot(u.actor, actor, at), mine = p.evade && !isShip(actor) ? null : this.#best(actor, u.actor, to, { thrust: f.thrust, gunnery: gunneryFor(actor) + heatToHitMod(actor), ready: (w) => !weaponBlock(actor, w), more: p.evade ? 2 : 0 });
-      const theirs = hasFlown(u.actor) || u.actor.isOwner ? this.#best(u.actor, actor, back, { gunnery: gunneryFor(u.actor), more: p.evade ? actor.type === 'aerospace_fighter' ? 3 : 2 : 0, ready: (w) => !w.destroyed }) : null;
+      const to = airShot(actor, u.actor, at), back = airShot(u.actor, actor, at), mine = p.evade && !isShip(actor) ? null : this.#best(actor, u.actor, to, { thrust: f.thrust, gunnery: squadGunnery(actor) + heatToHitMod(actor), ready: (w) => !weaponBlock(actor, w), more: p.evade ? 2 : 0 });
+      const theirs = hasFlown(u.actor) || u.actor.isOwner ? this.#best(u.actor, actor, back, { gunnery: squadGunnery(u.actor), more: p.evade ? actor.type === 'aerospace_fighter' ? 3 : 2 : 0, ready: (w) => !w.destroyed }) : null;
       return [
         ...(mine !== null ? [{ text: `${u.name}: ${to.range} hexes, ${SIDE_TEXT[to.side]}`, number: number(mine), cls: 'good' }] : []),
         ...(theirs !== null ? [{ text: `${u.name} ${SIDE_OWN[back.side]}, ${back.range} hexes`, number: number(theirs), cls: 'bad' }] : [])
@@ -568,7 +590,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       const guns = inSpace(actor) && airBattle().planet !== null && (actor.system.weapons ?? []).some(b => b.capital && !isDefensive(b));
       return { targets, run: strike === null ? null : { kinds: [...(rounded(actor) ? [] : [['strafe', 'Strafe', 'The energy weapons that point ahead, at everyone in five hexes in a row, instead of firing at what flies']]), ['strike', 'Strike', 'Every weapon that bears at one unit on the ground, instead of firing at what flies. She comes down an altitude']].map(([type, label, tip]) => ({ type, label, tip, why: groundWhy(type) })), reasons: [...new Set([...(rounded(actor) ? [] : [groundWhy('strafe')]), groundWhy('strike')].filter(Boolean))] }, orbital: guns ? { why: orbitalBlock(actor) } : null, tele: (inSpace(actor) ? teleBays(actor) : []).map(b => ({ ...b, label: `${b.kind[0]}-T${b.n > 1 ? ` ×${b.n}` : ''}: ${b.left} left`, tip: b.why || `${b.kind[1] * Math.max(1, b.n) * 10} damage, ${b.heat} heat. You fly it from the next Movement Phase${b.out ? '; the one it has out flies on by itself' : ''}` })), screens: (inSpace(actor) ? screenBays(actor) : []).map(b => ({ ...b, on: this.#laying === b.id })), laying: !!this.#laying && screenBays(actor).some(b => b.id === this.#laying), weapons: null, ready: !block && targets.length > 0, mods: [...(block ? [{ label: block, value: '', cls: 'bad' }] : []), { label: 'Heat this turn', value: `${turn.heat} of ${sinks}`, cls: '' }] };
     }
-    const aim = airTarget(actor), gunnery = gunneryFor(actor), heat = heatToHitMod(actor), weapons = unitWeapons(actor), ready = (w) => !weaponBlock(actor, w);
+    const aim = airTarget(actor), gunnery = squadGunnery(actor), heat = heatToHitMod(actor), weapons = unitWeapons(actor), ready = (w) => !weaponBlock(actor, w);
     const targets = units.filter(u => u.state && !u.lost && u.actor !== actor && (u.side < 0) !== (me.side < 0) && (u.missile ? inSpace(actor) : sameMap(u.actor, actor))).map(u => {
       const s = airShot(actor, u.actor), n = bestNumber(actor, u.actor, s, { gunnery: gunnery + heat, weapons, ready });
       return { uuid: u.actor.uuid, name: u.name, on: u.actor === aim, why: s.why, text: s.why ? 'no shot' : `${s.range} hexes, ${SIDE_TEXT[s.side]}`, number: n === null ? '—' : `${Math.max(2, n)}+` };
@@ -580,6 +602,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     } : null, holding = targets.some(t => t.number !== '—') && !Object.keys(firedThisTurn(actor)).length && state?.held !== currentTurnKey() && !(oneAtATime() && phaseRuleOn());
     if (run) run.reasons = [...new Set(run.kinds.map(k => k.why).filter(Boolean))];
     if (!aim) return { run, holding, targets, weapons: null, mods: block ? [{ label: block, value: '', cls: '' }] : null };
+    if (squadOf(actor).length) return this.#squadFire(actor, aim, { run, holding, targets });
     const shot = airShot(actor, aim), hit = weaponToHitPreview(actor), angle = aeroAngleMod(aim, shot.side), cls = (v) => v > 0 ? 'bad' : v < 0 ? 'good' : '';
     if (!this.#chosen.has(actor.uuid)) this.#chosen.set(actor.uuid, new Set(weapons.filter(w => ready(w) && hit[w.id] && !hit[w.id].oor).map(w => w.id)));
     const chosen = this.#chosen.get(actor.uuid), rows = weapons.map(w => {
@@ -591,6 +614,60 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     const mods = [{ label: 'Gunnery', value: gunnery, cls: '' }, { label: `Range: ${shot.range} hexes`, value: aeroRangeBracket(shot.range, { aeroRange: 'extreme' }).mod }, ...(angle ? [angle] : []), ...aeroAttackMods(actor, aim), ...(heat ? [{ label: 'Heat', value: heat }] : [])];
     return { run, holding, targets, weapons: rows, ready: rows.some(r => r.on), heat: `${now} + ${spent + adding} − ${sinks} sinks`, after, heatCls: after >= 14 ? 'bad' : '',
       mods: shot.why ? [{ label: shot.why, value: '', cls: 'bad' }] : mods.map(m => ({ label: m.label, value: m.label === 'Gunnery' ? m.value : signed(m.value), cls: m.cls ?? cls(m.value) })) };
+  }
+
+  /** A squadron's fire: its weapons by kind, one roll for each. */
+  #squadFire(actor, aim, { run, holding, targets }) {
+    const { shot, kinds, auto, heat, gunnery, angle } = squadGuns(actor, aim), cls = (v) => v > 0 ? 'bad' : v < 0 ? 'good' : '', block = aeroFireBlock(actor);
+    if (!this.#chosen.has(actor.uuid)) this.#chosen.set(actor.uuid, bestKinds(actor, kinds));
+    const chosen = this.#chosen.get(actor.uuid), rows = kinds.map(k => ({ id: k.key, name: `${k.n || k.all}× ${k.name}${k.aft ? ' (aft)' : ''}`, heat: k.heat ? `${k.heat}H` : '', off: !!k.why, on: !k.why && chosen.has(k.key), number: k.why ? '—' : `${Math.max(2, k.tn)}+`, title: k.why || `One roll for all of them; the Cluster Hits Table says how many hit. About ${Math.round(k.damage)} damage each` }));
+    const hot = squadHeat(actor, kinds.filter(k => rows.find(r => r.id === k.key)?.on)).sort((a, b) => b.after - a.after)[0];
+    const mods = [{ label: 'Gunnery, on average', value: gunnery }, { label: `Range: ${shot.range} hexes`, value: aeroRangeBracket(shot.range, { aeroRange: 'extreme' }).mod }, ...(angle ? [angle] : []), ...auto.filter(m => m.value), ...(heat ? [{ label: 'Heat of the hottest', value: heat }] : [])];
+    return { run, holding, targets, weapons: rows, ready: !block && rows.some(r => r.on), heat: hot ? `of the hottest: ${hot.now + hot.more} − ${hot.sinks} sinks` : '', after: hot?.after ?? 0, heatCls: (hot?.after ?? 0) >= 14 ? 'bad' : '', squad: true,
+      mods: shot.why || block ? [{ label: shot.why || block, value: '', cls: 'bad' }] : mods.map((m, i) => ({ label: m.label, value: i ? signed(m.value) : m.value, cls: cls(i ? m.value : 0) })) };
+  }
+
+  /* ---- Squadrons and orders ---- */
+
+  /** The squadron of the craft in the panel, or whom it could fly with. */
+  #squadContext(actor, state) {
+    if (!actor || actor.missile || !state || actor.type !== 'aerospace_fighter') return null;
+    const list = squadOf(actor), pct = (a) => { const all = Object.values(a.system.armor ?? {}), max = all.reduce((t, x) => t + num(x?.max), 0); return max ? Math.round(all.reduce((t, x) => t + num(x?.value), 0) / max * 100) : 100; };
+    if (list.length) return { name: state.sq.name, list: list.map((a, i) => ({ uuid: a.uuid, name: a.name, own: a.isOwner, lead: !i, text: `${pct(a)}%`, hurt: pct(a) < 50, tip: `${pct(a)}% of its armor, heat ${num(a.system.heat?.value)}`, marks: actorMarks(a).filter(m => a.isOwner || m.key !== 'crippled') })) };
+    const near = actor.isOwner ? squadsNear(actor).filter(x => x.n < MOST).map(x => ({ uuid: x.lead.uuid, name: x.name, why: x.why })) : [], alone = actor.isOwner && this.#mates(actor).length > 0;
+    return near.length || alone ? { near, form: alone } : null;
+  }
+  /** Other fighters of this user that could fly with this one from where they are. */
+  #mates(actor) { const units = leadsOf(airUnits()), me = units.find(u => u.actor === actor); return !me?.state ? [] : units.filter(u => u !== me && u.state && !u.lost && u.actor.isOwner && !squadOf(u.actor).length && (u.side < 0) === (me.side < 0) && !squadBlock([actor, u.actor])); }
+  async #form() {
+    const a = this.actor, mates = a ? this.#mates(a) : [];
+    if (!mates.length) return;
+    const r = await askForm({ title: 'Fly as a squadron', label: 'Form up', icon: 'fa-solid fa-jet-fighter', content: `<div class="tw-attack-dialog mf-squad"><p><b>${esc(a.name)}</b> leads. Who flies with it?</p>${mates.map((u, i) => `<label class="row"><input type="checkbox" name="m_${i}" ${i < MOST - 1 ? 'checked' : ''}> ${esc(u.name)}</label>`).join('')}
+      <div class="form-group"><label>Name</label><input type="text" name="name" value="${esc(airState(a)?.sq?.name ?? '')}" placeholder="${esc(a.name)}'s squadron"></div><p class="tw-hint">${MOST} at most. One turn and one move for all of them, by the slowest; each keeps its own armor, heat, ammunition and pilot.</p></div>`,
+      read: (f) => ({ name: f.name.value.trim(), list: mates.filter((_u, i) => f[`m_${i}`].checked).map(u => u.actor) }) });
+    if (r?.list.length) { await formSquad([a, ...r.list], { name: r.name }); this.render(); }
+  }
+  /** What the craft in the panel is ordered to do. */
+  #orderContext(actor, state, units, me) {
+    if (!actor || actor.missile || !state || state.docked || !me || !(actor.isOwner || game.user.isGM)) return null;
+    const o = orderOf(actor), space = inSpace(actor), kinds = this.#kinds(actor, space), need = ORDERS[o?.kind]?.needs ?? '', list = need ? units.filter(u => u.state && !u.lost && !u.missile && u.actor !== actor && (need === 'foe') === ((u.side < 0) !== (me.side < 0)) && sameMap(u.actor, actor)) : [];
+    return { kinds: [{ value: '', label: 'None: flown by hand', selected: !o }, ...kinds.map(([value, x]) => ({ value, label: x.label, selected: o?.kind === value }))], hint: o ? ORDERS[o.kind].hint : '', on: !!o, asks: o?.asks ?? '', why: o?.why ?? '', held: !!o && onHold(), whom: need ? [{ value: '', label: need === 'foe' ? 'Whom?' : 'Whom?', selected: !o.to }, ...list.map(u => ({ value: u.actor.uuid, label: u.name, selected: u.actor.uuid === o.to }))] : null, go: o && ['crippled', 'fuel'].includes(o.why) ? 'Return and land' : '' };
+  }
+  #kinds(actor, space) { const o = orderOf(actor); return Object.entries(ORDERS).filter(([k, x]) => (!x.hidden || o?.kind === k) && !(x.air && (space || isShip(actor))) && !(k === 'home' && isShip(actor))); }
+  /** Orders for everybody this user leads, in one window. */
+  async #allOrders() {
+    const units = everyone().filter(u => u.state && !u.missile && !u.lost && !u.state.docked && u.actor.isOwner), all = everyone().filter(u => u.state && !u.lost && !u.missile);
+    if (!units.length) return;
+    const option = (value, label, on) => `<option value="${esc(value)}" ${on ? 'selected' : ''}>${esc(label)}</option>`, row = (u, i) => { const o = orderOf(u.actor), space = inSpace(u.actor); return `<div class="row"><b>${esc(u.name)}</b><select name="k_${i}" aria-label="Order for ${esc(u.name)}">${option('', 'By hand', !o)}${this.#kinds(u.actor, space).map(([k, x]) => option(k, x.label, o?.kind === k)).join('')}</select><select name="t_${i}" aria-label="Whom">${['foe', 'friend'].map(w => all.filter(x => x.actor !== u.actor && (w === 'foe') === ((x.side < 0) !== (u.side < 0)) && sameMap(x.actor, u.actor)).map(x => `<option data-for="${w}" value="${esc(x.actor.uuid)}" ${o?.to === x.actor.uuid ? 'selected' : ''}>${esc(x.name)}</option>`).join('')).join('')}</select></div>`; };
+    const part = (foe, title) => units.some(u => (u.side < 0) === foe) ? `<div class="head"><h4>${title}</h4><label>All of them <select data-all="${foe ? 1 : 0}">${option('-', '…', true)}${option('', 'By hand')}${Object.entries(ORDERS).filter(([, x]) => !x.hidden && !x.needs && !(x.air && airBattle().space)).map(([k, x]) => option(k, x.label)).join('')}</select></label></div>${units.map((u, i) => (u.side < 0) === foe ? row(u, i) : '').join('')}` : '';
+    const r = await askForm({ title: 'Standing orders', label: 'Give these orders', icon: 'fa-solid fa-list-check', content: `<div class="mf-orders"><p>Whoever has an order plays its turns by itself, and stops to ask when it is crippled, low on fuel or has nobody left to go for.</p><div class="list">${part(false, 'Friendly')}${part(true, 'Hostile')}</div></div>`,
+      wire: (root) => {
+        const sync = () => units.forEach((_u, i) => { const k = root.querySelector(`[name=k_${i}]`), t = root.querySelector(`[name=t_${i}]`), need = ORDERS[k.value]?.needs ?? ''; t.style.visibility = need ? '' : 'hidden'; let first = null; for (const x of t.options) { const on = x.dataset.for === need; x.hidden = x.disabled = !on; if (on) first ??= x; } if (need && t.selectedOptions[0]?.disabled !== false && first) first.selected = true; });
+        root.addEventListener('change', (ev) => { const all = ev.target.closest('[data-all]'); if (all && all.value !== '-') units.forEach((u, i) => { const k = root.querySelector(`[name=k_${i}]`); if ((u.side < 0) === (all.dataset.all === '1') && [...k.options].some(x => x.value === all.value)) k.value = all.value; }); sync(); }); sync();
+      },
+      read: (f) => units.map((u, i) => ({ u, kind: f[`k_${i}`].value, to: ORDERS[f[`k_${i}`].value]?.needs ? f[`t_${i}`].value : '' })) });
+    for (const { u, kind, to } of r ?? []) { const o = orderOf(u.actor); if ((o?.kind ?? '') !== kind || (o?.to ?? '') !== to) await giveOrder(u.actor, kind, { to }); }
+    this.render();
   }
 
   /** A planet at the bottom: where it pulls, the edge of its atmosphere, four rows of air and the ground, along the hexes. */
@@ -659,7 +736,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       if (mine && flight?.moved) out.push(art(at(u.state), u.state.head, 'ghost'));
       const nose = (() => { const a = spot.head * Math.PI / 3 - Math.PI / 2, x = c.x + (ring + 5) * Math.cos(a), y = c.y + (ring + 5) * Math.sin(a); return `<path class="nose" d="M-4 5L0 -8L4 5L0 2Z" transform="translate(${x} ${y}) rotate(${spot.head * 60})"/>`; })();
       const tell = `${space ? '' : `alt ${mine && flight ? flight.altitude : altitudeOf(u.actor)} · `}vel ${mine && flight ? flight.velocity : num(u.actor.system.flight?.velocity)}${u.state.docked ? ' · docked' : ''}`, marks = this.#seen(u).map(m => m.label).join(' · ');
-      out.push(`<g class="fighter ${u.side < 0 ? 'foe' : 'friend'}${mine ? ' mine' : ''}${u.actor === aim ? ' aimed' : ''}" data-uuid="${esc(u.actor.uuid)}"><title>${esc(u.name)}</title>${mine || u.actor === aim ? `<circle class="ringed" cx="${c.x}" cy="${c.y}" r="${ring}"/>` : `<circle class="spot" cx="${c.x}" cy="${c.y}" r="${ring - 3}"/>`}${art(c, spot.head)}${nose}
+      out.push(`<g class="fighter ${u.side < 0 ? 'foe' : 'friend'}${mine ? ' mine' : ''}${u.actor === aim ? ' aimed' : ''}" data-uuid="${esc(u.actor.uuid)}"><title>${esc(u.name)}</title>${mine || u.actor === aim ? `<circle class="ringed" cx="${c.x}" cy="${c.y}" r="${ring}"/>` : `<circle class="spot" cx="${c.x}" cy="${c.y}" r="${ring - 3}"/>`}<g class="turns" data-x="${c.x}" data-y="${c.y}">${art(c, spot.head)}${nose}</g>${u.state.sq?.id && squadOf(u.actor).length ? `<circle class="squad-n" cx="${c.x + ring * 0.8}" cy="${c.y - ring * 0.8}" r="9"/><text class="squad-t" x="${c.x + ring * 0.8}" y="${c.y - ring * 0.8 + 4}">${squadOf(u.actor).length}</text>` : ''}
         ${label ? `<text class="name" x="${label.x}" y="${label.y}">${esc(u.name)} <tspan class="data">${tell}</tspan></text>` : `<text class="name" x="${c.x}" y="${c.y + ring + 16}">${esc(u.name)}</text><text class="data" x="${c.x}" y="${c.y + ring + 29}">${tell}</text>${marks ? `<text class="data marks" x="${c.x}" y="${c.y + ring + 42}">${marks}</text>` : ''}`}</g>`);
     }
     return `<svg viewBox="${v.x} ${v.y} ${v.w} ${v.h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Air map">${out.join('')}</svg>`;
@@ -685,6 +762,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     for (const el of this.element.querySelectorAll('[data-quick]')) el.addEventListener('change', () => this.#quickField(el));
     if (!svg) return;
     this.#sky();
+    this.#follow(svg);
     const point = (ev) => { const m = svg.getScreenCTM()?.inverse(); if (!m) return { x: 0, y: 0 }; return { x: ev.clientX * m.a + m.e, y: ev.clientY * m.d + m.f }; };
     map.addEventListener('wheel', (ev) => { ev.preventDefault(); this.#zoom(ev.deltaY > 0 ? 1.12 : 0.89, point(ev)); }, { passive: false });
     svg.addEventListener('pointerdown', (ev) => {
@@ -708,6 +786,41 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
     });
+  }
+
+  /* ---- Under way ---- */
+
+  #poses = new Map(); #flights = new Map(); #frame = 0;
+  /** Whoever is somewhere else than when the map was last drawn flies there: along the hexes it went through, turning on the way. */
+  #follow(svg) {
+    const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches, now = globalThis.Date.now(), here = new Map();
+    for (const u of everyone()) {
+      if (!u.state || u.lost) continue;
+      const s = u.state, pose = { q: s.q, r: s.r, head: turned(s.head, 0), low: !!s.low, entering: !!s.entering }, was = this.#poses.get(u.actor.uuid);
+      here.set(u.actor.uuid, pose);
+      if (!was || still || was.entering || was.low !== pose.low || (was.q === pose.q && was.r === pose.r && was.head === pose.head)) continue;
+      const trail = (s.trail ?? []).map(([q, r]) => ({ q, r })), fits = trail.length > 1 && trail[0].q === was.q && trail[0].r === was.r && trail.at(-1).q === pose.q && trail.at(-1).r === pose.r, path = fits ? trail : [{ q: was.q, r: was.r }, { q: pose.q, r: pose.r }];
+      // On an ordinary flight it points where it goes; with momentum it just comes round.
+      const way = (i) => fits && !vectorsOn() ? AHEAD.findIndex(([q, r]) => q === path[i + 1].q - path[i].q && r === path[i + 1].r - path[i].r) : -1;
+      const heads = path.map((_h, i) => i === 0 ? was.head : i === path.length - 1 ? pose.head : way(i) >= 0 ? way(i) : null), turns = [was.head];
+      for (let i = 1; i < heads.length; i++) { const to = heads[i] ?? (was.head + (((pose.head - was.head + 9) % 6) - 3) * i / (heads.length - 1)), from = turns[i - 1]; turns.push(from + (((to - from) % 6 + 9) % 6) - 3); }
+      this.#flights.set(u.actor.uuid, { from: now, time: Math.min(2200, 450 + 170 * (path.length - 1)), at: path.map(h => { const p = airPoint(h); return { x: p.x * U, y: p.y * U }; }), turns });
+    }
+    this.#poses = here;
+    if (this.#flights.size) { this.#pose(svg); this.#go(); }
+  }
+  #go() { globalThis.cancelAnimationFrame?.(this.#frame); this.#frame = globalThis.requestAnimationFrame?.(() => { const svg = this.rendered ? this.element?.querySelector('.mf-air-map svg') : null; if (!svg) { this.#flights.clear(); return; } this.#pose(svg); if (this.#flights.size) this.#go(); }); }
+  /** Everybody under way where they are now. */
+  #pose(svg) {
+    for (const [uuid, f] of this.#flights) {
+      const el = [...svg.querySelectorAll('.fighter')].find(x => x.dataset.uuid === uuid), t = Math.min(1, (globalThis.Date.now() - f.from) / f.time), n = f.at.length - 1, s = t * t * (3 - 2 * t) * n, i = Math.min(n - 1, Math.floor(s)), k = s - i, end = f.at[n];
+      if (t >= 1) this.#flights.delete(uuid);
+      if (!el) continue;
+      const art = el.querySelector('.turns'), x = f.at[i].x + (f.at[i + 1].x - f.at[i].x) * k - end.x, y = f.at[i].y + (f.at[i + 1].y - f.at[i].y) * k - end.y, turn = (f.turns[i] + (f.turns[i + 1] - f.turns[i]) * k - f.turns[n]) * 60;
+      if (t >= 1) { el.removeAttribute('transform'); art?.removeAttribute('transform'); continue; }
+      el.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+      art?.setAttribute('transform', `rotate(${turn.toFixed(1)} ${art.dataset.x} ${art.dataset.y})`);
+    }
   }
 
   /** A click on the map: a fighter to pick or aim at, else a hex to start in or fly to. */
@@ -740,6 +853,9 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   }
   async #field(el) {
     const a = this.actor, { air, id } = el.dataset;
+    if (air === 'order') { await giveOrder(a, el.value, { to: '' }); return this.render(); }
+    if (air === 'whom') { const o = orderOf(a); if (o) await giveOrder(a, o.kind, { to: el.value }); return this.render(); }
+    if (air === 'sally') { this.#sally = el.value; return; }
     if (air === 'planet') { this.#view = null; return this.#battle({ planet: el.value ? Number(el.value) : null }); }
     if (air === 'weapon') { const c = this.#chosen.get(a.uuid); c?.[el.checked ? 'add' : 'delete'](id); return this.render(); }
     this.#change(p => {
@@ -802,10 +918,24 @@ function followTurn(combat) {
   if (AirMap.open) AirMap.instance.follow(a); else if (!low?.landed) openAirMap(a);
 }
 
+let tracking = 0;
+/** The combat tracker: a squadron has one line, its leader's. */
+function foldSquads(el, combat) {
+  if (!airBattle(combat).on || airBattle(combat).mode !== 'fly') return;
+  for (const row of el.querySelectorAll('[data-combatant-id]')) {
+    const a = combat.combatants.get(row.dataset.combatantId)?.actor;
+    if (!a || !squadOf(a).length) continue;
+    if (follows(a)) { row.style.display = 'none'; continue; }
+    const name = row.querySelector('.token-name .name, .token-name strong, .token-name h4');
+    if (name) { name.textContent = squadName(a); name.title = squadOf(a).map(x => x.name).join(', '); }
+  }
+}
+
 export function registerAirMap() {
+  Hooks.on('renderCombatTracker', (_app, html) => { const el = html?.nodeType === 1 ? html : html?.[0]; if (el && game.combat) foldSquads(el, game.combat); });
   const refresh = () => { if (AirMap.open) AirMap.instance.refresh(); };
   for (const name of ["createCombat", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant", "combatStart", "canvasReady"]) Hooks.on(name, refresh);
-  onUnitUpdate((actor) => { if (!actor || flies(actor)) refresh(); });
+  onUnitUpdate((actor, changes) => { if (!actor || flies(actor)) refresh(); if (actor && changes?.flags?.['mech-foundry']?.air?.sq !== undefined) { clearTimeout(tracking); tracking = setTimeout(() => globalThis.ui.combat?.render?.(), 150); } });
   // The players' window opens with the battle, when they have a fighter in it.
   Hooks.on("updateCombat", (combat, changed) => {
     if (combat === game.combat && foundry.utils.getProperty(changed, 'flags.mech-foundry.air.on') === true && !AirMap.open && airUnits(combat).some(u => u.actor.isOwner && !unitDestroyed(u.actor))) openAirMap();

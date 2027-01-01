@@ -8,6 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
+import { fireSquad, bestKinds, hitSquad, squadGuns, squadOf } from "./tw-squad.mjs";
 import { rolled } from "./dice.mjs";
 import { cargoHit, insideLost, insideOf, shakeInside } from "./tw-aboard.mjs";
 import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, landed, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
@@ -1620,6 +1621,8 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   // A tele-operated missile on the space map.
   if (targetActor?.rock) return (await import("./tw-rocks.mjs")).hitRock(targetActor, groupSizes);
   if (targetActor?.missile) return (await import("./tw-missiles.mjs")).hitMissile(targetActor, groupSizes);
+  // Fighters that fly as one.
+  if (!air.alone && targetActor?.type === 'aerospace_fighter' && squadOf(targetActor).length) return hitSquad(targetActor, direction, groupSizes, rolls, { noPSR, kind, air });
   // Attacking a building (no unit): the building takes it all (tw-buildings.mjs).
   if (!targetActor && activeBuildingTarget()) return buildingTargetHit(groupSizes);
   const tt = targetActor?.type;
@@ -2504,6 +2507,13 @@ export async function weaponAttack(actor, weapon) {
  */
 export async function fireWeapons(actor, preselect = [], { target: at = null, run = null } = {}) {
   if (!actor) return;
+  // A squadron fires as one, whoever of it was asked: these weapons and their like, or whatever its sinks allow.
+  if (!at && !run && squadOf(actor).length && airState(actor)) {
+    const lead = squadOf(actor)[0], prey = airTarget(lead) ?? airTarget(actor) ?? [...(game.user?.targets ?? [])][0]?.actor, { kinds } = squadGuns(lead, prey ?? null);
+    if (!prey) { ui.notifications.warn('Pick a target on the map first.'); return; }
+    const keys = new Set(kinds.filter(k => k.rows.some(r => r.m === actor && preselect.includes(r.w.id))).map(k => k.key));
+    return fireSquad(lead, prey, keys.size ? keys : bestKinds(lead, kinds));
+  }
   const all = unitWeapons(actor), weaponBlock = (a, w) => { const why = blockOf(a, w); return run?.repeat && why && preselect.includes(w?.id) && firedThisTurn(a)[w.id] !== undefined && !w.destroyed ? null : why; };
   if (preselect.length === 1) {
     const why = weaponBlock(actor, all.find(w => w.id === preselect[0]));
@@ -2917,15 +2927,16 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   // Semi-guided missiles come down past the cover of a TAG-designated target.
   else if (munition === 'semiguided' && !result.terrain?.solidCover && taggedThisTurn(targetActor, currentTurnKey())) result = { ...result, terrain: { ...result.terrain, partialCover: false } };
 
-  const roll = await rolled("2d6");
-  rolls.push(roll);
+  // (A squadron rolls once for all its weapons of a kind: `given`; `astray`: one of those that miss; `plain`: the others of them.)
+  const roll = result.given ?? await rolled("2d6");
+  if (!result.given) rolls.push(roll);
   const dice = roll.dice[0]?.results?.map(r => r.result) ?? [];
   // Rotary autocannons jam on a low natural roll, after the shots fired; a failing caseless feed (`dud`) fires nothing.
   let balks = false;
   if (weapon.faultFail && rb.inRange && !result.repeat) { const fr = await rolled("2d6"); rolls.push(fr); balks = fr.total >= 9; }
-  const jammed = !balks && rb.inRange && (jams(weapon, fmode, roll.total) || (!!weapon.faultJam && roll.total <= 3)), dud = balks || (jammed && (kind !== 'rotary' || (!!weapon.faultJam && !jams(weapon, fmode, roll.total))));
+  const jammed = !balks && rb.inRange && !result.plain && (jams(weapon, fmode, roll.total) || (!!weapon.faultJam && roll.total <= 3)), dud = balks || (jammed && (kind !== 'rotary' || (!!weapon.faultJam && !jams(weapon, fmode, roll.total))));
   const autoHit = !!result.building?.autoHit;
-  const hit = rb.inRange && !dud && (autoHit || roll.total >= tn);
+  const hit = rb.inRange && !dud && !result.astray && (autoHit || roll.total >= tn);
   const margin = roll.total - tn;
   const notes = [];
   if (result.aim && !aim) notes.push(`${weapon.name || 'This weapon'} can't make an aimed shot: fired normally.`);
@@ -3172,7 +3183,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     }
     const frag = await resolveDamageAgainst(targetActor, result.direction, groupSizes, rolls, targetName, {
       partialCover: mode !== 'aero' && !!result.terrain?.partialCover && targetActor?.type === 'mech', kind: kindOf, aim,
-      below: !!result.hull, sameSpot: !!weapon.array, air: { lucky: roll.total === 12, capital: !!weapon.capital, by: actor?.uuid ?? '' },
+      below: !!result.hull, sameSpot: !!weapon.array, air: { lucky: roll.total === 12 && !result.plain, capital: !!weapon.capital, by: actor?.uuid ?? '' },
       ...(result.legsOnly && targetActor?.type === 'mech' ? { locationRoller: (await import("./tw-physical.mjs")).rollKickLocation } : {}),
       hullDown: mode === 'ground' && !!result.terrain?.targetFortified && !!targetActor?.system?.conditions?.hullDown,
       specialCrit: munition === 'ap' ? { mod: apCritMod(weapon), label: 'Armor-piercing' } : munition === 'tandem' ? TANDEM : null
@@ -3227,6 +3238,9 @@ export function aeroShot(actor, weapon, target, { range, side, rolls = [] }) {
   const auto = [...autoAttackMods(actor, null, target).filter(m => !WEAPON_SPECIFIC.includes(m.key)), ...aeroAttackMods(actor, target)];
   return resolveWeaponShot(actor, weapon, { name: target.name, actor: target }, { mode: 'aero', auto, heat: heatToHitMod(actor), range, direction: side, terrain: {}, other: 0, modes: {}, ew: {} }, rolls);
 }
+
+/** One weapon of a squadron's volley (tw-squad.mjs), its roll given. */
+export const squadShot = (actor, weapon, target, result, rolls) => resolveWeaponShot(actor, weapon, { name: target.name, actor: target }, result, rolls);
 
 /** One weapon of a landed DropShip against a target (tw-landed.mjs): what resolveWeaponShot returns. Her bays see to rounds and heat. */
 export function groundShot(actor, weapon, target, { range, side, map = null, auto = [], other = 0, strike = false }, rolls = []) {
