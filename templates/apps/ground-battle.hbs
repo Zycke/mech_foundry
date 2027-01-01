@@ -1,14 +1,25 @@
 {{!-- A ground battle that is worked out (apps/ground-battle.mjs). --}}
-<div class="mf-air mf-ground">
+{{#*inline "pick"}}<select data-ground="{{what}}" data-id="{{id}}" aria-label="{{label}}" {{#if tip}}title="{{tip}}"{{/if}}>{{#each list}}<option value="{{value}}" {{#if title}}title="{{title}}"{{/if}} {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/inline}}
+<div class="mf-air mf-ground{{#if report}} report{{/if}}">
 {{#unless on}}
   <div class="mf-air-off">
     <i class="fas fa-chess-rook"></i>
-    {{#if gm}}<p>Fight a ground battle round by round without a map: whole lances and platoons, by orders.</p><div class="row"><button type="button" class="go" data-action="start"><i class="fas fa-flag"></i> Start a ground battle</button></div>
+    {{#if gm}}<p>Fight a ground battle round by round without a map: whole lances and platoons, by orders, with squadrons and ships above them.</p><div class="row"><button type="button" class="go" data-action="start"><i class="fas fa-flag"></i> Start a ground battle</button></div>
     {{else}}<p>There is no ground battle. The GM starts one.</p>{{/if}}
   </div>
 {{else}}
   <div class="mfg-main">
-    <div class="mfg-field">
+    <nav class="mfg-views" role="tablist">
+      <button type="button" role="tab" aria-selected="{{#if report}}false{{else}}true{{/if}}" class="{{#unless report}}on{{/unless}}" data-action="view" data-view="battle"><i class="fas fa-chess-rook"></i> Battle</button>
+      <button type="button" role="tab" aria-selected="{{#if report}}true{{else}}false{{/if}}" class="{{#if report}}on{{/if}}" data-action="view" data-view="report"><i class="fas fa-scroll"></i> Report{{#if fresh}} <i class="fas fa-circle mfg-new" title="Not read yet"></i>{{/if}}</button>
+      {{#unless report}}<button type="button" class="mfg-map" data-action="field" aria-pressed="{{#if field}}true{{else}}false{{/if}}" title="Show or hide the three sectors"><i class="fas fa-map"></i> {{#if field}}Hide map{{else}}Show map{{/if}}</button>{{/unless}}
+    </nav>
+    {{#if report}}
+    <div class="mfg-report mf-air-log">
+      {{#each log}}<section><h4>{{title}}</h4>{{#each lines}}<p class="{{#if head}}head{{/if}}{{#if bad}} bad{{/if}}{{#if dim}} dim{{/if}}">{{text}}</p>{{/each}}</section>{{else}}<p class="hint">Nothing has happened yet.</p>{{/each}}
+    </div>
+    {{else}}
+    {{#if field}}<div class="mfg-field">
       {{#each lanes}}
       <div class="mfg-lane {{cls}}">
         <div class="mfg-where" title="{{tip}}"><b>{{label}}</b>{{#if ../gm}}<select data-ground="terrain" data-sector="{{key}}" aria-label="Terrain in the {{label}} sector">{{#each terrain}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{else}}<small>{{ground}}</small>{{/if}}</div>
@@ -19,53 +30,74 @@
         </div>
       </div>
       {{/each}}
-    </div>
-    <div class="mf-air-board mfg-cards">
-      {{#each sides}}
-      <section class="{{cls}}">
-        <h5>{{title}}</h5>
-        {{#each list}}
-        <div class="mf-air-entry{{#unless up}} lost{{/unless}}{{#if on}} on{{/if}}">
-          <div class="top"><i class="fas {{icon}}"></i><b>{{name}}</b><span>{{count}}</span>{{#if state}}<i class="away">{{state}}</i>{{/if}}{{#if remove}}<button type="button" class="thin" data-action="leave" data-id="{{id}}" title="Take it out of the battle" aria-label="Remove {{name}}"><i class="fas fa-xmark"></i></button>{{/if}}</div>
-          {{#if up}}<small>{{line}}</small>{{/if}}
-          <div class="members">{{#each members}}<{{#if uuid}}button type="button" data-action="sheet" data-uuid="{{uuid}}"{{else}}span{{/if}} class="chip{{#if gone}} gone{{/if}}{{#if hurt}} hurt{{/if}}" title="{{tip}}">{{name}} <b>{{text}}</b>{{#each marks}}<i class="fas {{icon}}{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</{{#if uuid}}button{{else}}span{{/if}}>{{/each}}</div>
-          {{#if up}}{{#if own}}
-          <div class="row"><select data-ground="order" data-id="{{id}}" aria-label="Order for {{name}}">{{#each orders}}<option value="{{value}}" title="{{title}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><select data-ground="to" data-id="{{id}}" aria-label="Sector for {{name}}">{{#each sectors}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
-          <small class="mf-air-hint">{{hint}}{{#if moving}}. Now {{moving}}{{/if}}</small>
-          <div class="row"><select data-ground="target" data-id="{{id}}" aria-label="Whom {{name}} fires at">{{#each targets}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><select data-ground="focus" data-id="{{id}}" aria-label="How {{name}} spreads its fire">{{#each focuses}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select><select data-ground="fire" data-id="{{id}}" aria-label="How much {{name}} fires" title="Careful: at most 4 heat more than the sinks take">{{#each fires}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
-          {{#if skies}}<div class="row"><select data-ground="aa" data-id="{{id}}" aria-label="What {{name}} does about aircraft" title="Squadrons attacking in its sector, in place of the enemy on the ground">{{#each skies}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
-          {{else}}<div class="job">{{orderText}}{{#if moving}}, {{moving}}{{/if}} · {{where}}</div>{{/if}}
-          {{#if advice}}<p class="advice"><i class="fas fa-flag"></i> Should withdraw: {{advice}}</p>{{/if}}
-          {{#if withdraw}}<div class="row leave"><button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="runaway" data-id="{{id}}" title="It runs for its own edge and leaves the field there">Withdraw</button>{{#if lame}}<button type="button" class="thin" data-action="lame" data-id="{{id}}" title="Two engine hits, a torso or two limbs gone, no gun left; half the structure or the troopers">Send {{lame}} crippled home</button>{{/if}}</div>{{/if}}{{/if}}
-        </div>
-        {{else}}<p class="hint">Nobody yet.</p>{{/each}}
-        {{#if wings.length}}<h5>In the air</h5>{{/if}}
-        {{#each wings}}
-        <div class="mf-air-entry sky{{#unless up}} lost{{/unless}}">
-          <div class="top"><i class="fas fa-jet-fighter"></i><b>{{name}}</b><span>{{count}}</span>{{#if state}}<i class="away">{{state}}</i>{{/if}}</div>
-          {{#if up}}{{#if own}}<div class="row"><select data-ground="job" data-id="{{id}}" aria-label="Job of {{name}}">{{#each jobs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{#if run}}<select data-ground="type" data-id="{{id}}" aria-label="How {{name}} attacks" title="Strike: all guns at one of them. Strafe: energy weapons at two of them, harder. Bombs: 10 damage each, cluster bombs 5 on two. Strafing and bombs can hit friends next to them">{{#each types}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>{{/if}}</div>
-          {{#if run}}<div class="row"><select data-ground="aim" data-id="{{id}}" aria-label="Whom {{name}} attacks">{{#each aims}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
-          {{else}}<div class="job">{{jobText}}{{#if run}} · {{what}}{{/if}}</div>{{/if}}{{/if}}
-        </div>
-        {{/each}}
+    </div>{{/if}}
+    <div class="mfg-cards">
+      {{#each panels}}
+      <section class="mfg-panel {{key}}" data-panel="{{key}}">
+        <header>
+          <button type="button" class="mfg-fold" data-action="panel" data-key="{{key}}" aria-expanded="{{#if open}}true{{else}}false{{/if}}"><i class="fas {{#if open}}fa-chevron-down{{else}}fa-chevron-right{{/if}}"></i> <i class="fas {{icon}}"></i> {{title}} <span>{{n}}</span></button>
+          <small>{{note}}</small>
+          {{#each adds}}<button type="button" class="thin" data-action="{{action}}" data-deep="{{deep}}" title="{{tip}}"><i class="fas {{icon}}"></i> {{label}}</button>{{/each}}
+          {{#if open}}{{#if cards}}<button type="button" class="thin icon" data-action="foldall" data-key="{{key}}" data-open="{{#if all}}0{{else}}1{{/if}}" title="{{#if all}}Close all cards{{else}}Open all cards{{/if}}" aria-label="{{#if all}}Close all cards{{else}}Open all cards{{/if}}"><i class="fas {{#if all}}fa-compress{{else}}fa-expand{{/if}}"></i></button>{{/if}}{{/if}}
+        </header>
+        {{#if open}}<div class="mfg-sides">
+          {{#each sides}}
+          <div class="{{cls}}">
+            <h5>{{title}}</h5>
+            {{#each list}}
+            <div class="mf-air-entry{{#unless up}} lost{{/unless}}{{#if on}} on{{/if}}{{#if open}} open{{/if}}">
+              <div class="mfg-row">
+                <button type="button" class="mfg-fold" data-action="fold" data-id="{{id}}" aria-expanded="{{#if open}}true{{else}}false{{/if}}" {{#unless up}}disabled{{/unless}} title="{{name}}"><i class="fas {{#if open}}fa-chevron-down{{else}}fa-chevron-right{{/if}}"></i><i class="fas {{icon}} kind"></i><b>{{name}}</b></button>
+                {{#if state}}<i class="away">{{state}}</i>{{/if}}{{#if falls}}<i class="away">{{falls}}</i>{{/if}}{{#if tag}}<i class="away">{{tag}}</i>{{/if}}
+                {{#if count}}<span class="n">{{count}}</span>{{/if}}
+                {{#if pct}}<span class="pct{{#if weak}} weak{{else if hurt}} hurt{{/if}}" title="Armor and structure left, on average">{{pct}}</span>{{/if}}
+                {{#if up}}{{#if own}}
+                  {{#if unit}}{{> pick what="order" id=id label="Order" list=orders tip=hint}}{{/if}}
+                  {{#if wing}}{{> pick what="job" id=id label="Job" list=jobs}}{{/if}}
+                  {{#if vessel}}{{> pick what="task" id=id label="What she does" list=tasks}}{{/if}}
+                {{else}}<em class="does">{{#if unit}}{{orderText}}{{else}}{{jobText}}{{/if}}</em>{{/if}}{{/if}}
+              </div>
+              {{#if open}}<div class="mfg-body">
+                {{#if line}}<small>{{line}}</small>{{/if}}
+                {{#if members}}<div class="members">{{#each members}}<{{#if uuid}}button type="button" data-action="sheet" data-uuid="{{uuid}}"{{else}}span{{/if}} class="chip{{#if gone}} gone{{/if}}{{#if hurt}} hurt{{/if}}" title="{{tip}}">{{name}} <b>{{text}}</b>{{#each marks}}<i class="fas {{icon}}{{#if bad}} bad{{/if}}" title="{{label}}" aria-label="{{label}}"></i>{{/each}}</{{#if uuid}}button{{else}}span{{/if}}>{{/each}}</div>{{/if}}
+                {{#if own}}
+                {{#if unit}}
+                  <small class="mf-air-hint">{{hint}}{{#if moving}}. Now {{moving}}{{/if}}</small>
+                  <div class="mfg-opts">{{#unless ship}}{{#unless falls}}{{> pick what="to" id=id label="Sector" list=sectors}}{{/unless}}{{/unless}}{{> pick what="target" id=id label="Whom it fires at" list=targets}}{{#unless ship}}{{> pick what="focus" id=id label="How it spreads its fire" list=focuses}}{{> pick what="fire" id=id label="How much it fires" list=fires tip="Mind the heat: at most 4 more than the sinks take"}}{{/unless}}{{#if skies}}{{> pick what="aa" id=id label="What it does about aircraft" list=skies tip="What attacks or comes down in its sector, in place of the enemy on the ground"}}{{/if}}</div>
+                  {{#if aboard}}<div class="mfg-opts">{{#each aboard}}<button type="button" class="thin" data-action="out" data-id="{{../id}}" data-box="{{box}}" title="They come out beside her"><i class="fas fa-door-open"></i> {{name}}</button>{{/each}}</div>{{/if}}
+                {{/if}}
+                {{#if wing}}
+                  <div class="mfg-opts">{{#if run}}{{> pick what="type" id=id label="How it attacks" list=types tip="Strike: all guns at one of them. Strafe: energy weapons at two of them, harder. Bombs: 10 damage each, cluster bombs 5 on two. Strafing and bombs can hit friends next to them"}}{{> pick what="aim" id=id label="Whom it attacks" list=aims}}{{/if}}{{#if who}}{{> pick what="who" id=id label="Whom it goes for" list=who}}{{/if}}{{#if guns}}{{> pick what="guns" id=id label="How much it fires" list=guns}}{{/if}}</div>
+                {{/if}}
+                {{#if vessel}}
+                  {{#if task}}<div class="mfg-opts">{{#if bombard}}{{> pick what="mark" id=id label="Whom she fires at" list=aims}}{{/if}}{{#if drop}}{{> pick what="box" id=id label="Who is dropped" list=boxes}}{{/if}}{{#if drop}}{{> pick what="zone" id=id label="Sector" list=sectors}}{{> pick what="depth" id=id label="How far forward" list=depths}}{{/if}}{{#if land}}{{> pick what="zone" id=id label="Sector" list=sectors}}{{/if}}</div>{{/if}}
+                  {{#if note}}<small class="mf-air-hint">{{note}}</small>{{/if}}
+                {{/if}}
+                {{#if advice}}<p class="advice"><i class="fas fa-flag"></i> Should withdraw: {{advice}}</p>{{/if}}
+                <div class="mfg-opts small">{{#if withdraw}}<button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="runaway" data-id="{{id}}" title="It runs for its own edge and leaves the field there">Withdraw</button>{{/if}}{{#if home}}<button type="button" class="thin{{#if advice}} hot{{/if}}" data-action="home" data-id="{{id}}" title="Out of the battle and home, as it is">Withdraw</button>{{#if lame}}<button type="button" class="thin" data-action="home" data-only="1" data-id="{{id}}">Send {{lame}} crippled home</button>{{/if}}{{/if}}{{#if withdraw}}{{#if lame}}<button type="button" class="thin" data-action="lame" data-id="{{id}}" title="Two engine hits, a torso or two limbs gone, no gun left; half the structure or the troopers">Send {{lame}} crippled home</button>{{/if}}{{/if}}{{#if layer}}<button type="button" class="thin" data-action="layer" data-id="{{id}}" title="Nobody can fire at it on the way">{{layer}}</button>{{/if}}{{#if remove}}<button type="button" class="thin" data-action="leave" data-id="{{id}}" title="Out of the battle at once, as if it had never come">Remove</button>{{/if}}</div>
+                {{else}}<div class="job">{{#if unit}}{{orderText}}{{#if moving}}, {{moving}}{{/if}} · {{where}}{{else}}{{jobText}}{{#if what}} · {{what}}{{/if}}{{/if}}</div>{{/if}}
+              </div>{{/if}}
+            </div>
+            {{else}}<p class="hint">Nobody.</p>{{/each}}
+          </div>
+          {{/each}}
+        </div>{{/if}}
       </section>
       {{/each}}
     </div>
+    {{/if}}
   </div>
   <aside class="mf-air-side">
     <div class="mf-air-now">{{now}}</div>
-    <p class="hint">Give every unit an order. Then all move at once, and all fire at once.{{#if flying}} The air battle comes first: attack runs that get through hit the ground in the same round.{{/if}}</p>
+    {{#if brief}}<button type="button" class="mfg-brief" data-action="view" data-view="report">{{brief}} <span>Read the report</span></button>{{else}}<p class="hint">Give every unit an order. Then all move at once, and all fire at once.</p>{{/if}}
     {{#if gm}}
-    <div class="row"><button type="button" class="thin" data-action="company"><i class="fas fa-sitemap"></i> Company unit</button><button type="button" class="thin" data-action="forces"><i class="fas fa-plus"></i> Forces</button></div>
-    {{#if sky}}<div class="row"><button type="button" class="thin" data-action="air" title="Squadrons of the company or any number of a fighter, in the window of the quick air battle"><i class="fas fa-jet-fighter"></i> {{sky}}…</button></div>{{/if}}
+    <button type="button" class="go" data-action="fight" data-rounds="1" {{#unless ready}}disabled{{/unless}}><i class="fas fa-dice"></i> Fight a round</button>
+    <div class="row"><button type="button" class="thin" data-action="fight" data-rounds="5" {{#unless ready}}disabled{{/unless}}>5 rounds</button><button type="button" class="thin" data-action="fight" data-rounds="60" title="Until one side is off the field, or somebody should withdraw" {{#unless ready}}disabled{{/unless}}>To the end</button></div>
     <div class="row"><span class="mf-air-k">Damage</span><div class="mf-air-mode"><button type="button" class="{{#unless detail}}on{{/unless}}" data-action="detail" data-detail="0" title="Damage in groups of 5 points and Destroy Checks">Simple</button><button type="button" class="{{#if detail}}on{{/if}}" data-action="detail" data-detail="1" title="Every weapon fired, every hit on armor, structure and systems, with falls and heat">Detailed</button></div></div>
     {{#if gaps}}<div class="row"><select data-ground="gap" aria-label="How far apart they start">{{#each gaps}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>{{/if}}
     <div class="row"><select data-ground="retreat" aria-label="When units leave" title="After new losses a unit that is down by a quarter or more rolls 2D6 to stay. The GM decides: a failure is only advice, and a fight of several rounds stops for it. By the dice: it withdraws, and the crippled go home">{{#each retreats}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></div>
-    <button type="button" class="go" data-action="fight" data-rounds="1" {{#unless ready}}disabled{{/unless}}><i class="fas fa-dice"></i> Fight a round</button>
-    <div class="row"><button type="button" class="thin" data-action="fight" data-rounds="5" {{#unless ready}}disabled{{/unless}}>5 rounds</button><button type="button" class="thin" data-action="fight" data-rounds="60" title="Until one side is off the field, or somebody should withdraw" {{#unless ready}}disabled{{/unless}}>To the end</button></div>
     {{else}}{{#if mine}}<button type="button" class="go" data-action="company"><i class="fas fa-plus"></i> Send in a unit</button>{{/if}}{{/if}}
-    {{#if last.length}}<h5>Last fight</h5><div class="mf-air-log">{{#each last}}<p>{{this}}</p>{{/each}}</div>{{/if}}
-    {{#if gm}}<div class="mf-air-gm"><button type="button" class="thin" data-action="finish">End the battle…</button></div>{{/if}}
+    {{#if gm}}<div class="mf-air-gm">{{#if air}}<button type="button" class="thin" data-action="air" title="The window of the quick air battle: simple or detailed, and when squadrons leave">Air window</button>{{/if}}<button type="button" class="thin" data-action="finish">End the battle…</button></div>{{/if}}
   </aside>
 {{/unless}}
 </div>

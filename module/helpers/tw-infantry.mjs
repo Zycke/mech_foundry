@@ -849,6 +849,18 @@ export function platoonWeapon(actor) {
 }
 
 /**
+ * Can this weapon of an infantry unit hit what flies? Total Warfare (p. 111) has them all stay out of it; here those can that have something for it (house rule): anti-aircraft
+ * weapons, missiles and others that reach 7 hexes or more, and field guns. An anti-aircraft weapon reaches as far as a missile then.
+ */
+export function reachesUp(actor, w) {
+  if (!isInfantry(actor) || w?.fieldGun) return true;
+  if (isBattleArmor(actor)) return !w?.ap && num(w?.rangeL ?? w?.long) >= 7;
+  return w?.ciType === 'lrm' || !!w?.ciType?.aa || num(w?.ciType?.range) >= 3;
+}
+/** The same weapon, aimed up. */
+export const aimedUp = (w) => w?.ciType?.aa && num(w.ciType.range) < 3 ? { ...w, ciType: { ...w.ciType, range: 3, rows: BASE_RANGE_ROWS[3] } } : w;
+
+/**
  * A platoon's attack damage: the Cluster Hits Table for its active troopers
  * (one trooper always hits; columns above 30 use 30) gives the troopers that
  * hit, cross-referenced on the Generic Conventional Infantry Damage Table.

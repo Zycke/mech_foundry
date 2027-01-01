@@ -22,6 +22,7 @@ import { writeDoc } from "./gm-relay.mjs";
 const num = (v) => Number(v) || 0, clone = (v) => foundry.utils.deepClone(v), sum = (l) => l.reduce((t, v) => t + num(v), 0);
 export const GROUND = ['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry'];
 export const TROOPS = ['battle_armor', 'infantry'];
+const isShip = (c) => c?.type === 'naval_ship';
 const crewField = (type) => type === 'mech' || type === 'protomech' ? 'pilot' : 'crew';
 
 /* ---------------- Differences ---------------- */
@@ -110,7 +111,7 @@ const sinksOf = (sys) => num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'd
 /** { walk, run } hexes a round. */
 export function paceOf(c) {
   const s = c.system;
-  if (dead(c)) return { walk: 0, run: 0 };
+  if (dead(c) || isShip(c)) return { walk: 0, run: 0 };
   if (c.type === 'mech') { const m = mechEffectiveMP(c); return { walk: m.walk, run: Math.max(m.run, m.walk) }; }
   if (c.type === 'ground_vehicle') { const m = vehicleEffectiveCruise(c); return { walk: m, run: Math.ceil(m * 1.5) }; }
   if (TROOPS.includes(c.type)) { const m = infantryMP(c), n = Math.max(m.ground, m.jump, m.vtol); return { walk: n, run: n }; }
@@ -122,7 +123,7 @@ export function health(c) {
   const s = c.system;
   if (c.type === 'infantry') return { now: liveTroopers(c), full: Math.max(1, num(s.troopers?.max)) };
   if (c.type === 'battle_armor') { const cap = num(s.armorValue) + 1, n = num(s.squadSize) || (s.troopers ?? []).length || 4; return { now: Math.max(0, n * cap - sum((s.troopers ?? []).map(t => Math.min(cap, num(t?.damage))))), full: n * cap }; }
-  const all = [...Object.values(s.armor ?? {}), ...(plain(s.structure) && 'value' in s.structure ? [s.structure] : Object.values(s.structure ?? {}))].filter(a => plain(a) && num(a.max) > 0);
+  const all = [...(num(s.structuralIntegrity?.max) ? [s.structuralIntegrity] : []), ...Object.values(s.armor ?? {}), ...(plain(s.structure) && 'value' in s.structure ? [s.structure] : Object.values(s.structure ?? {}))].filter(a => plain(a) && num(a.max) > 0);
   return { now: sum(all.map(a => a.value)), full: Math.max(1, sum(all.map(a => a.max))) };
 }
 /** Fit only to leave (core rulebook p. 228): two engine hits, two limbs with a leg, a torso; or no gun left. A vehicle that can't move, or with half its structure; half the troopers. */
@@ -130,6 +131,7 @@ export function crippled(c) {
   const s = c.system;
   if (dead(c)) return false;
   if (TROOPS.includes(c.type)) { const h = health(c); return (c.type === 'infantry' ? h.now : liveTroopers(c)) * 2 <= (c.type === 'infantry' ? h.full : num(s.squadSize) || 4); }
+  if (isShip(c)) return num(s.structuralIntegrity?.value) * 2 <= num(s.structuralIntegrity?.max);
   if (!gunsOf(c).length) return true;
   if (c.type === 'ground_vehicle') return !vehicleEffectiveCruise(c) && num(s.movement?.cruise) > 0 || num(s.structure?.value) * 2 <= num(s.structure?.max);
   if (c.type !== 'mech') return false;
@@ -147,6 +149,7 @@ export function marksOf(c) {
 
 /** The range at which its guns do the most, 1 to 12 hexes. */
 export function bestRange(c) {
+  if (isShip(c)) return 6;
   const guns = gunsOf(c);
   let best = 3, most = -1;
   for (let r = 1; r <= 12; r++) { const v = sum(guns.map(w => { const n = groundNumber(c, w, null, { range: r, extra: 3 }); return n.oor ? 0 : n.chance * (c.type === 'infantry' ? 1 : punch(w)); })); if (v > most * 1.02) { most = v; best = r; } }
@@ -244,7 +247,7 @@ export function spent(x, side, tally, detail) { usedUp(x.was, (detail ? x.gun : 
 export async function writeBack(x) {
   if (!x.actor || !x.copy) return true;
   const from = x.first, to = x.copy.system, f = crewField(x.copy.type), linked = linkedCrew(x.actor), data = {};
-  for (const k of ['armor', 'structure', 'critSlots', 'systemHits', 'weapons', 'heat', 'heatSinks', 'conditions', 'crits', 'troopers', 'pilotDamage', 'gear', 'shields']) if (k in to && delta(from[k], to[k]) !== undefined) data[`system.${k}`] = clone(to[k]);
+  for (const k of ['armor', 'structure', 'critSlots', 'systemHits', 'weapons', 'heat', 'heatSinks', 'conditions', 'crits', 'troopers', 'structuralIntegrity', 'pilotDamage', 'gear', 'shields']) if (k in to && delta(from[k], to[k]) !== undefined) data[`system.${k}`] = clone(to[k]);
   if (data['system.conditions']) data['system.conditions'].stunned = !!x.actor.system.conditions?.stunned;
   const was = from[f] ?? {}, now = to[f] ?? {}, hurt = num(now.hits) - num(was.hits);
   if (!linked && delta(was, now) !== undefined) { const { gunnery, piloting, driving, actorId, ...rest } = now; void gunnery; void piloting; void driving; void actorId; data[`system.${f}`] = { ...clone(x.actor.system[f] ?? {}), ...clone(rest) }; }

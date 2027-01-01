@@ -2,13 +2,21 @@
  * The two maps of an air battle: space (hexes of 18 km) and the air around the battle map (500 m). A battle has the air (`air.space` off), space, or both: space over a planet
  * (`air.planet`), with those down in the air marked `low` (a craft in its flag `air`, a squadron in `air.wings`).
  *
- * In a quick battle the two are fought side by side in the same round, each for itself. A craft or squadron that changes maps is on its way for a round (`goes`: 'air' or
+ * In a quick battle the two are fought side by side, each for itself: a round is a turn of 10 seconds in the air (and on the ground), and space, whose turns are a minute, has one
+ * in every sixth (`spaceTurn`; `air.clock` counts the rounds). With nobody in the air every round is a turn in space. A craft or squadron that changes maps is on its way for a round (`goes`: 'air' or
  * 'space'): it neither attacks nor is attacked, and is there when the round is over (house rule; hex by hex it is the flight through the atmosphere of tw-planet.mjs).
  */
 import { CEILING, airBattle, airState, airUnits, fieldEdge } from "./tw-air.mjs";
 import { conventional } from "./tw-aero.mjs";
 import { isDropShip, isShip } from "./tw-ship.mjs";
 import { writeDoc } from "./gm-relay.mjs";
+
+/** Rounds of 10 seconds in a turn in space. */
+export const SPACE_TURN = 6;
+/** Is the round after so many a turn in space too? */
+export const spaceTurn = (done) => (Number(done) || 0) % SPACE_TURN === 0;
+/** Rounds until the next one (0: the round that comes now). */
+export const toSpaceTurn = (done) => (SPACE_TURN - (Number(done) || 0) % SPACE_TURN) % SPACE_TURN;
 
 /** How far below the middle of the space map a planet's atmosphere begins, when one is added. */
 export const PLANET = 15;

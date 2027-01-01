@@ -44,7 +44,7 @@
   <aside class="mf-air-side">
     <div class="mf-air-now">{{now}}</div>
     {{#if layers}}<div class="mf-air-mode layers" role="group" aria-label="Which map">{{#each layers}}<button type="button" class="{{#if on}}on{{/if}}" data-action="layer" data-layer="{{key}}" title="{{tip}}" aria-pressed="{{#if on}}true{{else}}false{{/if}}">{{label}}{{#if n}} ({{n}}){{/if}}</button>{{/each}}</div>{{/if}}
-    {{#if both}}<p class="hint">Both maps are fought in the same round, each for itself.</p>{{/if}}
+    {{#if both}}<p class="hint">A round is 10 seconds in the air. Space has a turn of a minute, in every sixth round: {{#if next}}next in {{next}}{{else}}this one{{/if}}.</p>{{/if}}
     <p class="hint">{{#if fleet}}Give everyone a job. Fighters settle their business first; those sent at a ship who get through attack her while all ships fire.{{else if space}}Give everyone a job: intercept, or escort those who are to attack a ship.{{else}}Give everyone a job. Escorts fire first, then interceptors; attack runs that get through go on to the battle map, where ground units can fire at them.{{/if}}</p>
     {{#if overGround}}<p class="warn">Part of the ground battle. Its window fights the rounds, the air first, and gives attack runs their targets.</p>{{/if}}
     {{#if gm}}

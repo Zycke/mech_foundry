@@ -48,6 +48,7 @@ console.log('Flak');
   let hit = false; for (let i = 0; i < 6 && !hit; i++) { const r = await G.resolveGround(); hit = r.notes.some(n => /^Vipers under fire from the ground: \d/.test(n)); ok(!r.notes.some(n => /^Blue hit by Red/.test(n)) || !wings().Vipers.count, 'then it doesn\'t fire at the ground', r.notes); if (!A.squadrons(game.combat)[0]?.planes) break; }
   ok(hit, 'and hits them sooner or later'); await G.orderUnit(by('Red').id, { aa: false }); const r = await G.resolveGround(); ok(!r.notes.some(n => /under fire from the ground/.test(n)), 'told to leave them alone it does');
 }
+eq([A.airLosses(game.combat)[1], flag().log.length > 1, flag().log[0].to === flag().round], [0, true, true], 'the report is kept round by round, with who was lost');
 console.log('Shots and damage of the same round');
 eq(U.passOn([{ id: 'x', ammo: 0, destroyed: true }, { id: 'y', ammo: 5 }], [{ id: 'x', ammo: 9 }, { id: 'y', ammo: 5 }], [{ id: 'x', ammo: 8 }, { id: 'y', ammo: 4, jammed: true }]), [{ id: 'x', ammo: 0, destroyed: true }, { id: 'y', ammo: 4, jammed: true }], 'a weapon knocked out stays so, though it still fired');
 done('air support');

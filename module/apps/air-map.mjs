@@ -29,7 +29,7 @@ import { FLYERS, JOBS, JOB_HINTS, SHIP_JOBS, addCompanyWing, addWing, cardLine, 
 import { actorMarks, cripples, detailLine, standIns, entryMarks } from "../helpers/tw-air-detail.mjs";
 import { membersOf, removeWings, wingOf, wingWith } from "../helpers/tw-wings.mjs";
 import { BOMB_KINDS, bombCount, bombsHeld, takeBombs } from "../helpers/tw-bombs.mjs";
-import { addLayer, bothMaps, layerWhy } from "../helpers/tw-layers.mjs";
+import { addLayer, bothMaps, layerWhy, toSpaceTurn } from "../helpers/tw-layers.mjs";
 import { HIGHEST, LONGEST, MOST_BOMBS, attackRun, dogfightsLeft, holdFire, rowOf, runBlock, strafers } from "../helpers/tw-air-runs.mjs";
 import { facingRotation } from "../helpers/tw-facing.mjs";
 import { askForm, showIf } from "../helpers/form-dialog.mjs";
@@ -376,31 +376,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#busy = true;
     try { await resolveQuick({ rounds }); } finally { this.#busy = false; this.render(); }
   }
-  async #addWing() {
-    const types = (game.actors ?? []).filter(a => isAero(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name)), units = companySquadrons();
-    if (!types.length) { ui.notifications.warn('There are no fighters among the actors: import one first.'); return; }
-    const foe = (u) => num(u.all[0].prototypeToken?.disposition) < 0, ours = (v) => units.find(u => `${u.company.id}:${u.box.id}` === v), group = (label, list) => list.length ? `<optgroup label="${esc(label)}">${list.join('')}</optgroup>` : '';
-    const r = await askForm({ title: 'Add a squadron', label: 'Add', icon: 'fa-solid fa-plus',
-      content: `<div class="tw-attack-dialog"><div class="form-group"><label>Squadron</label><select name="what">
-          ${[...new Set(units.map(u => u.company))].map(c => group(c.name, units.filter(u => u.company === c).map(u => `<option value="${esc(`${c.id}:${u.box.id}`)}">${esc(u.box.name || 'Unit')} (${u.ready.length === u.all.length ? `${u.all.length} fighter${u.all.length === 1 ? '' : 's'}` : `${u.ready.length} of ${u.all.length} ready`})</option>`))).join('')}
-          ${group('Any number of the same fighter', types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`))}</select></div>
-        <p class="tw-hint company">The company's own fighters: damage, losses and fuel go on their sheets.</p>
-        <div class="form-group stand-in"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
-        <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1" ${units.length && !foe(units[0]) ? 'selected' : ''}>Friendly</option></select></div>
-        <div class="form-group stand-in"><label>Fuel, in rounds <span class="tw-hint">blank: a full tank</span></label><input type="number" name="fuel" value="" min="1" /></div>
-        <div class="form-group stand-in"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
-      wire: (root) => {
-        const what = root.querySelector('[name=what]'), side = root.querySelector('[name=side]'), sync = () => { const u = ours(what.value); showIf(root, '.stand-in', !u); showIf(root, '.company', !!u); };
-        what.addEventListener('change', () => { const u = ours(what.value); side.value = u && !foe(u) ? '1' : '-1'; sync(); });
-        sync();
-      },
-      read: (f) => ({ what: f.what.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), fuel: num(f.fuel?.value) || null, name: f.name.value.trim() }) });
-    if (!r) return;
-    const u = ours(r.what), actor = types.find(a => a.uuid === r.what);
-    const low = this.#air();
-    if (u) await addCompanyWing(u.company, u.box.id, { ...r, low });
-    else if (actor) await addWing(actor, { ...r, low });
-  }
+  #addWing() { return askSquadron({ low: this.#air() }); }
 
   async #stop() {
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'End the air battle' }, content: '<p>Take every fighter off the air map?</p>', rejectClose: false })) return;
@@ -490,7 +466,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       };
     });
     return {
-      on: true, quick: true, gm, space, overGround, fleet: fleet && space, ships: fleet, both, layers: this.#layers(space, (deep) => entries.filter(e => e.deep === deep && e.planes && !e.home).length), detail: !!air.detail || fleet, retreat: [['ask', 'Retreat: the GM decides'], ['auto', 'Retreat: by the dice'], ['never', 'Nobody retreats']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
+      on: true, quick: true, gm, space, overGround, fleet: fleet && space, ships: fleet, both, next: both ? toSpaceTurn(overGround ? groundBattle(combat).round : air.clock) : 0, layers: this.#layers(space, (deep) => entries.filter(e => e.deep === deep && e.planes && !e.home).length), detail: !!air.detail || fleet, retreat: [['ask', 'Retreat: the GM decides'], ['auto', 'Retreat: by the dice'], ['never', 'Nobody retreats']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
       roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner && !wingWith(combat, u.actor) }))
     };
   }
@@ -744,6 +720,32 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       if (air === 'face') { p.face = Number(el.value); p.moves = []; }
     });
   }
+}
+
+/** Ask for a squadron, and add it (GM): a company's, or any number of a fighter. `low`: in the air under a battle in space. */
+export async function askSquadron({ low = false } = {}) {
+  const types = (game.actors ?? []).filter(a => isAero(a) && !wingOf(a)).sort((a, b) => a.name.localeCompare(b.name)), units = companySquadrons();
+  if (!types.length) { ui.notifications.warn('There are no fighters among the actors: import one first.'); return; }
+  const foe = (u) => num(u.all[0].prototypeToken?.disposition) < 0, ours = (v) => units.find(u => `${u.company.id}:${u.box.id}` === v), group = (label, list) => list.length ? `<optgroup label="${esc(label)}">${list.join('')}</optgroup>` : '';
+  const r = await askForm({ title: 'Add a squadron', label: 'Add', icon: 'fa-solid fa-plus',
+    content: `<div class="tw-attack-dialog"><div class="form-group"><label>Squadron</label><select name="what">
+        ${[...new Set(units.map(u => u.company))].map(c => group(c.name, units.filter(u => u.company === c).map(u => `<option value="${esc(`${c.id}:${u.box.id}`)}">${esc(u.box.name || 'Unit')} (${u.ready.length === u.all.length ? `${u.all.length} fighter${u.all.length === 1 ? '' : 's'}` : `${u.ready.length} of ${u.all.length} ready`})</option>`))).join('')}
+        ${group('Any number of the same fighter', types.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`))}</select></div>
+      <p class="tw-hint company">The company's own fighters: damage, losses and fuel go on their sheets.</p>
+      <div class="form-group stand-in"><label>How many</label><input type="number" name="count" value="6" min="1" max="60" /></div>
+      <div class="form-group"><label>Side</label><select name="side"><option value="-1">Hostile</option><option value="1" ${units.length && !foe(units[0]) ? 'selected' : ''}>Friendly</option></select></div>
+      <div class="form-group stand-in"><label>Fuel, in rounds <span class="tw-hint">blank: a full tank</span></label><input type="number" name="fuel" value="" min="1" /></div>
+      <div class="form-group stand-in"><label>Name <span class="tw-hint">blank: after the fighter</span></label><input type="text" name="name" value="" /></div></div>`,
+    wire: (root) => {
+      const what = root.querySelector('[name=what]'), side = root.querySelector('[name=side]'), sync = () => { const u = ours(what.value); showIf(root, '.stand-in', !u); showIf(root, '.company', !!u); };
+      what.addEventListener('change', () => { const u = ours(what.value); side.value = u && !foe(u) ? '1' : '-1'; sync(); });
+      sync();
+    },
+    read: (f) => ({ what: f.what.value, count: Math.max(1, Math.min(60, num(f.count.value))), side: num(f.side.value), fuel: num(f.fuel?.value) || null, name: f.name.value.trim() }) });
+  if (!r) return;
+  const u = ours(r.what), actor = types.find(a => a.uuid === r.what);
+  if (u) await addCompanyWing(u.company, u.box.id, { ...r, low });
+  else if (actor) await addWing(actor, { ...r, low });
 }
 
 /** The command bar shows the fighter's target too. */

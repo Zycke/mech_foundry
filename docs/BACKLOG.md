@@ -613,6 +613,15 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **The window of a ground battle** (0.10.143): panels for space, the air and the ground, cards that open and close with the order in their line, a page for the report (the last ten
+      rounds), a map that can be hidden, any size (kept per user). Squadrons and ships are added and led from it.
+- [x] **Turns in space** (0.10.143, `spaceTurn` in `helpers/tw-layers.mjs`): a round on the ground and in the air is 10 seconds, one in space a minute. In battles that are worked out space
+      has its turn in every sixth round when there is anybody below. Not in: the same for ships flown hex by hex over a battle map, who still have a turn every round.
+- [x] **Ships over ground battles** (0.10.142, `helpers/ground-space.mjs`, `tests/ground-space.test.mjs`; Strategic Operations pp. 20-22, 91-95, Total Warfare pp. 86-88): a ship in space fires capital
+      weapons at a unit once in six rounds and drops troops in cocoons (6 rounds); a DropShip in the air drops troops (2 rounds) or lands, and then fights as a unit her troops come out of.
+      Who comes down can be fired at. Also by drop: any company unit or force the GM adds. Simplified: no cocoons burning up, no doors jamming, no exhaust, a round ship fires half her bays.
+- [x] **Infantry fires at what flies** with the weapons for it (0.10.142, `reachesUp` in `helpers/tw-infantry.mjs`; house rule against Total Warfare p. 111): anti-aircraft weapons, LRMs and
+      others of 7 hexes or more, field guns; battle armor likewise. On the battle map and in ground battles.
 - [x] **Air support in ground battles** (0.10.141, `helpers/ground-air.mjs`, `tests/ground-air.test.mjs`): the squadrons of a quick air battle in the same encounter. Each round the air is
       fought first; attack runs that get through strike, strafe, bomb or dive-bomb the ground unit they were sent at; ground units told to fire at them instead of at the ground.
       Strafing and bombs can hit friends within a hex (house rule). Squadrons only: fighters that fly on their own take no part.
@@ -621,7 +630,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       three sectors with a terrain each, whole lances and platoons by orders, no map or tokens; kept in the flag `ground` of an encounter. Detailed: every weapon on copies of the
       sheets, by the rules of the map (shots, locations, criticals, falls, heat, crew). Simple: damage groups and Destroy Checks, for 'Mechs too, fitted to Detailed. Maneuvers, morale
       and the sectors are house rules. Players send in and order what they command. Afterwards: casualties, debrief, wrecks as actors to recover.
-      Next: landings, drops and orbital fire, then several battlefields linked by the calendar.
+      Next: several battlefields linked by the calendar.
       Not in: artillery, mines, TAG and Narc, ECM and C3, anti-'Mech attacks by infantry, punches and charges, infantry riding, jump jets ('Mechs), fires, objectives, ammunition choice.
 - [x] **Players in command of company units** (0.10.139, `helpers/command.mjs`, `tests/command.test.mjs`): the GM names a player "In command" of an MTOE unit; they own every actor in it and
       in the units under it, and get back what they had when relieved. A squadron is theirs to lead then.

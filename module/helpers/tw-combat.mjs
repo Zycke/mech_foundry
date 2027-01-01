@@ -50,7 +50,7 @@ import { BOMB_KINDS, bombCount, bombWrite } from "./tw-bombs.mjs";
 import {
   aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroMaxBracket, aeroRangeBracket, aeroTurnState, aeroWeaponMods,
   airToGroundMods, flies, isAero, isAirToGround, buildsHeat } from "./tw-aero.mjs";
-import {
+import { aimedUp, reachesUp,
   apFiredThisTurn, attachment, baAttackHits, baTroopers, baWeaponKind, burstDice, carrierDestroyed, beastOf, twoGroups, ciRangeBracket, crewedGuns, fieldGunCrew, firingTroopers, flushIntercepts, infantryDamageClass, interceptAt, interceptCache, isBattleArmor, isInfantry, killRidersOn, liveTroopers, missileColumns, platoonAttackDamage, platoonProfile, platoonWeapon, resolveBattleArmorDamage, resolvePlatoonHit, riderLocations, stealthAt, stealthMod, stealthRow, untargetableReason
 } from "./tw-infantry.mjs";
 import { crewConditionMods, skillHint, skillMod, skillSource } from "./tw-skills.mjs";
@@ -2200,7 +2200,7 @@ function blockOf(actor, weapon) {
 export function targetBlock(actor, targetActor) {
   if (isAero(actor) && landed(actor) && flies(targetActor) && !landed(targetActor)) return `${actor.name} is on the ground: it can't fire at what flies.`;
   const mine = attachment(actor), theirs = attachment(targetActor);
-  if (['infantry', 'battle_armor'].includes(actor?.type) && flies(targetActor) && !landed(targetActor) && num(targetActor.system?.flight?.altitude) > 0) return 'Infantry can\'t attack what flies.'; // (Total Warfare p. 111)
+  if (['infantry', 'battle_armor'].includes(actor?.type) && flies(targetActor) && !landed(targetActor) && num(targetActor.system?.flight?.altitude) > 0) { if (!unitWeapons(actor).some(w => reachesUp(actor, w))) return `${actor.name} has nothing that reaches what flies: it takes missiles, anti-aircraft weapons or field guns.`; }
   if (mine?.mode === 'swarm') {
     return theirs?.mode === 'ride' && theirs.uuid === mine.uuid ? null
       : `${actor.name} is swarming: it attacks its target with Swarm Damage, or may shoot the battle armor riding it.`;
@@ -2241,11 +2241,19 @@ function groundRange(range, weapon, infantryAttacker) {
 }
 
 /** Per-weapon data the target-number preview needs (browser and server share previewTN). */
+/** An infantry weapon against what flies: { weapon (as it is aimed then), no: true if it can't }. */
+function skyward(actor, weapon, targetActor) {
+  if (!isInfantry(actor) || !targetActor || !flies(targetActor) || landed(targetActor) || !(num(targetActor.system?.flight?.altitude) > 0)) return { weapon, no: false };
+  return { weapon: aimedUp(weapon), no: !reachesUp(actor, weapon) };
+}
+
 function weaponPreviewRow(actor, weapon, targetActor, mode = attackMode(actor, targetActor)) {
+  const up = skyward(actor, weapon, targetActor);
+  weapon = up.weapon;
   const fixed = autoAttackMods(actor, weaponAtRange(weapon, 'Short'), null).filter(m => WEAPON_SPECIFIC.includes(m.key)).reduce((t, m) => t + m.value, 0)
     + aeroWeaponMods(weapon, targetActor).reduce((t, m) => t + m.value, 0);
   return {
-    id: weapon.id, fixed, mode, maxB: aeroMaxBracket(weapon), capital: !!weapon.capital,
+    no: up.no, id: weapon.id, fixed, mode, maxB: aeroMaxBracket(weapon), capital: !!weapon.capital,
     s: num(weapon.rangeS ?? weapon.short), m: num(weapon.rangeM ?? weapon.medium),
     l: num(weapon.rangeL ?? weapon.long), e: num(weapon.rangeE ?? weapon.ext),
     min: num(weapon.rangeMin),
@@ -2260,6 +2268,7 @@ function weaponPreviewRow(actor, weapon, targetActor, mode = attackMode(actor, t
  * @returns {{tn:number, oor:boolean, bracket:string, chance:number}}
  */
 export function previewTN(v, row) {
+  if (row.no) return { tn: 99, oor: true, bracket: 'doesn\'t reach what flies', chance: 0 };
   const wr = { rangeS: row.s, rangeM: row.m, rangeL: row.l, rangeE: row.e, aeroRange: row.maxB, capital: row.capital, ap: row.ap, ciType: row.ciType, wet: row.wet };
   const rb = shotRange(row.mode, bracketRange(v.range, v.c3Range, wr, row.mode, row.inf), wr, row.inf);
   let tn = num(v.gunnery) + num(v.autoSum) + num(v.heat) + num(v.other) + num(v.terrain) + row.fixed + rb.mod;
@@ -2843,7 +2852,8 @@ function keepFolds(form) {
  * missiles that missed their target and fly on (already paid for).
  */
 async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = null) {
-  let weapon = swarm ? { ...fired, clusterSize: swarm.size } : fired;
+  const up = skyward(actor, fired, unitNow(target?.actor) || null);
+  let weapon = swarm ? { ...fired, clusterSize: swarm.size } : up.weapon;
   let targetName = target?.name || '';
   let targetActor = unitNow(target?.actor) || null;
   const mode = result.mode || attackMode(actor, targetActor);
@@ -2855,7 +2865,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   const munition = munitionOf(weapon, fmode);
   // C3: the range bracket from the network mate closest to the target (the minimum range stays the attacker's own).
   const bRange = bracketRange(result.range, result.ew?.c3Range, weapon, mode, isInfantry(actor));
-  const rb = shotRange(mode, bRange, weapon, isInfantry(actor));
+  const rb = up.no ? { bracket: 'doesn\'t reach what flies', mod: 0, inRange: false } : shotRange(mode, bRange, weapon, isInfantry(actor));
   weapon = weaponAtRange(weapon, rb.bracket);
   // An aimed shot: only with a weapon that can make one.
   const immobile = !!targetActor && isImmobile(targetActor), computer = unitGear(actor).tc.working;
