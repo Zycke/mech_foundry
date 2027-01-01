@@ -8,7 +8,8 @@
  * - Infantry and battle armor just lose troopers.
  */
 import { ciDamage, liveTroopers } from "./tw-infantry.mjs";
-import { groundNumber, movementHeat, sharedMods } from "./tw-combat.mjs";
+import { groundNumber, movementHeat, resolveDamageAgainst, sharedMods } from "./tw-combat.mjs";
+import { fiveGroups } from "./tw-falls.mjs";
 import { terrainMods } from "./tw-movement.mjs";
 import { TROOPS, dead, gunsOf, health, punch } from "./ground-sheets.mjs";
 
@@ -66,6 +67,8 @@ export async function check(x) {
   const c = x.copy, took = num(x.took);
   x.took = 0;
   if (!took || dead(c)) return [];
+  // A ship takes it as she does weapon by weapon.
+  if (c.type === 'naval_ship') { await resolveDamageAgainst(c, 'front', fiveGroups(took), [], c.name, {}); return dead(c) ? ['destroyed'] : []; }
   wearOff(c, took);
   if (TROOPS.includes(c.type)) return dead(c) ? ['destroyed'] : [];
   if (took < THRESHOLD) return [];

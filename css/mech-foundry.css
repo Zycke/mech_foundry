@@ -7473,3 +7473,5 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-ground .mf-air-entry .top > i:first-child { color: #ffcf87; font-size: 12px; }
 .mf-ground .members .bad { color: #ff9a8c; }
 .mfg-end ul { margin: 2px 0 8px; } .mfg-end h4 { margin: 4px 0 0; } .mfg-end .chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.mf-air .mfg-chip.down { border-style: dashed; opacity: 0.85; }
+.mf-ground .outs { flex-wrap: wrap; }

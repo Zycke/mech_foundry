@@ -43,9 +43,9 @@ export function orbitalBlock(ship) {
   return at && airBattle().space && airBattle().planet === null ? 'There is no planet on the space map.' : at && !siteView(ship) ? 'She can\'t fire from in the air.' : '';
 }
 
-/** Her capital bays against a hex of the map: { view, rows: [{ id, bay, name, tn, chance, mods, damage, heat, way, why }] }. `o`: { other, tagged, before, angle (off the map: the side she turns to it) }. */
-export function orbitalRows(ship, { other = 0, tagged = false, before = 0, angle = null } = {}) {
-  const space = !!airState(ship) && inSpace(ship), view = space ? siteView(ship) : { ...OVERHEAD, angle }, round = num(game.combat?.round), used = ship.flags?.['mech-foundry']?.orbital ?? {};
+/** Her capital bays against a hex of the map: { view, rows: [{ id, bay, name, tn, chance, mods, damage, heat, way, why }] }. `o`: { other, tagged, before, angle (off the map: the side she turns to it), above (right over the battle, wherever the map has her) }. */
+export function orbitalRows(ship, { other = 0, tagged = false, before = 0, angle = null, above = false } = {}) {
+  const space = !above && !!airState(ship) && inSpace(ship), view = space ? siteView(ship) : { ...OVERHEAD, angle }, round = num(game.combat?.round), used = ship.flags?.['mech-foundry']?.orbital ?? {};
   if (!view) return { view, rows: [] };
   const shared = [skillMod(ship, 'gunnery'), ...aeroAttackMods(ship, null), { label: `Through ${view.air} hexes of air`, value: 2 * view.air }, { label: 'A hex (immobile)', value: -4 }, { label: 'TAG', value: tagged ? -2 : 0 }, { label: 'Fire adjusted from the ground', value: -before }, { label: 'Other', value: num(other) }].filter((m, i) => !i || m.value);
   return { view, rows: (ship.system.weapons ?? []).filter(b => b.capital && !isDefensive(b)).map(bay => {
@@ -58,7 +58,7 @@ export function orbitalRows(ship, { other = 0, tagged = false, before = 0, angle
 /** The sides she can turn to the planet: [angle, words]. */
 export const TURNS = [[0, 'Nose'], [270, 'Left side'], [90, 'Right side'], [180, 'Aft']];
 /** The one with the most to fire. */
-export const bestTurn = (ship) => TURNS.map(([a]) => [a, orbitalRows(ship, { angle: a }).rows.filter(r => !r.why).reduce((t, r) => t + r.damage * r.chance, 0)]).sort((x, y) => y[1] - x[1])[0][0];
+export const bestTurn = (ship, o = {}) => TURNS.map(([a]) => [a, orbitalRows(ship, { ...o, angle: a }).rows.filter(r => !r.why).reduce((t, r) => t + r.damage * r.chance, 0)]).sort((x, y) => y[1] - x[1])[0][0];
 /** The blast of a bay: damage where it lands, a fifth less a ring, four rings. */
 export const orbitalBlast = (name, damage) => ({ label: name, damage, falloff: damage / 5, radius: 4, fromAbove: true, noShelter: true });
 

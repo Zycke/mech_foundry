@@ -57,9 +57,18 @@ export function overhead(run) {
   return { name: e.name, copy, altitude, flak, took: 0, thrust: thrustValue(e.actor.system) };
 }
 
+/** Put damage on a unit: `groups`, from a `side` of it, or `area` damage from above. `clear`: a platoon without any cover. */
+export async function hurtOne(m, groups, { side = 'front', area = false, clear = false, detail = true } = {}) {
+  const all = sum(groups);
+  if (!all || dead(m.copy)) return;
+  if (!detail) { m.took = num(m.took) + (m.copy.type === 'infantry' && !area ? Math.ceil(all / 5) : all); return; }
+  if (area && m.copy.type === 'infantry') await resolvePlatoonHit(m.copy, { dv: all, cls: 'ae', clear }, []);
+  else await resolveDamageAgainst(m.copy, side, area && !TROOPS.includes(m.copy.type) ? groups.flatMap(fiveGroups) : groups, [], m.name, area ? { areaEffect: true } : {});
+}
+
 /**
  * One squadron's attack. `marksIn(t)`: the units of an entry, with their copies; `coverOf(t, x)`: the terrain in the way; `near(t)`: an entry of its own side within a hex, or null.
- * `hurt(x, groups, side, area)` puts damage on one. Returns what to tell.
+ * Returns what to tell.
  */
 export async function attackGround({ e, mission, t }, { marksIn, coverOf, near, detail }) {
   const type = mission.type, list = readyFor(e), marks = marksIn(t).filter(x => !dead(x.copy)), close = near(t), done = [], lost = [], news = [], dropped = { he: 0, cluster: 0, laser: 0 };
@@ -68,13 +77,7 @@ export async function attackGround({ e, mission, t }, { marksIn, coverOf, near, 
   const first = Math.floor(Math.random() * marks.length);
   const number = (x, m, where) => Math.max(2, x.card.skill + HARDER[type] + sum(sharedMods(e.actor, m.copy).filter(k => k.key !== 'attackerMove').map(k => k.value)) + sum(terrainMods({ secondary: 'none', extras: [], ...coverOf(where, m) }).map(k => k.value)));
   const sideOf = async () => { const r = await d6s(); return r <= 2 ? 'front' : r === 3 ? 'left' : r === 4 ? 'right' : 'rear'; };
-  const hurt = async (m, groups, area) => {
-    const all = sum(groups);
-    if (!all || dead(m.copy)) return;
-    if (!detail) { m.took = num(m.took) + (m.copy.type === 'infantry' && !area ? Math.ceil(all / 5) : all); return; }
-    if (area && m.copy.type === 'infantry') await resolvePlatoonHit(m.copy, { dv: all, cls: 'ae', clear: !!coverOf(t, m).inOpen }, []);
-    else await resolveDamageAgainst(m.copy, await sideOf(), area && !TROOPS.includes(m.copy.type) ? groups.flatMap(fiveGroups) : groups, [], m.name, area ? { areaEffect: true } : {});
-  };
+  const hurt = async (m, groups, area) => hurtOne(m, groups, { side: await sideOf(), area, clear: !!coverOf(t, m).inOpen, detail });
   // Friends next to them are in the strip or the blast as well.
   const mates = close && type !== 'strike' ? marksIn(close).filter(x => !dead(x.copy)) : [];
   for (const [i, x] of list.entries()) {
