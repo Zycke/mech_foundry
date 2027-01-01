@@ -23,6 +23,7 @@
  * hurt: technicians who can't work [{ id, name, dept: a department or 'free' }], queue: orders (tw-clock.mjs),
  * auto: maintenance is ordered by itself when due, skip: [patients the doctors leave alone] }.
  */
+import { rolled } from "./dice.mjs";
 import { supportAt } from "./support-gear.mjs";
 import { spiritAt } from "./spirit.mjs";
 import { WEAPON_ROWS } from "../data/tw-equipment.mjs";
@@ -391,7 +392,7 @@ async function findPart(job, avail, team, record, cycle, d2, results, notes) {
   if (r.total < tn) notes.push(`${job.name}: only a salvaged part (Campaign Operations p. 215 for what may be wrong with it).`);
   return { salvaged: r.total < tn };
 }
-const roller = (rolls) => async () => { const r = await new Roll("2d6").evaluate(); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
+const roller = (rolls) => async () => { const r = await rolled("2d6"); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
 /** What comes before the work itself: can it be done, is it worth repairing, is there a part. { list: what is left to do, jobs (theirs), data, results, notes }. */
 export async function prepareWork(actor, list, team, o = {}, { cycle = 1 } = {}, rolls = []) {
   const record = recordOf(actor), jobs = jobsOf(actor), out = { list: [], jobs: [], results: [], notes: [] }, d2 = roller(rolls);
@@ -497,7 +498,7 @@ export async function workOn(actor, list, team, o = {}, { cycle = 1, held = 0, i
       good++;
       settle();
       if (how === 'jury') { // it works, badly, until somebody does it right or it gives out
-        const r6 = await new Roll("1d6").evaluate(); rolls.push(r6);
+        const r6 = await rolled("1d6"); rolls.push(r6);
         const [effect, kind] = rigEffect(job, job.name, r6.total);
         record.faults.push({ key: of, ways: Object.fromEntries(Object.entries(job.ways).filter(([k]) => k !== 'jury')), tech: job.tech, tons: job.tons, label: was?.label ?? job.name, effect, kind, weaponId: job.weaponId ?? '', rank: -1, rig: differences(before, system) });
         notes.push(`${job.name}: rigged up, ${effect}. It may give out in a fall, a skid or out of control.`);
@@ -542,7 +543,7 @@ export async function rushedRolls(actor, rolls = []) {
   if (!record.pending.length) return null;
   // The last work first: what an earlier one leaves is what it was before any of them.
   for (const p of [...record.pending].reverse()) {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     const ok = r.total >= p.tn, faulty = !ok && p.partial && p.tn - r.total <= p.partial;
     results.push({ label: p.name, mods: p.mods, tn: p.tn, total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok || !!faulty });
@@ -564,7 +565,7 @@ export async function shakeRigs(actor, rolls = []) {
   const record = recordOf(actor), rigs = record.faults.filter(f => f.rig), system = clone(actor.system), results = [], notes = [];
   if (!rigs.length) return null;
   for (const f of rigs) {
-    const r = await new Roll("2d6").evaluate(), gone = r.total >= 7;
+    const r = await rolled("2d6"), gone = r.total >= 7;
     rolls.push(r);
     results.push({ label: `${f.label}: does the jury-rig hold?`, mods: [], tn: 7, total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [], success: !gone, compare: 'under 7', out: gone ? 'gives out' : 'holds' });
     if (!gone) continue;

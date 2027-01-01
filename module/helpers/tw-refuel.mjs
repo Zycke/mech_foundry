@@ -13,6 +13,7 @@
  * Air flag `refuel` { to (uuid), since (round), from: 'holds' | 'tank', way: 'line' | 'dock' | 'drogue', n (turns in step) }; for a craft in a bay, which isn't on the map, the flag
  * `pump` { combat, to, since, from }.
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airState, airUnits, altitudeOf, hasFlown, inSpace, sameMap } from "./tw-air.mjs";
 import { aboard } from "./tw-space.mjs";
 import { askForm } from "./form-dialog.mjs";
@@ -115,7 +116,7 @@ setFuelLines(lineBlock);
 export async function strayShot(target, rolls) {
   const others = tiedTo(target).filter(a => !unitDestroyed(a));
   if (!others.length) return null;
-  const r = await new Roll("1d6").evaluate(), need = airBattle().space ? 6 : 4, pick = r.total >= need && others.length > 1 ? await new Roll(`1d${others.length}`).evaluate() : null;
+  const r = await rolled("1d6"), need = airBattle().space ? 6 : 4, pick = r.total >= need && others.length > 1 ? await rolled(`1d${others.length}`) : null;
   rolls.push(r, ...(pick ? [pick] : []));
   return r.total >= need ? others[pick ? pick.total - 1 : 0] : null;
 }

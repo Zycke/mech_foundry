@@ -16,7 +16,7 @@
     </nav>
     {{#if report}}
     <div class="mfg-report mf-air-log">
-      {{#each log}}<section><h4>{{title}}</h4>{{#each lines}}<p class="{{#if head}}head{{/if}}{{#if bad}} bad{{/if}}{{#if dim}} dim{{/if}}">{{text}}</p>{{/each}}</section>{{else}}<p class="hint">Nothing has happened yet.</p>{{/each}}
+      {{#each log}}<section><h4>{{title}}{{#if seed}} <small title="The dice of this fight: with the same start and this number it goes the same way">dice {{seed}}</small>{{/if}}{{#if keep}} <button type="button" class="thin" data-action="keep" title="How everything stood before it, and its dice: to fight it again outside of Foundry, or to send along with a bug report. It has the sheets of everybody in it"><i class="fas fa-download"></i> Save this fight</button>{{/if}}</h4>{{#each lines}}<p class="{{#if head}}head{{/if}}{{#if bad}} bad{{/if}}{{#if dim}} dim{{/if}}">{{text}}</p>{{/each}}</section>{{else}}<p class="hint">Nothing has happened yet.</p>{{/each}}
     </div>
     {{else}}
     {{#if field}}<div class="mfg-field">

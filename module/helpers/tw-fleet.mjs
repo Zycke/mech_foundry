@@ -9,13 +9,14 @@
  * - A ship with no enemy ship to fight and nobody coming at her fires at the enemy's fighters, from where they are.
  * - A bay fires where it does the most for its heat: at the ship she fights, or at a fighter that comes at her. No more heat than the sinks take.
  */
+import { rolled } from "./dice.mjs";
 import { bayRows, bestBays, shootBay, spendBays } from "../apps/ship-fire.mjs";
 import { safeThrust } from "./tw-aero.mjs";
 import { crewOut, isShip, shipSinks } from "./tw-ship.mjs";
 import { skillSource } from "./tw-skills.mjs";
 
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, x) => t + num(x), 0);
-const d2 = async () => (await new Roll("2d6").evaluate()).total, pick = async (n) => (await new Roll(`1d${n}`).evaluate()).total - 1;
+const d2 = async () => (await rolled("2d6")).total, pick = async (n) => (await rolled(`1d${n}`)).total - 1;
 const dead = (c) => num(c.system.structuralIntegrity?.value) <= 0;
 export const shipReady = (c) => !dead(c) && !crewOut(c) && !c.system.conditions?.shutdown && num(c.system.crits?.fcs) < 3;
 const foes = (a, b) => (a.side < 0) !== (b.side < 0);

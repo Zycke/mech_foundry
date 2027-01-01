@@ -11,6 +11,7 @@
  * friendly mechanized battle armor. A swarming unit sets `system.attached`
  * (mode 'swarm') and damages the unit from the next turn on.
  */
+import { rolled } from "./dice.mjs";
 import { weaponAtRange } from "./tw-weapons.mjs";
 import { beginRecording, endRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -82,7 +83,7 @@ const SWARM_LOCATION = {
 
 /** 2D6 on the Swarm Attacks Hit Location Table (a locationRoller for resolveDamageAgainst). */
 export async function rollSwarmLocation() {
-  const r = await new Roll("2d6").evaluate();
+  const r = await rolled("2d6");
   const [loc, rear] = SWARM_LOCATION[r.total] || SWARM_LOCATION[7];
   return { roll: r, total: r.total, dice: diceOf(r), loc, label: MECH_LOC_LABEL[loc] || loc, crit: false, rear };
 }
@@ -239,7 +240,7 @@ export async function resolveAntiMech(actor, target, { type = 'leg', targetWoods
 
   beginRecording();
   const rolls = [];
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   const hit = roll.total >= tn;
   const key = currentTurnKey();
@@ -336,7 +337,7 @@ export async function swarmAttack(actor) {
     opts.locationRoller = rollSwarmLocation;
     if (actor.type === 'battle_armor') { opts.autoCrit = true; notes.push('Plus one automatic Determining Critical Hits roll.'); }
   } else {
-    const side = await new Roll("1d6").evaluate();
+    const side = await rolled("1d6");
     rolls.push(side);
     direction = side.total <= 2 ? 'front' : side.total === 3 ? 'left' : side.total === 4 ? 'right' : 'rear';
     notes.push(`Random side column (1D6 ${side.total}): ${direction}`);
@@ -387,7 +388,7 @@ async function psrRow(actor, label, extra, rolls) {
   if (phaseDamageSoFar(actor) >= 20) mods.push({ label: '20+ damage this phase', value: 1 });
   const res = { label, mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'warrior unconscious — automatic failure'; res.success = false; return res; }
-  const r = await new Roll("2d6").evaluate();
+  const r = await rolled("2d6");
   rolls.push(r);
   return Object.assign(res, { total: r.total, dice: diceOf(r), success: r.total >= res.tn });
 }
@@ -537,7 +538,7 @@ export async function vehicleShakeOff(vehicle) {
   const res = { label: 'Shake off swarming infantry', mods, tn: sum(mods) };
   if (pilotUnconscious(vehicle) || vehicle.system.conditions?.crewKilled) { res.auto = 'crew out — automatic failure'; res.success = false; }
   else {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     Object.assign(res, { total: r.total, dice: diceOf(r), success: r.total >= res.tn });
   }
@@ -648,7 +649,7 @@ export async function mountCarrier(actor, target = [...(game.user?.targets ?? []
     const enemy = swarmers[0];
     mods.push({ label: `Swarm Attack Modifiers (${liveTroopers(enemy)} swarming vs ${liveTroopers(actor)} mounting), negated`, value: -swarmRiderMod(enemy, liveTroopers(actor)) });
     const res = { label: `Mount the swarmed ${carrier.name}`, mods, tn: sum(mods) };
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     Object.assign(res, { total: r.total, dice: diceOf(r), success: r.total >= res.tn });
     results.push(res);
@@ -704,14 +705,14 @@ export async function riderBuildingCheck(carrier, { accidental = null } = {}) {
   for (const u of riders) {
     let fallsOff = accidental;
     if (!accidental) {
-      const r = await new Roll("1d6").evaluate();
+      const r = await rolled("1d6");
       rolls.push(r);
       fallsOff = r.total >= 4;
       notes.push(`${u.name}: 1D6 ${r.total}`);
     }
     if (fallsOff) notes.push(...await knockOff([u], { dice: '2d6', why: 'falls off into the building hex' }, rolls));
     else {
-      const d = await new Roll("1d6").evaluate();
+      const d = await rolled("1d6");
       rolls.push(d);
       const res = await infantryAttackDamage(u, d.total, rolls);
       notes.push(`${u.name} is scraped against the building (${d.total} damage, ${res.remaining} troopers left) but holds on; it can't move or shoot this turn.`);

@@ -9,6 +9,7 @@
  * - Medical: a team looks after 25 people a day, one roll and one hit each. Without care 15 days heal it all. Of those lost
  *   in infantry and battle armor a 7+ finds one wounded rather than dead. Linked characters heal by A Time of War instead.
  */
+import { rolled } from "./dice.mjs";
 import { supportAt } from "./support-gear.mjs";
 import { itemOf } from "./tw-components.mjs";
 import { fuelType, isAero } from "./tw-aero.mjs";
@@ -31,7 +32,7 @@ const TECH = { A: -4, B: -2, C: 0, D: 1, E: 2, F: 3 };
 
 /** Dice that remember their rolls. */
 export function dicer(rolls = []) {
-  const throwDice = async (n, faces) => { const r = await new Roll(`${n}d${faces}`).evaluate(); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
+  const throwDice = async (n, faces) => { const r = await rolled(`${n}d${faces}`); rolls.push(r); return { total: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] }; };
   return { d2: () => throwDice(2, 6), d6: async () => (await throwDice(1, 6)).total, pick: async (list) => list.length > 1 ? list[Math.min(list.length, (await throwDice(1, list.length)).total) - 1] : list[0] };
 }
 

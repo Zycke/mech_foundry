@@ -3,6 +3,7 @@
  * Handles targeting, opposed roll resolution, hit locations, and damage calculations
  */
 
+import { rolled } from "./dice.mjs";
 import { DiceMechanics } from './dice-mechanics.mjs';
 import { ItemEffectsHelper } from './effects-helper.mjs';
 import { getSkillLevelFromXP, learnerOf } from './xp-math.mjs';
@@ -165,7 +166,7 @@ export class OpposedRollHelper {
    * @returns {Promise<Object>} Hit location result
    */
   static async rollHitLocation() {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     const total = roll.total;
     let location, displayLocation, armorLocation;
     let subRoll = null;
@@ -188,7 +189,7 @@ export class OpposedRollHelper {
       armorLocation = "arms";
     } else if (total === 6 || total === 8) {
       // Torso - roll 1d6 for chest vs abdomen
-      const torsoRoll = await new Roll("1d6").evaluate();
+      const torsoRoll = await rolled("1d6");
       subRoll = torsoRoll.total;
       if (torsoRoll.total <= 4) {
         location = "chest";
@@ -472,7 +473,7 @@ export class OpposedRollHelper {
     const totalMod = rfl + dex + injuryMod + fatigueMod + modifier;
     const targetNumber = 18;
 
-    const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
+    const roll = await rolled(`2d6 + ${totalMod}`);
     const diceResults = roll.dice[0].results.map(r => r.result);
 
     // Check for special roll mechanics (Fumble, Stunning Success, Miraculous Feat)
@@ -520,7 +521,7 @@ export class OpposedRollHelper {
 
     const totalMod = skillLevel + linkMod + effectMod + injuryMod + fatigueMod + modifier;
 
-    const roll = await new Roll(`2d6 + ${totalMod}`).evaluate();
+    const roll = await rolled(`2d6 + ${totalMod}`);
     const diceResults = roll.dice[0].results.map(r => r.result);
 
     // Check for special roll mechanics (Fumble, Stunning Success, Miraculous Feat)
@@ -637,7 +638,7 @@ export class OpposedRollHelper {
    * @returns {Promise<Object>} Wound effect result
    */
   static async rollWoundEffect() {
-    const roll = await new Roll("1d6").evaluate();
+    const roll = await rolled("1d6");
     const result = roll.total;
 
     const effects = {
@@ -705,10 +706,10 @@ export class OpposedRollHelper {
     let additionalRoll = null;
 
     if (effect.fatigueRoll) {
-      additionalRoll = await new Roll("1d6").evaluate();
+      additionalRoll = await rolled("1d6");
       additionalFatigue = additionalRoll.total;
     } else if (effect.standardRoll) {
-      additionalRoll = await new Roll("1d6").evaluate();
+      additionalRoll = await rolled("1d6");
       additionalStandard = additionalRoll.total;
     }
 

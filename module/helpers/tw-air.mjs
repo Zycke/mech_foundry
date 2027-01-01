@@ -31,6 +31,7 @@
  * The battle map's middle is hex 0, 0. Combat flag `air` = { on, mode ('fly', or
  * 'quick': tw-air-quick.mjs), space }.
  */
+import { rolled } from "./dice.mjs";
 import { isDropShip, isShip, landed, rounded } from "./tw-ship.mjs";
 import { flies, aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroTurnState, fuelData, fuelFor, fuelHeld, isAero, onFuelLine, roundFuel, safeThrust, setMapMods, tracksFuel, conventional, vstol } from "./tw-aero.mjs";
 import { SPECIAL_MANEUVERS, aeroManeuver, straightMinimum, facingCost } from "./tw-aero-flight.mjs";
@@ -465,7 +466,7 @@ export async function flyRandom(actor) {
   let struck = false;
   for (let i = 0; i < num(actor.system.flight?.velocity) && !struck; i++) {
     let turn = 0;
-    if (wild) { const r = await new Roll("1d6").evaluate(); rolls.push(r); turn = [-2, -1, 0, 0, 1, 2][r.total - 1]; }
+    if (wild) { const r = await rolled("1d6"); rolls.push(r); turn = [-2, -1, 0, 0, 1, 2][r.total - 1]; }
     const was = zoneOf(at);
     at = { ...hexAhead(at, at.head), head: turned(at.head, turn) };
     trail.push([at.q, at.r]);
@@ -514,7 +515,7 @@ export async function airEndPhase(combat) {
   // Screens thin out: 2D6 each, gone on 7 or more.
   if (screensOf(combat).length) {
     const stay = [];
-    for (const s of screensOf(combat)) { const r = await new Roll("2d6").evaluate(); if (r.total < 7) stay.push(s); }
+    for (const s of screensOf(combat)) { const r = await rolled("2d6"); if (r.total < 7) stay.push(s); }
     await combat.update({ 'flags.mech-foundry.air.screens': stay });
   }
   // Every committed fighter burns fuel, one that did nothing too (core rulebook p. 175).

@@ -11,6 +11,7 @@
  * - Orbital fire (Strategic Operations pp. 91-95; tw-orbital.mjs): capital bays at where the target is now, as many as the heat sinks allow. A turn in space is a minute, six rounds on the ground: ships up there fight, fire at the ground and drop troops in every sixth round. Lasers land at once, shells a
  *   round later, missiles after 1 to 6. Full damage where it lands, a fifth less a hex, out to four hexes, on friend and foe.
  */
+import { chance, rolled } from "./dice.mjs";
 import { aboardUnits } from "./ground-places.mjs";
 import { addLayer, layerWhy, toSpaceTurn } from "./tw-layers.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
@@ -30,7 +31,7 @@ import { withAir } from "./ground-air.mjs";
 import { writeDoc } from "./gm-relay.mjs";
 
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, v) => t + num(v), 0), TROOPS = ['battle_armor', 'infantry'];
-const d6s = async (n = 1) => (await new Roll(`${n}d6`).evaluate()).total;
+const d6s = async (n = 1) => (await rolled(`${n}d6`)).total;
 /** Where troops come down: what it is called, and how far from the middle of the field (towards the enemy). */
 export const DEPTHS = { near: ['Near your own lines', -8], middle: ['Between the lines', 0], deep: ['Behind the enemy', 10] };
 /** Rounds on the way down. */
@@ -134,7 +135,7 @@ export function shipBays(c, up = false) {
 /** She fires: every weapon by itself at one of `marks`, each bay at another. `view(m)`: { range, side, terrain }; `hurt(m, groups, side)`. */
 export async function broadside(x, marks, view, hurt, tally, { up = false } = {}) {
   const c = x.gun, room = shipSinks(c), alive = marks.length;
-  let heat = 0, i = Math.floor(Math.random() * Math.max(1, alive));
+  let heat = 0, i = Math.floor(chance() * Math.max(1, alive));
   if (!alive) return;
   for (const { bay, guns, heat: h } of shipBays(c, up)) {
     if (heat + h > room) continue;
@@ -176,7 +177,7 @@ export async function fireFromOrbit(ship, t, round, side) {
 }
 /** One of them lands. `units`: [{ e, list }] of those in its sector; `hurt(x, damage, e)`. Returns { ship, name, damage, off, caught: [[name, how many]] }. */
 export async function impact(s, units, hurt) {
-  const total = await d6s(2), miss = Math.max(0, s.tn - total) * s.spread, way = miss ? Math.random() * 2 * Math.PI : 0, p = { at: s.at + Math.cos(way) * miss, off: Math.sin(way) * miss }, blast = orbitalBlast(s.name, s.damage), caught = new Map();
+  const total = await d6s(2), miss = Math.max(0, s.tn - total) * s.spread, way = miss ? chance() * 2 * Math.PI : 0, p = { at: s.at + Math.cos(way) * miss, off: Math.sin(way) * miss }, blast = orbitalBlast(s.name, s.damage), caught = new Map();
   for (const { e, list } of units) for (const [i, x] of list.entries()) {
     // (a unit stands spread out, two hexes between one and the next)
     const d = Math.round(Math.hypot(e.at - p.at, (i - (list.length - 1) / 2) * 2 - p.off)), n = d > blast.radius ? 0 : Math.round(s.damage - blast.falloff * d);

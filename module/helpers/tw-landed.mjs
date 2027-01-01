@@ -12,6 +12,7 @@
  *   a side cover half the map, those in her nose only reach what flies, those aft only who is right under her. She can't be seen through.
  * - 'Mechs, vehicles and ProtoMechs come and go through her doors, one a door each turn, for half their Walking MP; a door breaks on a 2.
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airState, altitudeOf, fieldHexes, hasFlown, hovers, inSpace, zoneOf } from "./tw-air.mjs";
 import { controlRoll, controlRollMods } from "./tw-aero-flight.mjs";
 import { aeroAngleMod, aeroAttackMods, isAero, safeThrust, conventional, hangs, vstol } from "./tw-aero.mjs";
@@ -97,7 +98,7 @@ const astern = (p, facing, c) => Math.abs(((relativeAngle(p, facing, c) + 360) %
 async function exhaust(ship, scene, p, { rolls, notes, frags, rear = null }) {
   if (!isShip(ship)) return [];
   const table = [0, 0];
-  for (const n of flames(ship)) { const r = await new Roll(`${n}d6`).evaluate(); rolls.push(r); table.push(r.total); }
+  for (const n of flames(ship)) { const r = await rolled(`${n}d6`); rolls.push(r); table.push(r.total); }
   const only = rear === null ? null : (c) => astern(p, rear, c);
   const out = await blast(scene, p, { damage: table[2], falloff: 0, radius: table.length - 1, table, only }, { rolls, notes, frags, skip: ship.uuid });
   return out.collapses ?? [];
@@ -503,7 +504,7 @@ export async function throughDoor(ship, actor, rolls, notes) {
   const key = currentTurnKey(), used = ship.flags?.['mech-foundry']?.doorsUsed;
   if (key) await writeDoc(ship, { 'flags.mech-foundry.doorsUsed': { key, n: (used?.key === key ? num(used.n) : 0) + 1 } });
   if (!key) return;
-  const r = await new Roll("2d6").evaluate();
+  const r = await rolled("2d6");
   rolls.push(r);
   if (r.total === 2) { await writeDoc(ship, { 'system.crits': { ...ship.system.crits, doors: num(ship.system.crits?.doors) + 1 } }); notes.push(`The door jams behind ${actor.name} (rolled 2): it is out of use for the rest of the battle.`); }
 }

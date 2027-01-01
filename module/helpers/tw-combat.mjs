@@ -8,6 +8,7 @@
  * heat phase and Scene-Region area attacks. Rules verified against Total Warfare
  * and the A Time of War conversion (see atow-conversion.mjs).
  */
+import { rolled } from "./dice.mjs";
 import { cargoHit, insideLost, insideOf, shakeInside } from "./tw-aboard.mjs";
 import { CREW_BOXES, bayStrength, baysBehind, isDropShip, isShip, landed, pointDefense, pointDefenseUpdate, shipThreshold } from "./tw-ship.mjs";
 import { faultHeat, faultyWeapon } from "./tw-faults.mjs";
@@ -326,11 +327,11 @@ export function standardMechSlots() {
 /** Roll which critical slot is struck in a location (1d6, or 1d6/1d6 for 12-slot). */
 async function rollCritSlotIndex(count, rolls) {
   if (count <= 6) {
-    const r = await new Roll("1d6").evaluate(); rolls.push(r);
+    const r = await rolled("1d6"); rolls.push(r);
     return r.total;
   }
-  const g = await new Roll("1d6").evaluate(); rolls.push(g);
-  const s = await new Roll("1d6").evaluate(); rolls.push(s);
+  const g = await rolled("1d6"); rolls.push(g);
+  const s = await rolled("1d6"); rolls.push(s);
   return (g.total <= 3 ? 0 : 6) + s.total;
 }
 
@@ -469,7 +470,7 @@ export function destroyLocationContents(loc, { critSlots, systemHits, heatSinks,
  * @param {string} loc  Location key (drives torso vs limb/head handling on a 12).
  */
 export async function rollDeterminingCrit(loc, mod = 0, { industrial = false } = {}) {
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   const t = roll.total + num(mod);
   const isTorso = MECH_TORSO.has(loc);
   let count = 0, blowOff = false, text = 'No critical hit';
@@ -522,7 +523,7 @@ export function clusterHits(size, roll2d6) {
  * p. 70). A locationRoller for resolveDamageAgainst.
  */
 const aimedRoller = (aim) => async (direction, { covered = false } = {}) => {
-  const aimRoll = await new Roll("1d6").evaluate(), hit = aimRoll.total >= 4;
+  const aimRoll = await rolled("1d6"), hit = aimRoll.total >= 4;
   const note = `Aimed at the ${MECH_LOC_LABEL[aim] || aim}: ${aimRoll.total}, ${hit ? 'on target' : 'missed the mark (needs 4+)'}`;
   if (!hit) {
     let r = await rollMechLocation(direction);
@@ -545,7 +546,7 @@ export const fixedSpot = (loc) => async () => ({ roll: null, total: '—', dice:
 export async function rollMechLocation(direction) {
   const dir = direction === 'rear' ? 'front' : direction;
   const map = MECH_HIT_LOCATION[dir] || MECH_HIT_LOCATION.front;
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   const loc = map[roll.total];
   return {
     roll, total: roll.total,
@@ -647,7 +648,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
   const ctx = { target, facing: null, crits, conditions, crew, structure, armor, weapons, isICE, carriesAmmo: () => carriesAmmo(weapons), elevation: num(target.system.elevation) };
   // One roll on the Motive System Damage Table (2d6 + attack direction + motive type).
   const rollMotive = async () => {
-    const mRoll = await new Roll("2d6").evaluate();
+    const mRoll = await rolled("2d6");
     rolls.push(mRoll);
     const dirMod = direction === 'rear' ? 1 : (direction === 'left' || direction === 'right') ? 2 : 0;
     const typeMod = MOTIVE_TYPE_MOD[target.system.movementType] ?? 0;
@@ -669,13 +670,13 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     // An aimed shot strikes where it was aimed on a 4+ (1D6); otherwise the hit location is rolled as usual.
     let onAim = false, locRoll = null;
     if (aim) {
-      const ar = await new Roll("1d6").evaluate();
+      const ar = await rolled("1d6");
       rolls.push(ar);
       onAim = ar.total >= 4;
       if (onAim) locRoll = ar;
       infantryLines.push(`Aimed at the ${VEHICLE_FACING_LABEL[aim] || aim}: ${ar.total}, ${onAim ? 'on target' : 'missed the mark (needs 4+)'}`);
     }
-    if (!locRoll) { locRoll = await new Roll("2d6").evaluate(); rolls.push(locRoll); }
+    if (!locRoll) { locRoll = await rolled("2d6"); rolls.push(locRoll); }
     const [token, flags = ''] = onAim ? [aim] : hitTable[col][locRoll.total];
     // Hull down, everything but a shot from behind strikes the turret.
     const low = hullDown && hasTurret && direction !== 'rear';
@@ -716,7 +717,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
 
     // A ship's hull, breached (tw-water.mjs).
     if (hull && dealt > 0 && !nothing && !destroyed && (hull.turret || facing !== 'turret')) {
-      const none = num(slot?.value) <= 0, br = none ? null : await new Roll("2d6").evaluate();
+      const none = num(slot?.value) <= 0, br = none ? null : await rolled("2d6");
       if (br) rolls.push(br);
       const open = none || br.total <= hull.need;
       if (open) { structure.value = 0; destroyed = true; }
@@ -742,7 +743,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
     if (tableCrit || special || overBar) {
       const plate = special ? (specialCrit.always ? (armorAt('ground_vehicle', target.system, facing) === 'hardened' && num(slot?.value) > 0 ? { value: -2, label: 'hardened armor' } : null) : pierce)
         : structureHit || overBar ? null : tableCritMod('ground_vehicle', target.system, facing, armorHad, slot?.value);
-      const cRoll = await new Roll("2d6").evaluate();
+      const cRoll = await rolled("2d6");
       rolls.push(cRoll);
       const cTotal = cRoll.total + (special ? num(specialCrit.mod) : 0) + num(plate?.value);
       const table = isVTOL ? VTOL_VEHICLE_CRITS : GROUND_VEHICLE_CRITS;
@@ -988,7 +989,7 @@ async function applyVehicleCrit(effect, c, rolls) {
       crew.driverHit = true;
       out.crewEvents.push(CREW_DAMAGE.vehicleCrewHit);
       const tn = vehicleDriving(c.target, crew) + 2 + drivingModSum(c);
-      const dr = await new Roll("2d6").evaluate();
+      const dr = await rolled("2d6");
       rolls.push(dr);
       if (dr.total >= tn) out.note = `+2 Driving; Driving roll ${dr.total} vs ${tn}: holds altitude`;
       else {
@@ -1042,7 +1043,7 @@ async function applyVehicleCrit(effect, c, rolls) {
       crits.engineHit = true; Object.assign(conditions, { immobile: true, immobileCrew: false });
       if (num(c.elevation) <= 0) { out.note = 'landed: cannot move for the rest of the game'; break; }
       const tn = vehicleDriving(c.target, crew) + 4 + drivingModSum(c);
-      const dr = await new Roll("2d6").evaluate();
+      const dr = await rolled("2d6");
       rolls.push(dr);
       if (dr.total >= tn) { c.elevation = 0; out.note = `Driving roll ${dr.total} vs ${tn}: lands in its hex, immobile (destroyed instead if the hex isn't clear, paved, rough or a building)`; }
       else { structure.value = 0; out.destroyed = true; out.note = `Driving roll ${dr.total} vs ${tn}: fails to land — DESTROYED`; }
@@ -1066,7 +1067,7 @@ async function applyVehicleCrit(effect, c, rolls) {
     case 'Cargo/Infantry Hit': out.note = await cargoHit(c.target, c.damage, rolls); break;
     case 'Weapon Malfunction': {
       const cands = weaponsInLocation(weapons, facing, w => !w.destroyed && !w.malfunction);
-      const r = await new Roll(`1d${cands.length}`).evaluate();
+      const r = await rolled(`1d${cands.length}`);
       rolls.push(r);
       const w = cands[r.total - 1] || cands[0];
       w.malfunction = true;
@@ -1078,7 +1079,7 @@ async function applyVehicleCrit(effect, c, rolls) {
       let w = cands[0], who = '';
       if (cands.length > 1) {
         // 1-3 the target's player picks, 4-6 the attacker's: the weakest or the strongest (as MegaMek plays it).
-        const r = await new Roll("1d6").evaluate(), power = (x) => num(x.damage) * Math.max(1, num(x.clusterSize)), mine = r.total <= 3;
+        const r = await rolled("1d6"), power = (x) => num(x.damage) * Math.max(1, num(x.clusterSize)), mine = r.total <= 3;
         rolls.push(r);
         w = cands.reduce((a, b) => (mine ? power(b) < power(a) : power(b) > power(a)) ? b : a);
         who = ` (${r.total}: the ${mine ? "target's" : "attacker's"} player picks; change it on the sheet for ${cands.filter(x => x !== w).map(x => x.name || 'weapon').join(' / ')})`;
@@ -1149,7 +1150,7 @@ async function applyAeroCrit(system, c) {
     case 'Bomb': {
       const w = c.wings ?? {}, bombs = bombCount(w), tanks = num(w.tanks), kinds = BOMB_KINDS.filter(k => num(w[k.field]) > 0);
       if (!bombs && !tanks) return 'nothing hangs there';
-      const r = kinds.length + (tanks ? 1 : 0) > 1 ? await new Roll(`1d${bombs + tanks}`).evaluate() : null;
+      const r = kinds.length + (tanks ? 1 : 0) > 1 ? await rolled(`1d${bombs + tanks}`) : null;
       if (r) c.rolls.push(r);
       if (r ? r.total <= bombs : bombs) { let at = r?.total ?? 1; const k = kinds.find(x => (at -= num(w[x.field])) <= 0) ?? kinds[0]; w[k.field] = num(w[k.field]) - 1; return `a ${k.short} is useless`; }
       const fuel = Math.round(num(w.tankFuel) / tanks);
@@ -1165,7 +1166,7 @@ async function applyAeroCrit(system, c) {
       // 1-3 its owner picks which, 4-6 the attacker: the least or the most of them.
       const list = (ship ? baysBehind(c.weapons, system === 'Weapon' ? c.facing : /right/i.test(c.facing) ? 'rightBroadside' : 'leftBroadside', big) : c.weapons.filter(w => String(w.location ?? '').replace(/\s*\(rear\)$/i, '') === AERO_FACING_LABEL[c.facing])).filter(w => !w.destroyed && (!ship || bayStrength(w) > 0));
       if (!list.length) return 'no weapon there to lose';
-      const r = await new Roll("1d6").evaluate(), power = ship ? bayStrength : (w) => num(w.damage) * Math.max(1, num(w.clusterSize) * 0.6), by = [...list].sort((a, b) => power(a) - power(b));
+      const r = await rolled("1d6"), power = ship ? bayStrength : (w) => num(w.damage) * Math.max(1, num(w.clusterSize) * 0.6), by = [...list].sort((a, b) => power(a) - power(b));
       c.rolls.push(r);
       const w = r.total <= 3 ? by[0] : by.at(-1);
       w.destroyed = true;
@@ -1187,7 +1188,7 @@ async function applyAeroCrit(system, c) {
     case 'Grav Deck': return target.system.gravDecks ? 'one of its grav decks is out of order' : 'it has no grav deck';
     case 'K-F Boom': crits.kfBoom = true; return 'it can\'t be carried through hyperspace';
     case 'Cargo': {
-      const r = await new Roll("1d6").evaluate(), pct = Math.min(100, Math.ceil(c.damage / (2 * Math.max(1, num(c.si.value))) * 100));
+      const r = await rolled("1d6"), pct = Math.min(100, Math.ceil(c.damage / (2 * Math.max(1, num(c.si.value))) * 100));
       c.rolls.push(r);
       crits.cargoHit = `${pct}:${r.total <= 3 ? 'general' : 'units'}:${foundry.utils.randomID()}`; // (tw-crash.mjs askCargo)
       return `${pct}% of ${r.total <= 3 ? 'its general cargo' : 'the units in its bays'} is lost (rolled ${r.total}): the GM is asked which`;
@@ -1200,18 +1201,18 @@ async function applyAeroCrit(system, c) {
 /** Roll the Aerospace Units Hit Location Table: { locRoll, facing, system }. */
 async function rollAeroLocation(target, direction, rolls) {
   if (isShip(target) && !isDropShip(target)) {
-    const locRoll = await new Roll("2d6").evaluate(), [at, system] = AERO_HIT_WARSHIP[direction === 'rear' ? 'aft' : ['left', 'right', 'above'].includes(direction) ? 'side' : 'nose'][locRoll.total];
+    const locRoll = await rolled("2d6"), [at, system] = AERO_HIT_WARSHIP[direction === 'rear' ? 'aft' : ['left', 'right', 'above'].includes(direction) ? 'side' : 'nose'][locRoll.total];
     rolls.push(locRoll);
     return { locRoll, facing: at === 'fore' ? direction === 'right' ? 'right' : 'left' : at === 'after' ? direction === 'right' ? 'aftRight' : 'aftLeft' : at, system };
   }
   const table = target.type === 'small_craft' || isShip(target) ? AERO_HIT_DROPSHIP : AERO_HIT_FIGHTER;
   const col = direction === 'above' ? 'above' : direction === 'left' || direction === 'right' ? 'side' : direction === 'rear' ? 'aft' : 'nose';
-  const locRoll = await new Roll("2d6").evaluate();
+  const locRoll = await rolled("2d6");
   rolls.push(locRoll);
   const [token, system] = table[col][locRoll.total];
   // From above / below a "Wing" / "Side" result has no attack side: 1D6 picks it (1–3 left, 4–6 right).
   if (direction === 'above' && (token === 'wing' || token === 'side')) {
-    const sr = await new Roll("1d6").evaluate();
+    const sr = await rolled("1d6");
     rolls.push(sr);
     return { locRoll, facing: sr.total <= 3 ? 'leftWing' : 'rightWing', system };
   }
@@ -1276,14 +1277,14 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
     const edge = big && !capital ? num(slot?.max) / 10 : threshold;
     const checks = [edge > 0 && done > edge && [`${big ? g : done} damage, more than ${big ? Math.round(edge * 10) : threshold}`, 8], siHit && ['structure hit', 8], lucky && !n && ['a natural 12', 8], missileCrit && !n && ['a capital missile', missileCrit]].filter(Boolean);
     for (const [why, need] of checks) {
-      const r = await new Roll("2d6").evaluate();
+      const r = await rolled("2d6");
       rolls.push(r);
       if (r.total < need) { notes.push(`${why}: rolled ${r.total}, no critical hit (${need}+)`); continue; }
       const crit = { facingLabel: label, system, note: await applyAeroCrit(system, { target, crits, conditions, crew, weapons, wings, facing, damage: big ? points : g, capital, si, kf, crewEvents, rolls }) };
       // A fuel tank goes up on a 10+.
       if (system === 'Fuel') {
         crit.system = 'Fuel tank';
-        const roll = await new Roll("2d6").evaluate();
+        const roll = await rolled("2d6");
         rolls.push(roll);
         crit.note = roll.total >= 10 ? `rolled ${roll.total}: the fuel explodes` : `rolled ${roll.total}: it holds, 10+ would have set it off`;
         if (roll.total >= 10) { si.value = 0; destroyed = true; }
@@ -1336,11 +1337,11 @@ export async function resolveAeroAttack(target, direction, groupSizes, rolls, { 
 export async function inflictCrits(target, n, rolls, { system = '' } = {}) {
   const sys = foundry.utils.deepClone(target.system), c = { target, crits: sys.crits ?? {}, conditions: sys.conditions ?? {}, crew: sys.crew ?? {}, weapons: sys.weapons ?? [], capital: false, si: sys.structuralIntegrity ?? {}, kf: sys.kfDrive ?? {}, crewEvents: [], rolls, damage: 10 }, lines = [], due = [];
   for (let i = 0; i < n; i++) {
-    const r = await new Roll("2d6").evaluate(), side = await new Roll("1d6").evaluate();
+    const r = await rolled("2d6"), side = await rolled("1d6");
     rolls.push(r, side);
     const spot = await rollAeroLocation(target, ['front', 'left', 'left', 'right', 'right', 'rear'][side.total - 1], rolls), what = system || spot.system;
     if (r.total < 8) { lines.push(`rolled ${r.total}, nothing (8+)`); continue; }
-    if (what === 'Fuel') { const f = await new Roll("2d6").evaluate(); rolls.push(f); if (f.total >= 10) c.si.value = 0; lines.push(`rolled ${r.total}: a fuel tank, ${f.total >= 10 ? 'and it explodes' : 'which holds'}`); continue; }
+    if (what === 'Fuel') { const f = await rolled("2d6"); rolls.push(f); if (f.total >= 10) c.si.value = 0; lines.push(`rolled ${r.total}: a fuel tank, ${f.total >= 10 ? 'and it explodes' : 'which holds'}`); continue; }
     const note = await applyAeroCrit(what, { ...c, facing: isShip(target) ? SHIP_SIDE[spot.facing] ?? spot.facing : spot.facing });
     if (what === 'Avionics' || what === 'Control') due.push({ key: what === 'Avionics' ? 'avionics' : 'control', label: `${what} critical`, mod: 0 });
     lines.push(`rolled ${r.total}: ${what}${note ? `, ${note}` : ''}`);
@@ -1505,7 +1506,7 @@ export async function resolveMechHeat(actor, preset = null, { quiet = false } = 
     else if (newHeat < 14) { restarts = true; startupCheck = { text: 'heat below 14 — restarts automatically' }; }
     else {
       const need = avoidAt(newHeat);
-      const sr = await new Roll("2d6").evaluate();
+      const sr = await rolled("2d6");
       heatRolls.push(sr);
       restarts = sr.total >= need;
       startupCheck = { text: `startup roll ${sr.total} vs ${need}+: ${restarts ? 'restarts' : 'stays shut down'}` };
@@ -1514,7 +1515,7 @@ export async function resolveMechHeat(actor, preset = null, { quiet = false } = 
     if (effects.auto) shutsDown = true;
     else if (newHeat >= 14) {
       const avoid = avoidAt(newHeat);
-      const sr = await new Roll("2d6").evaluate();
+      const sr = await rolled("2d6");
       heatRolls.push(sr);
       shutsDown = sr.total < avoid;
       shutdownCheck = { total: sr.total, avoid, shutsDown, dice: sr.dice[0]?.results?.map(x => x.result) ?? [] };
@@ -1542,7 +1543,7 @@ export async function resolveMechHeat(actor, preset = null, { quiet = false } = 
       });
     }
     if (bins.length) {
-      const ar = await new Roll("2d6").evaluate();
+      const ar = await rolled("2d6");
       heatRolls.push(ar);
       const explodes = ar.total < need;
       ammoCheck = { total: ar.total, avoid: need, explodes, dice: ar.dice[0]?.results?.map(x => x.result) ?? [] };
@@ -1626,7 +1627,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
   // Falling: groups of five, each on any side; there is nothing to fall from (Strategic Operations p. 20).
   if (kind !== 'fall' && fallingOf(targetActor) && !['infantry', 'battle_armor'].includes(tt)) {
     groupSizes = groupSizes.flatMap(g => [...Array(Math.floor(g / 5)).fill(5), ...(g % 5 ? [g % 5] : [])]); noPSR = true;
-    const any = async () => { const r = await new Roll("1d6").evaluate(); rolls.push(r); return ['front', 'front', 'left', 'right', 'rear', 'rear'][r.total - 1]; };
+    const any = async () => { const r = await rolled("1d6"); rolls.push(r); return ['front', 'front', 'left', 'right', 'rear', 'rear'][r.total - 1]; };
     if (tt === 'mech') locationRoller = async () => await rollMechLocation(await any()); else direction = await any();
   }
   if (tt === 'protomech') return await resolveProtoDamage(targetActor, groupSizes, rolls, { pierce: specialCrit && !specialCrit.always ? num(specialCrit.mod) : null });
@@ -1698,7 +1699,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
     const SET_OFF = 'REACTIVE ARMOR EXPLODES: all armor there is gone, 1 internal damage';
     const setsOff = async (l, slot) => {
       if (slot?.type !== 'empty' || !/reactive/i.test(slot.name || '') || armorAt('mech', targetActor.system, l) !== 'reactive' || num(dmgState.armor[l]?.value) <= 0) return false;
-      const xr = await new Roll("2d6").evaluate();
+      const xr = await rolled("2d6");
       rolls.push(xr);
       if (xr.total > 2) return false;
       marking(() => {
@@ -1775,7 +1776,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
             if (state.iceCheck) {
               state.iceCheck = false;
               const n = num(systemHits.engine);
-              const er = await new Roll("2d6").evaluate();
+              const er = await rolled("2d6");
               rolls.push(er);
               const total = er.total + (n === 2 ? 3 : n >= 3 ? 6 : 0);
               if (total >= 10) { state.destroyed = state.engineExploded = true; text += ` — rolled ${total}: ENGINE EXPLODES, unit destroyed`; }
@@ -1846,7 +1847,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       if (unarmored(dmgState.armor, l)) { breach(l, 'no armor left'); return; }
       const seal = (critSlots[l] || []).find(x => x && !x.hit && /harjel/i.test(x.name ?? '')), better = /harjel\s*(ii|2|3)/i.test(seal?.name ?? '');
       if (seal && !better) return;
-      const r = await new Roll("2d6").evaluate(), need = better ? 2 : 4;
+      const r = await rolled("2d6"), need = better ? 2 : 4;
       rolls.push(r);
       if (r.total <= need) breach(l, `${r.total}, ${need} or less`);
     };
@@ -1898,7 +1899,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
         amount = Math.max(1, amount - 4);
         spikeNote += ` = ${amount}`;
         if (spikesOut) {
-          const sr = await new Roll("1d6").evaluate();
+          const sr = await rolled("1d6");
           rolls.push(sr);
           if (sr.total === 1) { spikesIn(ensureSlots(hitLoc))[0].hit = true; spikeNote += '; they break off (1)'; }
         }
@@ -1942,7 +1943,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       if (lance && !screened && g === groupSizes[0] && groups.length === 1 && !checkLocs.size && !nothing && faceOf() > 0) {
         if (armorAt('mech', targetActor.system, hitLoc) === 'ablative') notes.push('No armor-piercing: ablative armor');
         else for (let i = 0; i < lance.checks && !gone(hitLoc); i++) {
-          const lr = await new Roll("2d6").evaluate();
+          const lr = await rolled("2d6");
           rolls.push(lr);
           infantryLines.push(`Lance: ${lr.total}, ${lr.total >= lance.need ? 'it pierces the armor for 1 internal damage' : 'it doesn\'t get through'} (needs ${lance.need}+)`);
           if (lr.total < lance.need) continue;
@@ -2454,7 +2455,7 @@ export async function unjamWeapon(actor, weaponId) {
   const gun = skillMod(actor, 'gunnery');
   const mods = [gun, ...crewConditionMods(actor), { label: 'Unjam', value: 3 }];
   const tn = mods.reduce((t, m) => t + m.value, 0);
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   const success = roll.total >= tn;
   const upd = {};
   if (success) {
@@ -2906,12 +2907,12 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   // Semi-guided missiles come down past the cover of a TAG-designated target.
   else if (munition === 'semiguided' && !result.terrain?.solidCover && taggedThisTurn(targetActor, currentTurnKey())) result = { ...result, terrain: { ...result.terrain, partialCover: false } };
 
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   const dice = roll.dice[0]?.results?.map(r => r.result) ?? [];
   // Rotary autocannons jam on a low natural roll, after the shots fired; a failing caseless feed (`dud`) fires nothing.
   let balks = false;
-  if (weapon.faultFail && rb.inRange && !result.repeat) { const fr = await new Roll("2d6").evaluate(); rolls.push(fr); balks = fr.total >= 9; }
+  if (weapon.faultFail && rb.inRange && !result.repeat) { const fr = await rolled("2d6"); rolls.push(fr); balks = fr.total >= 9; }
   const jammed = !balks && rb.inRange && (jams(weapon, fmode, roll.total) || (!!weapon.faultJam && roll.total <= 3)), dud = balks || (jammed && (kind !== 'rotary' || (!!weapon.faultJam && !jams(weapon, fmode, roll.total))));
   const autoHit = !!result.building?.autoHit;
   const hit = rb.inRange && !dud && (autoHit || roll.total >= tn);
@@ -2922,7 +2923,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
   if (balks) notes.push(`${weapon.name} fails to fire: it is worn (9+ on 2D6).`);
   let wrecked = false;
   if (jammed && munition === 'caseless') {
-    const br = await new Roll("2d6").evaluate();
+    const br = await rolled("2d6");
     rolls.push(br);
     wrecked = br.total >= 8;
     notes.push(`Natural 2: the caseless feed breaks down. ${weapon.name} is ${wrecked ? 'destroyed' : 'out of action for the rest of the battle'} (${br.total}, 8+ destroys it).`);
@@ -3057,7 +3058,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     if (platoonTarget) {
       let dmg = pd.total;
       if (ride?.burst) {
-        const r = await new Roll(`${ride.burst}d6`).evaluate();
+        const r = await rolled(`${ride.burst}d6`);
         rolls.push(r);
         dmg += r.total;
         notes.push(`${ride.label}s against infantry: +${ride.burst}D6 = ${r.total}.`);
@@ -3065,7 +3066,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
       const extra = [];
       const own = platoonProfile(actor.system);
       if (own ? own.burst : actor.system?.weaponType === 'mg') {
-        const r = await new Roll("1d6").evaluate();
+        const r = await rolled("1d6");
         rolls.push(r);
         dmg += r.total;
         extra.push(`${own ? 'Heavy burst weapons' : 'Machine gun platoon'} against infantry: +1D6 = ${r.total}`);
@@ -3106,7 +3107,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     let groupSizes = [total];
     // Plasma against anything that doesn't track heat: more damage, in 5-point groups (fire-resistant suits get none of the extra).
     if (plasma && targetActor && !tracksHeat(targetActor) && !(targetActor.type === 'battle_armor' && fireResistant(targetActor.system))) {
-      const pr = await new Roll(plasma.extra).evaluate();
+      const pr = await rolled(plasma.extra);
       rolls.push(pr);
       total += pr.total;
       groupSizes = groupDamage(total);
@@ -3141,7 +3142,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
         // Streak launchers only fire on a lock: every missile hits (and every shot at an adjacent building).
         missiles = size;
       } else {
-        const natural = locked ? 11 : (cRoll = await new Roll("2d6").evaluate(), rolls.push(cRoll), cRoll.total);
+        const natural = locked ? 11 : (cRoll = await rolled("2d6"), rolls.push(cRoll), cRoll.total);
         // Anti-missile fire that takes the roll below 2 leaves nothing of the salvo.
         missiles = ams && natural + cMods.reduce((t, m) => t + m.value, 0) < 2 ? 0 : clusterHits(size, clusterRollTotal(natural, cMods));
       }
@@ -3187,7 +3188,7 @@ async function resolveWeaponShot(actor, fired, target, result, rolls, swarm = nu
     const each = munition === 'inferno' ? 2 : perHit;
     let dmg = each * Math.max(1, shotsFor(weapon, fmode));
     if (clusterSize > 0) {
-      const cr = await new Roll("2d6").evaluate();
+      const cr = await rolled("2d6");
       rolls.push(cr);
       dmg = clusterHits(clusterSize, cr.total) * each;
     }
@@ -3261,7 +3262,7 @@ async function swarmOn(actor, weapon, target, result, rolls, swarm, notes) {
   if (!pool.length) { notes.push(`${n} find nothing else to strike.`); return []; }
   if (result.ew?.narcECM) { notes.push(`Enemy ECM over the target: the other ${n} are lost.`); return []; }
   let pick = 0;
-  if (pool.length > 1) { const r = await new Roll(`1d${pool.length}`).evaluate(); rolls.push(r); pick = Math.min(pool.length, r.total) - 1; }
+  if (pool.length > 1) { const r = await rolled(`1d${pool.length}`); rolls.push(r); pick = Math.min(pool.length, r.total) - 1; }
   const next = pool[pick].t, own = new Set(autoAttackMods(actor, null, null).map(m => m.key));
   const map = mapAttackTerrain(actor, next.actor, token.center, next.center, { attackerElevation: unitElevation(actor, token.document), targetElevation: unitElevation(next.actor, next.document) });
   notes.push(`${n} fly on to ${next.name || next.actor.name}.`);
@@ -3306,7 +3307,7 @@ const hasApollo = (actor, weapon) => (actor.system?.critSlots?.[mechWeaponLocati
 async function shotDown(targetActor, targetName, rolls, notes) {
   const ams = readyAMS(targetActor, currentTurnKey());
   if (!ams) return false;
-  const r = await new Roll("1d6").evaluate(), down = r.total >= 4;
+  const r = await rolled("1d6"), down = r.total >= 4;
   rolls.push(r);
   await spendAMS(targetActor, ams, notes, `rolls ${r.total}: the missile ${down ? 'is shot down' : 'gets through'} (4+)`);
   return down;
@@ -3314,7 +3315,7 @@ async function shotDown(targetActor, targetName, rolls, notes) {
 
 /** Heat a plasma weapon adds to the unit it hits: { heat, applied, note }. */
 async function plasmaHeat(targetActor, plasma, rolls, notes) {
-  const r = await new Roll(plasma.heat).evaluate();
+  const r = await rolled(plasma.heat);
   rolls.push(r);
   return enemyHeat(targetActor, plasma.half ? Math.ceil(r.total / 2) : r.total, 'Plasma', notes);
 }
@@ -3341,7 +3342,7 @@ export async function infernoHit(actor, weapon, target, result, rolls, notes) {
     // More than 30 missiles (a battle armor volley) roll on more than one column.
     missiles = 0;
     for (const column of missileColumns(size)) {
-      const cr = await new Roll("2d6").evaluate();
+      const cr = await rolled("2d6");
       rolls.push(cr);
       cRolls.push(cr);
       missiles += ams && cr.total - 4 < 2 ? 0 : clusterHits(column, clusterRollTotal(cr.total, cMods));
@@ -3430,7 +3431,7 @@ async function mineHit(actor, weapon, target, targetName, rolls, notes) {
   }
   const ba = await baAttackHits(actor, { ...weapon, clusterSize: 0, damage: 4 }, rolls, clusterHits);
   notes.push(`${ba.hits} mine${ba.hits === 1 ? '' : 's'} strike${ba.hits === 1 ? 's' : ''}: 4 damage and a critical roll each.`);
-  const at = async () => { const roll = await new Roll("1d6").evaluate(); return { roll, total: roll.total, dice: [], loc: 'ct', label: MECH_LOC_LABEL.ct, crit: false, rear: false }; };
+  const at = async () => { const roll = await rolled("1d6"); return { roll, total: roll.total, dice: [], loc: 'ct', label: MECH_LOC_LABEL.ct, crit: false, rear: false }; };
   const frag = await resolveDamageAgainst(target, 'front', ba.groups, rolls, targetName, target.type === 'mech'
     ? { locationRoller: at, specialCrit: { mod: 0, always: true, label: 'Pop-up mine' } } : { fixed: 'front', specialCrit: { mod: 0, always: true, label: 'Pop-up mine' } });
   return { baFire: ba, total: ba.total, ...frag };
@@ -3456,7 +3457,7 @@ async function platoonHitFrom(actor, weapon, target, clear, rolls, munition = nu
   if (plasma) return { total: 0, ...await resolvePlatoonHit(target, { burst: plasma.burst, clear }, rolls) };
   // An array: its machine guns' burst dice for each that hits.
   if (weapon.array) {
-    const r = weapon.array.length > 1 ? await new Roll("2d6").evaluate() : null;
+    const r = weapon.array.length > 1 ? await rolled("2d6") : null;
     if (r) rolls.push(r);
     const hits = r ? clusterHits(weapon.array.length, Math.min(12, r.total + 2)) : 1;
     return { total: 0, ...await resolvePlatoonHit(target, { burst: burstDice(weapon, actor) || '2d6', hits, clear }, rolls) };
@@ -3539,7 +3540,7 @@ export async function areaAttack() {
     for (const t of affected) {
       const groupSizes = [];
       if (r.cluster > 0) {
-        const cRoll = await new Roll("2d6").evaluate(); rolls.push(cRoll);
+        const cRoll = await rolled("2d6"); rolls.push(cRoll);
         groupSizes.push(...groupDamage(clusterHits(r.cluster, cRoll.total) * r.damage));
       } else groupSizes.push(r.damage);
       const frag = await resolveDamageAgainst(t.actor, 'front', groupSizes, rolls, t.name, { areaEffect: true });

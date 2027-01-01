@@ -7532,3 +7532,4 @@ body.mf-hud-on #hotbar { display: none !important; }
   .mfg-panel > header small { display: none; }
 }
 .mf-air .mfg-views button.mfg-map { margin-left: auto; border: none; padding: 4px 8px; font-weight: 400; color: #b9cac8; }
+.mfg-report h4 { display: flex; align-items: baseline; gap: 10px; } .mfg-report h4 small { color: #93a5a3; font-weight: 400; } .mf-air .mfg-report h4 button { margin-left: auto; min-height: 22px; padding: 1px 8px; font-size: 12px; }

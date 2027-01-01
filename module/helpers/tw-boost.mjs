@@ -2,6 +2,7 @@
  * Arming MASC or a supercharger for a turn (see tw-gear.mjs for the rules):
  * the 2D6 roll against the failure number, the failure's damage, and the card.
  */
+import { rolled } from "./dice.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
@@ -32,7 +33,7 @@ export async function engageBoost(actor, which) {
   const rolls = [], notes = [], frags = [];
   const level = boostLevel(actor, which, key);
   const tn = boostTarget(actor, which, key);
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   const success = roll.total >= tn;
   const same = state?.key === key ? state : { key };
@@ -45,11 +46,11 @@ export async function engageBoost(actor, which) {
     notes.push(`${label} armed: Running MP is now ${actor.type === 'ground_vehicle' ? 'Flanking' : 'Running'} ${boostArmed(actor, which === 'masc' ? 'supercharger' : 'masc', key) ? 'Walking × 2.5' : 'Walking × 2'} this turn.`);
     notes.push(`Next turn's failure number: ${boostTarget(actor, which, nextKey(key))} if used again.`);
   } else {
-    const r2 = await new Roll("2d6").evaluate();
+    const r2 = await rolled("2d6");
     rolls.push(r2);
     const hits = boostHits(r2.total), mech = actor.type === 'mech', masc = which === 'masc';
     let leg = '';
-    if (masc && mech && hits) { const r = await new Roll("1d6").evaluate(); rolls.push(r); leg = r.total <= 3 ? 'rl' : 'll'; if (locationGone(actor, leg)) leg = leg === 'rl' ? 'll' : 'rl'; }
+    if (masc && mech && hits) { const r = await rolled("1d6"); rolls.push(r); leg = r.total <= 3 ? 'rl' : 'll'; if (locationGone(actor, leg)) leg = leg === 'rl' ? 'll' : 'rl'; }
     const what = !mech ? 'motive hit' : masc ? `critical hit${hits === 1 ? '' : 's'} on the ${leg === 'rl' ? 'right' : 'left'} leg` : `engine hit${hits === 1 ? '' : 's'}`;
     notes.push(`${label} fails: damage roll ${r2.total} — ${hits ? `${hits} ${what}` : 'no damage'}; it can't be used this turn.`);
     if (hits) frags.push(await resolveDamageAgainst(actor, 'front', [], rolls, actor.name, { noIntercept: true,

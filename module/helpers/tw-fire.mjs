@@ -4,6 +4,7 @@
  * shot that misses a unit standing in something that burns may do so by
  * accident. New fires are terrain regions one hex across (tw-ground.mjs).
  */
+import { rolled } from "./dice.mjs";
 import { hexAt, terrainRegions, unitElevation } from "./tw-terrain.mjs";
 import { actorToken, fireWeapons, unitWeapons } from "./tw-combat.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
@@ -52,14 +53,14 @@ export async function tryIgnite(scene, p, weapon, munition, rolls, { accident = 
   if (accident ? !burnable(hex) || hex.building || !!hex.snow : !burnable(hex) && !(munition === 'inferno' && !hex.fire && !(hex.water && hex.depth > 0)))
     return accident ? '' : hex.fire ? 'It is already burning there.' : 'Nothing there will burn.';
   if (accident) {
-    const slip = await new Roll("2d6").evaluate();
+    const slip = await rolled("2d6");
     rolls.push(slip);
     if (slip.total > 3) return '';
   }
   const mods = fireMods(hex), need = always ? 0 : tn + mods.reduce((t, m) => t + m.value, 0) + (accident ? 2 : 0);
   let how = always ? 'without fail' : '';
   if (!always) {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     rolls.push(roll);
     how = `${roll.total} vs ${need}+${mods.length ? ` (${mods.map(m => `${m.label} ${m.value > 0 ? '+' : '−'}${Math.abs(m.value)}`).join(', ')})` : ''}`;
     if (roll.total < need) return `${accident ? 'The missed shot starts no fire' : "It doesn't catch fire"}: ${how}.`;

@@ -65,6 +65,7 @@ console.log('Dropped');
 console.log('Landed');
 {
   await SP.orderShip(ship(union), { type: 'land', sector: 'left' }); await G.resolveGround(); eq([by('Union').ship, by('Union').falls, by('Union').sector, ship(union)], [true, 1, 'left', undefined], 'she comes down, and is out of the air battle'); const r = await G.resolveGround(); ok(r.notes.some(n => /^Union: landed in the left sector/.test(n)), 'a round later she stands there', r.notes);
+  for (const w of union.system.weapons) w.destroyed = false; // (a hard landing may have cost her a bay)
   await G.orderUnit(by('Union').id, { order: 'advance', to: 'center' }); eq([by('Union').order, by('Union').sector], ['hold', 'left'], 'and stays'); await G.joinCompany(co, 'Rotor', { from: by('Union'), side: 1, alone: true }); eq([by('Rotor').sector, by('Rotor').at], ['left', by('Union').at], 'who was still aboard comes out beside her');
   await G.joinNumbers(b, { count: 2, side: -1, sector: 'left', name: 'Near', order: 'advance' }); const fight = []; for (let i = 0; i < 5; i++) fight.push(...(await G.resolveGround()).notes); ok(fight.some(n => /Near hit by .*Union \(\d+ of \d+/.test(n)), 'she fires the bays that face them', fight.filter(n => /Near/.test(n))); ok(S.health(union).now < S.health(union).full || fight.every(n => !/^Union hit/.test(n)), 'and takes damage on her own sheet');
   eq(SP.shipBays(union).map(x => x.bay.id), ['l'], 'one half of a round ship faces the enemy'); eq(SP.shipBays(union, true).map(x => x.bay.id), ['n'], 'her nose points up');

@@ -17,6 +17,7 @@
  * - A vehicle's minesweeper clears a field it drives into on 6+, before it can go
  *   off; each one costs it 6 of its 30 points of armor (not vibrabombs).
  */
+import { rolled } from "./dice.mjs";
 import { regionHas, hexAt, inTheOpen, motiveOf, terrainRegions, tokenCenter, unitElevation } from "./tw-terrain.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
@@ -130,7 +131,7 @@ export async function setField(scene, p, field) {
 export async function sweepFields(scene, p, tn, rolls) {
   const out = [];
   for (const f of fieldsAt(scene, p)) {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     if (r.total < tn) continue;
     await change(scene, { uuid: f.uuid, density: 0 });
@@ -190,7 +191,7 @@ export async function enterField(actor, scene, uuid, p, out) {
   let total = null;
   const sweeper = unitGear(actor).sweeper;
   if (sweeper.working && f.kind !== 'vibrabomb' && !flies(actor)) {
-    const r = await new Roll("2d6").evaluate(), gear = actor.system.gear ?? {};
+    const r = await rolled("2d6"), gear = actor.system.gear ?? {};
     if (r.total >= 6) {
       const left = Math.max(0, sweeper.armor - 6);
       await change(scene, { uuid: f.uuid, density: 0 });
@@ -202,7 +203,7 @@ export async function enterField(actor, scene, uuid, p, out) {
     out.notes.push(`${actor.name}'s minesweeper misses mines (${r.total}, 6+ clears them).`);
   }
   if (f.kind !== 'vibrabomb') {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     total = roll.total;
     if (total < tn) {
       const gms = game.users?.filter?.(u => u.isGM).map(u => u.id) ?? [];
@@ -230,7 +231,7 @@ export async function enterField(actor, scene, uuid, p, out) {
 async function thin(scene, f, rolls) {
   let less = !['conventional', 'inferno'].includes(f.kind);
   if (!less && !(f.kind === 'conventional' && f.density < 10)) {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     less = r.total >= (f.density < 15 ? 9 : f.density < 25 ? 8 : 7);
   }
@@ -331,7 +332,7 @@ export async function clearMines(actor) {
   beginRecording();
   const rolls = [], notes = [], frags = [], results = [], [clear, boom] = !actor.system.mineClearing ? [10, 5] : actor.type === 'battle_armor' ? [6, 2] : [9, 3];
   for (const f of found) {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     results.push({ label: `Clear ${MINE_KINDS[f.kind].toLowerCase()} mines (density ${f.density})`, mods: [], tn: clear, total: r.total, dice: r.dice[0]?.results?.map(x => x.result) ?? [], success: r.total >= clear });
     if (r.total >= clear) { await change(scene, { uuid: f.uuid, density: 0 }); notes.push('The field is cleared.'); continue; }

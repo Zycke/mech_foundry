@@ -4,6 +4,7 @@
  * suits flying one level up (TW p. 228; MegaMek MicroBombHandler) and dropping
  * detachable weapon packs and body-mounted launchers.
  */
+import { rolled } from "./dice.mjs";
 import { actorToken, clusterHits, measureHexes, resolveDamageAgainst } from "./tw-combat.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
 import { attachment, burdened, liveTroopers, manipulatorCount, packsOf, resolvePlatoonHit } from "./tw-infantry.mjs";
@@ -43,12 +44,12 @@ export async function vibroAttack(actor, token = [...(game.user?.targets ?? [])]
     ...(map ? terrainMods({ targetWoods: map.targetWoods }) : [])].filter(m => m.value || m.key === 'gunnery');
   const tn = mods.reduce((t, m) => t + m.value, 0);
   beginRecording();
-  const rolls = [], notes = [], frags = [], roll = await new Roll("2d6").evaluate();
+  const rolls = [], notes = [], frags = [], roll = await rolled("2d6");
   rolls.push(roll);
   const success = roll.total >= tn, turn = currentTurnKey();
   if (turn) await writeDoc(actor, { 'flags.mech-foundry.vibro': { key: turn } });
   if (success) {
-    const n = liveTroopers(actor), claws = Math.min(2, manipulatorCount(actor, 'vibroClaw')), c = await new Roll("2d6").evaluate();
+    const n = liveTroopers(actor), claws = Math.min(2, manipulatorCount(actor, 'vibroClaw')), c = await rolled("2d6");
     rolls.push(c);
     const hits = (n > 1 ? clusterHits(n, c.total) : n) * claws;
     notes.push(`${n} trooper${n === 1 ? '' : 's'} (cluster roll ${c.total}) × ${claws} claw${claws === 1 ? '' : 's'}: ${hits} damage.`);
@@ -82,7 +83,7 @@ export async function dropMicroBombs(actor) {
   const why = bombBlock(actor, token.document);
   if (why) { ui.notifications.warn(why); return null; }
   beginRecording();
-  const rolls = [], notes = [], frags = [], damage = 2 * liveTroopers(actor), gun = skillMod(actor, 'gunnery'), r = await new Roll("2d6").evaluate();
+  const rolls = [], notes = [], frags = [], damage = 2 * liveTroopers(actor), gun = skillMod(actor, 'gunnery'), r = await rolled("2d6");
   rolls.push(r);
   const res = { label: 'The hex below', mods: [gun], tn: gun.value, total: r.total, dice: diceOf(r), success: r.total >= gun.value };
   const weapons = foundry.utils.deepClone(actor.system.weapons ?? []);

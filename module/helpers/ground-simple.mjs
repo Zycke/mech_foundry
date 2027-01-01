@@ -7,6 +7,7 @@
  *   lower the number that destroys it.
  * - Infantry and battle armor just lose troopers.
  */
+import { rolled } from "./dice.mjs";
 import { ciDamage, liveTroopers } from "./tw-infantry.mjs";
 import { groundNumber, movementHeat, resolveDamageAgainst, sharedMods } from "./tw-combat.mjs";
 import { fiveGroups } from "./tw-falls.mjs";
@@ -14,7 +15,7 @@ import { terrainMods } from "./tw-movement.mjs";
 import { TROOPS, dead, gunsOf, health, punch } from "./ground-sheets.mjs";
 
 const num = (v) => Number(v) || 0, sum = (l) => l.reduce((t, v) => t + num(v), 0);
-const d6s = async (n) => (await new Roll(`${n}d6`).evaluate()).total;
+const d6s = async (n) => (await rolled(`${n}d6`)).total;
 export const THRESHOLD = 5;
 /** What its Destroy Check needs on 2D6 now: the less is left of it, the lower. (Fitted to how much it takes weapon by weapon: about 70% of a 'Mech, 60% of a vehicle.) */
 export const checkOf = (c) => { const { now, full } = health(c); return Math.max(2, Math.round((c.type === 'mech' ? 17 : 15.5) - 14 * (1 - now / full))); };

@@ -9,6 +9,7 @@
  *
  * On a ship: flag `hangar` { key, out (launched this turn), back: [round, for each unit taken in] }.
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airDistance, airPoint, airState, airUnits, hasFlown, screensOf, zoneOf } from "./tw-air.mjs";
 import { bearing, inArc, weaponArc } from "./tw-facing.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
@@ -107,8 +108,8 @@ export async function launchFrom(ship, actor) {
     const hit = r.success ? null : await bump(actor, 10 * r.mof, rolls);
     if (hit) notes.push(`It scrapes the door: ${10 * r.mof} damage to its nose.`);
   }
-  if (loose) { const d = await new Roll("2d6").evaluate(); rolls.push(d); await bump(actor, 10 * d.total, rolls); notes.push(`${ship.name} is ${wild ? 'out of control' : 'too fast for this in the air'}: ${10 * d.total} damage to its nose.`); }
-  if (st.risk || wild) { const d = await new Roll("2d6").evaluate(); rolls.push(d); if (d.total === 2) { await stick(ship); notes.push('The bay door is damaged, and stuck for the rest of the battle.'); } }
+  if (loose) { const d = await rolled("2d6"); rolls.push(d); await bump(actor, 10 * d.total, rolls); notes.push(`${ship.name} is ${wild ? 'out of control' : 'too fast for this in the air'}: ${10 * d.total} damage to its nose.`); }
+  if (st.risk || wild) { const d = await rolled("2d6"); rolls.push(d); if (d.total === 2) { await stick(ship); notes.push('The bay door is damaged, and stuck for the rest of the battle.'); } }
   if (results.length || notes.length) await postCard(actor, `Launch from ${ship.name}`, { results, notes, icon: 'fa-jet-fighter-up' }, rolls);
   return true;
 }

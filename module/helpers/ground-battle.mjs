@@ -9,6 +9,7 @@
  * - It is kept in the flag `ground` of an encounter, which needs no scene and no tokens; units of a company are its own actors, and what happens to them is on their sheets
  *   after every round. The GM's client does all of it; players send in and order the units they command through it.
  */
+import { chance, newSeed, rolled, seeded, withDice } from "./dice.mjs";
 import { GROUND, QUALITY, TROOPS, aftermath, awake, begin, bestRange, canFire, crippled, dead, getUp, harm, health, kick, marksOf, moved, packed, paceOf, ready, spent, standInSheet, volley, writeBack } from "./ground-sheets.mjs";
 import { check, throwAt } from "./ground-simple.mjs";
 import { airLosses, airRound, attackGround, flakRound, missions, overhead, withAir } from "./ground-air.mjs";
@@ -19,6 +20,7 @@ import { hurtOne } from "./ground-air.mjs";
 import { writeDoc } from "./gm-relay.mjs";
 import { flakFrom } from "./tw-wings.mjs";
 import { fiveGroups, postCard } from "./tw-falls.mjs";
+import { battleFile } from "./battle-file.mjs";
 import { commands } from "./command.mjs";
 import { stateOf } from "./casualties.mjs";
 import { blockTree } from "./locations.mjs";
@@ -60,7 +62,7 @@ const STILL = ['hold', 'support', 'reserve'], CLOSE = { advance: null, assault: 
 
 /** The encounter with a ground battle: the one being viewed, or any other. */
 export function groundCombat() { const on = (c) => !!c?.flags?.['mech-foundry']?.ground?.on; return on(globalThis.game?.combat) ? game.combat : [...(globalThis.game?.combats ?? [])].find(on) ?? null; }
-/** Its data: { on, round, detail, retreat, gap, terrain: { left, center, right }, units: { id: … }, roll (how the actors in it were), log: [{ from, to, notes, lost }] (the latest first) }, or null. */
+/** Its data: { on, round, detail, retreat, gap, terrain: { left, center, right }, units: { id: … }, roll (how the actors in it were), log: [{ from, to, seed, notes, lost }] (the latest first) }, or null. */
 export const groundBattle = (combat = groundCombat()) => { const g = combat?.flags?.['mech-foundry']?.ground; return g?.on ? { ...g, round: num(g.round), gap: num(g.gap) || 20, terrain: { left: 'open', center: 'open', right: 'open', ...(g.terrain ?? {}) }, units: g.units ?? {} } : null; };
 const save = (data, combat = groundCombat()) => combat.update(Object.fromEntries(Object.entries(data).map(([k, v]) => [`flags.mech-foundry.ground.${k}`, v])));
 /** Start one (GM): in the encounter there is, or in one made for it. */
@@ -273,7 +275,7 @@ export function maneuver(all, terrain) {
 
 /* ---------------- Fire ---------------- */
 
-const d6 = async (n = 1) => (await new Roll(`${n}d6`).evaluate()).total;
+const d6 = async (n = 1) => (await rolled(`${n}d6`)).total;
 /** What stands between a unit and one that fires at it from there. */
 function coverOf(e, x, range, terrain) {
   const t = TERRAIN[terrain[e.sector]] ?? TERRAIN.open, man = TROOPS.includes(x.copy.type), still = STILL.includes(e.order) && !e.went?.hexes, hold = still ? t.still ?? {} : {}, extras = [];
@@ -363,7 +365,7 @@ export async function fightGround(all, { terrain, detail = true, spentBy = null,
       if (tally.shots) { shots += tally.shots; (t.hitBy ??= []).push(`${e.name} (${tally.hits} of ${tally.shots}, ${range} hex${range === 1 ? '' : 'es'})`); e.reach = `${range} hexes`; }
       continue;
     }
-    const start = Math.floor(Math.random() * 12);
+    const start = Math.floor(chance() * 12);
     for (const [i, x] of first.get(e).entries()) {
       if (!canFire(x)) continue;
       for (const { t, range, lob } of marks.slice(0, 3)) {
@@ -434,6 +436,10 @@ async function nerve(all, policy) {
   return told;
 }
 
+let lastFight = null;
+/** The last fight of this client as a file (battle-file.mjs): how everything stood before it, and its seed. */
+export const fightFile = () => lastFight;
+
 /** The ships' orders for the ground are carried out as the round begins. Adds to `all` and to `b`; returns what to tell. */
 async function fromAbove(combat, b, all, round) {
   const told = [], add = (id) => { const u = groundBattle(combat).units[id]; b.units[id] = u; all.push(entryOf(id, u)); };
@@ -464,38 +470,41 @@ async function fromAbove(combat, b, all, round) {
   return told;
 }
 
-/** Fight a round (GM), or up to `rounds` until one side is off the field or somebody has to be asked. Writes it all and posts the card. */
-export async function resolveGround({ rounds = 1 } = {}) {
+/** Fight a round (GM), or up to `rounds` until one side is off the field or somebody has to be asked. Writes it all and posts the card. The same `seed` and the same start give the same fight (dice.mjs). */
+export async function resolveGround({ rounds = 1, seed = newSeed() } = {}) {
   const combat = groundCombat(), b = groundBattle(combat);
   if (!game.user.isGM || !b) return null;
+  lastFight = battleFile(combat, { rounds, seed });
   b.units = { ...b.units };
   const all = entries(b), notes = [], tally = newSpent(), both = () => all.some(e => fighting(e) && e.side < 0) && all.some(e => fighting(e) && e.side >= 0);
   if (!all.some(fighting) && !shipsAbove(combat).some(e => e.mission)) { ui.notifications.info('Nobody is on the field.'); return null; }
   const lostBefore = airLosses(combat);
   let n = 0, quiet = 0, asked = false;
   const lame = new Set(there(all).flatMap(cripples));
-  while (n < rounds && !asked && (n === 0 || both()) && quiet < 6) {
-    const round = b.round + ++n;
-    endRecording();
-    const down = await fromAbove(combat, b, all, round), sky = await airRound(combat, spaceTurn(round - 1)), due = (b.strikes ?? []).filter(x => x.lands <= round), runs = missions(combat, all);
-    b.strikes = (b.strikes ?? []).filter(x => x.lands > round);
-    endRecording();
-    const r = await inTurnOf(`${combat.id}:ground:${round}`, () => fightGround(all, { terrain: b.terrain, detail: b.detail !== false, spentBy: tally, runs, strikes: due }));
-    // Told from the top down.
-    if (sky.length && !/^In (the air|space)/.test(sky[0])) sky.unshift('In the air:');
-    if (r.lines.length && down.length + sky.length) r.lines.unshift('On the ground:');
-    r.lines.unshift(...(down.length ? ['From above:', ...down] : []), ...sky);
-    r.lines.push(...await flakRound(combat, r.over.filter(o => o.list.some(x => x.shots)), runs));
-    quiet = r.shots || b.strikes.length || all.some(e => e.falls) ? 0 : quiet + 1;
-    if (rounds > 1 && r.lines.length) notes.push(`Round ${round}`);
-    notes.push(...r.lines);
-    const nerves = await nerve(all, b.retreat);
-    notes.push(...nerves);
-    if (b.retreat === 'ask') {
-      for (const e of there(all)) { const now = cripples(e).filter(x => !lame.has(x)); for (const x of now) lame.add(x); if (now.length) notes.push(`Crippled: ${e.real ? now.map(x => x.name).join(', ') : `${now.length} of ${e.name}`}.`); }
-      asked = rounds > 1 && nerves.length > 0;
+  await withDice(seeded(seed), async () => {
+    while (n < rounds && !asked && (n === 0 || both()) && quiet < 6) {
+      const round = b.round + ++n;
+      endRecording();
+      const down = await fromAbove(combat, b, all, round), sky = await airRound(combat, spaceTurn(round - 1)), due = (b.strikes ?? []).filter(x => x.lands <= round), runs = missions(combat, all);
+      b.strikes = (b.strikes ?? []).filter(x => x.lands > round);
+      endRecording();
+      const r = await inTurnOf(`${combat.id}:ground:${round}`, () => fightGround(all, { terrain: b.terrain, detail: b.detail !== false, spentBy: tally, runs, strikes: due }));
+      // Told from the top down.
+      if (sky.length && !/^In (the air|space)/.test(sky[0])) sky.unshift('In the air:');
+      if (r.lines.length && down.length + sky.length) r.lines.unshift('On the ground:');
+      r.lines.unshift(...(down.length ? ['From above:', ...down] : []), ...sky);
+      r.lines.push(...await flakRound(combat, r.over.filter(o => o.list.some(x => x.shots)), runs));
+      quiet = r.shots || b.strikes.length || all.some(e => e.falls) ? 0 : quiet + 1;
+      if (rounds > 1 && r.lines.length) notes.push(`Round ${round}`);
+      notes.push(...r.lines);
+      const nerves = await nerve(all, b.retreat);
+      notes.push(...nerves);
+      if (b.retreat === 'ask') {
+        for (const e of there(all)) { const now = cripples(e).filter(x => !lame.has(x)); for (const x of now) lame.add(x); if (now.length) notes.push(`Crippled: ${e.real ? now.map(x => x.name).join(', ') : `${now.length} of ${e.name}`}.`); }
+        asked = rounds > 1 && nerves.length > 0;
+      }
     }
-  }
+  });
   if (!notes.length) notes.push('Nobody gets a shot off this round.');
   const left = (foe) => sum(there(all).filter(e => (e.side < 0) === foe).map(e => e.list.length));
   if (!both()) notes.push(left(true) + left(false) ? `The ${left(true) ? 'hostile' : 'friendly'} side holds the field.` : 'The field is empty.');
@@ -507,7 +516,7 @@ export async function resolveGround({ rounds = 1 } = {}) {
   beginRecording();
   for (const { e, x } of each) if (e.real) await writeBack(x);
   const units = Object.fromEntries(all.map(e => { const gone = e.left ?? []; e.list = [...e.list, ...gone]; return [`units.${e.id}`, record(e, b.units[e.id], gone)]; }));
-  await save({ ...units, strikes: b.strikes ?? [], round: b.round + n, log: [{ from: b.round + 1, to: b.round + n, notes: notes.slice(0, 60), lost: [false, true].map((foe, i) => sum(all.filter(e => (e.side < 0) === foe).map(e => (e.fallen ?? []).length)) + lostNow[i] - lostBefore[i]) }, ...(b.log ?? [])].slice(0, 10) }, combat);
+  await save({ ...units, strikes: b.strikes ?? [], round: b.round + n, log: [{ from: b.round + 1, to: b.round + n, seed, notes: notes.slice(0, 60), lost: [false, true].map((foe, i) => sum(all.filter(e => (e.side < 0) === foe).map(e => (e.fallen ?? []).length)) + lostNow[i] - lostBefore[i]) }, ...(b.log ?? [])].slice(0, 10) }, combat);
   const lead = each.find(({ x }) => x.actor)?.x.actor ?? all.find(e => e.type)?.type;
   await postCard(lead, 'Ground Battle', { who: rounds > 1 ? `Rounds ${b.round + 1} to ${b.round + n}` : `Round ${b.round + 1}`, results: [], notes: notes.slice(0, 60), icon: 'fa-chess-rook' }, []);
   return { notes, rounds: n };

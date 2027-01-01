@@ -2,7 +2,7 @@
  * The window of a ground battle that is worked out (helpers/ground-battle.mjs). On top the three sectors with who stands where; under them a panel each for space, the air and the
  * ground with a card for every unit: a line with its order, and the rest when it is opened. What happened is on a page of its own. Players see all of it and order what they command.
  */
-import { EDGE, ORDERS, RETREAT, SECTORS, TERRAIN, cripples, endGround, entries, groundBattle, groundCombat, groundUnits, health, idealRange, joinActors, joinCompany, joinNumbers, leaveBattle, lookAt, makeWrecks, marksOf, mayOrder, nameOf, orderUnit, paceTogether, resolveGround, setGround, startGround, tallyUp, unfit } from "../helpers/ground-battle.mjs";
+import { EDGE, ORDERS, RETREAT, SECTORS, TERRAIN, cripples, endGround, entries, fightFile, groundBattle, groundCombat, groundUnits, health, idealRange, joinActors, joinCompany, joinNumbers, leaveBattle, lookAt, makeWrecks, marksOf, mayOrder, nameOf, orderUnit, paceTogether, resolveGround, setGround, startGround, tallyUp, unfit } from "../helpers/ground-battle.mjs";
 import { GROUND, QUALITY, crippled } from "../helpers/ground-sheets.mjs";
 import { JOBS, cardLines, jobTargets, orderWing, quickEntries, setFire, setJob, withdraw } from "../helpers/tw-air-quick.mjs";
 import { RUNS, mayLead, squadrons, withAir } from "../helpers/ground-air.mjs";
@@ -55,6 +55,7 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       air: async function () { if (await this.#sky()) openAirMap(); },
       squadron: async function (_e, el) { if (!await this.#sky()) return; const deep = el.dataset.deep === '1'; if (deep && !airBattle().space && !await addLayer(true)) return; await askSquadron({ low: !deep }); this.render(); },
       view: function (_e, el) { this.#report = el.dataset.view === 'report'; if (this.#report) this.#read = groundBattle()?.round ?? 0; this.render(); },
+      keep: function () { const f = fightFile(); if (f) saveFile(f); },
       field: function () { this.#field0 = !this.#field0; this.render(); },
       fold: function (_e, el) { const id = el.dataset.id; this.#cards.set(id, el.getAttribute('aria-expanded') !== 'true'); this.render(); },
       foldall: function (_e, el) { const open = el.dataset.open === '1'; for (const c of this.element.querySelectorAll(`[data-panel="${el.dataset.key}"] [data-action="fold"]`)) this.#cards.set(c.dataset.id, open); this.render(); },
@@ -75,7 +76,7 @@ export class GroundWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   _onPosition(position) {
     super._onPosition?.(position);
     clearTimeout(this.#keep);
-this.#keep = setTimeout(() => { const { width, height } = this.position ?? {}, was = remembered(); if (this.rendered && !this.minimized && Number(width) && Number(height) && (was.width !== width || was.height !== height)) Promise.resolve(game.settings.set("mech-foundry", SIZE, { width, height })).catch(() => {}); }, 400);
+    this.#keep = setTimeout(() => { const { width, height } = this.position ?? {}, was = remembered(); if (this.rendered && !this.minimized && Number(width) && Number(height) && (was.width !== width || was.height !== height)) Promise.resolve(game.settings.set("mech-foundry", SIZE, { width, height })).catch(() => {}); }, 400);
   }
 
   /** @override */
@@ -143,7 +144,7 @@ this.#keep = setTimeout(() => { const { width, height } = this.position ?? {}, w
       panel('air', 'Air', 'fa-jet-fighter', made.air.some(x => x.list.length) ? 'Fought first each round; attack runs that get through hit the ground in the same round' : '', [add('squadron', 'Squadron', 'fa-jet-fighter', 'A company squadron, or any number of a fighter'), add('ship', 'DropShip', 'fa-shuttle-space', 'To drop troops or to land')]),
       panel('ground', 'Ground', 'fa-mountain', '', [add('company', 'Company unit', 'fa-sitemap', 'An MTOE unit, each of its lances and platoons with orders of its own'), add('forces', 'Forces', 'fa-plus', 'Any number of a unit, or a single one')])
     ].filter(x => gm || x.key === 'ground' || x.n);
-    const log = (b.log ?? []).map(l => ({ title: l.from === l.to ? `Round ${l.to}` : `Rounds ${l.from} to ${l.to}`, lines: (l.notes ?? []).map(text => ({ text, head: /^Round \d+$|^(In the air|In space|On the ground|From above)[^.]*:$/.test(text), bad: /destroyed|shot down|crash|[Ll]ost: |is lost|blows up/.test(text), dim: /side spent: |^Damaged: /.test(text) })) })), last = b.log?.[0];
+    const kept = fightFile(), log = (b.log ?? []).map((l, i) => ({ seed: l.seed === undefined ? '' : String(l.seed), keep: gm && !i && kept?.seed === l.seed, title: l.from === l.to ? `Round ${l.to}` : `Rounds ${l.from} to ${l.to}`, lines: (l.notes ?? []).map(text => ({ text, head: /^Round \d+$|^(In the air|In space|On the ground|From above)[^.]*:$/.test(text), bad: /destroyed|shot down|crash|[Ll]ost: |is lost|blows up/.test(text), dim: /side spent: |^Damaged: /.test(text) })) })), last = b.log?.[0];
     return { on: true, gm, report: this.#report, field: this.#field0, fresh: !this.#report && b.round > this.#read && log.length > 0, lanes, panels, log, air: here && on && gm, round: b.round, before, now: before ? 'Before the first round' : `After round ${b.round}`, detail: b.detail !== false,
       brief: last ? `${last.from === last.to ? `Round ${last.to}` : `Rounds ${last.from} to ${last.to}`}: ${last.lost?.some(Boolean) ? [last.lost[0] && `${last.lost[0]} friendly`, last.lost[1] && `${last.lost[1]} hostile`].filter(Boolean).join(' and ') + ` unit${last.lost[0] + last.lost[1] === 1 ? '' : 's'} lost` : 'nobody lost'}` : '',
       mine: !gm && this.#choices().length > 0, ready: (live.some(e => e.side < 0) && live.some(e => e.side >= 0)) || above.some(v => v.mission),
@@ -276,6 +277,12 @@ this.#keep = setTimeout(() => { const { width, height } = this.position ?? {}, w
     if (what === 'retreat') return setGround({ retreat: v });
     if (!await orderUnit(id, { [what]: ['focus', 'aa'].includes(what) ? v === '1' : v })) this.render();
   }
+}
+
+/** Give the user a file to keep. */
+function saveFile(data) {
+  const write = foundry.utils.saveDataToFile ?? globalThis.saveDataToFile, b = data.ground, name = `battle-round-${num(b.round) + 1}.json`;
+  if (write) write(JSON.stringify(data), "application/json", name); else ui.notifications.warn("This version of Foundry can't save it from here.");
 }
 
 /** Open the window. */

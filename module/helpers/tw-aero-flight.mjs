@@ -8,6 +8,7 @@
  * (flag `mech-foundry.psr`), so the same sheet banner, chat button and token
  * icon apply.
  */
+import { rolled } from "./dice.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultEffects, faultHeat, shake } from "./tw-faults.mjs";
 import { STEALTH_HEAT, stealthOn } from "./tw-armor.mjs";
@@ -79,7 +80,7 @@ export async function controlRoll(actor, label, extra = [], rolls = []) {
   const mods = [...pilotingMods(actor), ...controlRollMods(actor), ...extra.filter(m => m.value)];
   const res = { label, mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'pilot unconscious — automatic failure (margin 10)'; res.success = false; res.mof = 10; return res; }
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   rolls.push(roll);
   return Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn, mof: res.tn - roll.total });
 }
@@ -103,7 +104,7 @@ export async function rollPendingControl(actor, { quiet = false } = {}) {
   let drop = 0;
   const flying = actor.flags?.['mech-foundry']?.air?.combat && actor.flags['mech-foundry'].air.combat === game.combat?.id && actor.system.flight?.inAtmosphere && num(actor.system.flight?.altitude) > 0;
   if (failed && flying && !actor.system.conditions?.outOfControl) {
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     rolls.push(r);
     drop = r.total;
   }
@@ -124,7 +125,7 @@ export async function rollPendingControl(actor, { quiet = false } = {}) {
 
 /** Out-of-control random movement: 1D6 on the Random Movement Table. */
 export async function randomMovement(actor) {
-  const roll = await new Roll("1d6").evaluate();
+  const roll = await rolled("1d6");
   beginRecording();
   await postCard(actor, 'Random Movement', { results: [], notes: [`1D6 = ${roll.total}: ${RANDOM_MOVEMENT[roll.total]} — move the token.`] }, [roll]);
   return roll.total;
@@ -227,7 +228,7 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   const newHeat = Math.max(0, current + r.weapons + r.engine + r.external + num(r.stealth) - r.sinks);
   const notes = [];
   const conditions = { ...(sys.conditions || {}) };
-  const roll2 = async () => { const x = await new Roll("2d6").evaluate(); rolls.push(x); return x.total; };
+  const roll2 = async () => { const x = await rolled("2d6"); rolls.push(x); return x.total; };
 
   // Shutdown / restart.
   if (conditions.shutdown) {

@@ -9,6 +9,7 @@
  *
  * Each operation re-checks that the requesting user owns the actors involved.
  */
+import { rolled } from "./dice.mjs";
 import { TENDS, supportAt } from "./support-gear.mjs";
 import { FITS, refit, refitData } from "./tw-components.mjs";
 import { shipArcs } from "./ship-arcs.mjs";
@@ -525,7 +526,7 @@ async function applyRefurbish({ uuid, unit, order: o0, team, rank }, user, clock
   return afterEdits([actor], async () => {
     const r = refurbish(actor, crewOf(location, actor, team, rank, clock), options), rolls = [], results = [], was = recordOf(actor).quality;
     if (!failed) {
-      const tn = r.mods.reduce((t, m) => t + m.value, 0), roll = await new Roll("2d6").evaluate(), ok = roll.total >= tn && !(num(options.extra) && roll.total === 2);
+      const tn = r.mods.reduce((t, m) => t + m.value, 0), roll = await rolled("2d6"), ok = roll.total >= tn && !(num(options.extra) && roll.total === 2);
       rolls.push(roll); results.push({ label: 'Refurbishing, class E', mods: r.mods, tn, total: roll.total, dice: roll.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok });
       if (!ok) {
         const q = worseQuality(was);
@@ -551,7 +552,7 @@ async function applyRefit({ uuid, unit, order: o0, team, rank }, user, clock) {
     const list = foundry.utils.deepClone(location.system.cargoSupplies?.items ?? []);
     for (const [id, n] of o0.items ?? []) if (!takeOut(list, id, n)) throw new Error("Some of what should go in isn't in the stores any more.");
     if (!failed) {
-      const mods = refitMods(actor, r, crewOf(location, actor, team, rank, clock), options), tn = mods.reduce((t, m) => t + m.value, 0), roll = await new Roll("2d6").evaluate(), ok = roll.total >= tn && !(num(options.extra) && roll.total === 2);
+      const mods = refitMods(actor, r, crewOf(location, actor, team, rank, clock), options), tn = mods.reduce((t, m) => t + m.value, 0), roll = await rolled("2d6"), ok = roll.total >= tn && !(num(options.extra) && roll.total === 2);
       rolls.push(roll);
       results.push({ label: `Refit${r.class === 'P' ? '' : `, class ${r.class}`}`, mods, tn, total: roll.total, dice: roll.dice?.[0]?.results?.map(x => x.result) ?? [], success: ok });
       if (!ok) {

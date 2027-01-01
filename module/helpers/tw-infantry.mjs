@@ -16,6 +16,7 @@
  *    columns); anti-personnel weapons use the Rifle, Ballistic column of the
  *    Generic Conventional Infantry Damage Table. Each hit rolls its own location.
  */
+import { rolled } from "./dice.mjs";
 import { armorTracker, fireResistant, stealthActive } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { cleanEquipmentName, findWeapon } from "./megamek-import.mjs";
@@ -120,7 +121,7 @@ export async function rollRandomTrooper(troopers, rolls) {
   if (!troopers.some(t => t.alive)) return null;
   const dice = [];
   for (let guard = 0; guard < 40; guard++) {
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     rolls.push(r);
     dice.push(r.total);
     const t = troopers[r.total - 1];
@@ -180,7 +181,7 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
       const res = strike(t, g);
       // Tandem-charge missiles kill the trooper outright on 10+.
       if (pierce && t.alive && res.dealt > 0) {
-        const r = await new Roll("2d6").evaluate();
+        const r = await rolled("2d6");
         rolls.push(r);
         if (r.total >= 10) { const rest = damageTrooper(t, t.capacity); res.killed = rest.killed; res.dealt += rest.dealt; res.notes = [...(res.notes ?? []), `Tandem charge: a ${r.total} (10+) goes right through the suit`]; }
       }
@@ -394,7 +395,7 @@ export async function baAttackHits(actor, weapon, rolls, clusterHits) {
   const columns = [];
   const rollColumn = async (size) => {
     if (size <= 1) { columns.push({ size, hits: size, auto: true }); return size; }
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     const hits = clusterHits(size, r.total);
     columns.push({ size, hits, roll: r.total, dice: r.dice?.[0]?.results?.map(x => x.result) ?? [] });
@@ -569,7 +570,7 @@ export async function knockOff(units, { dice = null, damage = 0, perTrooper = 0,
     let dmgText = 'no damage';
     let res = null;
     if (dice) {
-      const r = await new Roll(dice).evaluate();
+      const r = await rolled(dice);
       rolls.push(r);
       res = await infantryAttackDamage(u, r.total, rolls);
       dmgText = `${dice.toUpperCase()} = ${r.total} damage`;
@@ -601,7 +602,7 @@ export async function swarmerIntercept(carrier, loc, amount, rolls, cache) {
   if (!hitsSwarmers || remaining <= 0) return { remaining, lines };
   for (const u of cache.swarmers) {
     if (remaining <= 0) break;
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     rolls.push(r);
     if (r.total <= 4) { lines.push(`Swarmers ${u.name}: 1D6 ${r.total} — not hit`); continue; }
     remaining = await absorbInto(u, remaining, rolls, cache, lines, `Swarmers ${u.name}: 1D6 ${r.total} — hit`, true);
@@ -694,7 +695,7 @@ export function killRidersOn(locs, cache, lines) {
 export async function carrierDestroyed(carrier, cache, rolls, lines) {
   for (const u of cache.riders) {
     const entry = cacheEntry(cache, u);
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     rolls.push(r);
     if (r.total <= 2) lines.push(`${u.name} survives its carrier's destruction (1D6 ${r.total}): placed in the hex, it moves and fires normally next turn`);
     else {
@@ -763,7 +764,7 @@ export async function interceptAt(carrier, where, amount, rolls, cache) {
     const entry = cacheEntry(cache, u);
     for (let i = 0; i < (entry.troopers || []).length && remaining > 0; i++) {
       if (!entry.troopers[i].alive || !riderAt(carrier, i, where)) continue;
-      const r = await new Roll("1d6").evaluate();
+      const r = await rolled("1d6");
       rolls.push(r);
       if (r.total <= 4) { lines.push(`${u.name} trooper #${i + 1} riding here: 1D6 ${r.total} — not hit`); continue; }
       remaining = await absorbInto(u, remaining, rolls, cache, lines, `${u.name} trooper #${i + 1} riding here: 1D6 ${r.total} — hit`, false, i);
@@ -870,7 +871,7 @@ export async function platoonAttackDamage(actor, rolls, clusterHits) {
   const type = platoonProfile(actor.system) ?? (actor.system?.weaponType || 'rifleBallistic');
   let hits = troopers, roll = null, dice = [];
   if (troopers > 1) {
-    const r = await new Roll("2d6").evaluate();
+    const r = await rolled("2d6");
     rolls.push(r);
     roll = r.total;
     dice = r.dice?.[0]?.results?.map(x => x.result) ?? [];
@@ -1015,7 +1016,7 @@ export async function resolvePlatoonHit(target, { infantryDamage = null, burst =
     if (burst) {
       const [formula, half] = burst.split('/');
       for (let i = 0; i < Math.max(1, hits); i++) {
-        const r = await new Roll(formula).evaluate();
+        const r = await rolled(formula);
         rolls.push(r);
         const pts = half ? Math.ceil(r.total / 2) : r.total;
         points += pts;

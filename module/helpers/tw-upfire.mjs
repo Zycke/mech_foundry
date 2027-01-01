@@ -10,6 +10,7 @@
  *
  * On their way: combat flag `air.upshots` [{ id, name, from, by, target (uuid), damage, tn (missile crit), way, gunnery, reach (weapon as asWeapon), lands }].
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airPoint, airState, airUnits, siteOf, siteRange, zoneOf } from "./tw-air.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroWeaponMods } from "./tw-aero.mjs";
 import { attackSideFromAngle, bearing } from "./tw-facing.mjs";
@@ -92,7 +93,7 @@ export async function fireUp(source, target, ids, { other = 0, gunnery = source.
     await writeDoc(actor, { 'system.weapons': weapons, ...(key ? { 'flags.mech-foundry.fired': { key, list: [...(was?.key === key ? was.list ?? [] : []), ...picked.map(g => ({ id: g.id, heat: g.heat }))] } } : {}) });
   }
   for (const g of picked) {
-    const rounds = g.way === 'beam' ? 0 : g.way === 'shell' ? 1 : (await new Roll("1d6").evaluate()).total;
+    const rounds = g.way === 'beam' ? 0 : g.way === 'shell' ? 1 : (await rolled("1d6")).total;
     const shot = { id: foundry.utils.randomID(), name: g.name, from: source.name, by: actor?.uuid ?? '', target: target.uuid, damage: g.damage, crit: g.crit, way: g.way, gunnery: num(gunnery), other: num(other), reach: g.reach, before: rounds ? swerve(target) : 0, lands: num(combat?.round) + rounds };
     (combat && rounds ? later : now).push(shot);
   }
@@ -120,7 +121,7 @@ export async function arriveUp(shot) {
   const pd = shot.way === 'missile' ? pointDefense(target, '', { capital: true }) : { points: 0, bays: [] }, used = pointDefenseUpdate(target, pd), points = Math.round(pd.points / 10), gone = pd.bays.length > 0 && points * 10 >= num(shot.damage);
   if (used) await writeDoc(target, used);
   if (pd.bays.length) { notes.push(`Point defense (${pd.bays.map(b => b.name).join(', ')}) ${gone ? 'shoots it down' : `makes it ${points} harder`}.`); if (points) n.mods.push({ label: 'Point defense', value: points }); }
-  const tn = n.tn + points, roll = await new Roll("2d6").evaluate(), hit = !gone && roll.total >= tn;
+  const tn = n.tn + points, roll = await rolled("2d6"), hit = !gone && roll.total >= tn;
   rolls.push(roll);
   if (hit) frags.push({ title: `${target.name}: ${shot.damage} damage`, ...await resolveDamageAgainst(target, n.view.side, [num(shot.damage)], rolls, target.name, { kind: shot.way === 'missile' ? 'missile' : '', air: { capital: true, missileCrit: num(shot.crit), lucky: roll.total === 12, by: shot.by || shot.from } }) });
   await postCard(target, shot.name, { who, results: [{ label: 'From the ground', mods: n.mods, tn, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: hit }], notes, frags, icon: 'fa-arrow-up' }, rolls);

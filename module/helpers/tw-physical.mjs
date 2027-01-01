@@ -17,6 +17,7 @@
  * never pushed. A prone 'Mech attacks no other 'Mech. Without terrain regions
  * both units are taken to stand at the same level.
  */
+import { rolled } from "./dice.mjs";
 import { landed } from "./tw-ship.mjs";
 import { PHYSICAL_WEAPONS, carriedMelee, hasClaw, hasTalons } from "./tw-melee.mjs";
 import { ANYWHERE, canEnter, carryOut, compass, displaceOn, displacement, displacementCards, mapOf, preferredDisplacement } from "./tw-displace.mjs";
@@ -97,7 +98,7 @@ const KICK_LOCATION = {
 function d6Location(direction, pick) {
   return async (dir = direction) => {
     const col = dir === 'rear' ? 'front' : (dir in PUNCH_LOCATION ? dir : 'front');
-    const r = await new Roll("1d6").evaluate();
+    const r = await rolled("1d6");
     const loc = pick(col, r.total);
     return {
       roll: r, total: r.total, dice: [r.total], loc, label: MECH_LOC_LABEL[loc] || loc,
@@ -552,7 +553,7 @@ async function physicalDisplacement(actor, target, type, hit, rolls) {
   if (type === 'charge') {
     // Past the target: the hex to the left or right, the higher one or either.
     const sides = [60, -60].map(o => displacement(actor, mover, away + o, map)).filter(x => x.moves);
-    if (sides.length > 1 && sides[0].moves[0].drop === sides[1].moves[0].drop) { const r = await new Roll("1d6").evaluate(); rolls.push(r); if (r.total > 3) sides.reverse(); }
+    if (sides.length > 1 && sides[0].moves[0].drop === sides[1].moves[0].drop) { const r = await rolled("1d6"); rolls.push(r); if (r.total > 3) sides.reverse(); }
     else sides.sort((a, b) => a.moves[0].drop - b.moves[0].drop);
     return sides.length ? { moves: sides[0].moves, notes: [`${said(sides[0].moves, `${actor.name} runs past, one hex`)}`], choice: [actor] } : { stay: `${actor.name} has no room to pass and stays where it is`, moves: [], notes: [] };
   }
@@ -598,7 +599,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
   // A target inside a building is shielded by it; a building target takes the blow.
   beginShield(targetActor, target, actor, actorToken(actor).token);
   if (target?.building) beginBuildingTarget(target);
-  const roll = await new Roll("2d6").evaluate();
+  const roll = await rolled("2d6");
   const rolls = [roll];
   // An adjacent building can't be missed.
   const hit = !!target?.building || roll.total >= tn;
@@ -640,7 +641,7 @@ export async function resolvePhysicalAttack(actor, target, r) {
     // A retractable blade driven in with the punch: a critical roll where it struck; on a 1 it breaks.
     if (r.blade && bladeIn(actor, type)) {
       opts.autoCrit = true;
-      const br = await new Roll("1d6").evaluate(), arm = type === 'punchL' ? 'la' : 'ra';
+      const br = await rolled("1d6"), arm = type === 'punchL' ? 'la' : 'ra';
       rolls.push(br);
       notes.push(`The retractable blade goes in: a critical roll${br.total === 1 ? '; it breaks off (1)' : ''}`);
       if (br.total === 1) {

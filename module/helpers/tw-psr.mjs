@@ -11,6 +11,7 @@
  * damage), so the Total Warfare Consciousness Table is only rolled for
  * sheet-only pilots.
  */
+import { rolled } from "./dice.mjs";
 import { hasArmor } from "./tw-armor.mjs";
 import { industrialTSM } from "./tw-mech-gear.mjs";
 import { currentTurnKey, currentPhaseKey } from "./tw-turn.mjs";
@@ -59,7 +60,7 @@ export async function warriorDamage(crew, points, { linked = false, rolls = [], 
 
 /** Roll whether a warrior stays conscious with the hits it has; mutates `crew`. */
 export async function consciousnessRoll(crew, rolls = []) {
-  const tn = consciousnessNumber(crew.hits), roll = await new Roll("2d6").evaluate(), awake = roll.total >= tn;
+  const tn = consciousnessNumber(crew.hits), roll = await rolled("2d6"), awake = roll.total >= tn;
   rolls.push(roll);
   crew.checkDue = false;
   if (!awake) { crew.unconscious = true; crew.unconsciousKey = currentTurnKey() ?? ''; }

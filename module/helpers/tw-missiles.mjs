@@ -11,6 +11,7 @@
  * Combat flag `air.missiles`: [{ id, name, by, bay, side, q, r, head, velocity, fuel, damage (standard), tn (its critical roll), hurt, hurtKey, hurtNow, spent,
  * guided, done, trail }]. For the map each is a stand-in for an actor (tw-air.mjs missileUnits).
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airDistance, airState, airUnits, flightPlan, flightRank, hasFlown, hexAhead, hexLine, missileUnits, missilesOf, screensOf, turned, zoneOf } from "./tw-air.mjs";
 
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
@@ -130,7 +131,7 @@ export async function missilesStrike(combat) {
     if (pd.bays.length) notes.push(`Point defense (${pd.bays.map(b => b.name).join(', ')}): ${pd.points} points${pd.points >= alive ? ', and it is shot down' : ''}.`);
     if (pd.points >= alive) { await change('drop', { id: m.id }); await postCard(ship, 'Tele-operated missile', { who: `${m.name} at ${prey.name}`, results: [], notes, icon: 'fa-rocket' }, rolls); continue; }
     if (points) mods.push({ label: 'Point defense', value: points });
-    const need = tn + points, roll = await new Roll("2d6").evaluate(), hit = roll.total >= need, frags = [];
+    const need = tn + points, roll = await rolled("2d6"), hit = roll.total >= need, frags = [];
     rolls.push(roll);
     if (hit) { await change('drop', { id: m.id }); frags.push({ title: `${prey.name}: ${m.damage} damage`, ...await resolveDamageAgainst(ship, side, [num(m.damage)], rolls, prey.name, { kind: 'missile', air: { capital: true, missileCrit: num(m.tn), lucky: roll.total === 12, by: m.by } }) }); }
     else { notes.push('It misses, and flies on.'); if (pd.points) await change('set', { id: m.id, hurt: num(m.hurt) + pd.points }); }

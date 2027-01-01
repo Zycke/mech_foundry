@@ -11,6 +11,7 @@
  * the map, higher ground, a drop, water, a building, terrain it can't enter or
  * another unit, which it may strike as if charging.
  */
+import { rolled } from "./dice.mjs";
 import { shake } from "./tw-faults.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -206,7 +207,7 @@ async function runInto(actor, tokens, { from, moved, rolls, out }) {
     if (!['mech', 'ground_vehicle'].includes(target.type)) { out.notes.push(`${d.name || target.name} is in its path (infantry and ProtoMechs get out of the way).`); continue; }
     const mods = [...pilotingMods(actor), { label: 'Relative Piloting', value: pilotingFor(actor) - pilotingFor(target) },
       ...autoAttackMods(actor, null, target).filter(m => ['attackerMove', 'attackerSkid', 'targetMove', 'immobile', 'targetSkid'].includes(m.key))].filter(m => m.value || m.key);
-    const tn = sum(mods), roll = await new Roll("2d6").evaluate();
+    const tn = sum(mods), roll = await rolled("2d6");
     rolls.push(roll);
     const hit = roll.total >= tn;
     (out.results ??= []).push({ label: `Runs into ${d.name || target.name}`, mods, tn, total: roll.total, dice: diceOf(roll), success: hit });
@@ -260,7 +261,7 @@ export async function skidCheck(actor, { hexes = null, other = 0, heading = null
   const res = { label: 'Avoid skidding', mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'warrior unconscious — automatic failure'; res.success = false; }
   else {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     rolls.push(roll);
     Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
   }
@@ -311,7 +312,7 @@ export async function sideslipCheck(actor, { hexes = null, other = 0, heading = 
   const res = { label: 'Avoid sideslipping', mods, tn: sum(mods) };
   if (pilotUnconscious(actor)) { res.auto = 'crew unconscious — automatic failure'; res.success = false; res.total = 0; }
   else {
-    const roll = await new Roll("2d6").evaluate();
+    const roll = await rolled("2d6");
     rolls.push(roll);
     Object.assign(res, { total: roll.total, dice: diceOf(roll), success: roll.total >= res.tn });
   }

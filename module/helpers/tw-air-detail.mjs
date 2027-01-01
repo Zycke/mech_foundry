@@ -17,6 +17,7 @@
  * - Who is crippled (structure or heavy system damage, a quarter of the armor left) breaks off when the GM leaves that to
  *   the battle; else the GM sends them home. Squadrons that lose heart: tw-air-quick.mjs morale.
  */
+import { rolled } from "./dice.mjs";
 import { crewOut, isDefensive, isShip, shipThrust, volleyOf } from "./tw-ship.mjs";
 import { BOMB_KINDS } from "./tw-bombs.mjs";
 import { aeroRangeBracket, safeThrust } from "./tw-aero.mjs";
@@ -43,7 +44,7 @@ export const reachName = (hexes) => hexes <= 6 ? 'close in' : hexes <= 12 ? 'med
 const armorOf = (sys) => sum(Object.values(sys.armor ?? {}).map(a => a?.value)), fullOf = (sys) => sum(Object.values(sys.armor ?? {}).map(a => a?.max));
 const dead = (c) => num(c.system.structuralIntegrity?.value) <= 0;
 const aft = (w) => /aft|rear/i.test(w.location ?? '');
-const d2 = async () => (await new Roll("2d6").evaluate()).total;
+const d2 = async () => (await rolled("2d6")).total;
 
 /* ---------------- Copies ---------------- */
 

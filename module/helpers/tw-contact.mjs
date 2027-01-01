@@ -8,6 +8,7 @@
  * - Docking: two ships in one hex, on one heading, with one velocity, for as long as it takes (half an hour, or quicker and harder); a Control Roll at the
  *   end. In the air flag: `dock` { to, since, turns, arc } while it lasts, then `docked` { to, arc }: it goes where the other goes.
  */
+import { rolled } from "./dice.mjs";
 import { airBattle, airDistance, airState, airUnits, altitudeOf, drifter, flightRank, hasFlown, hexAhead, inSpace, turned } from "./tw-air.mjs";
 import { controlRoll } from "./tw-aero-flight.mjs";
 import { aeroTurnState, isAero, safeThrust, targetEvasiveMod } from "./tw-aero.mjs";
@@ -42,7 +43,7 @@ function struckSide(actor, target) {
   return b.rolled ? { left: 'right', right: 'left' }[side] ?? side : side;
 }
 async function crash(actor, target, rolls, notes) {
-  const hit = impact(actor, target), r = await new Roll("1d6").evaluate(), half = r.total === 6 ? 2 : 1, side = struckSide(actor, target), frags = [];
+  const hit = impact(actor, target), r = await rolled("1d6"), half = r.total === 6 ? 2 : 1, side = struckSide(actor, target), frags = [];
   rolls.push(r);
   notes.push(`Net velocity ${hit.net}${half === 2 ? ', a glancing blow (6): half damage' : ''}.`);
   frags.push({ title: `${target.name}: ${Math.floor(hit.to / half)} damage`, ...await resolveDamageAgainst(target, side, [Math.floor(hit.to / half)], rolls, target.name, { air: { by: actor.uuid, crush: true } }) });
@@ -76,7 +77,7 @@ export async function declareRam(actor, target) {
   const t = ramTargets(actor).find(x => x.actor === target);
   if (!t || t.why) { ui.notifications.warn(t?.why || 'They have to be in the same hex.'); return false; }
   beginRecording();
-  const roll = await new Roll("2d6").evaluate(), ok = roll.total >= 11, key = currentTurnKey();
+  const roll = await rolled("2d6"), ok = roll.total >= 11, key = currentTurnKey();
   await writeDoc(actor, { 'flags.mech-foundry.ram': ok ? { key, uuid: target.uuid, tried: key } : { tried: key } });
   await postCard(actor, 'Ramming', { results: [{ label: 'The nerve to ram', mods: [], tn: 11, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: ok }], notes: [ok ? `${actor.name} is going to ram ${target.name} as this phase ends (${t.tn}+). It can't fire.` : `They can't bring themselves to do it. ${actor.name} can still fire.`], icon: 'fa-burst' }, [roll]);
   return ok;
@@ -88,7 +89,7 @@ export async function resolveRams(combat) {
     const target = airUnits(combat).find(x => x.actor.uuid === ramming(u.actor).uuid)?.actor;
     if (unitDestroyed(u.actor) || !target || !airState(target) || unitDestroyed(target) || u.actor.system.conditions?.shutdown) continue;
     beginRecording();
-    const n = ramNumber(u.actor, target), roll = await new Roll("2d6").evaluate(), ok = roll.total >= n.tn, rolls = [roll], notes = [];
+    const n = ramNumber(u.actor, target), roll = await rolled("2d6"), ok = roll.total >= n.tn, rolls = [roll], notes = [];
     const frags = ok ? await crash(u.actor, target, rolls, notes) : [];
     if (!ok) notes.push('It misses.');
     await postCard(u.actor, 'Ramming', { who: `${u.actor.name} rams ${target.name}`, results: [{ label: 'Ram', mods: n.mods, tn: n.tn, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: ok }], notes, frags, icon: 'fa-burst' }, rolls);
@@ -103,10 +104,10 @@ export async function resolveRams(combat) {
 export async function collide(actor) {
   const at = airState(actor), here = airUnits().filter(u => u.state && !u.lost && u.actor.uuid !== actor.uuid && !u.state.entering && together(u.state, at) && altitudeOf(u.actor) === altitudeOf(actor) && u.state.docked?.to !== actor.uuid && at.docked?.to !== u.actor.uuid);
   if (!here.length) return false;
-  const roll = await new Roll("2d6").evaluate(), need = isShip(actor) || here.some(u => isShip(u.actor)) ? 10 : 11;
+  const roll = await rolled("2d6"), need = isShip(actor) || here.some(u => isShip(u.actor)) ? 10 : 11;
   if (roll.total < need) return false;
   // The heaviest is struck first; among equals the dice choose.
-  const least = Math.min(...here.map(u => flightRank(u.actor))), list = here.filter(u => flightRank(u.actor) === least), pick = list.length > 1 ? await new Roll(`1d${list.length}`).evaluate() : null, target = list[pick ? pick.total - 1 : 0].actor;
+  const least = Math.min(...here.map(u => flightRank(u.actor))), list = here.filter(u => flightRank(u.actor) === least), pick = list.length > 1 ? await rolled(`1d${list.length}`) : null, target = list[pick ? pick.total - 1 : 0].actor;
   beginRecording();
   const rolls = [roll, ...(pick ? [pick] : [])], results = [], notes = [`2D6 = ${roll.total} (${need}+): ${actor.name} comes straight at ${target.name}.`];
   if (!hasFlown(target) && !thrustless(target) && !drifter(target)) {
