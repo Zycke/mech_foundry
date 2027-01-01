@@ -27,7 +27,6 @@ import { landIn, landingAt } from "./tw-space.mjs";
 import { NEAR, bestKinds, errand, runsErrand, fireLone, fireSquad, joinSquad, leadOf, leadsOf, limitsOf, punch, squadGuns, squadGunnery, squadName, squadOf, squadsNear } from "./tw-squad.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { tokenCenter } from "./tw-terrain.mjs";
-import { currentTurnKey } from "./tw-turn.mjs";
 import { byVectors, courseOf, driftOf, vectorsOn } from "./tw-vectors.mjs";
 import { onUnitUpdate } from "./unit-updates.mjs";
 

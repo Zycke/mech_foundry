@@ -11,7 +11,7 @@
  */
 import { limitsOf } from "./tw-squad.mjs";
 import { AHEAD, airBattle, airDistance, airPoint, airState, drifter, hexLine, inSpace, turned } from "./tw-air.mjs";
-import { fuelFor, fuelHeld, onFuelLine, safeThrust, tracksFuel } from "./tw-aero.mjs";
+import { fuelFor, onFuelLine } from "./tw-aero.mjs";
 import { bearing } from "./tw-facing.mjs";
 import { rolled } from "./dice.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
