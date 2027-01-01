@@ -626,6 +626,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       0.25 priority; 1 G), fuel by Strategic Operations p. 32 (burn-day tons × days of thrust × G). The clock moves ships, takes the fuel, and tells of arrivals, in the calendar too. Players see
       what isn't hidden and send ships they own; continuous burns and own figures only where the system allows them. Ships at one place can begin a battle on the space map. Decided: a diverted ship
       brakes to a stop first; straight lines, past the star too; no intercepts between places yet; JumpShips and stations don't cross a system; ships in a battle aren't kept from leaving.
+- [x] **System map: views, labels, contacts** (0.10.158): from above or in 3D, turned about the star with the right mouse button or Shift (client setting `starMapView`); labels by kind; a card on
+      hover. What players know of a contact follows Strategic Operations pp. 105-107 (`knownOf`): its transponder (`iff`; off for enemies unless the GM says otherwise), radar and telescopes within
+      100,000 km or at the same body, a drive plume within 35 million km while it thrusts, else a blip. Decided: no hourly Detection Checks, what is in reach is found; strangers' arrivals and
+      names stay out of players' chat, calendar and lists, and out of their look ahead. All of it is in the world's data: the map only doesn't show it.
 - [ ] System map: intercepting ships under way; jumps to another system by the calendar's journeys; refuelling at a port by itself; encounters by chance on a route; more than 1 G and its strain on crews.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

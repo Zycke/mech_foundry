@@ -2,7 +2,8 @@
  * The ships of a star system (star-course.mjs): who is where, who is under way, and what the clock does to them.
  *
  * World settings: `starSystems` [system], and `starShips`, [{ id, uuid (its actor, or '' for a mere marker), name, side: 'company' | 'neutral' | 'enemy', system, at (a body's id,
- * or '' under way), trip (a course of star-course.mjs, with `burned`: how much of its effort is paid in fuel), hidden (only the GM sees it), g (a marker's thrust) }].
+ * or '' under way), trip (a course of star-course.mjs, with `burned`: how much of its effort is paid in fuel), hidden (only the GM sees it), g (a marker's thrust), iff (its
+ * transponder: on or off; left out, only an enemy's is off), look (what it looks like close by, in a few words) }].
  * Only GMs write them. A player sends the ships they own through the GM's client. As time passes the active GM's client takes the fuel from the tanks, brings ships in that
  * have arrived, and says so in the chat.
  */
@@ -78,6 +79,34 @@ export function courseFor(system, list, to, { profile = "priority", g, cap, t = 
 /** The profiles a user can pick in this system. */
 export const profilesFor = (system, user = game.user) => Object.entries(PROFILES).filter(([k]) => user?.isGM || system.full || !["full", "custom"].includes(k)).map(([k, p]) => ({ key: k, ...p }));
 
+/* ---------------- What is known of a contact ---------------- */
+
+const AU = 149597870.7;
+/** Strategic Operations pp. 105-107: a drive plume is found on 5+, 1 harder for every 5 million km, so up to 35; radar reaches 100,000 km. */
+export const PLUME_KM = 35e6, RADAR_KM = 1e5;
+export const transponder = (ship) => ship.iff ?? ship.side !== "enemy";
+/** The company's nearest eyes on it: { km, here (at the same body) }. Ships with working sensors, and at a body its people there. */
+function watchers(system, ship, t) {
+  const at = posAt(system, ship, t), body = placeAt(ship, t).body, own = read("starShips").filter(s => s.side === "company" && s.system === ship.system && s.id !== ship.id && !(craftOf(s) && unitDestroyed(craftOf(s))));
+  const ships = own.filter(s => craftOf(s)?.type !== "installation" && num(craftOf(s)?.system.crits?.sensors) < 3);
+  return { km: Math.min(Infinity, ...ships.map(s => gap(posAt(system, s, t), at) * AU)), here: !!body && own.some(s => placeAt(s, t).body === body) };
+}
+/**
+ * What a user knows of a ship: { level, name, km }. 'full': it is theirs, or they are the GM. 'open': its transponder tells who it is and where it goes. 'seen': close enough
+ * for radar and telescopes, its kind, size and damage. 'plume': it is under thrust, within reach of a ship's plume detectors: heading, speed, distance. 'blip': no more than
+ * where it is. (The hourly Detection Checks aren't rolled: over hours and days a ship finds what it can find.)
+ */
+export function knownOf(system, ship, t = clockNow(), user = game.user) {
+  if (user?.isGM || ship.side === "company") return { level: "full", name: nameOf(ship), km: null };
+  const { km, here } = watchers(system, ship, t), now = placeAt(ship, t).now, far = Number.isFinite(km) ? km : null;
+  if (transponder(ship)) return { level: "open", name: nameOf(ship), km: far };
+  const level = here || km <= RADAR_KM ? "seen" : now && now.doing !== "coast" && km <= PLUME_KM ? "plume" : "blip";
+  return { level, name: "Unknown contact", km: far };
+}
+const KIND = { dropship_spheroid: "Spheroid DropShip", dropship_aerodyne: "Aerodyne DropShip", jumpship: "JumpShip", warship: "WarShip", station: "Space station" };
+/** Its kind and size, as they can be seen: "Aerodyne DropShip, 1,900 t". */
+export function lookOf(ship) { const a = craftOf(ship), kind = !a ? "" : a.type === "small_craft" ? "Small craft" : a.type === "installation" ? "Base" : KIND[a.system.shipType] ?? "Ship"; return [kind, num(a?.system.tonnage) ? `${num(a.system.tonnage).toLocaleString()} t` : "", ship.look ?? ""].filter(Boolean).join(", "); }
+
 /* ---------------- Orders ---------------- */
 
 /** Send ships off: { ids, to, profile, g, cap, force (GM: with too little fuel) }. True when they are under way. */
@@ -104,9 +133,9 @@ async function depart({ ids = [], to = "", profile = "priority", g, cap, force =
   await tell(list, `${names(list)} ${list.length > 1 ? "leave" : "leaves"} ${at.body ? bodyOf(system, at.body)?.name ?? "" : "the old course"} for ${goal.name}: ${PROFILES[profile].label.toLowerCase()}, arriving ${whenText(course.arrive)}.`);
 }
 const tons = (n) => Math.round(n * 100) / 100, names = (l) => l.length > 3 ? `${l.length} ships` : l.map(nameOf).join(", ");
-/** A line in the chat; only to the GMs while one of them is hidden. */
+/** A line in the chat; only to the GMs while one of them is hidden, or nobody can tell who it is. */
 async function tell(list, line) {
-  const secret = list.some(s => s.hidden);
+  const secret = list.some(s => s.hidden || (s.side !== "company" && !transponder(s)));
   await ChatMessage.create({ content: `<div class="mech-foundry chat-card"><h3><i class="fas fa-satellite"></i> System map</h3><div class="roll-details"><div>${esc(line)}</div></div></div>`, ...(secret ? { whisper: [...game.users].filter(u => u.isGM).map(u => u.id) } : {}) });
 }
 
@@ -138,7 +167,7 @@ export function tickShips() {
   }).catch(e => { console.error("Mech Foundry | system map", e); });
 }
 /** Arrivals the user may know of, after `from` and up to `to`: [{ t, text }], for the calendar. */
-export const arrivals = (from, to) => ships().filter(s => s.trip && s.trip.arrive > from && s.trip.arrive <= to).map(s => ({ t: s.trip.arrive, text: `${nameOf(s)} arrives at ${bodyOf(systemOf(s.system), s.trip.to)?.name ?? "its destination"}`, secret: !!s.hidden }));
+export const arrivals = (from, to) => ships().filter(s => s.trip && (game.user?.isGM || s.side === "company" || transponder(s)) && s.trip.arrive > from && s.trip.arrive <= to).map(s => ({ t: s.trip.arrive, text: `${nameOf(s)} arrives at ${bodyOf(systemOf(s.system), s.trip.to)?.name ?? "its destination"}`, secret: !!s.hidden || (s.side !== "company" && !transponder(s)) }));
 export const nextArrival = () => { const l = ships().filter(s => s.trip && s.trip.arrive > clockNow()).map(s => s.trip.arrive); return l.length ? Math.min(...l) : null; };
 /** Where an actor is, in a few words, or ''. */
 export function whereabouts(actor) {

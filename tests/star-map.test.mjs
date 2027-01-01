@@ -70,6 +70,24 @@ eq(T.together(S, by('h'), game.time.worldTime, T.ships({ isGM: true })).map(s =>
 { const list = T.ships({ isGM: true }), svg = D.drawSystem({ system: S, ships: list, t: game.time.worldTime, view: { w: 800, h: 500, x: 0, y: 0, k: 1, even: false }, pick: 'body:farm', plan: way, left: () => '1 d' }); ok(!/NaN|undefined|Infinity/.test(svg) && new Set(svg.match(/data-pick="body:[^"]+/g)).size === 9 && /class="plan"/.test(svg), 'drawn without a hole in it', svg.match(/.{30}(NaN|undefined).{20}/)?.[0]);
   const e = D.eye(S, { w: 800, h: 500, x: 0, y: 0, k: 1, even: false }); ok(S.bodies.every(b => { const p = D.spotOf(S, b, 0, e); return p.x > 0 && p.x < 800 && p.y > 0 && p.y < 500; }), 'the whole system fits the window'); ok(e.at(C.bodyAt(S, 'zenith-jump-point', 0)).y < 250 && e.at(C.bodyAt(S, 'nadir-jump-point', 0)).y > 250, 'zenith above, nadir below'); }
 
+console.log('What players know of a contact (Strategic Operations pp. 105-107)');
+{
+  const now = game.time.worldTime, know = (id, t = now, u = player) => T.knownOf(S, by(id), t, u), set = (id, o) => T.changeShips(l => l.map(s => s.id === id ? { ...s, ...o } : s)); await set('p', { hidden: false, at: 'big', trip: null }); await set('h', { at: 'dock', trip: null }); await set('b', { at: 'dock', trip: null });
+  eq([know('h').level, know('m').level, know('m').name, know('p').level, know('p').name, know('p', now, { isGM: true }).name], ['full', 'open', 'Trader', 'blip', 'Unknown contact', 'Pirate'], 'theirs in full; a trader by its transponder; a pirate far off is a blip; the GM knows all');
+  await set('h', { at: 'big' }); eq([know('p').level, T.lookOf(by('p'))], ['seen', 'Spheroid DropShip, 3,600 t'], 'at the same place: its kind and size'); await set('p', { iff: true }); eq(know('p').level, 'open', 'with its transponder on, everything'); await set('p', { iff: undefined });
+  // Leaving the dock where the Hope lies: under thrust within 35 million km its plume is seen, coasting it isn't.
+  await set('h', { at: 'dock' }); await hope.update({ 'system.movement.currentFuel': 3000 }); const c = C.plot(S, 'dock', 'mine', now, { g: 1, cap: 0.25 }), end = now + 0.25 / C.G * DAY; await set('p', { at: '', trip: c });
+  eq([know('p', now + 30000).level, know('p', end - 600).level, know('p', end + 600).level, know('p', c.arrive - 60).level], ['plume', 'plume', 'blip', 'blip'], 'its drive plume while it burns; then a blip; and too far off when it brakes'); ok(know('p', end - 600).km < T.PLUME_KM && know('p', now + 300).level === 'seen', 'just out of the dock radar has it');
+  const was = game.user; game.user = player; eq([T.arrivals(0, 1e12).some(a => /Pirate/.test(a.text)), T.ships().some(s => s.id === 'p')], [false, true], 'its arrival isn’t in the players’ calendar'); game.user = was;
+  const svg = D.drawSystem({ system: S, ships: [by('p')], t: end - 600, view: { w: 800, h: 500, x: 0, y: 0, k: 1, tilt: 60, turn: 30 }, left: () => 'ETA', know: (x) => know(x.id, end - 600) }); ok(/Unknown contact/.test(svg) && !/Pirate|ETA|class="ghost/.test(svg), 'nor is its name, course or destination on their map');
+}
+console.log('Views and labels');
+{
+  const at = (tilt, turn, id) => D.spotOf(S, C.bodyOf(S, id), 0, D.eye(S, { w: 800, h: 500, x: 0, y: 0, k: 1, tilt, turn })), d = (p) => Math.hypot(p.x - 400, p.y - 250); ok(near(d(at(90, 0, 'farm')), d(at(90, 77, 'farm')), 0.01) && near(d(at(90, 0, 'mine')), d(at(90, 200, 'mine')), 0.01), 'turned about the star, distances from it stay, seen from above'); const q = at(90, 90, 'farm'); ok(near(q.x, 400, 0.01) && q.y < 250, 'a quarter turn');
+  for (const [tilt, turn] of [[90, 0], [60, 45], [33, 200], [5, 310]]) ok(S.bodies.every(b => { const p = at(tilt, turn, b.id); return p.x > 0 && p.x < 800 && p.y > 0 && p.y < 500; }), `all in the window at ${tilt}°`); ok(at(90, 0, 'zenith-jump-point').y < 235 && at(90, 0, 'nadir-jump-point').y > 265, 'from above the jump points stand clear of the star');
+  const names = (hide, pick = '') => [...D.drawSystem({ system: S, ships: [], t: 0, view: { w: 800, h: 500, x: 0, y: 0, k: 1 }, hide: new Set(hide), pick }).matchAll(/class="name">([^<]+)/g)].map(m => m[1]); ok(names([]).length === 9 && names(['planets', 'moons', 'jump']).length === 0, 'labels by kind'); eq([names(['planets', 'jump']), names(['planets', 'moons', 'jump'], 'body:mine')], [['Port'], ['Mine']], 'only moons; and what is picked keeps its name');
+}
+
 console.log('A changed system');
-await T.keepSystem({ ...S, bodies: S.bodies.filter(b => b.id !== 'farm') }); eq([by('h').at, T.systemOf(S.id).bodies.length], ['zenith-jump-point', 8], 'ships at a body that is gone are put somewhere that is there');
+await T.changeShips(l => l.map(s => s.id === 'h' ? { ...s, at: 'farm', trip: null } : s)); await T.keepSystem({ ...S, bodies: S.bodies.filter(b => b.id !== 'farm') }); eq([by('h').at, T.systemOf(S.id).bodies.length], ['zenith-jump-point', 8], 'ships at a body that is gone are put somewhere that is there');
 done('system map');
