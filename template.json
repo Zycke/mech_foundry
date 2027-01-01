@@ -1049,6 +1049,7 @@
       "armorTons": null
     },
     "battle_armor": {
+      "gear": { "ecm": "", "ecmMode": "", "probe": "", "c3": "", "c3Network": "", "destroyed": {} },
       "biography": "",
       "mineClearing": false,
       "squadSize": 0,
@@ -1096,6 +1097,7 @@
       "armorTons": null
     },
     "infantry": {
+      "equipment": { "sneakCamo": false, "sneakIR": false, "sneakECM": false, "dest": false },
       "biography": "",
       "techBase": "is",
       "mineClearing": false,

@@ -451,7 +451,11 @@ export function stealthAt(row, bracket) {
 export function stealthRow(targetActor, attacker) {
   if (attacker?.type === 'infantry') return [0, 0, 0];
   if (stealthActive(targetActor)) return [0, 1, 2];
-  if (!isBattleArmor(targetActor)) return [0, 0, 0];
+  if (!isBattleArmor(targetActor)) {
+    // A platoon's sneak suits against infrared, or DEST suits: not against other infantry.
+    const eq = targetActor?.type === 'infantry' ? targetActor.system?.equipment ?? {} : {};
+    return (eq.sneakIR || eq.dest) && !isBattleArmor(attacker) ? [1, 1, 2] : [0, 0, 0];
+  }
   return (STEALTH_TYPES[targetActor.system?.equipment?.stealth] || STEALTH_TYPES.none).mods;
 }
 
@@ -461,6 +465,8 @@ export function concealmentMods(targetActor, hexesMoved) {
   const h = Math.max(0, num(hexesMoved));
   const mods = [];
   if (eq.mimetic && h <= 2) mods.push({ key: 'mimetic', label: 'Mimetic armor', value: 3 - h, hint: `target moved ${h}` });
+  if (eq.sneakCamo && h <= 2) mods.push({ key: 'mimetic', label: 'Camouflage sneak suits', value: 3 - h, hint: `target moved ${h}` });
+  if (eq.dest && !h) mods.push({ key: 'camo', label: 'DEST suits', value: 1, hint: 'target didn\'t move' });
   if (eq.camo && h <= 1) mods.push({ key: 'camo', label: 'Camo system', value: 2 - h, hint: `target moved ${h}` });
   return mods;
 }

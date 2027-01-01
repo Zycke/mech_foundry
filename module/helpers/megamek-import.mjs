@@ -16,8 +16,8 @@ import { equipmentLines, isSupport, readSupport } from "./support-kinds.mjs";
 import { meleeKind } from './tw-melee.mjs';
 import { parseShip } from './megamek-import-ships.mjs'; // (which uses the helpers below)
 import { AMMO_ROWS, WEAPON_ROWS } from "../data/tw-equipment.mjs";
-import { BEASTS, armorKit, beastMP, infantryWeapon, CI_WEAPONS, genericPlatoon } from "./tw-infantry.mjs";
-import { damageByRange, MUNITIONS, guidable } from "./tw-weapons.mjs";
+import { BEASTS, armorKit, beastMP, infantryWeapon, CI_WEAPONS } from "./tw-infantry.mjs";
+import { damageByRange, MUNITIONS, guidable, isArtillery, isArtilleryCannon } from "./tw-weapons.mjs";
 import { keepLoad, setAmmoLookup } from "./tw-supplies.mjs";
 import { protoStructure } from "./tw-proto.mjs";
 import { armorKey, armorPoints, armorTons, patchworkTons, TECH_RATINGS } from "./armor-types.mjs";
@@ -537,6 +537,8 @@ export const first = (b, k) => b[k]?.[0] ?? '';
 
 /** Load a location's equipment lines into weapons / ammo bins. */
 /** A mine dispenser with its two loads (laid from the sheet's Lay mines…). */
+/** Battle armor's tube artillery (TO:AUE p. 96), which the catalog leaves out: what it does is in tw-artillery.mjs. */
+const TUBE = { name: 'BA Tube Artillery', family: 'BA_TUBE', heat: 0, damage: 0, cluster: 0, min: 0, s: 0, m: 0, l: 0 };
 const mineDispenser = (location) => ({ id: rid(), name: 'Mine Dispenser', location, heat: 0, damage: 0, clusterSize: 0, rangeMin: 0, rangeS: 0, rangeM: 0, rangeL: 0, ammoType: 'Mines', ammo: 2, shotsPerTon: 0 });
 
 function loadEquipment(lines, location, { clan }, weapons, catalogOf, bins, other) {
@@ -709,6 +711,12 @@ const MANIPULATOR_NAMES = [
 /** A battle armor suit's or ProtoMech's armor type. */
 const blkSuitArmor = (b, type, sys, points) => blkArmor(b, type, sys, [['', points]]);
 
+/** Jumping MP with what helps a suit jump (MegaMek BattleArmor.getJumpMP): mechanical boosters make 1 of none, a partial wing (in an atmosphere) and a jump booster 1 more each. */
+function suitJump(jets, { mechanical, wing, booster }) {
+  const mp = jets || (mechanical ? 1 : 0);
+  return mp ? mp + (wing ? 1 : 0) + (booster ? 1 : 0) : 0;
+}
+
 function parseBattleArmor(b, warnings) {
   const clan = blkClan(b);
   const troopers = num(first(b, 'Trooper Count')) || (clan ? 5 : 4);
@@ -721,7 +729,7 @@ function parseBattleArmor(b, warnings) {
   const weapons = [], catalogOf = new Map(), manipulators = { left: 'none', right: 'none' }, mineClearing = Object.values(b).flat().some(l => /MineClearance/i.test(String(l)));
   const equipment = { stealth: BA_ARMOR[num(first(b, 'armor_type'))] || 'none', mimetic: num(first(b, 'armor_type')) === 36, camo: false,
     fireResistant: num(first(b, 'armor_type')) === 35, magneticClamps: false, bodyMissiles: false, missilesJettisoned: false };
-  const other = [], bins = [];
+  const other = [], bins = [], gear = { ecm: '', ecmMode: '', probe: '', c3: '', c3Network: '', destroyed: {} }, boost = {};
   let apDone = false;
   for (const raw of lines) {
     // "name[:DWP][:SSWM][:APM][:OMNI][:Body|LA|RA|TU][:Shots4#]"
@@ -736,9 +744,17 @@ function parseBattleArmor(b, warnings) {
       continue;
     }
     if (/magnetic\s*clamp/i.test(name)) { equipment.magneticClamps = true; continue; }
+    // What makes them faster, their electronics, and the slots that armor takes up (its kind has a tag of its own).
+    const quick = /myomer\s*booster/i.test(name) ? 'myomer' : /mechanical\s*jump\s*booster/i.test(name) ? 'mechanical' : /jump\s*booster/i.test(name) ? 'booster' : /partial\s*wing/i.test(name) ? 'wing' : '';
+    if (quick) { boost[quick] = true; continue; }
+    if (/ECM/.test(name)) { gear.ecm = /angel/i.test(name) ? 'baAngel' : 'ba'; continue; }
+    if (/improved\s*sensors/i.test(name)) { gear.probe = 'baImproved'; continue; }
+    if (/active\s*probe/i.test(name)) { gear.probe = clan || /^CL/i.test(name) ? 'baClanLight' : 'baLight'; continue; }
+    if (/C3/.test(name) && !/ammo/i.test(name)) { gear.c3 = /C3i/i.test(name) ? 'c3i' : 'slave'; continue; }
+    if (/\b(reactive|reflective|reflec)\b/i.test(name)) continue;
     if (/mine\s*dispenser/i.test(name)) continue; // counted below
     if (/camo/i.test(name)) { equipment.camo = true; continue; }
-    if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|Detachable\s*Weapon\s*Pack|BA Advanced|jump\s*jet|mechanical jump|partial wing|vtol|umu/i.test(name)) continue;
+    if (/stealth|mimetic|fire[\s-]?resist/i.test(name) || /APMount|AP Mount|Detachable\s*Weapon\s*Pack|BA Advanced|jump\s*jet|vtol|umu/i.test(name)) continue;
     if (/ammo/i.test(name)) { bins.push({ raw, name }); continue; }
     // Anti-personnel weapons ride an AP mount ("…:APM:LA"): one AP attack per turn.
     if (tags.some(x => /^APM$/i.test(x)) || /^Infantry/i.test(name)) {
@@ -746,7 +762,7 @@ function parseBattleArmor(b, warnings) {
       apDone = true;
       continue;
     }
-    const w = findWeapon(name, { clan, ba: true });
+    const w = /tube\s*artillery/i.test(name) ? TUBE : findWeapon(name, { clan, ba: true });
     if (!w) { other.push(name); continue; }
     const has = (t) => tags.some(x => x.toUpperCase() === t);
     const entry = weaponEntry(w, loc === 'LA' || loc === 'RA' ? 'arm' : loc === 'TU' ? 'turret' : 'body', { ...(has('SSWM') ? { support: true } : {}), ...(has('DWP') ? { dwp: true } : {}) });
@@ -774,8 +790,9 @@ function parseBattleArmor(b, warnings) {
     system: {
       squadSize: troopers, techBase: clan ? 'clan' : 'is', weightClass: BA_WEIGHT[num(first(b, 'weightclass'))] || 'medium',
       chassis: /quad/i.test(first(b, 'chassis')) ? 'quad' : 'humanoid', armorValue: num(first(b, 'armor')), troopers: [],
-      movement: { ground: num(first(b, 'cruiseMP')), jump: motion === 'jump' ? jumpish : 0, vtol: motion === 'vtol' ? jumpish : 0, umu: motion === 'umu' ? jumpish : 0 },
-      manipulators, mineClearing, equipment, era: first(b, 'year'), weapons, biography: blkBio(b),
+      movement: { ground: num(first(b, 'cruiseMP')) + (boost.myomer ? BA_WEIGHT[num(first(b, 'weightclass'))] === 'heavy' || BA_WEIGHT[num(first(b, 'weightclass'))] === 'assault' ? 1 : 2 : boost.mechanical ? 1 : 0),
+        jump: suitJump(motion === 'jump' ? jumpish : 0, boost), vtol: motion === 'vtol' ? jumpish : 0, umu: motion === 'umu' ? jumpish : 0 },
+      manipulators, mineClearing, equipment, gear, era: first(b, 'year'), weapons, biography: blkBio(b),
       ...blkSuitArmor(b, 'battle_armor', { armorValue: num(first(b, 'armor')) }, num(first(b, 'armor')))
     }
   };
@@ -839,6 +856,21 @@ function platoonWeaponType(name) {
   return 'rifleBallistic';
 }
 
+/** What a platoon is trained for (MegaMek's bits); only the minesweepers do anything here. */
+const TRAINING = ['bridge-building engineers', 'demolition engineers', 'firefighting engineers', '', 'sensor engineers', 'trench and fieldworks engineers', 'marines', 'mountain troops', 'paramedics', 'paratroops', 'TAG troops', 'xenoplanetary troops', 'SCUBA troops'];
+const TAG_TROOPS = 1 << 10;
+
+/** A platoon's own MP (TechManual; MegaMek ConvInfantry.getWalkMP): by how it moves, less for encumbering armor, two support weapons a squad and field artillery. */
+function platoonMP(motion, { encumbered, heavy, second, artillery, implants }) {
+  const jumps = motion === 'jump', base = { motorized: 3, tracked: 3, wheeled: 4, hover: 5 }[motion] ?? 1, slow = heavy && !implants.has('tsm_implant') && !implants.has('dermal_armor');
+  let ground = encumbered ? Math.max(base - 1, 1) : base;
+  if (slow && motion !== 'tracked' && !jumps) ground = Math.max(ground - 1, 0);
+  if (implants.has('pl_masc') && ['leg', 'foot'].includes(motion)) ground += 1;
+  if (/^Particle Cannon \(Support\)$/i.test(second?.name ?? '')) ground = Math.min(ground, 2);
+  if (artillery) ground = Math.min(ground, 1);
+  return { ground, jump: jumps ? 3 - (slow ? 1 : 0) : 0 };
+}
+
 function parseInfantry(b, warnings) {
   const clan = blkClan(b);
   const motion = first(b, 'motion_type').toLowerCase();
@@ -851,9 +883,6 @@ function parseInfantry(b, warnings) {
   const secondary = num(first(b, 'secondn')) > 0 ? first(b, 'Secondary') : '';
   const weaponType = platoonWeaponType(secondary || first(b, 'Primary'));
   const sys = { techBase: clan ? 'clan' : 'is', platoonType, mechanizedType: rare ? 'hover' : platoonType === 'mechanized' ? motion : 'tracked', ...(beast ? { beast } : {}), weaponType };
-  const g = genericPlatoon(sys);
-  // Support weapons slow a platoon when a squad has more than one (Total Warfare's generic platoons do).
-  const mp = num(first(b, 'secondn')) === 1 ? genericPlatoon({ ...sys, weaponType: 'rifleBallistic' }) : g;
   // Its own weapons and armor when the catalog has them (TechManual); else the generic tables.
   const main = infantryWeapon(first(b, 'Primary')), second = secondary ? infantryWeapon(secondary) : null;
   const arms = { primary: main?.name ?? '', secondary: second?.name ?? '', perSquad: second ? num(first(b, 'secondn')) : 0, squadSize: num(first(b, 'squad_size')) || 7, damage: 0, range: 0 };
@@ -862,20 +891,28 @@ function parseInfantry(b, warnings) {
     warnings.push(`Unknown infantry weapon "${main ? secondary : first(b, 'Primary')}": the platoon uses the generic ${CI_WEAPONS[weaponType]} damage and range tables.`);
   }
   const suit = armorKit((b['Troopers Equipment'] || []).find(l => armorKit(l)));
-  const divisor = num(first(b, 'armordivisor')) || suit?.divisor || 1;
-  const kit = { name: suit?.name ?? (divisor !== 1 ? 'Custom armor' : ''), divisor, encumbering: suit?.encumbering || /true/i.test(first(b, 'encumberingarmor')) };
+  const yes = (tag) => /true/i.test(first(b, tag)), implants = new Set((b.augmentation ?? []).map(x => x.trim()).filter(Boolean)), worn = suit?.divisor ?? (num(first(b, 'armordivisor')) || 1);
+  const sneak = { sneakCamo: yes('sneakcamo'), sneakIR: yes('sneakir'), sneakECM: yes('sneakecm'), dest: yes('dest') };
+  // Dermal armor adds 1 to whatever is worn.
+  const divisor = worn + (implants.has('dermal_armor') ? 1 : 0);
+  const kit = { name: suit?.name ?? (sneak.dest ? 'DEST suit' : sneak.sneakCamo || sneak.sneakIR || sneak.sneakECM ? 'Sneak suit' : divisor !== 1 ? implants.has('dermal_armor') && worn === 1 ? 'Dermal armor' : 'Custom armor' : ''), divisor, encumbering: suit?.encumbering || /true/i.test(first(b, 'encumberingarmor')) };
   // Field guns with their ammunition; each needs a crew of its tonnage, at least 2.
   const weapons = [], catalogOf = new Map(), bins = [], other = [];
   loadEquipment(b['Field Guns Equipment'], 'Field gun', { clan }, weapons, catalogOf, bins, other);
   assignAmmo(weapons, bins, catalogOf, warnings);
   for (const w of weapons) w.crew = Math.max(2, Math.ceil(num(catalogOf.get(w.id)?.tons)));
-  if (other.length) warnings.push(`Other equipment (no automated effect): ${[...new Set(other)].join(', ')}.`);
+  const bits = num(first(b, 'specialization')), training = TRAINING.filter((t, i) => t && bits & (1 << i));
+  if (num(first(b, 'secondn')) > 1 && bits & TAG_TROOPS) implants.add('dermal_armor'); // (theirs don't slow them; only for the MP below)
+  const mp = platoonMP(motion, { encumbered: kit.encumbering, heavy: num(first(b, 'secondn')) > 1 && !!second?.flags.includes('s'), second, artillery: weapons.some(w => isArtillery(w) || isArtilleryCannon(w)), implants });
+  other.push(...training, ...(yes('spacesuit') ? ['space suits'] : []), ...(sneak.sneakECM ? ['the ECM of their sneak suits'] : []), ...(b.disposableWeapon ?? []).filter(Boolean).map(w => `disposable weapon: ${w}`),
+    ...[...new Set((b.augmentation ?? []).map(x => x.trim()).filter(x => x && !['dermal_armor', 'pl_masc', 'tsm_implant'].includes(x)))].map(x => `implant: ${x.replace(/_/g, ' ')}`), ...[1, 2].map(n => first(b, `prostheticEnhancement${n}`)).filter(Boolean).map(x => `prosthetic: ${x}`));
+  if (other.length) warnings.push(`No automated effect: ${[...new Set(other)].join(', ')}.`);
   return {
     type: 'infantry', name: blkName(b), warnings,
     system: {
       ...sys, arms, kit, mineClearing: !!(num(first(b, 'specialization')) & 8), // MegaMek's Minesweeping Engineers
       weapons, troopers: { value: troopers, max: troopers, wound: 0 },
-      movement: beast ? beastMP(BEASTS[beast]) : rare ? { jump: 0, vtol: 0, umu: 0, ...rare[1] } : { ground: mp?.ground ?? 1, jump: mp?.jump ?? 0 }, era: first(b, 'year'), biography: blkBio(b)
+      movement: beast ? beastMP(BEASTS[beast]) : rare ? { jump: 0, vtol: 0, umu: 0, ...rare[1] } : { ground: mp.ground, jump: mp.jump, vtol: 0, umu: 0 }, equipment: sneak, era: first(b, 'year'), biography: blkBio(b)
     }
   };
 }

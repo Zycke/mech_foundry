@@ -109,7 +109,8 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
       const kit = armorKit(ev.currentTarget.value);
       if (!kit) return;
       ev.stopPropagation();
-      this.actor.update({ 'system.kit': { name: kit.name, divisor: kit.divisor, encumbering: kit.encumbering } });
+      const sneak = (re) => /sneak/i.test(kit.name) && re.test(kit.name);
+      this.actor.update({ 'system.kit': { name: kit.name, divisor: kit.divisor, encumbering: kit.encumbering }, 'system.equipment': { sneakCamo: sneak(/camo/i), sneakIR: sneak(/\bIR\b/), sneakECM: sneak(/ECM/), dest: /\bDEST\b/i.test(kit.name) } });
     });
   }
 

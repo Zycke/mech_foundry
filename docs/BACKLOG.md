@@ -613,6 +613,11 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Battle armor and infantry from MegaMek, checked** (0.10.151): all 3,226 of MegaMek's files against what MegaMek itself makes of them: squads, armor, weight, troopers, MP, damage divisors, guns
+      and pictures are the same. Were wrong: MP of suits with jump boosters, partial wings, mechanical or myomer boosters; MP of platoons with encumbering armor, two support weapons a squad, field
+      artillery; dermal armor. New on import: battle armor ECM (its own hex; Angel 2), Improved Sensors and probes, C3, tube artillery; sneak and DEST suits of platoons, with their modifiers.
+      Told in the import report, without rules here: pop-up mine launchers, searchlights, cutting torches, salvage arms, parafoils; training (marines, paratroops, engineers …), implants, disposable
+      weapons. A platoon without a picture of its own gets MegaMek's default one (121 files, as in MegaMek).
 - [x] **Found while the rules were written down** (0.10.149, `tests/rules-fixes.test.mjs`): a jammed turret only fires the way it points; a craft whose engine is destroyed stays shut down (TW p. 240);
       heat sink hits on fighters, thruster and door hits on small craft count and can be repaired; troops that are dropped don't fire in the round they land in simple battles either; who went home
       crippled isn't a loss for the next morale roll when several rounds are worked out at once; a hot 'Mech counts its heat before it picks its shots; empty Engineering departments don't repair a

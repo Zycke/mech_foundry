@@ -138,11 +138,16 @@
       <div class="mf-panel">
         <h4>Armor &amp; Manipulators <span class="hint">from the record sheet</span></h4>
         <div class="mf-stats wide">
-          <label class="mf-stat"><span class="k">Armor Value (per trooper)</span><input type="number" min="0" name="system.armorValue" value="{{system.armorValue}}" {{#unless editable}}disabled{{/unless}} /></label>
+          <label class="mf-stat"><span class="k">Armor per trooper</span><input type="number" min="0" name="system.armorValue" value="{{system.armorValue}}" {{#unless editable}}disabled{{/unless}} /></label>
           {{> "systems/mech-foundry/templates/actor/parts/armor-type.hbs" a=armorInfo system=system editable=editable}}
           <label class="mf-stat"><span class="k">Stealth</span><select name="system.equipment.stealth" {{#unless editable}}disabled{{/unless}}>{{#each stealthOpts}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Left Manipulator</span><select name="system.manipulators.left" {{#unless editable}}disabled{{/unless}}>{{#each manipLeft}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
           <label class="mf-stat"><span class="k">Right Manipulator</span><select name="system.manipulators.right" {{#unless editable}}disabled{{/unless}}>{{#each manipRight}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+          <label class="mf-stat" title="Battle armor ECM covers the unit's own hex, an Angel suite 2 hexes around it"><span class="k">ECM</span><select name="system.gear.ecm" {{#unless editable}}disabled{{/unless}}>{{#each suitGear.ecm}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+          {{#if suitGear.modes}}<label class="mf-stat" title="ECCM undoes enemy ECM instead. Set it in the End Phase, for the next turn"><span class="k">ECM set to</span><select name="system.gear.ecmMode" {{#unless editable}}disabled{{/unless}}>{{#each suitGear.modes}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+          <label class="mf-stat" title="Improved Sensors reach 2 hexes, an active probe 4 (Clan 5)"><span class="k">Sensors</span><select name="system.gear.probe" {{#unless editable}}disabled{{/unless}}>{{#each suitGear.probe}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+          <label class="mf-stat"><span class="k">C3</span><select name="system.gear.c3" {{#unless editable}}disabled{{/unless}}>{{#each suitGear.c3}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+          {{#if suitGear.network}}<label class="mf-stat" title="Units with the same network name share it"><span class="k">C3 network</span><input type="text" name="system.gear.c3Network" value="{{suitGear.network.name}}" placeholder="e.g. Lance A" {{#unless editable}}disabled{{/unless}} /></label>{{/if}}
         </div>
         <div class="flags">
           <label class="chk" title="Attacks against the unit: +3 / +2 / +1 when it moved 0 / 1 / 2 hexes"><input type="checkbox" name="system.equipment.mimetic" {{checked equipment.mimetic}} {{#unless editable}}disabled{{/unless}}> Mimetic armor</label>

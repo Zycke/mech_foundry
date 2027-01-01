@@ -59,7 +59,7 @@ function operating(actor) {
 /** What a unit's ECM suite is set to: 'ecm', 'eccm' or (Angel only) 'both'. */
 export function ecmMode(actor) {
   const mode = actor?.system?.gear?.ecmMode;
-  return mode === 'eccm' || (mode === 'both' && unitGear(actor).ecm.kind === 'angel') ? mode : 'ecm';
+  return mode === 'eccm' || (mode === 'both' && /angel/i.test(unitGear(actor).ecm.kind ?? '')) ? mode : 'ecm';
 }
 
 /**
@@ -76,7 +76,7 @@ export function ecmSources(tokens = sceneTokens(), { pxPerHex = pxHex() } = {}) 
     if (!a || !centerOf(t) || !operating(a) || stealthOn(a)) continue;
     const suite = unitGear(a).ecm;
     if (!suite?.working) continue;
-    const mode = ecmMode(a), field = { token: t, name: a.name, range: num(suite.range) || 6, side: sideOf(t), angel: suite.kind === 'angel' && mode !== 'both' };
+    const mode = ecmMode(a), field = { token: t, name: a.name, range: suite.range ?? 6, side: sideOf(t), angel: /angel/i.test(suite.kind ?? '') && mode !== 'both' };
     if (mode !== 'eccm') ecm.push(field);
     if (mode !== 'ecm') eccm.push({ ...field, eccm: true });
   }

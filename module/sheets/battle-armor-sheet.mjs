@@ -1,3 +1,4 @@
+import { SUIT_GEAR } from "../helpers/tw-gear.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, BATTLESUIT_GUNNERY_SKILLS, BATTLESUIT_ANTIMECH_SKILLS } from "../helpers/atow-conversion.mjs";
 import { bombBlock, bombRacks, dropMicroBombs, jettison, vibroAttack, vibroBlock } from "../helpers/tw-battlesuit.mjs";
@@ -55,6 +56,8 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
     context.chassisOpts = opts({ humanoid: 'Humanoid', quad: 'Quad' }, sys.chassis || 'humanoid');
     context.manipLeft = opts(MANIPULATORS, sys.manipulators?.left || 'none');
     context.manipRight = opts(MANIPULATORS, sys.manipulators?.right || 'none');
+    const gear = sys.gear ?? {}, named = (list) => ({ '': 'None', ...list });
+    context.suitGear = { ecm: opts(named(SUIT_GEAR.ecm), gear.ecm ?? ''), modes: gear.ecm ? opts({ '': 'ECM', eccm: 'ECCM' }, gear.ecmMode ?? '') : null, probe: opts(named(SUIT_GEAR.probe), gear.probe ?? ''), c3: opts(named(SUIT_GEAR.c3), gear.c3 ?? ''), network: gear.c3 ? { name: gear.c3Network ?? '' } : null };
     context.stealthOpts = opts(STEALTH_TYPES, sys.equipment?.stealth || 'none');
     context.equipment = sys.equipment || {};
     context.move = sys.movement || {};
