@@ -55,7 +55,7 @@ export function hasCombatSense(actor) {
  * Extend the base Combat document for the Mech Foundry system.
  *
  * A Time of War breaks initiative ties in favor of the higher Reflexes (RFL)
- * score. Foundry determines turn order through {@link Combat#_sortCombatants},
+ * score (kept with the roll, so that every client sorts alike). Foundry determines turn order through {@link Combat#_sortCombatants},
  * so the tiebreak must live there — sorting the derived `combat.turns` array
  * elsewhere has no persistent effect.
  *
@@ -157,6 +157,17 @@ export class MechFoundryCombat extends Combat {
 
   /** The phase a round starts in: Movement once the initiative has been rolled in round 1. */
   get firstPhase() { return this.round > 1 && this.hasUnits ? 1 : 0; }
+
+  /**
+   * With the roll the tie-breaker is kept: the RFL of whoever governs initiative.
+   * @override
+   */
+  async rollInitiative(ids, options) {
+    const list = (typeof ids === 'string' ? [ids] : [...(ids ?? [])]), out = await super.rollInitiative(ids, options);
+    const due = list.map(id => this.combatants.get(id)).filter(c => c && (c.isOwner || game.user.isGM)).map(c => ({ _id: c.id, flags: { 'mech-foundry': { rfl: initiativeActor(c.actor)?.system?.attributes?.rfl?.total ?? 0 } } }));
+    if (due.length) await this.updateEmbeddedDocuments('Combatant', due);
+    return out;
+  }
 
   /** Roll initiative for every combatant still without one. */
   async _rollMissingInitiative() {
@@ -263,14 +274,12 @@ function byInitiative(a, b) {
   // Higher initiative goes first.
   if (ia !== null && ib !== null && ia !== ib) return ib - ia;
 
-  // Tie (or both unrolled): break in favor of higher RFL (total, incl. modifiers);
-  // a unit uses its linked warrior's RFL.
-  const rflA = initiativeActor(a.actor)?.system?.attributes?.rfl?.total ?? 0;
-  const rflB = initiativeActor(b.actor)?.system?.attributes?.rfl?.total ?? 0;
-  if (rflA !== rflB) return rflB - rflA;
-
-  // Stable final fallback by document id.
-  return (a.id ?? "").localeCompare(b.id ?? "");
+  // Tie: the higher RFL when it was rolled (A Time of War), then the id. Both are the same on every client: what an actor's RFL is at the moment isn't, as each client
+  // works it out for itself and sorts at a different time.
+  const rfl = (c) => Number(c.flags?.['mech-foundry']?.rfl) || 0;
+  if (rfl(a) !== rfl(b)) return rfl(b) - rfl(a);
+  const x = a.id ?? "", y = b.id ?? "";
+  return x < y ? -1 : x > y ? 1 : 0;
 }
 
 /**

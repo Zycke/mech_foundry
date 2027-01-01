@@ -1419,6 +1419,25 @@ export function weaponExplosion(weapon, slots = 0) {
   return /light/i.test(n) ? 16 : 20;
 }
 
+/** Can it make aimed (called) shots at this target: '' or why it can. Only at 'Mechs and vehicles, immobile ones or with a targeting computer (core rulebook p. 70). */
+export const aimsAt = (actor, target) => !['mech', 'ground_vehicle'].includes(target?.type) || flies(actor) ? '' : isImmobile(target) ? 'it can\'t move' : unitGear(actor).tc?.working ? 'targeting computer' : '';
+
+/**
+ * What a 'Mech has made of heat so far this turn, and what it gets rid of: { move, weapons (vibroblades and capacitors in it), engine (with faulty repairs), external, stealth,
+ * sinks, water, made (all of it) }. Nothing more is made once the Heat Phase has dealt with it.
+ */
+export function turnHeat(actor) {
+  const sys = actor.system, engineHits = num(sys.systemHits?.engine), moved = movedThisTurn(actor);
+  // Fusion engine shielding: +5 heat after one hit, +10 after two. ICE and fuel
+  // cell engines add no heat (their hits roll for an explosion instead).
+  const ice = /\bice\b|internal combustion|fuel[\s-]?cell/i.test(sys.engineType || ''), engine = (ice ? 0 : engineHits >= 2 ? 10 : engineHits === 1 ? 5 : 0) + faultHeat(actor, moved.mode === 'jumped');
+  // Only weapons actually fired this turn (via their Attack buttons) generate heat.
+  const vibro = physicalHeat(actor, currentTurnKey()), capacitors = capacitorHeat(actor), weapons = Object.values(firedThisTurn(actor)).reduce((t, h) => t + num(h), 0) + vibro + capacitors;
+  // Heat from enemy flamers etc. this turn (capped at 15).
+  const external = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey())), stealth = stealthOn(actor) ? STEALTH_HEAT : 0, move = movementHeat(sys, moved.mode, moved.mode === 'jumped' ? moved.hexes : 0);
+  return { move, weapons, vibro, capacitors, engine, external, stealth, sinks: num(sys.heatSinks?.count) * (sys.heatSinks?.type === 'double' ? 2 : 1), water: waterCooling(actor), made: heatResolvedThisTurn(actor) ? 0 : move + weapons + engine + external + stealth };
+}
+
 /**
  * End-of-turn heat resolution for a mech: prompt for this turn's heat sources,
  * net them against heat-sink dissipation, update system.heat, auto-shutdown at
@@ -1427,26 +1446,10 @@ export function weaponExplosion(weapon, slots = 0) {
 export async function resolveMechHeat(actor, preset = null, { quiet = false } = {}) {
   if (!actor) return;
   const sys = actor.system;
-  const current = num(sys.heat?.value);
-  const sinks = sys.heatSinks || { count: 0, type: 'single' };
-  const dissipation = num(sinks.count) * (sinks.type === 'double' ? 2 : 1), water = waterCooling(actor);
-  const engineHits = num(sys.systemHits?.engine);
-  // Fusion engine shielding: +5 heat after one hit, +10 after two. ICE and fuel
-  // cell engines add no heat (their hits roll for an explosion instead).
-  const iceEngine = /\bice\b|internal combustion|fuel[\s-]?cell/i.test(sys.engineType || '');
-  const engineHeat = (iceEngine ? 0 : engineHits >= 2 ? 10 : engineHits === 1 ? 5 : 0) + faultHeat(actor, movedThisTurn(actor).mode === 'jumped');
-  // Only weapons actually fired this turn (via their Attack buttons) generate heat.
-  const fired = firedThisTurn(actor);
-  const firedCount = Object.keys(fired).length;
-  const vibro = physicalHeat(actor, currentTurnKey()); // vibroblades
-  const capHeat = capacitorHeat(actor); // PPC capacitors, charging or charged
-  const weaponsHeatTotal = Object.values(fired).reduce((s, h) => s + num(h), 0) + vibro + capHeat;
-
-  // Heat from enemy flamers etc. this turn (capped at 15).
-  const extHeat = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey()));
+  const current = num(sys.heat?.value), fired = firedThisTurn(actor), firedCount = Object.keys(fired).length;
+  const { sinks: dissipation, water, engine: engineHeat, vibro, capacitors: capHeat, weapons: weaponsHeatTotal, external: extHeat, stealth: stealthHeat } = turnHeat(actor);
   // Movement defaults to this turn's record (token moves / the sheet's selector).
   const moved = movedThisTurn(actor);
-  const stealthHeat = stealthOn(actor) ? STEALTH_HEAT : 0;
   const moveOpts = [['stationary', 'Stationary'], ['walked', 'Walked (+1)'], ['ran', 'Ran (+2)'], ['jumped', 'Jumped (+1/hex, min 3)']]
     .map(([k, l]) => `<option value="${k}"${k === moved.mode ? ' selected' : ''}>${l}</option>`).join('');
 
@@ -1583,7 +1586,7 @@ export async function resolveMechHeat(actor, preset = null, { quiet = false } = 
     { label: 'Enemy weapons (flamers …)', value: num(r.external) },
     { label: 'Stealth armor', value: num(r.stealth) },
     { label: 'Taser', value: taserHeat },
-    { label: `Heat sinks (${num(sinks.count)} ${sinks.type === 'double' ? 'double' : 'single'})`, value: -r.sinks },
+    { label: `Heat sinks (${num(sys.heatSinks?.count)} ${sys.heatSinks?.type === 'double' ? 'double' : 'single'})`, value: -r.sinks },
     { label: r.cooling === water ? 'Water' : 'Other cooling', value: -num(r.cooling) }
   ].filter(l => l.value !== 0 || l.label === 'Start of turn');
 
@@ -2649,7 +2652,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
       <details class="tw-fold" data-fold="numbers" open><summary>Range, skill and modifiers</summary>
       <div class="form-group"><label>Gunnery rating <span class="tw-hint">${esc(skillHint(actor, 'gunnery'))}</span></label><input type="number" name="gunnery" value="${gunnery}" /></div>
       <div class="form-group"><label>Range (hexes)</label><input type="number" name="range" value="${autoDist ?? ''}" /></div>
-      ${aimLocs.length ? `<div class="form-group"><label>Aimed shot <span class="tw-hint">${immobile ? 'the target is immobile; at the head +3 instead of −4' : 'targeting computer: +3 instead of −1; not with pulse lasers, missiles or several shots'}. A 4+ on 1D6 strikes there</span></label><select name="aim"><option value="">No</option>${aimLocs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>` : ''}
+      ${!aimLocs.length && mode === 'ground' && ['mech', 'ground_vehicle'].includes(targetActor?.type) ? '<p class="tw-hint tw-no-aim"><i class="fa-solid fa-bullseye"></i> No aimed (called) shots: they take a targeting computer, or a target that can\'t move.</p>' : ''}
+      ${aimLocs.length ? `<div class="form-group tw-aimed"><label>Aimed shot <span class="tw-hint">${immobile ? 'the target is immobile; at the head +3 instead of −4' : 'targeting computer: +3 instead of −1; not with pulse lasers, missiles or several shots'}. A 4+ on 1D6 strikes there</span></label><select name="aim"><option value="">No</option>${aimLocs.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>` : ''}
       ${modRows}
       <div class="form-group"><label>Heat</label><input type="number" name="heat" value="${heatMod}" /></div>
       <div class="form-group"><label>Other modifier <span class="tw-hint">+ makes the roll harder, − easier</span></label><input type="number" name="other" value="0" /></div>
@@ -2728,6 +2732,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
       const heat = ready.filter(w => r.ids.includes(w.id)).reduce((t, w) => t + num(w.heat) * shotsFor(w, r.modes[w.id]), 0);
       const hs = form.querySelector('.tw-fire-heatsum');
       if (hs) hs.textContent = String(heat);
+      Hooks.callAll("mechFoundryAim", actor, r.ids, heat); // (the command bar's heat gauge follows)
     };
     form.addEventListener('input', refresh);
     form.addEventListener('change', refresh);
@@ -2746,6 +2751,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
     ],
     rejectClose: false
   });
+  if (!run?.auto) Hooks.callAll("mechFoundryAim", actor, null, 0);
   if (!result || result === "cancel") return;
   const ids = result.ids ?? preselect;
   if (!ids.length) { ui.notifications.info("No weapons checked."); return; }

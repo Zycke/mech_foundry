@@ -12,13 +12,17 @@
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
 import { aeroSinks, aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
-import { fireWeapons, measureHexes, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { aimsAt, fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
 import { movementLimit } from "../helpers/tw-phase.mjs";
 import { phaseBlock } from "../helpers/tw-phase-lock.mjs";
 import { measureMeters } from "../helpers/tw-scale.mjs";
 import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-terrain.mjs";
+import { aeroTurnHeat } from "../helpers/tw-aero-flight.mjs";
+import { panelsLeft } from "./side-panels.mjs";
+import { barActions } from "./bar-actions.mjs";
+import { ranges, registerOverlayKeys, registerOverlays, terrainView } from "./map-overlays.mjs";
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 import { UNIT_STATUSES, desiredStatuses } from "../helpers/tw-status.mjs";
 import { isArtillery } from "../helpers/tw-weapons.mjs";
@@ -67,8 +71,9 @@ export function moveGauge(actor) {
   const mv = movedThisTurn(actor), lim = movementLimit(actor, mv.mode === 'jumped' ? 'jumped' : '');
   if (!lim) return null;
   const jumped = mv.mode === 'jumped', most = jumped ? num(lim.jump) : num(lim.run), walk = jumped ? 0 : Math.min(num(lim.walk), most), full = Math.max(most, mv.mp, 1);
-  const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode);
+  const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode), hot = actor.type === 'mech' ? movementHeat(actor.system, mv.mode, jumped ? mv.hexes : 0) : 0;
   return {
+    hot,
     title: 'Movement', unit: 'MP', mp: mv.mp, max: most, over: mv.mp > most, mode: moveCounts(actor) || mv.mp ? (vehicle ? name?.vlabel : name?.label) ?? '' : '',
     green: pct(jumped ? 0 : Math.min(mv.mp, walk), full), amberAt: pct(walk, full), amber: pct(jumped ? 0 : Math.max(0, Math.min(mv.mp, most) - walk), full), jump: pct(jumped ? mv.mp : 0, full), red: pct(Math.max(0, mv.mp - most), full), redAt: pct(most, full),
     walk: walk && walk < most ? { at: pct(walk, full), label: `${vehicle ? 'cruise' : 'walk'} ${walk}` } : null, run: { at: pct(most, full), label: `${jumped ? 'jump' : walk < most ? vehicle ? 'flank' : 'run' : ''} ${most}`.trim() }
@@ -80,8 +85,12 @@ export function heatGauge(actor, adding = 0) {
   // A ship's sinks take so much a turn, and her bays can't make more.
   if (isShip(actor)) { const heat = shipTurn(actor).heat, sinks = shipSinks(actor); return { ship: true, heat, sinks, adding, at: pct(heat, sinks), add: pct(Math.min(adding, Math.max(0, sinks - heat)), sinks), level: heat + adding > sinks ? 'red' : 'green', over: heat + adding > sinks }; }
   if (!['mech', 'aerospace_fighter', 'small_craft'].includes(actor?.type)) return null;
-  const heat = num(actor.system?.heat?.value), sinks = aeroSinks(actor.system);
-  return { heat, sinks, adding, at: pct(heat, 30), add: pct(Math.min(adding, Math.max(0, 30 - heat)), 30), level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30) };
+  // Now, what this turn has made so far, what the chosen weapons would add; and what is left once the sinks have done their part.
+  const t = actor.type === 'mech' ? turnHeat(actor) : aeroTurnHeat(actor), heat = num(actor.system?.heat?.value), sinks = t.sinks + num(t.water), made = t.made, gross = heat + made + adding, net = Math.max(0, gross - sinks), part = (v) => Math.max(0, Math.min(30, v));
+  return {
+    heat, sinks, adding, made, gross, net, busy: made + adding > 0, over: net >= 14, at: pct(heat, 30), made_at: pct(heat, 30), made_w: pct(part(heat + made) - part(heat), 30), add_at: pct(part(heat + made), 30), add: pct(part(gross) - part(heat + made), 30), netAt: pct(part(net), 30),
+    level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30), why: [t.move && `moving ${t.move}`, t.weapons && `weapons fired ${t.weapons}`, t.engine && `engine and faults ${t.engine}`, t.external && `enemy fire ${t.external}`, t.stealth && `stealth ${t.stealth}`].filter(made ? Boolean : () => false).join(', ')
+  };
 }
 
 /** The weapon rows: name, place, range, heat, rounds, and the number needed against the target. */
@@ -147,7 +156,7 @@ async function inPhase(actor, phase) {
 }
 
 class CombatHud {
-  #el = null; #body = null; #drag = null; #count = 0; #most = Infinity; #unit = null; #who = ''; #seen = ''; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false;
+  #el = null; #body = null; #drag = null; #count = 0; #most = Infinity; #unit = null; #who = ''; #seen = ''; #forced = null; #timer = 0; #run = 0; #choices = new Map(); #waiting = false; #aim = null; #point = '';
 
   /** The units on the scene that this user owns (for a GM: all of them), and those they fly on the air map without a token here; those in the encounter first. */
   units() {
@@ -162,6 +171,9 @@ class CombatHud {
     const t = this.units().find(x => x.actor.uuid === actor?.uuid);
     if (t) { this.#unit = t.document.id; this.#who = t.actor.uuid; this.refresh(); }
   }
+
+  /** The Fire window has these weapons ticked, for so much heat (null: it is closed). */
+  aim(actor, ids, heat) { this.#aim = ids ? { uuid: actor.uuid, ids: new Set(ids), heat } : null; this.refresh(); }
 
   /** Shown: while an encounter runs, unless this user has switched it on or off. */
   get wanted() {
@@ -194,7 +206,7 @@ class CombatHud {
 
   async draw() {
     const token = canvas?.ready && this.wanted ? this.token() : null;
-    if (!token) { this.#remove(); return; }
+    if (!token) { this.#remove(); ranges.clear(); return; }
     // Not while a list is open in it: that would close it.
     if (this.#drag || (this.#el?.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) { this.#waiting = true; return; }
     const context = this.context(token), run = ++this.#run, html = await render('command-bar', context);
@@ -213,6 +225,7 @@ class CombatHud {
     this.#el.classList.toggle('folded', get("hudFolded", false));
     this.#body.innerHTML = html;
     this.#count = context.weapons.length;
+    this.#reach();
     this.#most = isShip(token.actor) ? 8 : Infinity; // (a ship's many bays take a second column, or scroll, before they take half the screen)
     this.place();
     const list = this.#el.querySelector('.mf-hud-weapons');
@@ -221,7 +234,7 @@ class CombatHud {
 
   context(token) {
     const actor = token.actor, key = token.document.id, chosen = this.#choices.get(keyOf(token)) ?? new Set(), weapons = weaponRows(actor, chosen);
-    const picked = weapons.filter(w => w.on), heat = picked.reduce((t, w) => t + w.heat, 0), prey = airTarget(actor), target = prey ? airToken(prey) : [...(game.user.targets ?? [])][0] ?? null, units = this.units(), inAir = !!airState(actor);
+    const aim = this.#aim?.uuid === actor.uuid ? this.#aim : null, picked = weapons.filter(w => w.on), heat = aim ? aim.heat : picked.reduce((t, w) => t + w.heat, 0), prey = airTarget(actor), target = prey ? airToken(prey) : [...(game.user.targets ?? [])][0] ?? null, units = this.units(), inAir = !!airState(actor);
     let foe = null;
     if (prey) {
       const seen = readout(target), shot = airShot(actor, prey);
@@ -229,7 +242,7 @@ class CombatHud {
     } else if (target?.actor && target !== token) {
       const m = token.center && target.center ? measureMeters([token.center, target.center])?.meters : 0;
       const seen = readout(target);
-      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', token.center && target.center ? `${measureHexes(token, target)} hexes` : ''].filter(Boolean).join(' · ') };
+      foe = { ...seen, worst: seen.worst.slice(0, 2), far: [m ? `${Math.round(m)} m` : '', token.center && target.center ? `${measureHexes(token, target)} hexes` : ''].filter(Boolean).join(' · '), aim: aimsAt(actor, target.actor) };
     }
     // Over the battle map in the Weapon Attack Phase: its attacks on the ground.
     const over = airBattle().mode === 'fly' && airState(actor)?.over && game.combat?.phaseName === 'Weapon Attack', runs = over ? [...(rounded(actor) ? [] : [['strafe', 'Strafe']]), ['strike', 'Strike'], ...(isShip(actor) ? [] : [['bomb', 'Bomb'], ['dive', 'Dive']])].map(([type, label]) => ({ type, label, why: runBlock(actor, type) })) : null;
@@ -239,7 +252,8 @@ class CombatHud {
       move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || (flies(actor) && !landed(actor)),
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
-      more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: get("hudCards", false), pinned: get("hudPinned", false), folded: get("hudFolded", false)
+      acts: barActions(actor, token), ranges: ranges.on, terrain: terrainView.on,
+      more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: cardsOn(), pinned: get("hudPinned", false), folded: get("hudFolded", false)
     };
   }
 
@@ -250,13 +264,18 @@ class CombatHud {
       if (hud === 'unit') { this.#unit = ev.target.value; ev.target.blur(); const t = this.units().find(x => x.document.id === this.#unit); if (t?.air) { if (AirMap.open) AirMap.instance.pick(t.actor); } else if (!get("hudPinned", false)) t?.control?.({ releaseOthers: true }); this.refresh(); }
       if (hud === 'weapon') { choices()[ev.target.checked ? 'add' : 'delete'](id); this.refresh(); }
     });
+    // The weapon the mouse is over, for its range on the map.
+    for (const type of ['mouseover', 'mouseleave']) el.addEventListener(type, (ev) => { const id = type === 'mouseleave' ? '' : ev.target.closest('.mf-hud-weapons label')?.querySelector('[data-id]')?.dataset.id ?? ''; if (id !== this.#point) { this.#point = id; this.#reach(); } });
     el.addEventListener('focusout', () => { if (this.#waiting) { this.#waiting = false; this.refresh(); } });
     el.addEventListener('click', async (ev) => {
       const b = ev.target.closest('button[data-hud]');
       if (!b || b.disabled) return;
       const token = this.token(), actor = token?.actor;
       switch (b.dataset.hud) {
-        case 'cards': await set("hudCards", !get("hudCards", false)); cards.refresh(); break;
+        case 'cards': await set("hudTokenCards", cardsOn() ? 'off' : 'on'); cards.refresh(); break;
+        case 'ranges': ranges.toggle(); break;
+        case 'terrain': terrainView.toggle(); break;
+        case 'act': { const act = barActions(actor, token).find(x => x.key === b.dataset.act); if (!act || (act.phase && !await inPhase(actor, act.phase))) break; if (act.why) { ui.notifications.warn(act.why); break; } await act.run(); break; }
         case 'pin': await set("hudPinned", !get("hudPinned", false)); break;
         case 'fold': await set("hudFolded", !get("hudFolded", false)); break;
         case 'close': this.toggle(); ui.notifications.info("Command bar off. Bring it back with the gauge button in the token controls, or Shift+B."); return;
@@ -280,11 +299,14 @@ class CombatHud {
     });
   }
 
+  /** How far the unit in the bar can fire, on the map. */
+  #reach() { const token = this.shown ? this.token() : null, aim = this.#aim?.uuid === token?.actor?.uuid ? this.#aim?.ids : null; ranges.draw(token?.air ? null : token, this.#point ? new Set([this.#point]) : aim ?? (token ? this.#choices.get(keyOf(token)) : null) ?? null); }
+
   /** The room it has: from the players' list to the sidebar; once moved, from the window's edge to the sidebar. */
   #room(moved = false) {
     const box = (id) => { const r = document.getElementById(id)?.getBoundingClientRect(); return r && r.width && r.height ? r : null; }, W = window.innerWidth, H = window.innerHeight;
     const players = box('players'), side = box('sidebar');
-    return { left: moved ? 4 : players && players.right < W * 0.4 && players.bottom > H - 260 ? players.right + 8 : 10, right: side && side.left > W * 0.5 ? side.left - 8 : W - 10 };
+    return { left: moved ? 4 : players && players.right < W * 0.4 && players.bottom > H - 260 ? players.right + 8 : 10, right: Math.min(side && side.left > W * 0.5 ? side.left - 8 : W - 10, (panelsLeft() ?? W) - 8) };
   }
 
   /**
@@ -308,7 +330,7 @@ class CombatHud {
     this.#el.style.setProperty('--mf-hud-doll', `${doll}px`);
     this.#el.style.setProperty('--mf-hud-gauge', `${gauge}px`);
     this.#el.classList.toggle('narrow', narrow);
-    this.#el.classList.toggle('snug', narrow ? width < 730 : gauge < 180);
+    this.#el.classList.toggle('snug', narrow ? width < 730 : gauge < 192);
     // In the upper half of the window its header keeps its place, in the lower half its foot does: so it folds towards the nearer side.
     const tall = this.#el.offsetHeight, foot = Math.round(limit(own.t !== undefined ? H - own.t - tall : own.b ?? FOOT, 4, H - tall - 4));
     this.#el.style.bottom = `${foot}px`;
@@ -388,14 +410,18 @@ export const hud = new CombatHud();
 /*  Reference cards over tokens                                         */
 /* ------------------------------------------------------------------ */
 
+/** Players see them unless they switch them off; a GM the other way round. */
+const cardsOn = () => { const how = get("hudTokenCards", "auto"); return how === "on" || (how === "auto" && !game.user.isGM); };
+
 class ReferenceCards {
   #cards = new Map(); #frame = 0; #timer = 0; #hover = null;
 
-  /** The selected tokens, and one under the mouse that this user can't select. */
+  /** A player's own units, always, and whichever other the mouse is over. For a GM, whose they all are: those selected, and the one under the mouse. */
   tokens() {
-    if (!get("hudCards", false) || !hud.shown) return [];
+    if (!cardsOn() || !(hud.shown || (!game.user.isGM && game.combat?.started))) return [];
     const seen = (t) => t && !t.destroyed && t.visible !== false && unitDoll(t.actor);
-    return [...new Set([...controlled(), ...(this.#hover && !this.#hover.actor?.isOwner ? [this.#hover] : [])])].filter(seen).slice(0, 12);
+    const own = game.user.isGM ? controlled() : (canvas?.tokens?.placeables ?? []).filter(t => t.actor?.isOwner && isUnit(t));
+    return [...new Set([...(this.#hover ? [this.#hover] : []), ...own])].filter(seen).slice(0, 12);
   }
 
   hover(token, over) { this.#hover = over ? token : this.#hover === token ? null : this.#hover; this.refresh(); }
@@ -456,12 +482,18 @@ export function registerHudSettings() {
   reg("combatHud", { name: "MECHFOUNDRY.SettingHud", hint: "MECHFOUNDRY.SettingHudHint", scope: "client", config: true, type: String, default: "auto",
     choices: { auto: "MECHFOUNDRY.SettingHudAuto", always: "MECHFOUNDRY.SettingHudAlways", off: "MECHFOUNDRY.SettingHudOff" } });
   reg("hudCondition", { name: "MECHFOUNDRY.SettingHudCondition", hint: "MECHFOUNDRY.SettingHudConditionHint", scope: "world", config: true, type: Boolean, default: true });
-  for (const key of ["hudCards", "hudPinned", "hudFolded"]) reg(key, { scope: "client", config: false, type: Boolean, default: false });
+  reg("hudTokenCards", { scope: "client", config: false, type: String, default: "auto" });
+  for (const key of ["hudPinned", "hudFolded"]) reg(key, { scope: "client", config: false, type: Boolean, default: false });
   reg("hudSize", { scope: "client", config: false, type: Object, default: {} });
+  registerOverlayKeys(refresh);
   game.keybindings.register("mech-foundry", "toggleHud", { name: "MECHFOUNDRY.SettingHud", editable: [{ key: "KeyB", modifiers: ["Shift"] }], onDown: () => { hud.toggle(); cards.refresh(); return true; }, precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
 }
 
 export function registerCombatHud() {
+  registerOverlays(refresh);
+  Hooks.on("mechFoundryAim", (actor, ids, heat) => hud.aim(actor, ids, heat));
+  Hooks.on("updateCombatant", refresh);
+  Hooks.on("mechFoundryPanels", () => hud.place());
   for (const name of ["controlToken", "canvasReady", "createToken", "deleteToken", "updateToken", "createCombat", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant"]) Hooks.on(name, refresh);
   Hooks.on("targetToken", (user) => { if (user === game.user) refresh(); });
   Hooks.on("canvasTearDown", refresh);

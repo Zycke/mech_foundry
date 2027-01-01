@@ -2,7 +2,7 @@ import { leaderOut } from "../helpers/tw-leader.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN } from "../helpers/atow-conversion.mjs";
 import { fireWeapons, weaponToHitPreview } from "../helpers/tw-combat.mjs";
-import { armorKit, armorKitNames, crewedGuns, infantryWeapon, infantryWeaponNames, platoonProfile,
+import { armsLines, armorKit, armorKitNames, crewedGuns, infantryWeapon, infantryWeaponNames, platoonProfile,
   BEASTS, CI_WEAPONS, MECHANIZED_TYPES, PLATOON_TYPES, attachedCarrier, attachment, beastMP, beastOf, ciDamage, ciRangeBracket, genericPlatoon, liveTroopers
 } from "../helpers/tw-infantry.mjs";
 import { antiMechCapability, swarmDamageBlock } from "../helpers/tw-antimech.mjs";
@@ -53,7 +53,8 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
         : generic === 'flamer' ? ['Flame-based: can heat a target up instead of damaging it'] : [],
       // As far as it reaches.
       ranges: Array.from({ length: 22 }, (_, d) => ({ d, ...ciRangeBracket(type, d) })).filter(r => r.inRange).map(({ d, mod }) => ({ d, text: `${mod >= 0 ? '+' : ''}${mod}` })),
-      generic: genericPlatoon(sys)
+      generic: genericPlatoon(sys),
+      lines: armsLines(sys, liveTroopers(this.actor)), reach: own ? [own.rows.findLastIndex(r => r <= 0), own.rows.findLastIndex(r => r <= 2), own.rows.length - 1].join(' / ') : ''
     };
     context.techBases = opts({ is: 'Inner Sphere', clan: 'Clan' }, sys.techBase || 'is');
     context.platoonTypes = opts(PLATOON_TYPES, sys.platoonType || 'foot');

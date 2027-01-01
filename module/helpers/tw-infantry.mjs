@@ -319,6 +319,24 @@ export function platoonProfile(sys) {
   return { name: second ? `${first.name} + ${n} × ${second.name} a squad` : first.name, per, rows, range: num(lead.range), burst, nonPen: has('n'), aa: either('a') || first.flags.includes('a'), flame: either('f') || first.flags.includes('f') };
 }
 
+/**
+ * A platoon's weapons line by line, for its sheet: [{ kind, name, known, per (carried by so many of a squad), count (in the platoon now), damage (a trooper's), total, reach (hexes at
+ * +0 or better / +2 / longest), traits, leads (its range is the platoon's) }]. They still fire as one attack (TechManual): platoonProfile adds them up.
+ */
+export function armsLines(sys, troopers = num(sys?.troopers?.value)) {
+  const a = sys?.arms ?? {};
+  if (!String(a.primary ?? '').trim()) return [];
+  const squad = Math.max(1, num(a.squadSize) || 7), n = Math.min(squad, Math.max(0, num(a.perSquad))), second = n ? infantryWeapon(a.secondary) : null, known = infantryWeapon(a.primary), first = known ?? { name: a.primary, damage: num(a.damage), range: num(a.range), flags: '' };
+  const line = (kind, w, each, cap) => {
+    const rows = BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.round(w.range)))], share = Math.round(troopers * each / squad), damage = cap ? Math.min(PRIMARY_CAP, w.damage) : w.damage, r2 = (x) => Math.round(x * 100) / 100, far = (mod) => rows.findLastIndex(r => r <= mod);
+    const traits = [w.flags.includes('b') && 'burst fire', w.flags.includes('p') && 'point blank +1', w.flags.includes('e') && 'encumbering +1', w.flags.includes('n') && 'nothing against armor', w.flags.includes('a') && 'anti-air', w.flags.includes('f') && 'flame'].filter(Boolean);
+    return { kind, name: w.name, per: each, count: share, damage: r2(damage), total: r2(damage * share), reach: `${far(0)} / ${far(2)} / ${rows.length - 1}`, traits: traits.join(', ') };
+  };
+  const out = [{ ...line('Primary', first, squad - (second ? n : 0), true), known: !!known, leads: !(second && n > 1) }];
+  if (second) out.push({ ...line('Support', second, n, false), known: true, leads: n > 1 });
+  return out;
+}
+
 /** Detachable weapon packs a battle armor unit still carries. */
 export const packsOf = (actor) => isBattleArmor(actor) ? (actor.system?.weapons ?? []).filter(w => w.dwp && !w.destroyed) : [];
 /** Body-mounted Inner Sphere launchers it hasn't dropped yet: no jumping, no anti-'Mech attacks. */

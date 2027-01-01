@@ -613,6 +613,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Battle feedback** (0.10.153, `tests/battle-help.test.mjs`, `tests/turn-phases.test.mjs`): initiative ties sort by the RFL kept with the roll, then by combatant id, never by what a
+      client works out at the moment (players saw different orders). Players bring their own units into the encounter, take them out and roll their initiative (`helpers/tw-join.mjs`, through the
+      GM's client). Nobody but the GM moves a unit outside the Movement Phase, from the moment it is in the tracker, nor one on that scene that hasn't joined. A / D turn 'Mechs, vehicles and craft
+      and sidestep infantry; Q / E twist a 'Mech's torso and turn infantry. Your-turn and nothing-left-to-do prompts (`apps/turn-prompt.mjs`, `helpers/tw-left.mjs`; client settings). Command
+      bar: heat of the turn with what the sinks leave, the Fire window's ticks, and what else a unit can do (`apps/bar-actions.mjs`); ranges and terrain on the map (`apps/map-overlays.mjs`,
+      Shift+R / Shift+T); players' cards over their own units, others' while pointed at. Infantry's weapons line by line (still one attack, TechManual). Chat or tracker in a column of its own
+      (`apps/side-panels.mjs`). The terrain view shows the whole scene, explored or not. Check the columns and the overlays in the app.
 - [x] **Leaders of squads and platoons** (0.10.152, `helpers/tw-leader.mjs`, `tests/leader.test.mjs`; house rules, the user's): one character for each unit, by choice. They are one of its troopers and the last
       to fall: the others take the hits first, random ones too. Alone, what would take out the last trooper hits them in person, once an attack: 10 damage at AP 5 as for a crew that is killed (ATOW p. 218),
       with hit location, their armor and a wound on doubles. On their feet, the unit stands with them alone; out, it falls. Knocked out while others are up, the unit fights on with its own skills.

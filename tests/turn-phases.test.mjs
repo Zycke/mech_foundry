@@ -39,6 +39,7 @@ globalThis.Combat = class {
   }
   async _onStartRound() {}
   async resetAll() { if (!game.user.isGM) throw new Error('User lacks permission to update Combatant'); this.resets++; }
+  async updateEmbeddedDocuments(_t, list) { for (const { _id, ...d } of list) { const c = this.combatants.get(_id); for (const [k, v] of Object.entries(d)) foundry.utils.setProperty(c, k, v); } }
   async rollInitiative(ids) { this.rolled = ids; for (const c of this.combatants) if (ids.includes(c.id)) c.initiative = 7; }
   async nextRound() { await this.update({ round: this.round + 1, turn: 0 }); return this; }
   async previousRound() { this.round--; }
@@ -67,6 +68,8 @@ const wait = async (n = 60) => { for (let i = 0; i < n; i++) await new Promise(r
 const unit = (type, system = {}, over = {}) => new MockDocument({ name: type, type, testUserPermission: (u) => u.isGM || !!over.players, ...over,
   system: { tonnage: 50, movement: { walk: 5, jump: 0 }, heat: { value: 0 }, systemHits: {}, structure: {}, armor: {}, critSlots: {}, conditions: {}, pilot: { piloting: 5 }, weapons: [], ...system } });
 const state = (c) => [c.round, c.phaseName, c.turn];
+
+const asPlayer = async (fn) => { game.user = player; let err = null; try { await fn(); } catch (e) { err = e.message; } await wait(); game.user = gm; return err; };
 
 console.log('Next Turn');
 {
@@ -105,7 +108,6 @@ console.log('A player ends the last turn');
   const mine = () => unit('mech', {}, { players: true });
   const theirs = (phase, actor = mine()) => new MechFoundryCombat([{ actor: unit('mech') }, { actor }], { phase, turn: 1 });
   let c = theirs(1);
-  const asPlayer = async (fn) => { game.user = player; let err = null; try { await fn(); } catch (e) { err = e.message; } await wait(); game.user = gm; return err; };
   eq([await asPlayer(() => c.nextTurn()), state(c)], [null, [1, 'Weapon Attack', 0]], "the GM's client moves to the next phase");
   c = theirs(5);
   eq([await asPlayer(() => c.nextTurn()), state(c), c.resets], [null, [2, 'Movement', 0], 0], 'and to the next round after the End Phase');
@@ -261,10 +263,28 @@ console.log('Turn order');
   c.flags['mech-foundry'].phase = 2; ok(/turn/.test(L.phaseBlock(slow, 'Weapon Attack')) && /belongs to/.test(L.phaseBlock(slow, 'Movement')), 'weapons wait for their turn too');
   c.flags['mech-foundry'].phase = 4; eq(L.phaseBlock(slow, 'Heat'), null, 'heat is anyone’s');
   // Units added to a new encounter: nobody has rolled yet, and it may not be the one being viewed.
-  const tie = [{ id: 'b', actor: { system: { attributes: { rfl: { total: 4 } } } } }, { id: 'a', actor: { system: { attributes: { rfl: { total: 6 } } } } }, { id: 'c', actor: null, initiative: 3 }], fresh = new MechFoundryCombat(tie, { round: 0, phase: 0 });
+  const tie = [{ id: 'a', flags: { 'mech-foundry': { rfl: 4 } }, actor: null }, { id: 'b', flags: { 'mech-foundry': { rfl: 6 } }, actor: { system: { attributes: { rfl: { total: 1 } } } } }, { id: 'B', actor: null }, { id: 'c', actor: null, initiative: 3 }], fresh = new MechFoundryCombat(tie, { round: 0, phase: 0 });
   for (const x of fresh.combatants) { x.parent = fresh; if (x.id !== 'c') x.initiative = null; } game.combat = null;
-  eq([...fresh.combatants].sort(fresh._sortCombatants).map(x => x.id), ['c', 'a', 'b'], 'who has rolled first, then by Reflexes');
+  eq([...fresh.combatants].sort(fresh._sortCombatants).map(x => x.id), ['c', 'b', 'a', 'B'], 'who has rolled first, then by the Reflexes they rolled with (not what they are now), then by id');
   eq([{ id: 'b' }, { id: 'a' }].sort(MechFoundryCombat.prototype._sortCombatants).map(x => x.id), ['a', 'b'], 'and no error for combatants of no combat at all');
   game.settings.get = was;
+}
+console.log('Who rolled what is kept');
+{
+  const kai = new MockDocument({ id: 'kai', type: 'character', system: { attributes: { rfl: { total: 7 } } } }), was = game.actors.get; game.actors.get = (id) => id === 'kai' ? kai : was(id); const m = unit('mech'); m.system.pilot = { actorId: 'kai' };
+  const c = new MechFoundryCombat([{ actor: m, flags: {}, isOwner: true }, { actor: unit('mech'), flags: {}, isOwner: true }], { phase: 0 }); await c.rollInitiative(['c0', 'c1']); eq(c.combatants.map(x => x.flags['mech-foundry'].rfl), [7, 0], 'the tie-breaker is stored with the roll'); game.actors.get = was;
+}
+console.log('Players and the tracker');
+{
+  const J = await import('../module/helpers/tw-join.mjs'), PH = await import('../module/helpers/tw-phase.mjs'), may = (who) => (u, l) => l === 'OWNER' && (who === u.id || u.isGM), mine = unit('mech', {}, { name: 'Mine' }), theirs = unit('mech', {}, { name: 'Theirs' }), led = unit('mech', {}, { name: 'Led' }), kai = new MockDocument({ id: 'kai2', type: 'character', system: {} });
+  mine.testUserPermission = may('player'); theirs.testUserPermission = led.testUserPermission = may('nobody'); kai.testUserPermission = may('player'); led.system.pilot = { actorId: 'kai2' }; const was = game.actors.get; game.actors.get = (id) => id === 'kai2' ? kai : was(id);
+  const scene = { id: 'S', tokens: [] }, tok = (id, actor, hidden = false) => { const t = { id, actor, hidden, parent: scene, actorId: actor.id }; scene.tokens.push(t); return t; }, a = tok('t1', mine), b = tok('t2', theirs), d = tok('t3', led); tok('t4', mine, true); scene.tokens.get = (id) => scene.tokens.find(t => t.id === id); game.scenes = { get: (id) => id === 'S' ? scene : null }; canvas.scene.tokens = scene.tokens;
+  const c = new MechFoundryCombat([], { phase: 0, round: 0 }); c.started = false; c.createEmbeddedDocuments = async (_t, l) => { for (const x of l) c.combatants.push({ ...x, id: `n${c.combatants.length}`, actor: scene.tokens.get(x.tokenId).actor, name: scene.tokens.get(x.tokenId).actor.name, initiative: null, flags: {} }); }; c.deleteEmbeddedDocuments = async (_t, ids) => { for (const i of ids) c.combatants.splice(c.combatants.findIndex(x => x.id === i), 1); };
+  eq(J.mine(c, scene, player).out.map(t => t.id), ['t1', 't3'], 'their own units, and the one their character leads; no hidden token');
+  const ask = async (fn) => { const r = await asPlayer(fn); for (let i = 0; i < 30; i++) await null; return r; };
+  await ask(() => J.enterCombat([a, d], { combat: c })); eq(c.combatants.map(x => x.name), ['Mine', 'Led'], 'the GM\'s client brings them in'); warnings.length = 0; await ask(() => J.enterCombat([b], { combat: c })); eq([c.combatants.length, warnings.length], [2, 1], 'nobody else\'s');
+  eq([PH.moveBlockReason({ actor: mine, parent: scene }, player) !== null, PH.moveBlockReason({ actor: mine, parent: scene }, gm), /Initiative Phase/.test(PH.moveBlockReason({ actor: mine, parent: scene }, player))], [true, null, true], 'in the encounter, even before it begins, a player\'s unit stays where it is; the GM moves it');
+  c.started = true; c.round = 1; c.flags['mech-foundry'].phase = 2; c.combatants[0].sceneId = 'S'; ok(/isn't in the encounter yet/.test(PH.moveBlockReason({ actor: theirs, parent: scene }, player)) && PH.moveBlockReason({ actor: theirs, parent: { id: 'other' } }, player) === null, 'one that hasn\'t joined waits for the Movement Phase as well, on that scene'); c.flags['mech-foundry'].phase = 1; eq(PH.moveBlockReason({ actor: theirs, parent: scene }, player), null, 'and moves in it');
+  await ask(() => J.rollFor(J.mine(c, scene, player).wait, c)); eq(c.combatants.map(x => Number.isFinite(x.initiative)), [true, true], 'they roll for all of theirs'); await ask(() => J.enterCombat([a], { leave: true, combat: c })); eq(c.combatants.map(x => x.name), ['Led'], 'and take one out again'); game.actors.get = was;
 }
 done('turn and phase');

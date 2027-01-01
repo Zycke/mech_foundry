@@ -10,6 +10,9 @@
  */
 
 // Import document classes
+import { registerSidePanels } from "./apps/side-panels.mjs";
+import { registerTurnPrompt } from "./apps/turn-prompt.mjs";
+import { trackerStrip, wireStrip } from "./helpers/tw-join.mjs";
 import { registerAboard } from "./helpers/tw-aboard.mjs";
 import { registerCrashes } from "./helpers/tw-crash.mjs";
 import { MechFoundryActor } from "./documents/actor.mjs";
@@ -551,6 +554,8 @@ function _registerSystemSettings() {
   });
   registerFacingKeys();
   registerHudSettings();
+  registerTurnPrompt();
+  registerSidePanels();
 
   game.settings.register("mech-foundry", "enforceMovementPhase", {
     name: "MECHFOUNDRY.SettingEnforceMovementPhase",
@@ -750,7 +755,8 @@ Hooks.on("renderCombatTracker", (app, html) => {
   if (!bar) {
     bar = document.createElement("div");
     bar.className = "tw-phase-bar";
-    el.prepend(bar);
+    // (popped out it is a window: under its header)
+    (el.querySelector(":scope > .window-content") ?? el).prepend(bar);
   }
   bar.innerHTML = `<span class="tw-phase-label">Round ${combat.round || 0} · Phase: <strong>${combat.phaseName}</strong></span>` +
     (game.user.isGM ? `<button type="button" class="tw-prev-phase" title="Previous phase (nothing already resolved is undone)"><i class="fas fa-backward-step"></i></button>` +
@@ -759,6 +765,10 @@ Hooks.on("renderCombatTracker", (app, html) => {
         : `<button type="button" class="tw-next-phase"><i class="fas fa-forward-step"></i> Next Phase</button>`) : "");
   bar.querySelector(".tw-next-phase")?.addEventListener("click", () => game.combat?.nextPhase());
   bar.querySelector(".tw-prev-phase")?.addEventListener("click", () => game.combat?.previousPhase());
+  // What a player can do about their own units.
+  el.querySelectorAll(".tw-my-units").forEach(n => n.remove());
+  const strip = trackerStrip(combat);
+  if (strip) { bar.insertAdjacentHTML("afterend", strip); wireStrip(el.querySelector(".tw-my-units"), combat); }
   // GM phase checklist (the round summary in the End Phase): what each unit has done.
   el.querySelectorAll(".tw-phase-checklist, .tw-round-summary").forEach(n => n.remove());
   if (game.user.isGM && combat.started) {

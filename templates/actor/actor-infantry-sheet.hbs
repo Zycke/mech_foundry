@@ -114,6 +114,15 @@
 
     <div class="mf-panel">
       <h4>Attack {{#if editable}}{{#unless attached}}<span class="mf-h4-actions"><button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech</button> <button type="button" class="clear-mines" title="Clear the minefield the platoon stands in: takes its whole turn (10+; 5 or less sets it off)"><i class="fas fa-broom"></i> Clear mines</button></span>{{/unless}}{{/if}}</h4>
+      {{#if platoon.lines.length}}
+      <table class="wt ci-arms">
+        <thead><tr><th>Weapon</th><th>Carried by</th><th title="By each trooper who carries it">Dmg each</th><th title="Hexes: easy / +2 / farthest">Range</th><th title="With every trooper up hitting">Dmg, all hit</th></tr></thead>
+        <tbody>
+          {{#each platoon.lines}}<tr><td><b>{{name}}</b> <small>{{kind}}{{#if traits}} · {{traits}}{{/if}}</small></td><td>{{count}} <small>({{per}} a squad)</small></td><td>{{damage}}</td><td>{{reach}}{{#if leads}} <i class="fas fa-check" title="This is the range the platoon fires at"></i>{{/if}}</td><td>{{total}}</td></tr>{{/each}}
+          <tr class="sum"><td><b>Platoon's attack</b> <small>one roll for all of them together</small></td><td>{{platoon.value}}</td><td></td><td>{{platoon.reach}}</td><td><b>{{platoon.damage}}</b>{{#if platoon.burst}} <small title="Against conventional infantry">+1D6</small>{{/if}}</td></tr>
+        </tbody>
+      </table>
+      {{/if}}
       <table class="wt ci-range">
         <thead><tr><th>Range (hexes)</th>{{#each platoon.ranges}}<th>{{d}}</th>{{/each}}</tr></thead>
         <tbody><tr><td>To hit</td>{{#each platoon.ranges}}<td>{{text}}</td>{{/each}}</tr></tbody>

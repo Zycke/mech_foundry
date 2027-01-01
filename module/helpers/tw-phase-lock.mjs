@@ -31,6 +31,18 @@ export function phaseHolding(actor, combat = globalThis.game?.combat) {
   return [...(combat.combatants ?? [])].some(c => c.actor && (c.actor === actor || c.actor.uuid === actor.uuid)) ? combat.phaseName : '';
 }
 
+/**
+ * The phase that holds a unit's token in place, or ''. From the moment it is in an encounter, begun or not: until the Movement Phase nobody moves. One that isn't in the
+ * encounter being fought on its scene waits for the Movement Phase like the others (`outside`).
+ */
+export function moveHolding(actor, sceneId = null, combat = globalThis.game?.combat) {
+  if (!combat?.phaseName || combat.hasUnits === false || !phaseRuleOn() || !PHASED.has(actor?.type)) return { phase: '' };
+  const all = [...(combat.combatants ?? [])], inside = all.some(c => c.actor && (c.actor === actor || c.actor.uuid === actor.uuid));
+  if (inside) return { phase: combat.started ? combat.phaseName : 'Initiative' };
+  const there = !!sceneId && all.some(c => c.sceneId === sceneId);
+  return combat.started && there && combat.phaseName !== 'Movement' ? { phase: combat.phaseName, outside: true } : { phase: '' };
+}
+
 const TURN_PHASES = ['Movement', 'Weapon Attack', 'Physical Attack'];
 /** World setting: do units act one at a time? (Worlds that had 'high' or 'low' chosen: yes.) */
 export function oneAtATime() {

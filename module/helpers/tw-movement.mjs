@@ -431,7 +431,7 @@ export function registerMovementTracking() {
     return inOrder(actor, async () => { await askJump(actor, move); return charge(actor, move); }).then(t => t && afterMove(actor, t, move, doc));
   });
 
-  // Turning in place (Q / E, the HUD or the rotation handle). A torso twist leaves the legs, so it costs nothing.
+  // Turning in place (A / D, the HUD or the rotation handle). A torso twist leaves the legs, so it costs nothing.
   Hooks.on("updateToken", (doc, changes, options, userId) => {
     const start = options.mfMove?.[doc.id];
     if (userId !== game.user.id || options.mfSystem || !start?.turnOnly || !('rotation' in changes)) return;

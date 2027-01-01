@@ -13,7 +13,7 @@ import { currentPhaseKey, currentTurnKey, fallingOf, justDropped } from "./tw-tu
 import { onlyTwists } from "./tw-facing.mjs";
 import { overWater } from "./tw-water.mjs";
 import { MOVE_MODES, mayMoveOutOfPhase, mechEffectiveMP, movedThisTurn, mpBreakdown, vehicleEffectiveCruise } from "./tw-movement.mjs";
-import { phaseHolding, turnBlock } from "./tw-phase-lock.mjs";
+import { moveHolding, turnBlock } from "./tw-phase-lock.mjs";
 import { taserDown } from "./tw-taser.mjs";
 import { actorToken, crewStunnedNow, firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { physicalThisTurn } from "./tw-physical.mjs";
@@ -104,7 +104,7 @@ export function mpText(mv) {
  * combat are held to the Movement Phase; the GM is never blocked.
  */
 export function moveBlockReason(doc, user = game.user) {
-  const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
+  const actor = doc?.actor, { phase, outside } = user?.isGM ? { phase: '' } : moveHolding(actor, doc?.parent?.id);
   const stuck = actor?.flags?.['mech-foundry']?.stuck?.why;
   if (phase && taserDown(actor)) return `${actor.name} is shut down by a taser and can't move.`;
   if (phase === 'Movement' && stuck) return `${actor.name} is bogged down in the ${stuck} and can't move this turn. It tries to get free at the start of each Movement Phase.`;
@@ -116,12 +116,12 @@ export function moveBlockReason(doc, user = game.user) {
   if (phase === 'Movement' && actor?.flags?.['mech-foundry']?.found?.key === currentTurnKey()) return `${actor.name} was found in its hiding place this turn and can't move.`;
   if (!phase || mayMoveOutOfPhase(actor)) return null;
   if (phase === 'Movement') return turnBlock(actor);
-  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). Ask the GM to move it.`;
+  return `${actor.name} can only move or turn in the Movement Phase (now: ${phase} Phase). ${outside ? 'It isn\'t in the encounter yet: add it in the combat tracker.' : 'Ask the GM to move it.'}`;
 }
 
 /** Why a player can't twist this 'Mech's torso now, or null: that goes with its movement, even for one that can't move. */
 export function twistBlockReason(doc, user = game.user) {
-  const actor = doc?.actor, phase = user?.isGM ? '' : phaseHolding(actor);
+  const actor = doc?.actor, { phase } = user?.isGM ? { phase: '' } : moveHolding(actor, doc?.parent?.id);
   if (!phase) return null;
   if (taserDown(actor)) return `${actor.name} is shut down by a taser and can't twist its torso.`;
   return phase === 'Movement' ? turnBlock(actor) : `${actor.name} can only twist its torso in the Movement Phase (now: ${phase} Phase).`;

@@ -232,18 +232,19 @@ console.log('Facing keys');
   const unit = mech(), other = new MockDocument({ type: 'character', system: {} });
   const doc = (a) => ({ ...token(a), isOwner: true, updated: 0, async update() { this.updated++; } });
   const tk = { actor: unit, document: doc(unit), isDragged: false };
-  ok(keys.turnLeft.precedence === CONST.KEYBINDING_PRECEDENCE.PRIORITY, "Q runs before Foundry's own Q");
-  eq([keys.turnLeft.editable[0].key, keys.turnRight.editable[0].key, keys.twistLeft.editable[0], keys.twistRight.editable[0]], ['KeyQ', 'KeyE', { key: 'KeyQ', modifiers: ['Shift'] }, { key: 'KeyE', modifiers: ['Shift'] }], 'Q and E turn, with Shift they twist the torso');
+  ok(keys.goLeft.precedence === CONST.KEYBINDING_PRECEDENCE.PRIORITY && keys.twistLeft.precedence === CONST.KEYBINDING_PRECEDENCE.PRIORITY, "ours run before Foundry's own");
+  eq(['goLeft', 'goRight', 'twistLeft', 'twistRight'].map(k => keys[k].editable[0].key), ['KeyA', 'KeyD', 'KeyQ', 'KeyE'], 'A and D turn, Q and E twist the torso');
   canvas.tokens.controlled = [];
-  ok(!keys.turnLeft.onDown(), 'nothing selected: left to Foundry');
+  ok(!keys.goLeft.onDown({}) && !keys.twistLeft.onDown({}), 'nothing selected: left to Foundry');
   canvas.tokens.controlled = [{ actor: other, document: doc(other) }];
-  ok(!keys.turnRight.onDown(), 'a character selected: left to Foundry');
+  ok(!keys.goRight.onDown({}), 'a character selected: left to Foundry');
   canvas.tokens.controlled = [tk];
-  ok(keys.turnRight.onDown() === true, 'a unit selected: turns it, Foundry does nothing');
+  ok(keys.goRight.onDown({}) === true, 'a unit selected: turns it, Foundry does nothing');
   await drain();
-  eq(tk.document.updated, 1, 'one turn');
-  tk.isDragged = true;
-  ok(!keys.turnRight.onDown(), "while dragging: Foundry's waypoint elevation");
+  eq(tk.document.updated, 1, 'one turn'); keys.goRight.onDown({ repeat: true }); await drain(); eq(tk.document.updated, 1, 'a key that is held turns it once');
+  const truck = new MockDocument({ type: 'ground_vehicle', system: {} }); canvas.tokens.controlled = [{ actor: truck, document: doc(truck) }]; eq([keys.twistLeft.onDown({}), keys.goLeft.onDown({})], [false, true], "a vehicle turns with A; Q and E stay Foundry's, for a VTOL's elevation"); await drain();
+  canvas.tokens.controlled = [tk]; tk.isDragged = true;
+  ok(!keys.goRight.onDown({}), "while dragging: Foundry's waypoint elevation");
   canvas.tokens.controlled = [];
 }
 

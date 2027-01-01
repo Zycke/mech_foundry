@@ -137,8 +137,8 @@ criticals and cluster grouping:
   the art faces). **A 'Mech's or ProtoMech's token points the way its torso does; the arrow on it points
   the way its legs do**, which is forward for moving. The token flag `twist` (−1, 0, +1) is the
   difference: `tokenFacing` gives the legs, `torsoFacing` the token. Units keep their facing as they
-  move. Q / E (rebindable; they win over Foundry's elevation keys only while a unit token is selected)
-  and token HUD buttons turn one hexside, torso and all; Shift+Q / Shift+E twist the torso up to one
+  move. A / D (rebindable; they win over Foundry's own keys only while a unit token is selected)
+  and token HUD buttons turn one hexside, torso and all (infantry steps sideways with A / D and turns with Q / E); Q / E twist the torso up to one
   hexside (60°) from the legs: no MP, in the Movement Phase (also when stuck or out of MP), not while
   prone or shut down. It straightens in the End Phase, in a fall and when the combat ends.
   Facing changes cost 1 MP per hexside for 'Mechs and ground vehicles

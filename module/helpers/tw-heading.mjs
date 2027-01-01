@@ -66,7 +66,7 @@ export function pathRefusal(doc, path) {
   if (!tracks(actor) || path.slice(1).every(p => p.free)) return null;
   if (actor.type === 'mech' && actor.system?.conditions?.prone) return { key: 'prone', why: "is prone: it can only turn, or stand up first" };
   const facing = tokenFacing(doc._source ?? doc), rec = currentTurnKey() ? moveRecord(actor) : null, jumped = !!rec?.modeSet && rec.mode === 'jumped';
-  if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (Q / E), then move" };
+  if (turnsCostMP(actor) && !jumped && goesSideways(facing, path)) return { key: 'sideways', why: "can only move forward or backward. Turn first (A / D), then move" };
   if (path.some(p => p.free)) return null;
   // On the sea floor a submarine can only go up (TW p. 56).
   const sub = submarineDepth(actor);
