@@ -14,7 +14,7 @@ import { linkedCrew, legDamage, mechEffectiveMP, pilotUnconscious, terrainMods, 
 import { physicalDamage, physicalMods, rollKickLocation } from "./tw-physical.mjs";
 import { firesIndirectly } from "./tw-indirect.mjs";
 import { resolveFall, rollPendingPSR } from "./tw-falls.mjs";
-import { sideOf, usedUp } from "./tw-supplies.mjs";
+import { passOn, sideOf, usedUp } from "./tw-supplies.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { writeDoc } from "./gm-relay.mjs";
@@ -61,7 +61,7 @@ export function standInSheet(type, state = null, quality = '') {
 function shadow(base, name, system, flags, also = null) {
   const c = Object.create(base, {
     system: { value: system, writable: true }, flags: { value: flags, writable: true }, name: { value: name }, isOwner: { value: true }, getActiveTokens: { value: () => [] },
-    update: { value: async (data) => { for (const [k, v] of Object.entries(data)) { foundry.utils.setProperty(c, k, clone(v)); if (also && /weapons|fired/.test(k)) foundry.utils.setProperty(also, k, clone(v)); } return c; } }
+    update: { value: async (data) => { for (const [k, v] of Object.entries(data)) { const was = c.system.weapons; foundry.utils.setProperty(c, k, clone(v)); if (also && k === 'system.weapons') passOn(also.system.weapons, was, v); else if (also && /fired/.test(k)) foundry.utils.setProperty(also, k, clone(v)); } return c; } }
   });
   return c;
 }
@@ -238,7 +238,7 @@ export function harm(x) {
   return bits.length ? `${x.name} (${bits.join(', ')})` : '';
 }
 /** Rounds used, by side. */
-export function spent(x, side, tally) { usedUp(x.was, x.copy.system.weapons ?? [], sideOf(tally, side).ammo); }
+export function spent(x, side, tally, detail) { usedUp(x.was, (detail ? x.gun : x.copy).system.weapons ?? [], sideOf(tally, side).ammo); }
 
 /** Write what happened to a copy on the unit's sheet: every part of it that changed. */
 export async function writeBack(x) {

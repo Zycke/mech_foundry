@@ -26,6 +26,7 @@ import { CREW_DAMAGE, applyCrewDamage } from "./atow-conversion.mjs";
 import { crewConditionMods, skillSource } from "./tw-skills.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { STEALTH_HEAT, stealthOn } from "./tw-armor.mjs";
+import { passOn } from "./tw-supplies.mjs";
 import { pendingPSR } from "./tw-psr.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
 import { endRecording, writeDoc } from "./gm-relay.mjs";
@@ -84,7 +85,7 @@ function copyFor(x, e, space) {
 function shadow(base, name, system, flags, also = null) {
   const c = Object.create(base, {
     system: { value: system, writable: true }, flags: { value: flags, writable: true }, name: { value: name }, isOwner: { value: true }, getActiveTokens: { value: () => [] },
-    update: { value: async (data) => { for (const [k, v] of Object.entries(data)) { foundry.utils.setProperty(c, k, clone(v)); if (also && /weapons|fired/.test(k)) foundry.utils.setProperty(also, k, clone(v)); } return c; } }
+    update: { value: async (data) => { for (const [k, v] of Object.entries(data)) { const was = c.system.weapons; foundry.utils.setProperty(c, k, clone(v)); if (also && k === 'system.weapons') passOn(also.system.weapons, was, v); else if (also && /fired/.test(k)) foundry.utils.setProperty(also, k, clone(v)); } return c; } }
   });
   return c;
 }

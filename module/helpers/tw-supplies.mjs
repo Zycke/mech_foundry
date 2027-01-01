@@ -92,6 +92,18 @@ export function usedUp(before, after, into = new Map()) {
   });
   return into;
 }
+/**
+ * A unit fires as it was when the round began, while its copy takes damage: what firing did to its weapons (rounds gone, jams) goes on the copy's, and nothing else.
+ * `now`: the copy's weapons (changed), `from` and `to`: those of the unit that fires, before and after a shot.
+ */
+export function passOn(now, from, to) {
+  (to ?? []).forEach((w, i) => {
+    const n = (now ?? []).find(x => x.id === w.id) ?? now?.[i];
+    if (!n) return;
+    for (const [k, v] of Object.entries(w)) { const was = from?.[i]?.[k]; if (JSON.stringify(was) === JSON.stringify(v)) continue; n[k] = typeof v === 'number' && typeof was === 'number' ? Math.max(0, num(n[k]) + v - was) : foundry.utils.deepClone(v); }
+  });
+  return now;
+}
 /** One shot from each of these weapons that has any left; changes them. */
 export function shootOnce(weapons, which = () => true) {
   for (const w of weapons ?? []) {

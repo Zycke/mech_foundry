@@ -95,40 +95,48 @@ export async function removeWings(combat, ids = null, { gone = false } = {}) {
   }
 }
 
+/** What fire from the ground does to a squadron: `list` of { name, damage, groups }, one fighter each. Writes it. Returns { left, notes }, or null when there is nobody. */
+export async function settleFlak(combat, id, list, rolls = []) {
+  const { destroyCheck, firstMark, markFighter, quickEntries, wingRecord } = await import("./tw-air-quick.mjs"), { flakOn, writeBack } = await import("./tw-air-detail.mjs"), air = combat.flags?.['mech-foundry']?.air ?? {}, w = wingsOf(combat)[id];
+  const e = quickEntries(combat).find(x => x.id === id), notes = [];
+  let marks = null;
+  if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space && !w.low, firstMark }); notes.push(...r.notes); marks = r.marks; }
+  if (!e || !(marks ?? e.list).length) return null;
+  if (marks) { if (e.real) for (const x of marks) await writeBack(x); }
+  else {
+    const damage = e.list.map(() => 0), first = firstMark(damage.length), down = [];
+    list.forEach((x, i) => { damage[(first + i) % damage.length] += x.damage; });
+    for (const [i, x] of e.list.entries()) {
+      const d = damage[i];
+      if (!d) continue;
+      const c = await destroyCheck(x.card, x.worn, d, rolls);
+      notes.push(`${d} damage to ${x.actor ? x.name : 'one fighter'}: ${!c ? `under its Threshold of ${x.card.threshold}, ${x.actor ? 'only its armor suffers' : 'no effect'}` : `Destroy Check ${c.need}+, rolled ${c.total}: ${c.down ? 'shot down' : 'it holds together'}`}.`);
+      if (c?.down) down.push(x); else { if (c) x.worn += 1; x.took = d; }
+    }
+    e.list = e.list.filter(x => !down.includes(x));
+    e.planes = e.list.length;
+    // (its record is made before its armor changes)
+    e.record = wingRecord(e, w);
+    for (const [i, x] of [...e.list, ...down].entries()) if (x.actor && (x.took || i >= e.planes)) await markFighter(x.actor, { down: down.includes(x), took: x.took });
+  }
+  const left = e.planes;
+  notes.push(left ? `${left} of ${e.count} left.` : 'None are left.');
+  await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...(e.record ?? wingRecord(e, wingsOf(combat)[id])), ...(left ? {} : { through: false }) } });
+  return { left, notes };
+}
+
 /** The Destroy Checks for the ground fire at squadrons this phase (GM). */
 export async function flakChecks(combat) {
   if (!game.user.isGM) return;
-  const { destroyCheck, firstMark, markFighter, quickEntries, wingRecord } = await import("./tw-air-quick.mjs"), { postCard } = await import("./tw-falls.mjs"), { flakOn, writeBack } = await import("./tw-air-detail.mjs"), air = combat.flags?.['mech-foundry']?.air ?? {};
+  const { postCard } = await import("./tw-falls.mjs");
   for (const [id, w] of Object.entries(wingsOf(combat))) {
-    const actor = docOf(w?.token)?.actor, list = (actor?.flags?.['mech-foundry']?.flak?.list ?? []).filter(x => x.damage > 0);
+    const actor = docOf(w?.token)?.actor, list = (actor?.flags?.['mech-foundry']?.flak?.list ?? []).filter(x => x.damage > 0), rolls = [];
     if (!list.length) continue;
-    const e = quickEntries(combat).find(x => x.id === id), rolls = [], notes = [];
-    let marks = null;
-    if (air.detail && e?.planes) { const r = await flakOn(e, list, { space: !!air.space && !w.low, firstMark }); notes.push(...r.notes); marks = r.marks; }
     beginRecording();
     await actor.update({ 'flags.mech-foundry.flak': { list: [] } });
-    if (!e || !(marks ?? e.list).length) continue;
-    if (marks) { if (e.real) for (const x of marks) await writeBack(x); }
-    else {
-      const damage = e.list.map(() => 0), first = firstMark(damage.length), down = [];
-      list.forEach((x, i) => { damage[(first + i) % damage.length] += x.damage; });
-      for (const [i, x] of e.list.entries()) {
-        const d = damage[i];
-        if (!d) continue;
-        const c = await destroyCheck(x.card, x.worn, d, rolls);
-        notes.push(`${d} damage to ${x.actor ? x.name : 'one fighter'}: ${!c ? `under its Threshold of ${x.card.threshold}, ${x.actor ? 'only its armor suffers' : 'no effect'}` : `Destroy Check ${c.need}+, rolled ${c.total}: ${c.down ? 'shot down' : 'it holds together'}`}.`);
-        if (c?.down) down.push(x); else { if (c) x.worn += 1; x.took = d; }
-      }
-      e.list = e.list.filter(x => !down.includes(x));
-      e.planes = e.list.length;
-      // (its record is made before its armor changes)
-      e.record = wingRecord(e, wingsOf(combat)[id]);
-      for (const [i, x] of [...e.list, ...down].entries()) if (x.actor && (x.took || i >= e.planes)) await markFighter(x.actor, { down: down.includes(x), took: x.took });
-    }
-    const left = e.planes;
-    notes.push(left ? `${left} of ${e.count} left.` : 'None are left.');
-    await combat.update({ [`flags.mech-foundry.air.wings.${id}`]: { ...(e.record ?? wingRecord(e, wingsOf(combat)[id])), ...(left ? {} : { through: false }) } });
-    await postCard(actor, 'Ground Fire', { who: `${list.map(x => x.name).filter(Boolean).join(', ') || 'Ground units'} → ${w.name}`, results: [], notes, icon: 'fa-jet-fighter' }, rolls);
-    if (!left) await removeWings(combat, [id]);
+    const r = await settleFlak(combat, id, list, rolls);
+    if (!r) continue;
+    await postCard(actor, 'Ground Fire', { who: `${list.map(x => x.name).filter(Boolean).join(', ') || 'Ground units'} → ${w.name}`, results: [], notes: r.notes, icon: 'fa-jet-fighter' }, rolls);
+    if (!r.left) await removeWings(combat, [id]);
   }
 }

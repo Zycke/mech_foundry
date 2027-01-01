@@ -38,6 +38,8 @@ import { unitDestroyed } from "../helpers/tw-status.mjs";
 import { currentTurnKey } from "../helpers/tw-turn.mjs";
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
 
+import { groundBattle } from "../helpers/ground-battle.mjs";
+
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -473,7 +475,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
   /** The quick battle: who has which job, side by side. */
   #quickContext(combat, units) {
     const gm = game.user.isGM, entries = quickEntries(combat), air = combat.flags?.['mech-foundry']?.air ?? {}, phase = combat.started ? combat.phaseName : '', drop = (e) => Math.min(this.#hexes > 1 ? 2 * this.#hexes : MOST_BOMBS, bombCount(e.actor.system));
-    const space = this.#deep(null), fleet = entries.some(e => isShip(e.actor)), wingData = air.wings ?? {}, both = bothMaps(combat), here = entries.filter(e => e.deep === space), rows = (foe) => here.filter(e => (e.side < 0) === foe).map(e => {
+    const overGround = !!groundBattle(combat), space = this.#deep(null), fleet = entries.some(e => isShip(e.actor)), wingData = air.wings ?? {}, both = bothMaps(combat), here = entries.filter(e => e.deep === space), rows = (foe) => here.filter(e => (e.side < 0) === foe).map(e => {
       const own = mayLead(e), aims = jobTargets(e, entries), through = e.through && e.planes > 0, there = e.planes > 0 && !e.home;
       return {
         id: e.id, name: e.name, wing: e.wing, lost: !there, fuel: there && e.fuel !== null ? `Fuel for ${e.fuel} round${e.fuel === 1 ? '' : 's'}` : '', dry: e.fuel !== null && e.fuel <= 2, planes: e.wing ? `${e.planes} of ${e.count}` : '', line: (air.detail || isShip(e.actor)) && e.list.length ? detailLine(e) : e.list.length ? cardLines(e.list) : cardLine(e.card), lineTip: air.detail ? 'Fought with the weapons, armor and structure of its sheet. They open at long range and close by the Safe Thrust of both each round' : 'Skill: what it needs to hit, before the target\'s Thrust. Damage × groupings and range. A Destroy Check comes at that much damage; its number drops by 1 for each it survives', away: e.away ? `${e.away} broke off` : '', members: e.wing && e.real && (gm || membersOf(wingData[e.id]).some(a => a.isOwner)) ? membersOf(wingData[e.id]).map(a => this.#member(a, e)) : e.wing && !e.real && gm && there ? standIns(e).map(m => this.#standIn(m, !!air.detail || fleet, e.card)) : null, own: own && there, advice: there && own ? e.advice === 'crippled' ? 'It is crippled' : e.advice ? `Should withdraw: ${e.advice}` : '' : '', withdraw: there && own, lame: there && own && e.wing && cripples(e).length < e.planes ? cripples(e).length : 0, gm, through,
@@ -483,12 +485,12 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
         runs: through && own && !e.wing && (phase === 'Weapon Attack' || !phase) ? [['strafe', 'Strafe'], ['strike', 'Strike'], ...(drop(e) ? [['bomb', `Bomb (${drop(e)})`], ['dive', `Dive (${bombCount(e.actor.system)})`]] : [])].map(([type, label]) => ({ type, label, why: runBlock(e.actor, type) })) : null,
         hexes: through && own && !e.wing && bombCount(e.actor.system) > 1 && (phase === 'Weapon Attack' || !phase) ? this.#hexes : null,
         goes: there && both && own && !layerWhy(e.actor, !space) ? { on: !!e.goes, label: e.goes ? 'Stay here' : space ? 'Down to the air' : 'Up to space', tip: e.goes ? 'Call it back before the round is fought' : 'It is on its way for the next round: it neither attacks nor is attacked, and is there afterwards' } : null, going: e.goes ? e.goes === 'space' ? 'on its way up to space' : 'on its way down to the air' : '',
-        ways: through && own ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === (e.wing ? e.head : airState(e.actor)?.head) })) : null, ground: through && e.wing && own && (gm || phase === 'Weapon Attack' || !phase) ? this.#runContext(e) : null,
+        ways: through && own ? WAYS.map((w, i) => ({ value: i, label: `Flying ${w}`, selected: i === (e.wing ? e.head : airState(e.actor)?.head) })) : null, ground: through && e.wing && own && !overGround && (gm || phase === 'Weapon Attack' || !phase) ? this.#runContext(e) : null,
         heat: there && !isShip(e.actor) ? this.#heat(e) : null, fires: there && own && !isShip(e.actor) ? [['', 'Careful of the heat'], ['all', 'Fire everything']].map(([value, label]) => ({ value, label, selected: value === (e.fire || '') })) : null, jobHint: JOB_HINTS[e.job] ?? ''
       };
     });
     return {
-      on: true, quick: true, gm, space, fleet: fleet && space, ships: fleet, both, layers: this.#layers(space, (deep) => entries.filter(e => e.deep === deep && e.planes && !e.home).length), detail: !!air.detail || fleet, retreat: [['ask', 'Retreat: the GM decides'], ['auto', 'Retreat: by the dice'], ['never', 'Nobody retreats']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
+      on: true, quick: true, gm, space, overGround, fleet: fleet && space, ships: fleet, both, layers: this.#layers(space, (deep) => entries.filter(e => e.deep === deep && e.planes && !e.home).length), detail: !!air.detail || fleet, retreat: [['ask', 'Retreat: the GM decides'], ['auto', 'Retreat: by the dice'], ['never', 'Nobody retreats']].map(([value, label]) => ({ value, label, selected: value === retreatOf(combat) })), now: combat.started ? `Round ${combat.round} · ${phase} Phase` : 'Before the battle', sides: [{ cls: 'friend', title: 'Friendly', list: rows(false) }, { cls: 'foe', title: 'Hostile', list: rows(true) }], last: air.last ?? [], fought: !!currentTurnKey() && air.resolved === currentTurnKey(),
       roster: units.filter(u => !u.state && !u.lost).map(u => ({ uuid: u.actor.uuid, name: u.name, text: wingWith(combat, u.actor) ? `with ${wingWith(combat, u.actor).name}` : 'not in the air', side: u.side < 0 ? 'foe' : 'friend', launch: u.actor.isOwner && !wingWith(combat, u.actor) }))
     };
   }
