@@ -10,6 +10,8 @@
  */
 
 // Import document classes
+import { registerStarMap } from "./apps/star-map.mjs";
+import { registerStarTraffic } from "./helpers/star-traffic.mjs";
 import { registerSidePanels } from "./apps/side-panels.mjs";
 import { registerTurnPrompt } from "./apps/turn-prompt.mjs";
 import { trackerStrip, wireStrip } from "./helpers/tw-join.mjs";
@@ -556,6 +558,8 @@ function _registerSystemSettings() {
   registerHudSettings();
   registerTurnPrompt();
   registerSidePanels();
+  registerStarTraffic();
+  registerStarMap();
 
   game.settings.register("mech-foundry", "enforceMovementPhase", {
     name: "MECHFOUNDRY.SettingEnforceMovementPhase",

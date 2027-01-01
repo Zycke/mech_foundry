@@ -1,0 +1,74 @@
+{{!-- The system map (apps/star-map.mjs). --}}
+{{#*inline "shiprow"}}
+<div class="row {{side}}{{#if hidden}} hid{{/if}}">{{#if pickable}}<button type="button" class="tick{{#if ticked}} on{{/if}}" data-action="tick" data-id="{{id}}" aria-pressed="{{#if ticked}}true{{else}}false{{/if}}" aria-label="Choose {{name}}" title="Choose it, to send several together"><i class="fas {{#if ticked}}fa-check{{/if}}"></i></button>{{/if}}
+  <a data-action="pick" data-id="{{key}}"><i class="sign"></i><b>{{name}}</b>{{#if hidden}}<i class="fas fa-eye-slash" title="Only the GM sees it"></i>{{/if}}{{#if lost}}<em>destroyed</em>{{/if}}<small>{{#if at}}{{at}}{{else}}{{#if fuel}}{{fuel}}{{else}}{{kind}}{{/if}}{{/if}}</small></a></div>
+{{/inline}}
+<div class="mf-star">
+  {{#if system}}
+  <div class="mf-star-stage">
+    <svg class="mf-star-sky" role="img" aria-label="The {{system.name}} system"></svg>
+    <div class="mf-star-tools"><button type="button" data-action="zoom" data-by="1.35" title="Closer (mouse wheel)"><i class="fas fa-plus"></i></button><button type="button" data-action="zoom" data-by="0.74" title="Farther"><i class="fas fa-minus"></i></button><button type="button" data-action="fit" title="The whole system"><i class="fas fa-expand"></i></button><button type="button" class="wide{{#if even}} on{{/if}}" data-action="even" aria-pressed="{{#if even}}true{{else}}false{{/if}}" title="Off: the far orbits are drawn closer together, so that all can be seen. Travel times are the same either way">True distances</button></div>
+    <div class="mf-star-key"><span class="company"><i class="sign"></i>Company</span><span class="neutral"><i class="sign"></i>Neutral</span><span class="enemy"><i class="sign"></i>Enemy</span></div>
+    <div class="mf-star-time">
+      <div><b class="mf-star-when"></b><label class="mf-star-ahead" title="Where everything will be: the clock itself isn't moved">Look ahead <input type="range" name="ahead" min="0" max="180" value="{{ahead}}" /><output></output></label>{{#if ahead}}<button type="button" data-action="now">Back to now</button>{{/if}}</div>
+      {{#if gm}}<div class="pass"><span>Let time pass</span>{{#each steps}}<button type="button" data-action="pass" data-s="{{s}}" {{#if ../busy}}disabled{{/if}}>{{label}}</button>{{/each}}<button type="button" data-action="next" {{#if busy}}disabled{{/if}}>Next arrival</button><button type="button" data-action="run" class="{{#if running}}on{{/if}}" title="An hour a second, until something happens"><i class="fas {{#if running}}fa-pause{{else}}fa-play{{/if}}"></i></button><button type="button" data-action="calendar" title="Calendar"><i class="fas fa-calendar-days"></i></button></div>{{/if}}
+    </div>
+  </div>
+  {{/if}}
+  <section class="mf-star-side">
+    {{#unless system}}
+      <div class="blank"><i class="fas fa-sun"></i><h3>No star system yet</h3>{{#if gm}}<p>Load one from a file, or make one and add its bodies.</p><button type="button" class="main" data-action="load"><i class="fas fa-file-import"></i> Load a system file…</button><button type="button" data-action="make"><i class="fas fa-plus"></i> Make a new one…</button>{{else}}<p>The GM hasn't set one up.</p>{{/if}}</div>
+    {{/unless}}
+
+    {{#if plan}}
+      <header><div><small>Plan a course</small><h3>{{plan.names}}</h3><p>From {{plan.from}}</p></div></header>
+      <label class="to">To <select name="to"><option value="">Pick here, or click on the map</option>{{#each plan.places}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+      <div class="ways">{{#each plan.ways}}<label class="{{#if on}}on{{/if}}"><input type="radio" name="way" value="{{key}}" {{#if on}}checked{{/if}} /><span><b>{{label}}</b><small>{{text}}</small></span>{{#if days}}<span class="days"><b>{{days}}</b><small>{{burn}}</small></span>{{/if}}</label>{{/each}}</div>
+      {{#if plan.custom}}<div class="own"><label>Thrust (G)<input type="number" name="plan_g" value="{{plan.g}}" min="0.05" step="any" /></label><label title="0: thrust all the way">Cruising at (AU a day)<input type="number" name="plan_cap" value="{{plan.cap}}" min="0" step="any" /></label></div>{{/if}}
+      {{#if plan.course}}
+      <dl><dt>Arrives</dt><dd><b>{{plan.course.arrive}}</b></dd><dt>Under way</dt><dd>{{plan.course.long}}, {{plan.course.au}} AU</dd><dt>Thrust</dt><dd>{{plan.course.g}} G, up to {{plan.course.peak}} km/s</dd>
+        {{#each plan.cost}}<dt>{{name}}</dt><dd class="{{#if short}}bad{{/if}}">{{#if free}}fuel isn't counted{{else}}{{need}} t of fuel, has {{has}} t{{/if}}</dd>{{/each}}</dl>
+      <p class="hint">The ring is where {{plan.to}} will be by then.</p>
+      {{/if}}
+      <div class="acts"><button type="button" class="main" data-action="depart" {{#unless plan.course}}disabled{{/unless}} {{#if plan.short}}{{#unless plan.gm}}disabled title="Not enough fuel"{{/unless}}{{/if}}><i class="fas fa-rocket"></i> Depart</button><button type="button" data-action="cancel">Cancel</button></div>
+    {{/if}}
+
+    {{#if ship}}
+      <nav><button type="button" data-action="back"><i class="fas fa-chevron-left"></i> {{system.name}}</button></nav>
+      <header class="{{ship.side}}">{{#if ship.img}}<img src="{{ship.img}}" alt="" />{{/if}}<div><small><i class="sign"></i> {{ship.sideName}} · {{ship.kind}}{{#if ship.hidden}} · only the GM sees it{{/if}}</small><h3>{{ship.name}}</h3>{{#if ship.lost}}<p class="bad">Destroyed</p>{{/if}}</div></header>
+      {{#if ship.trip}}{{#with ship.trip}}
+        <p>{{from}} <i class="fas fa-arrow-right"></i> <b>{{to}}</b>, {{doing}}</p><div class="bar" title="{{done}}% of the time under way"><i style="width: {{done}}%"></i></div>
+        <dl><dt>Arrives</dt><dd><b>{{arrive}}</b></dd><dt>Left</dt><dd>{{left}}</dd><dt>Speed</dt><dd>{{speed}}</dd>{{#if profile}}<dt>Travels</dt><dd>{{profile}}</dd>{{/if}}{{#if burned}}<dt>Fuel</dt><dd>{{burned}}</dd>{{/if}}</dl>
+      {{/with}}{{else}}{{#with ship.at}}<p>At <a data-action="pick" data-id="{{key}}">{{name}}</a></p>{{/with}}{{/if}}
+      <dl>{{#if ship.thrust}}<dt>Thrust</dt><dd>up to {{ship.thrust}}</dd>{{/if}}{{#if ship.fuel}}<dt>In the tank</dt><dd>{{ship.fuel}}</dd>{{/if}}{{#if ship.perDay}}<dt>Burns</dt><dd>{{ship.perDay}}</dd>{{/if}}</dl>
+      {{#if ship.still}}<p class="hint">It can't cross the system under its own thrust.</p>{{/if}}
+      <div class="acts">{{#if ship.moves}}<button type="button" class="main" data-action="plan" data-id="{{ship.id}}"><i class="fas fa-route"></i> {{#if ship.trip}}New course…{{else}}Send it…{{/if}}</button>{{/if}}{{#if ship.fight}}<button type="button" class="fight" data-action="battle" data-id="{{ship.id}}"><i class="fas fa-burst"></i> Battle…</button>{{/if}}{{#if ship.img}}<button type="button" data-action="sheet" data-id="{{ship.id}}"><i class="fas fa-file-lines"></i> Sheet</button>{{/if}}</div>
+      {{#if ship.near.length}}<h4>With it</h4>{{#each ship.near}}{{> shiprow pickable=false at=""}}{{/each}}{{/if}}
+      {{#if gm}}<div class="acts gm"><button type="button" data-action="hide" data-id="{{ship.id}}"><i class="fas {{#if ship.hidden}}fa-eye{{else}}fa-eye-slash{{/if}}"></i> {{#if ship.hidden}}Show players{{else}}Hide{{/if}}</button><button type="button" data-action="edit" data-id="{{ship.id}}"><i class="fas fa-pen"></i> Side, place…</button><button type="button" data-action="remove" data-id="{{ship.id}}"><i class="fas fa-trash"></i> Take off</button></div>{{/if}}
+    {{/if}}
+
+    {{#if body}}
+      <nav><button type="button" data-action="back"><i class="fas fa-chevron-left"></i> {{system.name}}</button></nav>
+      <header><i class="dot" style="background: {{body.color}}"></i><div><small>{{body.kind}}{{#if body.parent}} of {{body.parent}}{{/if}}{{#if body.hidden}} · only the GM sees it{{/if}}</small><h3>{{body.name}}</h3>{{#if body.note}}<p>{{body.note}}</p>{{/if}}<p class="hint">{{body.orbit}}</p></div></header>
+      <h4>Here {{#unless body.ships.length}}<small>nobody</small>{{/unless}}</h4>
+      {{#each body.ships}}{{> shiprow pickable=moves at=""}}{{/each}}
+      {{#if body.ships.length}}<div class="acts">{{#if body.movers}}<button type="button" class="main" data-action="plan" {{#unless body.chosen}}disabled title="Tick the ships to send"{{/unless}}><i class="fas fa-route"></i> Send{{#if body.chosen}} {{body.chosen}}{{/if}}…</button>{{/if}}{{#if body.fight}}<button type="button" class="fight" data-action="battle"><i class="fas fa-burst"></i> Battle…</button>{{/if}}</div>{{/if}}
+      {{#if body.coming.length}}<h4>On their way here</h4>{{#each body.coming}}{{> shiprow pickable=false at=where}}{{/each}}{{/if}}
+      {{#if body.moons.length}}<p>Round it: {{#each body.moons}}<a data-action="pick" data-id="{{key}}">{{name}}</a> {{/each}}</p>{{/if}}
+      {{#if gm}}<div class="acts gm"><button type="button" data-action="add"><i class="fas fa-plus"></i> Add a ship…</button><button type="button" data-action="body" data-id="{{body.id}}"><i class="fas fa-pen"></i> Change…</button><button type="button" data-action="show" data-id="{{body.id}}"><i class="fas {{#if body.hidden}}fa-eye{{else}}fa-eye-slash{{/if}}"></i> {{#if body.hidden}}Show players{{else}}Hide{{/if}}</button></div>{{/if}}
+      {{#if body.facts.length}}<dl class="facts">{{#each body.facts}}<dt>{{k}}</dt><dd>{{v}}</dd>{{/each}}</dl>{{/if}}
+      {{#each body.text}}<p>{{this}}</p>{{/each}}
+    {{/if}}
+
+    {{#if system}}{{#if home}}
+      <header><div><small>{{star}}</small><h3>{{system.name}}</h3>{{#if system.note}}<p>{{system.note}}</p>{{/if}}</div></header>
+      {{#if many}}<label class="to">System <select name="system">{{#each systems}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{/if}}
+      {{#each sides}}<h4>{{label}}</h4>{{#each ships}}{{> shiprow pickable=false at=where}}{{/each}}{{/each}}
+      {{#if none}}<p class="hint">{{#if gm}}No ships yet. Add your company's, or drag actors onto the map.{{else}}No ships known.{{/if}}</p>{{/if}}
+      {{#if gm}}<div class="acts gm"><button type="button" data-action="fleet"><i class="fas fa-anchor"></i> Company's ships…</button><button type="button" data-action="add"><i class="fas fa-plus"></i> Add a ship…</button></div>{{/if}}
+      <h4>Places</h4>
+      <div class="places">{{#each places}}<a data-action="pick" data-id="{{key}}" class="{{#if moon}}moon{{/if}}{{#if hidden}} hid{{/if}}"><i class="dot" style="background: {{color}}"></i><b>{{name}}</b><small>{{kind}}</small><small class="far">{{far}}</small></a>{{/each}}</div>
+      {{#if gm}}<h4>The system</h4><div class="acts gm"><button type="button" data-action="body"><i class="fas fa-plus"></i> Body…</button><button type="button" data-action="star"><i class="fas fa-sun"></i> Star…</button><button type="button" data-action="load"><i class="fas fa-file-import"></i> Load…</button><button type="button" data-action="save"><i class="fas fa-file-export"></i> Save…</button><button type="button" data-action="make"><i class="fas fa-plus"></i> New system…</button><button type="button" data-action="drop"><i class="fas fa-trash"></i> Remove</button></div>{{/if}}
+    {{/if}}{{/if}}
+  </section>
+</div>

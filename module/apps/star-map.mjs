@@ -1,0 +1,316 @@
+/**
+ * The system map: a window with a star system as it is at the campaign's time, its bodies going round, and the ships of the company, its enemies and everyone else at them or
+ * on their way (helpers/star-course.mjs, star-traffic.mjs; the picture: star-draw.mjs). Players see what the GM shows them, and can send ships they own.
+ */
+import { KINDS, PROFILES, angleOf, blankSystem, bodyOf, cleanSystem, periodOf } from "../helpers/star-course.mjs";
+import { CRAFT, SIDES, burnOf, changeShips, changeSystems, commandsShip, courseFor, craftOf, keepSystem, nameOf, nextArrival, placeAt, profilesFor, send, ships, sideOf, startBattle, systemOf, systems, thrustOf, together, tonsLeft } from "../helpers/star-traffic.mjs";
+import { drawSystem } from "./star-draw.mjs";
+import { STARS } from "../helpers/tw-dates.mjs";
+import { DAY, HOUR, clockNow, whenText } from "../helpers/tw-clock.mjs";
+import { clockBusy, clockRuns, openCalendar, passTime, runClockBy } from "./calendar.mjs";
+import { askForm } from "../helpers/form-dialog.mjs";
+import { companyLocations } from "../helpers/locations.mjs";
+import { confirmRemove } from "../helpers/confirm.mjs";
+import { unitDestroyed } from "../helpers/tw-status.mjs";
+
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const num = (v) => Number(v) || 0, esc = (t) => foundry.utils.escapeHTML(String(t ?? "")), r2 = (n) => Math.round(n * 100) / 100;
+/** "12 d 4 h", "5 h 20 min". */
+export function spanText(s) { const m = Math.max(0, Math.round(s / 60)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} d${h ? ` ${h} h` : ""}` : h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; }
+const DOING = { burn: "speeding up", coast: "coasting", brake: "braking", there: "arriving" };
+const opts = (list, on) => list.map(([v, l]) => `<option value="${esc(v)}" ${v === on ? "selected" : ""}>${esc(l)}</option>`).join("");
+
+export class StarMap extends HandlebarsApplicationMixin(ApplicationV2) {
+  static instance = null;
+  #system = ""; #pick = ""; #view = { x: 0, y: 0, k: 1, even: false }; #shown = null; #ahead = 0; #frame = 0; #plan = null; #ticked = new Set();
+
+  static DEFAULT_OPTIONS = {
+    id: "mf-star-map", classes: ["mech-foundry", "mf-star-window"], position: { width: 1120, height: 700 }, window: { title: "System Map", icon: "fa-solid fa-sun", resizable: true },
+    actions: {
+      pick: function (_e, el) { this.#choose(el.dataset.id); },
+      back: function () { this.#plan = null; this.#pick = ""; this.render(); },
+      pass: function (_e, el) { return this.#go(num(el.dataset.s)); },
+      next: function () { const t = nextArrival(); return t ? this.#go(t - clockNow()) : ui.notifications.info("Nobody is under way."); },
+      run: function () { runClockBy(clockRuns() ? 0 : 3600, () => this.render()); },
+      calendar: () => openCalendar(),
+      now: function () { this.#ahead = 0; this.#redraw(); this.render(); },
+      zoom: function (_e, el) { this.#zoom(num(el.dataset.by)); },
+      fit: function () { Object.assign(this.#view, { x: 0, y: 0, k: 1 }); this.#redraw(); },
+      even: function () { this.#view.even = !this.#view.even; this.render(); },
+      tick: function (_e, el) { const id = el.dataset.id; if (!this.#ticked.delete(id)) this.#ticked.add(id); this.render(); },
+      plan: function (_e, el) { this.#startPlan(el.dataset.id ? [el.dataset.id] : [...this.#ticked]); },
+      cancel: function () { this.#plan = null; this.render(); },
+      depart: function () { return this.#depart(); },
+      battle: function (_e, el) { return this.#battle(el.dataset.id); },
+      sheet: function (_e, el) { craftOf(ships().find(s => s.id === el.dataset.id))?.sheet?.render(true); },
+      add: function () { return this.#add(); },
+      fleet: function () { return this.#addCompany(); },
+      hide: function (_e, el) { return changeShips(l => l.map(s => s.id === el.dataset.id ? { ...s, hidden: !s.hidden } : s)); },
+      edit: function (_e, el) { return this.#edit(el.dataset.id); },
+      remove: async function (_e, el) { const s = ships().find(x => x.id === el.dataset.id); if (s && await confirmRemove(`${nameOf(s)} from the map (its sheet stays)`)) { this.#pick = ""; await changeShips(l => l.filter(x => x.id !== s.id)); } },
+      body: function (_e, el) { return this.#body(el.dataset.id); },
+      show: function (_e, el) { const s = this.system; return changeSystems(l => l.map(x => x.id === s.id ? { ...x, bodies: x.bodies.map(b => b.id === el.dataset.id ? { ...b, hidden: !b.hidden } : b) } : x)); },
+      star: function () { return this.#star(); },
+      make: function () { return this.#make(); },
+      load: function () { return this.#load(); },
+      save: function () { return this.#save(); },
+      drop: async function () { const s = this.system; if (s && await confirmRemove(`the ${s.name} system, with the ships on its map (their sheets stay)`)) { await changeShips(l => l.filter(x => x.system !== s.id)); await changeSystems(l => l.filter(x => x.id !== s.id)); } }
+    }
+  };
+  static PARTS = { body: { template: "systems/mech-foundry/templates/apps/star-map.hbs", scrollable: [".mf-star-side"] } };
+
+  /** The system shown, without what the GM hasn't shown this user. */
+  get system() { const s = systemOf(this.#system) ?? systems()[0] ?? null; return s && !game.user.isGM ? { ...s, bodies: s.bodies.filter(b => !b.hidden) } : s; }
+  get title() { return this.system ? `System Map: ${this.system.name}` : "System Map"; }
+  #ships(s = this.system) { return ships().filter(x => x.system === s?.id); }
+  #time() { return (this.#shown ?? clockNow()) + this.#ahead * DAY; }
+
+  /** Show a system, body or ship: 'body:x', 'ship:x'. */
+  show(pick, system = "") { if (system) this.#system = system; this.#pick = pick; this.#plan = null; this.render({ force: true }); }
+  #choose(id) {
+    const [kind, key] = String(id ?? "").split(":");
+    // While a course is being planned, a body is its destination.
+    if (this.#plan && kind === "body") { if (bodyOf(this.system, key)?.kind !== "belt") { this.#plan.to = key; this.render(); } return; }
+    if (this.#plan) return;
+    if (this.#pick !== id) this.#ticked.clear();
+    this.#pick = kind === "star" ? "" : id; this.render();
+  }
+
+  /* ---------------- The panel ---------------- */
+
+  #shipRow(s, t) {
+    const a = craftOf(s), p = placeAt(s, t), fuel = tonsLeft(s), own = commandsShip(s);
+    return { id: s.id, key: `ship:${s.id}`, name: nameOf(s), side: s.side, hidden: s.hidden, img: a?.img ?? "", kind: a ? { naval_ship: "Ship", small_craft: "Small craft", installation: "Base" }[a.type] : "Marker", lost: a && unitDestroyed(a), own, moves: own && thrustOf(s) > 0, ticked: this.#ticked.has(s.id),
+      fuel: fuel !== null && own ? `${fuel.toLocaleString()} t of fuel` : "", where: p.trip ? `to ${bodyOf(this.system, p.trip.to)?.name ?? "?"}, ${spanText(p.trip.arrive - t)}` : bodyOf(this.system, p.body)?.name ?? "" };
+  }
+  #bodyPanel(system, b, t) {
+    const list = this.#ships(system).filter(s => placeAt(s, t).body === b.id).map(s => this.#shipRow(s, t)), coming = this.#ships(system).filter(s => placeAt(s, t).trip?.to === b.id).map(s => this.#shipRow(s, t)), au = b.kind === "jump" ? Math.abs(b.z) : b.au;
+    return { id: b.id, name: b.name, kind: KINDS[b.kind], color: b.color, note: b.note, hidden: b.hidden, facts: b.facts.map(([k, v]) => ({ k, v })), text: b.text.split(/\n+/).filter(Boolean), ships: list, coming, moons: system.bodies.filter(x => x.parent === b.id).map(x => ({ key: `body:${x.id}`, name: x.name })), parent: bodyOf(system, b.parent)?.name ?? "",
+      orbit: b.kind === "jump" ? `${r2(au)} AU ${b.z < 0 ? "below" : "above"} the star` : b.parent ? `Goes round in ${r2(periodOf(system, b))} days` : `${r2(au)} AU out, round in ${Math.round(periodOf(system, b)).toLocaleString()} days`, movers: list.some(s => s.moves), chosen: list.filter(s => s.ticked).length, fight: game.user.isGM && this.#canFight(list.map(s => s.id)) };
+  }
+  #canFight(ids) { const l = ships().filter(s => ids.includes(s.id) && craftOf(s) && !unitDestroyed(craftOf(s))); return new Set(l.map(s => s.side)).size > 1; }
+  #shipPanel(system, s, t) {
+    const row = this.#shipRow(s, t), p = placeAt(s, t), day = burnOf(s), trip = p.trip, near = together(system, s, t), g = thrustOf(s);
+    return { ...row, sideName: SIDES[s.side], thrust: g > 0 ? `${r2(g)} G` : "", still: !(g > 0), perDay: day && row.own ? `${day} t a burn day` : "", near: near.map(x => this.#shipRow(x, t)), fight: game.user.isGM && this.#canFight([s.id, ...near.map(x => x.id)]), at: p.body ? { key: `body:${p.body}`, name: bodyOf(system, p.body)?.name ?? "?" } : null,
+      trip: trip && { from: bodyOf(system, trip.from)?.name ?? "deep space", to: bodyOf(system, trip.to)?.name ?? "?", arrive: whenText(trip.arrive), left: spanText(trip.arrive - t), done: Math.round(p.now.done * 100), doing: DOING[p.now.doing], speed: `${Math.round(p.now.v * 149597870.7 / 86400).toLocaleString()} km/s`, profile: PROFILES[trip.profile]?.label ?? "", burned: day && row.own ? `${r2(p.now.effort * day)} of ${r2(trip.effort * day)} t burned` : "" } };
+  }
+  #startPlan(ids) {
+    const list = ships().filter(s => ids.includes(s.id) && commandsShip(s));
+    if (!list.length) return;
+    this.#plan = { ids: list.map(s => s.id), to: "", profile: "priority", g: 1, cap: 0.25 }; this.#ahead = 0;
+    this.render();
+  }
+  #course(profile = this.#plan?.profile) {
+    const p = this.#plan, system = this.system, list = ships().filter(s => p?.ids.includes(s.id));
+    return p?.to && list.length ? courseFor(system, list, p.to, { profile, g: p.g, cap: p.cap }) : null;
+  }
+  #planPanel(system) {
+    const p = this.#plan, list = ships().filter(s => p.ids.includes(s.id)), at = placeAt(list[0]), places = system.bodies.filter(b => b.kind !== "belt" && b.id !== at.body).map(b => ({ value: b.id, label: b.name, selected: b.id === p.to })), course = this.#course();
+    const cost = course ? list.map(s => { const need = burnOf(s) * course.effort, has = tonsLeft(s); return need ? { name: nameOf(s), need: r2(need), has, short: has + 1e-6 < need } : { name: nameOf(s), free: true }; }) : [];
+    return { names: list.map(nameOf).join(", "), from: at.body ? bodyOf(system, at.body)?.name : "where it is now, after braking", places, to: bodyOf(system, p.to)?.name ?? "", custom: p.profile === "custom", g: p.g, cap: p.cap,
+      ways: profilesFor(system).map(w => { const c = this.#course(w.key); return { ...w, on: w.key === p.profile, days: c ? spanText(c.arrive - c.depart) : "", burn: c ? `${r2(c.burn)} days of thrust` : "" }; }),
+      course: course && { arrive: whenText(course.arrive), long: spanText(course.arrive - course.depart), au: r2(course.au), peak: Math.round(course.peak * 149597870.7 / 86400).toLocaleString(), g: r2(course.g) }, cost, short: cost.some(c => c.short), gm: game.user.isGM };
+  }
+
+  async _prepareContext() {
+    const gm = game.user.isGM, system = this.system, t = clockNow() + this.#ahead * DAY, all = systems(), [kind, id] = this.#pick.split(":");
+    const base = { gm, system, systems: all.map(s => ({ value: s.id, label: s.name, selected: s.id === system?.id })), many: all.length > 1, busy: clockBusy(), running: clockRuns(), steps: [["1 h", HOUR], ["8 h", 8 * HOUR], ["1 day", DAY], ["1 week", 7 * DAY]].map(([label, s]) => ({ label, s })) };
+    if (!system) return base;
+    const list = this.#ships(system), ship = kind === "ship" ? list.find(s => s.id === id) : null, body = kind === "body" ? bodyOf(system, id) : null, rows = list.map(s => this.#shipRow(s, t)).sort((a, b) => a.name.localeCompare(b.name));
+    for (const x of [...this.#ticked]) if (!list.some(s => s.id === x)) this.#ticked.delete(x);
+    return { ...base, even: this.#view.even, ahead: this.#ahead, plan: this.#plan ? this.#planPanel(system) : null, ship: !this.#plan && ship ? this.#shipPanel(system, ship, t) : null, body: !this.#plan && body ? this.#bodyPanel(system, body, t) : null, home: !this.#plan && !ship && !body,
+      star: `${system.star} star, ${system.mass} Sol`, sides: Object.entries(SIDES).map(([key, label]) => ({ key, label, ships: rows.filter(r => r.side === key) })).filter(s => s.ships.length), none: !list.length,
+      places: system.bodies.map(b => ({ key: `body:${b.id}`, name: b.name, kind: KINDS[b.kind], color: b.color, moon: !!b.parent, hidden: b.hidden, far: b.parent ? "" : `${r2(b.kind === "jump" ? Math.abs(b.z) : b.au)} AU` })) };
+  }
+
+  /* ---------------- The picture ---------------- */
+
+  #sky() { return this.element?.querySelector("svg.mf-star-sky") ?? null; }
+  #redraw() {
+    const svg = this.#sky(), system = this.system;
+    if (!svg || !system) return;
+    const box = svg.getBoundingClientRect(), t = this.#time();
+    if (!(box.width > 0)) return;
+    svg.setAttribute("viewBox", `0 0 ${Math.round(box.width)} ${Math.round(box.height)}`);
+    svg.innerHTML = drawSystem({ system, ships: this.#ships(system), t, view: { ...this.#view, w: box.width, h: box.height - this.#foot() }, pick: this.#plan ? `body:${this.#plan.to}` : this.#pick, plan: this.#course(), left: spanText });
+    const when = this.element.querySelector(".mf-star-when");
+    if (when) when.textContent = whenText(t);
+    const ahead = this.element.querySelector(".mf-star-ahead output");
+    if (ahead) ahead.textContent = this.#ahead ? `+${this.#ahead} day${this.#ahead === 1 ? "" : "s"}` : "now";
+  }
+  /** What the bar with the clock takes off the bottom. */
+  #foot() { return this.element.querySelector(".mf-star-time")?.offsetHeight ?? 0; }
+  /** The clock has moved: everything goes to where it is now, for all to see. */
+  travel() {
+    const from = this.#shown ?? clockNow(), to = clockNow(), still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches, long = clockRuns() ? 4900 : Math.min(2600, 700 + Math.abs(to - from) / DAY * 90);
+    let began = null;
+    globalThis.cancelAnimationFrame(this.#frame);
+    if (still || from === to || !this.rendered) { this.#shown = to; this.#redraw(); return; }
+    const step = (at) => { began ??= at; const f = Math.min(1, (at - began) / long), ease = clockRuns() ? f : f < 0.5 ? 2 * f * f : 1 - (2 - 2 * f) ** 2 / 2; this.#shown = from + (to - from) * ease; this.#redraw(); if (f < 1 && this.rendered) this.#frame = requestAnimationFrame(step); };
+    this.#frame = requestAnimationFrame(step);
+  }
+  #zoom(by, at = null) {
+    const v = this.#view, k = Math.max(0.6, Math.min(14, v.k * by)), f = k / v.k, box = this.#sky()?.getBoundingClientRect();
+    const x = at && box ? at.x - box.left - box.width / 2 : 0, y = at && box ? at.y - box.top - (box.height - this.#foot()) / 2 : 0;
+    Object.assign(v, { k, x: x - (x - v.x) * f, y: y - (y - v.y) * f }); this.#redraw();
+  }
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    this.#shown ??= clockNow();
+    const svg = this.#sky(), root = this.element;
+    if (this.window?.title) this.window.title.textContent = this.title;
+    if (!svg) return;
+    svg.addEventListener("wheel", (ev) => { ev.preventDefault(); this.#zoom(ev.deltaY < 0 ? 1.18 : 1 / 1.18, { x: ev.clientX, y: ev.clientY }); }, { passive: false });
+    svg.addEventListener("pointerdown", (ev) => {
+      if (ev.button) return;
+      const start = { x: ev.clientX, y: ev.clientY, vx: this.#view.x, vy: this.#view.y, moved: false }, hit = ev.target.closest?.("[data-pick]")?.dataset.pick ?? "";
+      const move = (e) => { const dx = e.clientX - start.x, dy = e.clientY - start.y; if (!start.moved && Math.hypot(dx, dy) < 5) return; start.moved = true; this.#view.x = start.vx + dx; this.#view.y = start.vy + dy; this.#redraw(); };
+      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); if (!start.moved && hit) this.#choose(hit); else if (!start.moved && !this.#plan && this.#pick) this.#choose(""); };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    });
+    root.querySelector("[name=system]")?.addEventListener("change", (ev) => { this.#system = ev.target.value; this.#pick = ""; this.#plan = null; Object.assign(this.#view, { x: 0, y: 0, k: 1 }); this.render(); });
+    root.querySelector("[name=ahead]")?.addEventListener("input", (ev) => { this.#ahead = num(ev.target.value); this.#redraw(); });
+    root.querySelector("[name=ahead]")?.addEventListener("change", () => this.render());
+    root.querySelector("[name=to]")?.addEventListener("change", (ev) => { this.#plan.to = ev.target.value; this.render(); });
+    for (const r of root.querySelectorAll("[name=way]")) r.addEventListener("change", (ev) => { this.#plan.profile = ev.target.value; this.render(); });
+    for (const k of ["g", "cap"]) root.querySelector(`[name=plan_${k}]`)?.addEventListener("change", (ev) => { this.#plan[k] = Math.max(0, num(ev.target.value)); this.render(); });
+    if (game.user.isGM) {
+      const stage = root.querySelector(".mf-star-stage");
+      stage?.addEventListener("dragover", (ev) => ev.preventDefault());
+      stage?.addEventListener("drop", (ev) => this.#dropped(ev));
+    }
+    this.#watch?.disconnect(); this.#watch = new ResizeObserver(() => this.#redraw()); this.#watch.observe(svg);
+    this.#redraw();
+  }
+  #watch = null;
+  _onClose(options) { super._onClose?.(options); this.#watch?.disconnect(); globalThis.cancelAnimationFrame(this.#frame); this.#shown = null; this.#plan = null; }
+
+  /* ---------------- Doing things ---------------- */
+
+  #go(seconds) { this.#ahead = 0; return passTime(seconds, () => this.render()); }
+  async #depart() {
+    const p = this.#plan, c = this.#course();
+    if (!c) return;
+    const short = ships().filter(s => p.ids.includes(s.id) && burnOf(s) && tonsLeft(s) + 1e-6 < burnOf(s) * c.effort);
+    if (short.length && game.user.isGM && !await foundry.applications.api.DialogV2.confirm({ window: { title: "Too little fuel" }, content: `<p>${esc(short.map(nameOf).join(", "))} would run dry on the way. Send ${short.length > 1 ? "them" : "it"} anyway?</p>`, rejectClose: false })) return;
+    if (await send({ ids: p.ids, to: p.to, profile: p.profile, g: p.g, cap: p.cap, force: short.length > 0 })) { this.#plan = null; this.#ticked.clear(); this.#pick = `ship:${p.ids[0]}`; this.render(); }
+  }
+  async #battle(id) {
+    const system = this.system, [kind, key] = this.#pick.split(":"), t = clockNow(), first = ships().find(s => s.id === (id || key)), list = (kind === "body" ? this.#ships(system).filter(s => placeAt(s, t).body === key) : first ? [first, ...together(system, first, t)] : []).filter(s => craftOf(s) && !unitDestroyed(craftOf(s)) && craftOf(s).type !== "installation");
+    if (list.length < 2) { ui.notifications.warn("A battle needs ships with sheets on both sides, in one place."); return; }
+    const pick = await askForm({ title: "Battle in space", label: "To the space map", icon: "fa-solid fa-burst", content: `<div class="tw-attack-dialog mf-star-form"><p>Who fights, and on which side? The ships go on the space map, each side at its edge.</p>${list.map(s => `<div class="form-group"><label>${esc(nameOf(s))}</label><select name="s_${s.id}">${opts([["1", "Ours"], ["-1", "Theirs"], ["0", "Stays out of it"]], s.side === "company" ? "1" : s.side === "enemy" ? "-1" : "0")}</select></div>`).join("")}</div>`, read: (f) => list.map(s => ({ id: s.id, side: num(f[`s_${s.id}`].value) })) });
+    if (pick) await startBattle(pick);
+  }
+
+  /** What is on the map already, and what could be. */
+  #free() { const on = new Set(ships().map(s => s.uuid)); return [...game.actors].filter(a => CRAFT.includes(a.type) && !on.has(a.uuid)).sort((a, b) => a.name.localeCompare(b.name)); }
+  #placeOptions(on) { return opts(this.system.bodies.filter(b => b.kind !== "belt").map(b => [b.id, b.name]), on); }
+  #here() { const [kind, key] = this.#pick.split(":"); return kind === "body" && bodyOf(this.system, key)?.kind !== "belt" ? key : this.system.bodies.find(b => b.kind === "station")?.id ?? this.system.bodies.find(b => b.kind !== "belt")?.id ?? ""; }
+  async #add(preset = null) {
+    const free = this.#free(), at = preset?.at ?? this.#here();
+    const pick = await askForm({ title: "Add to the map", label: "Add", icon: "fa-solid fa-plus", content: `<div class="tw-attack-dialog mf-star-form"><div class="form-group"><label>Ship, small craft or base</label><select name="uuid"><option value="">No sheet: only a marker</option>${opts(free.map(a => [a.uuid, a.name]), preset?.uuid ?? free[0]?.uuid)}</select></div>
+        <div class="form-group marker"><label>Name</label><input type="text" name="name" placeholder="Unknown contact" /></div><div class="form-group marker"><label>Thrust (G)</label><input type="number" name="g" value="1" min="0" max="10" step="0.5" /></div>
+        <div class="form-group"><label>Side</label><select name="side">${opts(Object.entries(SIDES), "neutral")}</select></div><div class="form-group"><label>Where</label><select name="at">${this.#placeOptions(at)}</select></div><label class="chk"><input type="checkbox" name="hidden" /> Only the GM sees it</label></div>`,
+      wire: (root) => { const q = (n) => root.querySelector(`[name=${n}]`), sync = () => { const a = globalThis.fromUuidSync?.(q("uuid").value), side = a ? sideOf(a) : "neutral"; q("side").value = side; q("hidden").checked = side === "enemy"; root.querySelectorAll(".marker").forEach(e => { e.style.display = a ? "none" : ""; }); }; q("uuid").addEventListener("change", sync); q("side").addEventListener("change", () => { q("hidden").checked = q("side").value === "enemy"; }); sync(); },
+      read: (f) => ({ uuid: f.uuid.value, name: f.name.value.trim(), g: num(f.g.value), side: f.side.value, at: f.at.value, hidden: f.hidden.checked }) });
+    if (!pick) return;
+    const id = foundry.utils.randomID(), system = this.system.id;
+    await changeShips(l => [...l, { id, system, trip: null, uuid: pick.uuid, name: pick.uuid ? "" : pick.name || "Unknown contact", g: pick.uuid ? 0 : pick.g, side: pick.side, at: pick.at, hidden: pick.hidden }]);
+    this.#pick = `ship:${id}`; this.render();
+  }
+  /** All of a company's ships and bases that aren't on a map yet. */
+  async #addCompany() {
+    const on = new Set(ships().map(s => s.uuid)), companies = [...game.actors].filter(a => a.type === "company").map(c => ({ c, list: companyLocations(c).filter(a => !on.has(a.uuid)) })).filter(x => x.list.length);
+    if (!companies.length) { ui.notifications.info("Every location of your companies is on a map already."); return; }
+    const pick = await askForm({ title: "Add a company's ships and bases", label: "Add them", icon: "fa-solid fa-anchor", content: `<div class="tw-attack-dialog mf-star-form"><div class="form-group"><label>Company</label><select name="company">${opts(companies.map(({ c, list }) => [c.id, `${c.name}: ${list.map(a => a.name).join(", ")}`]))}</select></div><div class="form-group"><label>Where they are</label><select name="at">${this.#placeOptions(this.#here())}</select></div></div>`, read: (f) => ({ id: f.company.value, at: f.at.value }) });
+    const list = companies.find(x => x.c.id === pick?.id)?.list, system = this.system.id;
+    if (list) await changeShips(l => [...l, ...list.map(a => ({ id: foundry.utils.randomID(), system, trip: null, uuid: a.uuid, name: "", g: 0, side: "company", at: pick.at, hidden: false }))]);
+  }
+  async #dropped(ev) {
+    ev.preventDefault();
+    const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(ev), a = data?.type === "Actor" ? await fromUuid(data.uuid) : null;
+    if (!a || !this.system) return;
+    if (a.type === "company") return this.#addCompany();
+    if (!CRAFT.includes(a.type) || a.pack) { ui.notifications.warn(a.pack ? "Import it into the world first." : "Ships, small craft and installations go on this map."); return; }
+    if (ships().some(s => s.uuid === a.uuid)) { ui.notifications.info(`${a.name} is on the map already.`); return; }
+    const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.("[data-pick^='body:']")?.dataset.pick.slice(5);
+    await this.#add({ uuid: a.uuid, at: over && bodyOf(this.system, over)?.kind !== "belt" ? over : this.#here() });
+  }
+  /** Side, name and place of a ship, as the GM wants them. */
+  async #edit(id) {
+    const s = ships().find(x => x.id === id);
+    if (!s || !game.user.isGM) return;
+    const now = placeAt(s), all = systems();
+    const pick = await askForm({ title: nameOf(s), label: "Save", icon: "fa-solid fa-check", content: `<div class="tw-attack-dialog mf-star-form">${s.uuid ? "" : `<div class="form-group"><label>Name</label><input type="text" name="name" value="${esc(s.name)}" /></div><div class="form-group"><label>Thrust (G)</label><input type="number" name="g" value="${num(s.g)}" min="0" step="0.5" /></div>`}
+        <div class="form-group"><label>Side</label><select name="side">${opts(Object.entries(SIDES), s.side)}</select></div><div class="form-group"><label>Put it at once</label><select name="at"><option value="">${now.trip ? "Leave it under way" : "Leave it where it is"}</option>${all.map(y => `<optgroup label="${esc(y.name)}">${opts(y.bodies.filter(b => b.kind !== "belt").map(b => [`${y.id}:${b.id}`, b.name]))}</optgroup>`).join("")}</select></div></div>`, read: (f) => ({ name: f.name?.value?.trim(), g: f.g ? num(f.g.value) : 0, side: f.side.value, at: f.at.value }) });
+    if (!pick) return;
+    const [sys, at] = pick.at.split(":");
+    await changeShips(l => l.map(x => x.id !== id ? x : { ...x, side: pick.side, ...(x.uuid ? {} : { name: pick.name || x.name, g: pick.g }), ...(at ? { system: sys, at, trip: null } : {}) }));
+  }
+
+  /* ---------------- Systems ---------------- */
+
+  async #body(id = "") {
+    const system = this.system, old = bodyOf(system, id), b = old ?? { name: "", kind: "planet", au: 1, period: 0, color: "#7fa7c9", parent: "", note: "", text: "", facts: [], z: 0 }, now = old && old.kind !== "jump" ? Math.round(angleOf(system, old, clockNow())) : Math.round(Math.random() * 359);
+    const pick = await askForm({ title: old ? `Change ${old.name}` : "New body", label: "Save", icon: "fa-solid fa-globe", content: `<div class="tw-attack-dialog mf-star-form"><div class="form-group"><label>Name</label><input type="text" name="name" value="${esc(b.name)}" required /></div><div class="form-group"><label>Kind</label><select name="kind">${opts(Object.entries(KINDS), b.kind)}</select></div>
+        <div class="form-group moon"><label>Goes round</label><select name="parent"><option value="">The star</option>${opts(system.bodies.filter(x => !x.parent && !["jump", "belt"].includes(x.kind) && x.id !== id).map(x => [x.id, x.name]), b.parent)}</select></div>
+        <div class="form-group"><label>Distance (AU)</label><input type="number" name="au" value="${b.kind === "jump" ? Math.abs(r2(b.z)) : b.au}" min="0" step="any" /></div><div class="form-group orbit"><label>Days for one round</label><input type="number" name="period" value="${b.period || ""}" min="0" step="any" placeholder="worked out" /></div>
+        <div class="form-group orbit"><label>Where it is now (degrees)</label><input type="number" name="phase" value="${now}" min="0" max="360" step="any" /></div><div class="form-group"><label>Color</label><input type="color" name="color" value="${b.color}" /></div><div class="form-group"><label>In a line</label><input type="text" name="note" value="${esc(b.note)}" /></div>
+        <div class="form-group stacked"><label>Facts, one to a line: what: value</label><textarea name="facts" rows="4">${esc(b.facts.map(f => f.join(": ")).join("\n"))}</textarea></div><div class="form-group stacked"><label>Description</label><textarea name="text" rows="4">${esc(b.text)}</textarea></div>${old ? '<label class="chk"><input type="checkbox" name="gone" /> Remove it from the map</label>' : ""}</div>`,
+      wire: (root) => { const k = root.querySelector("[name=kind]"), sync = () => root.querySelectorAll(".orbit, .moon").forEach(e => { e.style.display = k.value === "jump" ? "none" : ""; }); k.addEventListener("change", sync); sync(); },
+      read: (f) => ({ gone: f.gone?.checked, name: f.name.value.trim(), kind: f.kind.value, parent: f.parent.value, au: num(f.au.value), period: num(f.period.value), now: num(f.phase.value), color: f.color.value, note: f.note.value, text: f.text.value, facts: f.facts.value.split("\n").map(l => { const i = l.indexOf(":"); return i > 0 ? [l.slice(0, i), l.slice(i + 1)] : null; }).filter(Boolean) }) });
+    if (!pick) return;
+    if (!pick.name) { ui.notifications.warn("It needs a name."); return; }
+    const { gone, now: angle, ...data } = pick, body = { ...b, ...data, id: old?.id ?? "", ...(data.kind === "jump" ? { z: data.au * (b.z < 0 || /nadir/i.test(data.name) ? -1 : 1) } : {}) };
+    // (the angle is asked for today, and kept for the clock's zero)
+    if (data.kind !== "jump") body.phase = ((angle - 360 * (clockNow() / DAY) / periodOf(system, body)) % 360 + 360) % 360;
+    const rest = system.bodies.filter(x => x.id !== old?.id);
+    if (gone && rest.every(x => x.kind === "belt")) { ui.notifications.warn("A system needs at least one place to be."); return; }
+    const i = old ? system.bodies.indexOf(old) : system.bodies.length;
+    await keepSystem({ ...system, bodies: gone ? rest : [...rest.slice(0, i), body, ...rest.slice(i)] });
+    if (gone) this.#pick = "";
+    this.render();
+  }
+  #starForm(s) { return `<div class="tw-attack-dialog mf-star-form"><div class="form-group"><label>Name</label><input type="text" name="name" value="${esc(s.name)}" required /></div><div class="form-group"><label>Class of its star</label><select name="star">${opts(STARS.map(x => [x.key, x.key]), s.star)}</select></div><div class="form-group"><label>Its mass (Sol)</label><input type="number" name="mass" value="${s.mass}" min="0.05" step="any" /></div>
+      <label class="chk" title="Off: only the GM can send ships so. At 1 G all the way most systems are crossed in days."><input type="checkbox" name="full" ${s.full ? "checked" : ""} /> Players may burn all the way, or at their own figures</label></div>`; }
+  #readStar = (f) => ({ name: f.name.value.trim(), star: f.star.value, mass: num(f.mass.value), full: f.full.checked });
+  async #star() {
+    const s = this.system, pick = await askForm({ title: `The ${s.name} system`, label: "Save", icon: "fa-solid fa-sun", content: this.#starForm(s), read: this.#readStar });
+    if (pick) { await keepSystem({ ...s, ...pick, color: pick.star === s.star ? s.color : "", id: s.id }); this.render(); }
+  }
+  async #make() {
+    const pick = await askForm({ title: "New star system", label: "Make it", icon: "fa-solid fa-sun", content: this.#starForm({ name: "", star: "G2", mass: 1, full: true }), read: this.#readStar });
+    if (!pick?.name) return;
+    const s = blankSystem(pick.name, pick.star);
+    if (systemOf(s.id)) { ui.notifications.warn("There is a system of that name already."); return; }
+    this.#system = (await keepSystem({ ...s, mass: pick.mass, full: pick.full })).id; this.#pick = ""; this.render();
+  }
+  #load() {
+    const f = Object.assign(document.createElement("input"), { type: "file", accept: ".json,application/json" });
+    f.addEventListener("change", async () => {
+      try {
+        const s = cleanSystem(JSON.parse(await f.files[0].text()));
+        if (systemOf(s.id) && !await foundry.applications.api.DialogV2.confirm({ window: { title: "Replace the system" }, content: `<p>There is a ${esc(s.name)} system already. Put this one in its place? Ships stay where they are.</p>`, rejectClose: false })) return;
+        await keepSystem(s); this.#system = s.id; this.#pick = ""; this.render(); ui.notifications.info(`${s.name}: ${s.bodies.length} bodies.`);
+      } catch (e) { ui.notifications.error(`That file couldn't be read: ${e.message}`); }
+    });
+    f.click();
+  }
+  #save() { const s = this.system; foundry.utils.saveDataToFile(JSON.stringify(s, null, 2), "application/json", `${s.id}-system.json`); }
+}
+
+/** Open the map, on a ship or body if one is given. */
+export function openStarMap(pick = "", system = "") { const app = StarMap.instance ??= new StarMap(); if (pick) app.show(pick, system); else app.render({ force: true }); return app; }
+/** Open it on an actor's ship. */
+export function openShipOnMap(actor) { const s = ships().find(x => x.uuid === actor?.uuid); return s ? openStarMap(`ship:${s.id}`, s.system) : openStarMap(); }
+
+export function registerStarMap() {
+  let timer = 0;
+  const redraw = () => { clearTimeout(timer); timer = setTimeout(() => { if (StarMap.instance?.rendered) StarMap.instance.render(); }, 100); };
+  for (const h of ["mechFoundryStars", "updateActor", "deleteActor"]) Hooks.on(h, redraw);
+  Hooks.on("updateWorldTime", () => { if (StarMap.instance?.rendered) { StarMap.instance.travel(); redraw(); } });
+  Hooks.on("getSceneControlButtons", (controls) => {
+    const tools = controls?.tokens?.tools;
+    if (tools) tools.mfStarMap = { name: "mfStarMap", title: "MECHFOUNDRY.StarMap", icon: "fa-solid fa-sun", order: Object.keys(tools).length, button: true, onChange: () => openStarMap() };
+  });
+}

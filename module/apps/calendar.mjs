@@ -7,6 +7,7 @@ import { askForm } from "../helpers/form-dialog.mjs";
 import { confirmRemove } from "../helpers/confirm.mjs";
 import { payroll } from "../helpers/locations.mjs";
 import { REPEATS, STARS, allNotes, journey, journeyNotes, notesBetween, payDays, saveNotes, timeOfIso } from "../helpers/tw-dates.mjs";
+import { arrivals } from "../helpers/star-traffic.mjs";
 import { unitsHere } from "../helpers/refuel.mjs";
 import { DAY, HOUR, MORNING, advance, clockIdle, clockNow, dateOf, forecast, isoOf, setDate, timeOfDate, whenText, workplaces } from "../helpers/tw-clock.mjs";
 import { patientsAt, upkeepDue, upkeepMinutes, wrecked } from "../helpers/tw-upkeep.mjs";
@@ -29,6 +30,7 @@ export function agenda(places = workplaces().filter(l => l.isOwner)) {
 /** What is written for a stretch of time: notes, journeys, and the pay days of companies somebody has a say in. */
 export function written(from, to) {
   const gm = game.user.isGM, out = notesBetween(from, to).filter(({ note }) => gm || !note.secret).map(({ t, note }) => ({ t, kind: note.kind === 'travel' ? 'travel' : 'note', text: note.title, more: note.text, note: note.id, trip: note.trip ?? '', secret: note.secret, day: !note.time, repeat: note.repeat ? REPEATS[note.repeat].toLowerCase() : '' }));
+  for (const a of arrivals(from, to)) out.push({ t: a.t, kind: 'travel', text: a.text, secret: a.secret, day: false });
   for (const c of [...game.actors].filter(a => a.type === 'company' && a.isOwner)) for (const t of payDays(c, from, to)) out.push({ t, kind: 'pay', text: `${c.name}: salaries, ${payroll(c).toLocaleString()} C-bills`, day: true });
   return out;
 }

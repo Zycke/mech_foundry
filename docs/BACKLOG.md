@@ -620,6 +620,13 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       bar: heat of the turn with what the sinks leave, the Fire window's ticks, and what else a unit can do (`apps/bar-actions.mjs`); ranges and terrain on the map (`apps/map-overlays.mjs`,
       Shift+R / Shift+T); players' cards over their own units, others' while pointed at. Infantry's weapons line by line (still one attack, TechManual). Chat or tracker in a column of its own
       (`apps/side-panels.mjs`). The terrain view shows the whole scene, explored or not. Check the columns and the overlays in the app.
+- [x] **System map** (0.10.157, `helpers/star-course.mjs`, `helpers/star-traffic.mjs`, `apps/star-map.mjs`, `apps/star-draw.mjs`, `tests/star-map.test.mjs`): a window with a star system at the
+      campaign's time, for any system (made in the window or loaded from a file, `saveDataToFile` / JSON; campaign systems stay out of this public repository). Circular orbits by Kepler, jump points
+      over the poles at the distance of Campaign Operations. Courses lead to where the destination will be: thrust all the way, or up to a cruising speed and coasting (0.085 AU a day commercial,
+      0.25 priority; 1 G), fuel by Strategic Operations p. 32 (burn-day tons × days of thrust × G). The clock moves ships, takes the fuel, and tells of arrivals, in the calendar too. Players see
+      what isn't hidden and send ships they own; continuous burns and own figures only where the system allows them. Ships at one place can begin a battle on the space map. Decided: a diverted ship
+      brakes to a stop first; straight lines, past the star too; no intercepts between places yet; JumpShips and stations don't cross a system; ships in a battle aren't kept from leaving.
+- [ ] System map: intercepting ships under way; jumps to another system by the calendar's journeys; refuelling at a port by itself; encounters by chance on a route; more than 1 G and its strain on crews.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.
 - [x] **Token cards and heat** (0.10.155): a player's own cards always or only while pointed at (button; client setting `hudTokenCards`: auto, on, hover, off); a click on another side's unit,
