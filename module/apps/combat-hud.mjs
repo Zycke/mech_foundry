@@ -12,7 +12,7 @@
  */
 import { dollSVG, unitDoll, worstOf } from "../helpers/unit-doll.mjs";
 import { aeroTurnState, flies, safeThrust, taxiMP } from "../helpers/tw-aero.mjs";
-import { aimsAt, fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
+import { aimsAt, fireWeapons, measureHexes, turnHeat, unitWeapons, usesAmmo, weaponBlock, weaponToHitPreview } from "../helpers/tw-combat.mjs";
 import { physicalAttack } from "../helpers/tw-physical.mjs";
 import { MOVE_MODES, movedThisTurn, moveCounts } from "../helpers/tw-movement.mjs";
 import { movementLimit } from "../helpers/tw-phase.mjs";
@@ -71,9 +71,8 @@ export function moveGauge(actor) {
   const mv = movedThisTurn(actor), lim = movementLimit(actor, mv.mode === 'jumped' ? 'jumped' : '');
   if (!lim) return null;
   const jumped = mv.mode === 'jumped', most = jumped ? num(lim.jump) : num(lim.run), walk = jumped ? 0 : Math.min(num(lim.walk), most), full = Math.max(most, mv.mp, 1);
-  const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode), hot = actor.type === 'mech' ? movementHeat(actor.system, mv.mode, jumped ? mv.hexes : 0) : 0;
+  const vehicle = actor.type === 'ground_vehicle', name = MOVE_MODES.find(m => m.key === mv.mode);
   return {
-    hot,
     title: 'Movement', unit: 'MP', mp: mv.mp, max: most, over: mv.mp > most, mode: moveCounts(actor) || mv.mp ? (vehicle ? name?.vlabel : name?.label) ?? '' : '',
     green: pct(jumped ? 0 : Math.min(mv.mp, walk), full), amberAt: pct(walk, full), amber: pct(jumped ? 0 : Math.max(0, Math.min(mv.mp, most) - walk), full), jump: pct(jumped ? mv.mp : 0, full), red: pct(Math.max(0, mv.mp - most), full), redAt: pct(most, full),
     walk: walk && walk < most ? { at: pct(walk, full), label: `${vehicle ? 'cruise' : 'walk'} ${walk}` } : null, run: { at: pct(most, full), label: `${jumped ? 'jump' : walk < most ? vehicle ? 'flank' : 'run' : ''} ${most}`.trim() }
@@ -88,7 +87,7 @@ export function heatGauge(actor, adding = 0) {
   // Now, what this turn has made so far, what the chosen weapons would add; and what is left once the sinks have done their part.
   const t = actor.type === 'mech' ? turnHeat(actor) : aeroTurnHeat(actor), heat = num(actor.system?.heat?.value), sinks = t.sinks + num(t.water), made = t.made, gross = heat + made + adding, net = Math.max(0, gross - sinks), part = (v) => Math.max(0, Math.min(30, v));
   return {
-    heat, sinks, adding, made, gross, net, busy: made + adding > 0, over: net >= 14, at: pct(heat, 30), made_at: pct(heat, 30), made_w: pct(part(heat + made) - part(heat), 30), add_at: pct(part(heat + made), 30), add: pct(part(gross) - part(heat + made), 30), netAt: pct(part(net), 30),
+    heat, sinks, adding, made, gross, net, busy: made + adding > 0, over: net >= 14, at: pct(heat, 30), move: made ? t.move : 0, rest: made - (made ? t.move : 0) + adding, move_w: pct(part(heat + (made ? t.move : 0)) - part(heat), 30), made_at: pct(part(heat + (made ? t.move : 0)), 30), made_w: pct(part(heat + made) - part(heat + (made ? t.move : 0)), 30), add_at: pct(part(heat + made), 30), add: pct(part(gross) - part(heat + made), 30), netAt: pct(part(net), 30),
     level: heat >= 19 ? 'red' : heat >= 14 ? 'orange' : heat >= 5 ? 'amber' : 'green', shutdown: pct(14, 30), why: [t.move && `moving ${t.move}`, t.weapons && `weapons fired ${t.weapons}`, t.engine && `engine and faults ${t.engine}`, t.external && `enemy fire ${t.external}`, t.stealth && `stealth ${t.stealth}`].filter(made ? Boolean : () => false).join(', ')
   };
 }
@@ -253,7 +252,7 @@ class CombatHud {
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
       acts: barActions(actor, token), ranges: ranges.on, terrain: terrainView.on,
-      more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: cardsOn(), pinned: get("hudPinned", false), folded: get("hudFolded", false)
+      more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: cardMode() === 'on', cardTip: game.user.isGM ? 'Cards over the units you select, and over the one you point at' : cardMode() === 'on' ? 'Cards over your own units: on. Click to see them only while pointing at a unit' : 'Cards over your own units: only while you point at them. Click to keep them up', pinned: get("hudPinned", false), folded: get("hudFolded", false)
     };
   }
 
@@ -272,7 +271,7 @@ class CombatHud {
       if (!b || b.disabled) return;
       const token = this.token(), actor = token?.actor;
       switch (b.dataset.hud) {
-        case 'cards': await set("hudTokenCards", cardsOn() ? 'off' : 'on'); cards.refresh(); break;
+        case 'cards': await set("hudTokenCards", cardMode() !== 'on' ? 'on' : game.user.isGM ? 'off' : 'hover'); cards.refresh(); break;
         case 'ranges': ranges.toggle(); break;
         case 'terrain': terrainView.toggle(); break;
         case 'act': { const act = barActions(actor, token).find(x => x.key === b.dataset.act); if (!act || (act.phase && !await inPhase(actor, act.phase))) break; if (act.why) { ui.notifications.warn(act.why); break; } await act.run(); break; }
@@ -410,18 +409,41 @@ export const hud = new CombatHud();
 /*  Reference cards over tokens                                         */
 /* ------------------------------------------------------------------ */
 
-/** Players see them unless they switch them off; a GM the other way round. */
-const cardsOn = () => { const how = get("hudTokenCards", "auto"); return how === "on" || (how === "auto" && !game.user.isGM); };
+/** on: a player's own units always (a GM's selected ones), and the one pointed at; hover: only the one pointed at; off: none. Left to itself: on for players, off for a GM. */
+const cardMode = () => { const how = get("hudTokenCards", "auto"); return ["on", "hover", "off"].includes(how) ? how : game.user.isGM ? "off" : "on"; };
 
 class ReferenceCards {
   #cards = new Map(); #frame = 0; #timer = 0; #hover = null;
 
-  /** A player's own units, always, and whichever other the mouse is over. For a GM, whose they all are: those selected, and the one under the mouse. */
+  #kept = new Set(); // ids of other units' tokens whose cards this player keeps up
+  /**
+   * The one under the mouse, the other side's units this player keeps up (a click on them, or Shift+C), and their own, if they want these always. For a GM, whose they all are:
+   * those selected, and the one under the mouse.
+   */
   tokens() {
-    if (!cardsOn() || !(hud.shown || (!game.user.isGM && game.combat?.started))) return [];
+    const how = cardMode(), all = canvas?.tokens?.placeables ?? [];
+    if (how === "off" || !(hud.shown || (!game.user.isGM && game.combat?.started))) return [];
     const seen = (t) => t && !t.destroyed && t.visible !== false && unitDoll(t.actor);
-    const own = game.user.isGM ? controlled() : (canvas?.tokens?.placeables ?? []).filter(t => t.actor?.isOwner && isUnit(t));
-    return [...new Set([...(this.#hover ? [this.#hover] : []), ...own])].filter(seen).slice(0, 12);
+    const own = how !== "on" ? [] : game.user.isGM ? controlled() : all.filter(t => t.actor?.isOwner && isUnit(t));
+    return [...new Set([...(this.#hover ? [this.#hover] : []), ...all.filter(t => this.kept(t)), ...own])].filter(seen).slice(0, 16);
+  }
+  /** Is this card kept up? */
+  kept(token) { return this.#kept.has(token?.document?.id) && !token.actor?.isOwner; }
+  /** Keep the card of the unit under the mouse, or let it go again. Their own are there or not by the button. */
+  keep(token = this.#hover) {
+    if (!token?.actor || token.actor.isOwner || cardMode() === "off" || !unitDoll(token.actor)) return false;
+    const id = token.document.id;
+    if (!this.#kept.delete(id)) this.#kept.add(id);
+    this.refresh();
+    return true;
+  }
+  letGo() { this.#kept.clear(); this.refresh(); }
+  /** A plain click on a unit that isn't the player's, which Foundry itself has no use for. */
+  watchClicks() {
+    let down = null;
+    const plain = (ev) => ev.button === 0 && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.target?.tagName === 'CANVAS' && canvas?.tokens?.active !== false && ["select", undefined].includes(game.activeTool);
+    window.addEventListener("pointerdown", (ev) => { down = plain(ev) && this.#hover ? { token: this.#hover, x: ev.clientX, y: ev.clientY } : null; }, { capture: true });
+    window.addEventListener("pointerup", (ev) => { const d = down; down = null; if (d && plain(ev) && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6 && this.#hover === d.token) this.keep(d.token); }, { capture: true });
   }
 
   hover(token, over) { this.#hover = over ? token : this.#hover === token ? null : this.#hover; this.refresh(); }
@@ -432,7 +454,7 @@ class ReferenceCards {
     for (const [id, c] of this.#cards) if (!ids.has(id)) { c.el.remove(); this.#cards.delete(id); }
     for (const token of now) {
       const id = token.document.id, own = token.actor.isOwner;
-      const html = await render('token-card', { ...readout(token), move: own ? moveGauge(token.actor) : null, heat: own ? heatGauge(token.actor) : null });
+      const html = await render('token-card', { ...readout(token), kept: this.kept(token), move: own ? moveGauge(token.actor) : null, heat: own ? heatGauge(token.actor) : null });
       if (!this.tokens().includes(token)) continue;
       let c = this.#cards.get(id);
       if (!c) {
@@ -482,10 +504,12 @@ export function registerHudSettings() {
   reg("combatHud", { name: "MECHFOUNDRY.SettingHud", hint: "MECHFOUNDRY.SettingHudHint", scope: "client", config: true, type: String, default: "auto",
     choices: { auto: "MECHFOUNDRY.SettingHudAuto", always: "MECHFOUNDRY.SettingHudAlways", off: "MECHFOUNDRY.SettingHudOff" } });
   reg("hudCondition", { name: "MECHFOUNDRY.SettingHudCondition", hint: "MECHFOUNDRY.SettingHudConditionHint", scope: "world", config: true, type: Boolean, default: true });
-  reg("hudTokenCards", { scope: "client", config: false, type: String, default: "auto" });
+  reg("hudTokenCards", { name: "MECHFOUNDRY.SettingCards", hint: "MECHFOUNDRY.SettingCardsHint", scope: "client", config: true, type: String, default: "auto",
+    choices: { auto: "MECHFOUNDRY.SettingCardsAuto", on: "MECHFOUNDRY.SettingCardsOn", hover: "MECHFOUNDRY.SettingCardsHover", off: "MECHFOUNDRY.SettingCardsOff" } });
   for (const key of ["hudPinned", "hudFolded"]) reg(key, { scope: "client", config: false, type: Boolean, default: false });
   reg("hudSize", { scope: "client", config: false, type: Object, default: {} });
   registerOverlayKeys(refresh);
+  game.keybindings.register("mech-foundry", "keepCard", { name: "MECHFOUNDRY.KeyKeepCard", hint: "MECHFOUNDRY.KeyKeepCardHint", editable: [{ key: "KeyC", modifiers: ["Shift"] }], onDown: () => cards.keep(), precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY });
   game.keybindings.register("mech-foundry", "toggleHud", { name: "MECHFOUNDRY.SettingHud", editable: [{ key: "KeyB", modifiers: ["Shift"] }], onDown: () => { hud.toggle(); cards.refresh(); return true; }, precedence: CONST.KEYBINDING_PRECEDENCE.NORMAL });
 }
 
@@ -496,11 +520,12 @@ export function registerCombatHud() {
   Hooks.on("mechFoundryPanels", () => hud.place());
   for (const name of ["controlToken", "canvasReady", "createToken", "deleteToken", "updateToken", "createCombat", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant"]) Hooks.on(name, refresh);
   Hooks.on("targetToken", (user) => { if (user === game.user) refresh(); });
-  Hooks.on("canvasTearDown", refresh);
+  Hooks.on("canvasTearDown", () => { cards.letGo(); refresh(); });
+  Hooks.on("deleteCombat", () => cards.letGo());
   Hooks.on("hoverToken", (token, over) => cards.hover(token, over));
   onUnitUpdate(refresh);
   for (const name of ["collapseSidebar", "renderPlayers", "renderSidebar"]) Hooks.on(name, () => { hud.place(); setTimeout(() => hud.place(), 400); }); // (they slide)
-  Hooks.once("ready", () => { window.addEventListener("resize", () => hud.place()); refresh(); });
+  Hooks.once("ready", () => { cards.watchClicks(); window.addEventListener("resize", () => hud.place()); refresh(); });
   Hooks.on("getSceneControlButtons", (controls) => {
     const tools = controls?.tokens?.tools;
     if (!tools) return;

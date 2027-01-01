@@ -5,7 +5,7 @@
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
   {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{#unless move.unit}}Thrust {{/unless}}{{move.mp}} / {{move.max}} {{move.unit}}</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
   <span class="mf-hud-gap"></span>
-  <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="Cards over your units, and over the one you point at"><i class="fas fa-id-card"></i> Token cards</button>
+  <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="{{cardTip}}"><i class="fas fa-id-card"></i> Token cards</button>
   <button type="button" data-hud="ranges" class="{{#if ranges}}on{{/if}}" aria-pressed="{{#if ranges}}true{{else}}false{{/if}}" title="Weapon ranges and arcs on the map (Shift+R): of all weapons, of those ticked, or of the one you point at"><i class="fas fa-bullseye"></i> Ranges</button>
   <button type="button" data-hud="terrain" class="{{#if terrain}}on{{/if}}" aria-pressed="{{#if terrain}}true{{else}}false{{/if}}" title="What terrain is where, and what blocks sight (Shift+T)"><i class="fas fa-mountain-sun"></i> Terrain</button>
   <button type="button" data-hud="find" title="Show it on the map"><i class="fas fa-location-crosshairs"></i></button>

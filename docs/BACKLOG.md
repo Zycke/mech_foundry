@@ -620,6 +620,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       bar: heat of the turn with what the sinks leave, the Fire window's ticks, and what else a unit can do (`apps/bar-actions.mjs`); ranges and terrain on the map (`apps/map-overlays.mjs`,
       Shift+R / Shift+T); players' cards over their own units, others' while pointed at. Infantry's weapons line by line (still one attack, TechManual). Chat or tracker in a column of its own
       (`apps/side-panels.mjs`). The terrain view shows the whole scene, explored or not. Check the columns and the overlays in the app.
+- [x] **Token cards and heat** (0.10.155): a player's own cards always or only while pointed at (button; client setting `hudTokenCards`: auto, on, hover, off); a click on another side's unit,
+      or Shift+C over it, keeps its card up, several at once, until clicked again, the encounter ends or the scene changes. Movement heat is a piece of the heat gauge, no longer in the movement one.
 - [x] **Leaders of squads and platoons** (0.10.152, `helpers/tw-leader.mjs`, `tests/leader.test.mjs`; house rules, the user's): one character for each unit, by choice. They are one of its troopers and the last
       to fall: the others take the hits first, random ones too. Alone, what would take out the last trooper hits them in person, once an attack: 10 damage at AP 5 as for a crew that is killed (ATOW p. 218),
       with hit location, their armor and a wound on doubles. On their feet, the unit stands with them alone; out, it falls. Knocked out while others are up, the unit fights on with its own skills.
