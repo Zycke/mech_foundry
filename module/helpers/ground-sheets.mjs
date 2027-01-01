@@ -4,11 +4,12 @@
  *
  * A fighter of a battle, `x`: { actor (null: a stand-in), name, state (kept between rounds), copy, first (the copy's system before the round) }.
  */
+import { afterLosses, isLed } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { applyCrewDamage, CREW_DAMAGE } from "./atow-conversion.mjs";
 import { fieldShot, groundNumber, gunneryFor, heatToHit, locationGone, movementHeat, resolveDamageAgainst, resolveMechHeat, sharedMods, unitWeapons, weaponBlock, weaponTracksAmmo } from "./tw-combat.mjs";
 import { crewConditionMods, pilotingMods, skillSource } from "./tw-skills.mjs";
-import { crewedGuns, infantryMP, liveTroopers, platoonWeapon } from "./tw-infantry.mjs";
+import { crewedGuns, infantryMP, liveTroopers, platoonWeapon, trooperCapacity } from "./tw-infantry.mjs";
 import { gyroState, psrDamageMods, queuePSR } from "./tw-psr.mjs";
 import { hasAnyAmmo, isArtillery } from "./tw-weapons.mjs";
 import { linkedCrew, legDamage, mechEffectiveMP, pilotUnconscious, terrainMods, vehicleEffectiveCruise } from "./tw-movement.mjs";
@@ -80,7 +81,7 @@ export function ready(x, type, quality = '') {
     system[f] = { ...(system[f] ?? {}), gunnery: num(gunneryFor(base)) + more, piloting: p, driving: p, actorId: '', unconscious: out };
   }
   if (base.type === 'ground_vehicle') system.conditions = { ...(system.conditions ?? {}), stunned: false };
-  const flags = { 'mech-foundry': { ...clone(base.flags?.['mech-foundry'] ?? {}), fired: null, psr: null, moved: null, externalHeat: null, attached: null } };
+  const flags = { 'mech-foundry': { ...clone(base.flags?.['mech-foundry'] ?? {}), ...(x.actor && isLed(base) ? { led: true } : {}), fired: null, psr: null, moved: null, externalHeat: null, attached: null } };
   x.copy = shadow(base, x.name, system, flags);
   x.first = clone(system);
   return x;
@@ -253,7 +254,11 @@ export async function writeBack(x) {
   const was = from[f] ?? {}, now = to[f] ?? {}, hurt = num(now.hits) - num(was.hits);
   if (!linked && delta(was, now) !== undefined) { const { gunnery, piloting, driving, actorId, ...rest } = now; void gunnery; void piloting; void driving; void actorId; data[`system.${f}`] = { ...clone(x.actor.system[f] ?? {}), ...clone(rest) }; }
   else if (linked && f === 'crew') for (const k of ['driverHit', 'commanderHit', 'coPilotHit']) if (now[k] && !was[k]) data[`system.crew.${k}`] = true;
+  // What their character gets of it: a vehicle's crew, or the last one up of a squad or platoon.
+  const blows = linked && x.copy.type === 'ground_vehicle' ? [...['driverHit', 'commanderHit', 'coPilotHit'].filter(k => now[k] && !was[k]).map(() => CREW_DAMAGE.vehicleCrewHit), ...(to.conditions?.crewKilled && !from.conditions?.crewKilled ? [CREW_DAMAGE.vehicleKilled] : [])] : [];
+  if (data['system.troopers']) data['system.troopers'] = (await afterLosses(x.actor, data['system.troopers'], { capacity: trooperCapacity(x.actor) })).troopers;
   const ok = Object.keys(data).length ? await writeDoc(x.actor, data) : true;
   if (linked && f === 'pilot') for (let i = 0; i < hurt; i++) await applyCrewDamage(linked, CREW_DAMAGE.pilotHit);
+  for (const b of blows) await applyCrewDamage(linked, b);
   return ok;
 }

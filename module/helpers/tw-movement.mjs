@@ -840,6 +840,7 @@ export function linkedCrew(actor) {
 
 /** Is the unit's warrior unconscious (sheet pilot, or the linked character)? */
 export function pilotUnconscious(actor) {
+  if (isInfantry(actor)) return false; // (the others fight on without their leader)
   const crew = actor?.system?.pilot || actor?.system?.crew || {};
   const linked = linkedCrew(actor);
   if (linked) return !!linked.system?.unconscious;

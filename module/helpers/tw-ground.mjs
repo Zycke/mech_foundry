@@ -14,6 +14,7 @@
  * What changes on the map is one hex (15 m around a point), drawn as a region
  * of its own, so a GM can move or delete it.
  */
+import { afterLosses } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { beginRecording, registerRelayHandler, relayRequest, writeDoc, writeToken } from "./gm-relay.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -171,8 +172,8 @@ export async function loseUnit(actor) {
 async function lose(actor) {
   const sys = actor.system;
   if (actor.type === 'ground_vehicle') await writeDoc(actor, { 'system.structure': { ...sys.structure, value: 0 } });
-  else if (actor.type === 'infantry') await writeDoc(actor, { 'system.troopers': { ...sys.troopers, value: 0 } });
-  else if (actor.type === 'battle_armor') await writeDoc(actor, { 'system.troopers': baTroopers(actor).map(t => ({ ...(sys.troopers?.[t.n - 1] ?? {}), damage: t.capacity })) });
+  else if (actor.type === 'infantry') await writeDoc(actor, { 'system.troopers': (await afterLosses(actor, { ...sys.troopers, value: 0 })).troopers });
+  else if (actor.type === 'battle_armor') { const all = baTroopers(actor); await writeDoc(actor, { 'system.troopers': (await afterLosses(actor, all.map(t => ({ ...(sys.troopers?.[t.n - 1] ?? {}), damage: t.capacity })), { capacity: all[0]?.capacity ?? 1 })).troopers }); }
   else return false;
   return true;
 }

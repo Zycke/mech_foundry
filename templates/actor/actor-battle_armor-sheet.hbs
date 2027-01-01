@@ -65,7 +65,7 @@
         <div class="ba-trooper {{#unless alive}}dead{{/unless}}">
           <span class="ba-tn">#{{n}}</span>
           <span class="pips">{{#each boxes}}<i class="crit-pip trooper-box {{#if on}}on{{/if}} {{#if soldier}}soldier{{/if}}" data-trooper="{{../n}}" data-box="{{n}}" title="{{#if soldier}}Soldier{{else}}Armor {{n}}{{/if}}"></i>{{/each}}</span>
-          <span class="ba-state">{{#if alive}}{{armor}} armor left{{else}}DESTROYED{{/if}}</span>
+          <span class="ba-state">{{#if leader}}<b title="The last to fall: the others take the hits first. Alone, hits that get through the suit go to their own sheet">{{leader}}</b> · {{/if}}{{#if alive}}{{armor}} armor left{{else}}DESTROYED{{/if}}</span>
         </div>
         {{/each}}
         {{#unless squad.live}}<div class="penalty-line dmg">▸ ALL TROOPERS DESTROYED — the unit is eliminated</div>{{/unless}}
@@ -93,6 +93,7 @@
 
         <div class="mf-panel">
           <h4>Squad Leader{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
+          {{#if leaderDown}}<p class="penalty-line dmg">▸ {{leaderDown}}</p>{{/if}}
           <div class="pilot">
             <div class="pic">{{#if crewLinked}}<img src="{{crewLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
             <div class="info">

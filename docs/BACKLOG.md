@@ -613,6 +613,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Leaders of squads and platoons** (0.10.152, `helpers/tw-leader.mjs`, `tests/leader.test.mjs`; house rules, the user's): one character for each unit, by choice. They are one of its troopers and the last
+      to fall: the others take the hits first, random ones too. Alone, what would take out the last trooper hits them in person, once an attack: 10 damage at AP 5 as for a crew that is killed (ATOW p. 218),
+      with hit location, their armor and a wound on doubles. On their feet, the unit stands with them alone; out, it falls. Knocked out while others are up, the unit fights on with its own skills.
+      With BOD 5-6 about 1 in 15 goes down at the first hit, two thirds to three quarters by the second. Crews of vehicles in worked-out battles now take their damage on the character's sheet as well.
 - [x] **Battle armor and infantry from MegaMek, checked** (0.10.151): all 3,226 of MegaMek's files against what MegaMek itself makes of them: squads, armor, weight, troopers, MP, damage divisors, guns
       and pictures are the same. Were wrong: MP of suits with jump boosters, partial wings, mechanical or myomer boosters; MP of platoons with encumbering armor, two support weapons a squad, field
       artillery; dermal armor. New on import: battle armor ECM (its own hex; Angel 2), Improved Sensors and probes, C3, tube artillery; sneak and DEST suits of platoons, with their modifiers.

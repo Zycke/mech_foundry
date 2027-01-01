@@ -789,7 +789,7 @@ export async function resolveVehicleAttack(target, direction, groupSizes, rolls,
   if (destroyed && (icache.riders.length || icache.swarmers.length)) await carrierDestroyed(target, icache, rolls, infantryLines);
   // Troops inside: thrown about, or lost with it (tw-aboard.mjs).
   if (destroyed) infantryLines.push(...await insideLost(target, rolls)); else if (jolt || kind === 'fall') infantryLines.push(...await shakeInside(target, rolls));
-  await flushIntercepts(icache);
+  await flushIntercepts(icache, infantryLines);
   const applied = await writeUnit(target, { 'system.armor': armor, 'system.structure': structure, 'system.crits': crits, 'system.conditions': conditions, 'system.crew': crew, 'system.weapons': weapons, 'system.elevation': ctx.elevation });
 
   // Apply crew damage to a linked crew actor.
@@ -2040,7 +2040,7 @@ export async function resolveDamageAgainst(targetActor, direction, groupSizes, r
       killRidersOn(['ct', 'lt', 'rt'].filter(k => gone(k) && num(structureBefore[k]?.value) > 0), icache, infantryLines);
       if (state.destroyed || gone('ct') || gone('head') || num(systemHits.engine) >= 3) await carrierDestroyed(targetActor, icache, rolls, infantryLines);
     }
-    await flushIntercepts(icache);
+    await flushIntercepts(icache, infantryLines);
     const applied = await writeUnit(targetActor, {
       'system.armor': dmgState.armor, 'system.structure': dmgState.structure,
       'system.critSlots': critSlots, 'system.systemHits': systemHits,

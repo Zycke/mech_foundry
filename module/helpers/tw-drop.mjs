@@ -11,6 +11,7 @@
  * On their way: combat flag `drops` [{ id, uuid, name, from, scene, x, y, side, lands, enters (round, 0: not from space), harm, alt (the altitude it left at, 0: from
  * further up), since (the round) }]; tw-falling.mjs has their tokens. Flag `dropped` { key } on the unit.
  */
+import { afterLosses } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { AOEHelper } from "./aoe-helper.mjs";
 import { placeTokens } from "../apps/deploy.mjs";
@@ -137,7 +138,7 @@ async function throughAir(d) {
 async function hardLanding(actor, levels, rolls, notes) {
   if (actor.type === 'infantry') {
     const n = Math.ceil(levels / 2) * ({ foot: 3, motorized: 2 }[actor.system.platoonType] ?? 1), r = await rolled(`${n}d6`), t = actor.system.troopers ?? {};
-    rolls.push(r); await writeDoc(actor, { 'system.troopers': { ...t, value: Math.max(0, num(t.value) - r.total) } }); notes.push(`The platoon loses ${r.total} troopers.`);
+    rolls.push(r); const told = [], end = await afterLosses(actor, { ...t, value: Math.max(0, num(t.value) - r.total) }, { lines: told }); await writeDoc(actor, { 'system.troopers': end.troopers }); notes.push(`The platoon loses ${num(t.value) - num(end.troopers.value)} troopers.`, ...told.map(x => `${x}.`));
     return null;
   }
   if (actor.type === 'battle_armor') return { title: `${actor.name}: ${Math.ceil(levels / 2)} to every trooper`, ...await resolveDamageAgainst(actor, 'front', [Math.ceil(levels / 2)], rolls, actor.name, { areaEffect: true }) };

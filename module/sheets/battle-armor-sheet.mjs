@@ -1,3 +1,4 @@
+import { leaderOf, leaderOut, leaderSuit } from "../helpers/tw-leader.mjs";
 import { SUIT_GEAR } from "../helpers/tw-gear.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, BATTLESUIT_GUNNERY_SKILLS, BATTLESUIT_ANTIMECH_SKILLS } from "../helpers/atow-conversion.mjs";
@@ -45,8 +46,10 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
     const sys = this.actor.system;
 
     const troopers = baTroopers(this.actor);
-    context.troopers = troopers.map(t => ({
-      ...t,
+    const head = leaderOf(this.actor), suit = leaderSuit(this.actor, troopers);
+    context.leaderDown = head && leaderOut(head) ? `${head.name} is out of action: the unit fights with its own skills` : '';
+    context.troopers = troopers.map((t, i) => ({
+      ...t, leader: i === suit ? head.name : '',
       boxes: Array.from({ length: t.capacity }, (_, i) => ({ n: i + 1, on: i < t.damage, soldier: i === t.capacity - 1 }))
     }));
     // The default squad size is a placeholder on the field, so it follows the tech base until one is entered.
@@ -92,7 +95,7 @@ export class MechFoundryBattleArmorSheet extends MechFoundryUnitSheet {
     const linked = crew.actorId ? game.actors.get(crew.actorId) : null;
     context.crew = { name: crew.name ?? '', gunnery: crew.gunnery ?? 4, antiMech: crew.antiMech ?? 5, gunneryDerived: false, antiMechDerived: false };
     context.crewLinked = linked ? { id: linked.id, name: linked.name, img: linked.img } : null;
-    if (linked) {
+    if (linked && !leaderOut(linked)) {
       const g = actorSkillRating(linked, BATTLESUIT_GUNNERY_SKILLS);
       const a = actorSkillRating(linked, BATTLESUIT_ANTIMECH_SKILLS);
       if (g) Object.assign(context.crew, { gunnery: g.rating, gunneryDerived: true, gunnerySource: `${linked.name}: ${g.skillName} Lvl ${g.level}` });

@@ -1,3 +1,4 @@
+import { leaderOut } from "../helpers/tw-leader.mjs";
 import { MechFoundryUnitSheet } from "./unit-sheet.mjs";
 import { actorSkillRating, INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN } from "../helpers/atow-conversion.mjs";
 import { fireWeapons, weaponToHitPreview } from "../helpers/tw-combat.mjs";
@@ -75,9 +76,10 @@ export class MechFoundryInfantrySheet extends MechFoundryUnitSheet {
 
     const crew = sys.crew || {};
     const linked = crew.actorId ? game.actors.get(crew.actorId) : null;
+    context.leaderNote = !linked ? null : leaderOut(linked) ? { out: true, text: `${linked.name} is out of action: the platoon fights with its own skills` } : { text: `${linked.name} is one of the troopers, and the last to fall` };
     context.crew = { name: crew.name ?? '', gunnery: crew.gunnery ?? 4, antiMech: crew.antiMech ?? 5, gunneryDerived: false };
     context.crewLinked = linked ? { id: linked.id, name: linked.name, img: linked.img } : null;
-    if (linked) {
+    if (linked && !leaderOut(linked)) {
       const g = actorSkillRating(linked, INFANTRY_GUNNERY_SKILLS, INFANTRY_SKILL_BASE_TN);
       if (g) Object.assign(context.crew, { gunnery: g.rating, gunneryDerived: true, gunnerySource: `${linked.name}: ${g.skillName} Lvl ${g.level}` });
     }

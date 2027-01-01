@@ -1,3 +1,4 @@
+import { leaderOf, leaderOut } from "../helpers/tw-leader.mjs";
 import { shedEndPhase } from "../helpers/tw-shed.mjs";
 import { refuelEndPhase } from "../helpers/tw-refuel.mjs";
 import { landDrops } from "../helpers/tw-drop.mjs";
@@ -40,7 +41,8 @@ const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'smal
 export function initiativeActor(actor) {
   if (!actor || !UNIT_TYPES.has(actor.type)) return actor;
   const crew = actor.system?.pilot || actor.system?.crew || {};
-  return (crew.actorId && game.actors?.get(crew.actorId)) || actor;
+  const c = (crew.actorId && game.actors?.get(crew.actorId)) || null;
+  return c && !(leaderOf(actor) && leaderOut(c)) ? c : actor;
 }
 
 /** Does this actor (or a unit's linked warrior) have the Combat Sense trait? One still being paid for (4 TP, 400 XP) doesn't work yet. */

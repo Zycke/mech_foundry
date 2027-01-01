@@ -80,6 +80,7 @@
 
       <div class="mf-panel">
         <h4>Leader{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
+        {{#if leaderNote}}<p class="{{#if leaderNote.out}}penalty-line dmg{{else}}hint mf-leader-note{{/if}}" title="Alone, hits on them go to their own sheet">{{#if leaderNote.out}}▸ {{/if}}{{leaderNote.text}}</p>{{/if}}
         <div class="pilot">
           <div class="pic">{{#if crewLinked}}<img src="{{crewLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
           <div class="info">
