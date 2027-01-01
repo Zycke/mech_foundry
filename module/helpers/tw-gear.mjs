@@ -55,8 +55,11 @@ export function probeKind(n = '') {
   if (/^CL|clan/i.test(n)) return 'clan';
   return 'beagle';
 }
-export const PROBE_RANGE = { beagle: 4, clan: 5, bloodhound: 8, light: 3 };
-export const ECM_RANGE = { guardian: 6, angel: 6, clan: 6, watchdog: 6 };
+export const PROBE_RANGE = { beagle: 4, clan: 5, bloodhound: 8, light: 3, baImproved: 2, baLight: 4, baClanLight: 5 };
+/** Battle armor's own: in its hex only, an Angel suite 2 hexes far (MegaMek getECMRange). */
+export const ECM_RANGE = { guardian: 6, angel: 6, clan: 6, watchdog: 6, ba: 0, baAngel: 2 };
+/** What battle armor's electronics are called. */
+export const SUIT_GEAR = { ecm: { ba: 'BA ECM', baAngel: 'BA Angel ECM' }, probe: { baImproved: 'Improved Sensors', baLight: 'BA probe', baClanLight: 'BA probe, Clan' }, c3: { slave: 'BA C3', c3i: 'BA C3i' } };
 
 /** C3 role from a name: master / slave / c3i. */
 export function c3Role(n = '') {
@@ -86,7 +89,7 @@ export function unitGear(actor) {
     const cw = key === 'c3' ? (sys.weapons ?? []).filter(w => /C3\s*(boosted\s*)?master|C3\s*computer|C3Master/i.test(String(w.name ?? ''))) : [];
     const manual = key === 'ecm' || key === 'probe' || key === 'c3' ? String(g[key] ?? '') : !!g[key];
     const has = found.length > 0 || cw.length > 0 || !!manual;
-    const name = found[0]?.name || cw[0]?.name || (typeof manual === 'string' ? manual : '') || '';
+    const name = found[0]?.name || cw[0]?.name || (typeof manual === 'string' ? (actor?.type === 'battle_armor' && SUIT_GEAR[key]?.[manual]) || manual : '') || '';
     const working = has && !destroyed[key] && !found.some(x => x.hit) && !cw.some(weaponLost);
     const rec = { has, working, name };
     if (key === 'ecm' && has) { rec.kind = typeof manual === 'string' && manual && !found.length ? manual : ecmKind(name); rec.range = ECM_RANGE[rec.kind] ?? 6; }

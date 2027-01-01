@@ -1,13 +1,12 @@
 /**
  * Facing controls and display for unit tokens:
- * - Q / E turn the selected units one hexside (rebindable; counted as MP and
- *   held to the Movement Phase like any move). Foundry uses the same keys to
- *   change elevation: ours win while a unit token is selected;
- * - Shift+Q / Shift+E twist a 'Mech's torso one hexside from its legs, free, in
- *   the Movement Phase: the token turns, its legs stay;
+ * - A / D (and the arrow keys) turn a 'Mech's legs, a vehicle or a craft one hexside (rebindable;
+ *   counted as MP and held to the Movement Phase like any move). Infantry and battle armor step sideways with them;
+ * - Q / E twist a 'Mech's torso one hexside from its legs, free, in the Movement Phase: the token
+ *   turns, its legs stay. Infantry turns with them. For vehicles and craft they stay Foundry's (elevation);
  * - W / S (and the arrow keys) step the selected units one hex forward or back
- *   by their own facing, not up and down the map; A / D step sideways only where
- *   the unit can (infantry, or jumping);
+ *   by their own facing, not up and down the map; Shift+A / D step sideways where
+ *   a unit can (one that is jumping);
  * - the same controls on the token HUD;
  * - the token art always points where the unit faces, a 'Mech's where its torso does;
  * - an arrow for the way forward (a 'Mech's legs) on 'Mech, vehicle and aerospace tokens, and (client setting)
@@ -101,7 +100,7 @@ export async function stepSelected(turn, tokens = canvas?.tokens?.controlled ?? 
     if (stepping.has(id)) return;
     const why = moveBlockReason(doc);
     if (why) return hint(why);
-    if (turn % 180 && !sidesteps(t.actor)) return hint(`${doc.name || t.actor.name} can't step sideways. Turn with Q / E, then move with W / S.`);
+    if (turn % 180 && !sidesteps(t.actor)) return hint(`${doc.name || t.actor.name} can't step sideways. Turn with A / D, then move with W / S.`);
     const at = doc._source ?? doc, a = (tokenFacing(at) * 60 + turn) * Math.PI / 180, px = sceneHexPixels(doc.parent ?? canvas.scene);
     const to = { x: Math.round(at.x + Math.sin(a) * px), y: Math.round(at.y - Math.cos(a) * px) };
     stepping.add(id);
@@ -139,28 +138,43 @@ function facingKeysApply() {
   return selected.some(t => TURNING.has(t.actor?.type) && t.document?.isOwner) && !selected.some(t => t.isDragged);
 }
 
+const TROOPS = new Set(['infantry', 'battle_armor']), ours = () => (canvas?.tokens?.controlled ?? []).filter(t => TURNING.has(t.actor?.type) && t.document?.isOwner);
+/** A / D: what has legs, wheels or wings turns (once for each press), troops step sideways. */
+export async function sideSelected(dir, held = false) {
+  const units = ours(), troops = units.filter(t => TROOPS.has(t.actor.type)), rest = units.filter(t => !troops.includes(t));
+  await Promise.all([troops.length ? stepSelected(dir < 0 ? 270 : 90, troops) : null, rest.length && !held ? turnSelected(dir, rest) : null]);
+}
+/** Q / E: a 'Mech's torso, or which way troops look. */
+export async function headSelected(dir) {
+  const units = ours(), troops = units.filter(t => TROOPS.has(t.actor.type));
+  await Promise.all([twistSelected(dir, units), troops.length ? turnSelected(dir, troops) : null]);
+}
+/** Are Q / E of any use to what is selected? */
+const headKeysApply = () => facingKeysApply() && ours().some(t => twists(t.actor) || TROOPS.has(t.actor.type));
+
 /** Keybindings (call during init). */
 export function registerFacingKeys() {
   // Ahead of Foundry's own Q / E (elevation down / up): a press does one or the other, never both.
   const kb = (name, label, key, fn, modifiers = []) => game.keybindings.register("mech-foundry", name, {
     name: label, editable: [{ key, modifiers }],
-    onDown: () => { if (!facingKeysApply()) return false; fn(); return true; },
+    onDown: () => { if (!headKeysApply()) return false; fn(); return true; },
     precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY
   });
-  kb("turnLeft", "Turn unit left one hexside", "KeyQ", () => turnSelected(-1));
-  kb("turnRight", "Turn unit right one hexside", "KeyE", () => turnSelected(1));
-  kb("twistLeft", "Twist 'Mech torso left", "KeyQ", () => twistSelected(-1), ["Shift"]);
-  kb("twistRight", "Twist 'Mech torso right", "KeyE", () => twistSelected(1), ["Shift"]);
+  // 'Mechs twist with Q / E and other units with a facing leave those keys to Foundry (a VTOL climbs with them); troops turn with them.
+  kb("twistLeft", "'Mechs: twist the torso left. Infantry: turn left", "KeyQ", () => headSelected(-1));
+  kb("twistRight", "'Mechs: twist the torso right. Infantry: turn right", "KeyE", () => headSelected(1));
   // Ahead of Foundry's own W A S D and arrows, which go up, down and across the map.
-  const step = (name, label, keys, turn) => game.keybindings.register("mech-foundry", name, {
-    name: label, editable: keys.map(key => ({ key, modifiers: [] })), repeat: true,
-    onDown: () => { if (!facingKeysApply()) return false; stepSelected(turn); return true; },
+  const step = (name, label, keys, fn, modifiers = []) => game.keybindings.register("mech-foundry", name, {
+    name: label, editable: keys.map(key => ({ key, modifiers })), repeat: true,
+    onDown: (context) => { if (!facingKeysApply()) return false; fn(!!context?.repeat); return true; },
     precedence: CONST.KEYBINDING_PRECEDENCE.PRIORITY
   });
-  step("stepForward", "Move unit forward one hex", ["KeyW", "ArrowUp", "Numpad8"], 0);
-  step("stepBack", "Move unit back one hex", ["KeyS", "ArrowDown", "Numpad2"], 180);
-  step("stepLeft", "Move unit left one hex (infantry, jumping units)", ["KeyA", "ArrowLeft", "Numpad4"], 270);
-  step("stepRight", "Move unit right one hex (infantry, jumping units)", ["KeyD", "ArrowRight", "Numpad6"], 90);
+  step("stepForward", "Move unit forward one hex", ["KeyW", "ArrowUp", "Numpad8"], () => stepSelected(0));
+  step("stepBack", "Move unit back one hex", ["KeyS", "ArrowDown", "Numpad2"], () => stepSelected(180));
+  step("goLeft", "'Mechs, vehicles, craft: turn left. Infantry: step left", ["KeyA", "ArrowLeft", "Numpad4"], (held) => sideSelected(-1, held));
+  step("goRight", "'Mechs, vehicles, craft: turn right. Infantry: step right", ["KeyD", "ArrowRight", "Numpad6"], (held) => sideSelected(1, held));
+  step("stepLeft", "Step left one hex (a jumping unit)", ["KeyA"], () => stepSelected(270), ["Shift"]);
+  step("stepRight", "Step right one hex (a jumping unit)", ["KeyD"], () => stepSelected(90), ["Shift"]);
   game.keybindings.register("mech-foundry", "toggleFiringArcs", {
     name: "Show / hide firing arcs", editable: [{ key: "KeyF", modifiers: ["Shift"] }],
     onDown: () => { toggleFiringArcs(); return true; },
@@ -178,9 +192,9 @@ function addHudButtons(hud, html) {
   wrap.className = 'mf-facing-hud';
   const btn = (cls, icon, title) => `<button type="button" class="control-icon ${cls}" title="${title}" aria-label="${title}"><i class="fas ${icon}"></i></button>`;
   const now = twists(token.actor) ? `. Torso now ${twistText(twistOf(token.document)) || 'straight'}` : '';
-  wrap.innerHTML = btn('mf-turn-l', 'fa-rotate-left', 'Turn left one hexside (Q)') + btn('mf-turn-r', 'fa-rotate-right', 'Turn right one hexside (E)')
+  wrap.innerHTML = btn('mf-turn-l', 'fa-rotate-left', `Turn left one hexside (${TROOPS.has(token.actor.type) ? 'Q' : 'A'})`) + btn('mf-turn-r', 'fa-rotate-right', `Turn right one hexside (${TROOPS.has(token.actor.type) ? 'E' : 'D'})`)
     + btn('mf-turn-undo', 'fa-arrow-rotate-left mf-undo', 'Undo turning: back to how it faced, with the MP')
-    + (twists(token.actor) ? btn('mf-twist-l', 'fa-angles-left', `Twist torso left (Shift+Q), no MP${now}`) + btn('mf-twist-r', 'fa-angles-right', `Twist torso right (Shift+E), no MP${now}`) : '')
+    + (twists(token.actor) ? btn('mf-twist-l', 'fa-angles-left', `Twist torso left (Q), no MP${now}`) + btn('mf-twist-r', 'fa-angles-right', `Twist torso right (E), no MP${now}`) : '')
     + (MARKED.has(token.actor.type) ? btn(`mf-arcs${setting('showFiringArcs', true) !== false ? ' active' : ''}`, 'fa-chart-pie', `${setting('showFiringArcs', true) !== false ? 'Hide' : 'Show'} firing arcs (Shift+F)`) : '');
   col.append(wrap);
   const on = (sel, fn) => wrap.querySelector(sel)?.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });

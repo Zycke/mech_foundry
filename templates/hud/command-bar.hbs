@@ -5,13 +5,16 @@
   {{#each unit.states}}<span class="mf-hud-state">{{this}}</span>{{/each}}
   {{#if folded}}{{#if move}}<span class="mf-hud-brief">{{#unless move.unit}}Thrust {{/unless}}{{move.mp}} / {{move.max}} {{move.unit}}</span>{{/if}}{{#if heat}}<span class="mf-hud-brief">Heat {{heat.heat}}</span>{{/if}}{{#if foe}}<span class="mf-hud-brief foe">Target: {{foe.name}}</span>{{/if}}{{/if}}
   <span class="mf-hud-gap"></span>
-  <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="Cards over the tokens you select"><i class="fas fa-id-card"></i> Token cards</button>
+  <button type="button" data-hud="cards" class="{{#if cards}}on{{/if}}" aria-pressed="{{#if cards}}true{{else}}false{{/if}}" title="{{cardTip}}"><i class="fas fa-id-card"></i> Token cards</button>
+  <button type="button" data-hud="ranges" class="{{#if ranges}}on{{/if}}" aria-pressed="{{#if ranges}}true{{else}}false{{/if}}" title="Weapon ranges and arcs on the map (Shift+R): of all weapons, of those ticked, or of the one you point at"><i class="fas fa-bullseye"></i> Ranges</button>
+  <button type="button" data-hud="terrain" class="{{#if terrain}}on{{/if}}" aria-pressed="{{#if terrain}}true{{else}}false{{/if}}" title="What terrain is where, and what blocks sight (Shift+T)"><i class="fas fa-mountain-sun"></i> Terrain</button>
   <button type="button" data-hud="find" title="Show it on the map"><i class="fas fa-location-crosshairs"></i></button>
   <button type="button" data-hud="sheet" title="Open its sheet"><i class="fas fa-file-lines"></i></button>
   <button type="button" data-hud="fold" title="{{#if folded}}Unfold{{else}}Fold{{/if}} the bar"><i class="fas {{#if folded}}fa-chevron-up{{else}}fa-chevron-down{{/if}}"></i></button>
   <button type="button" data-hud="close" title="Turn the command bar off (Shift+B)"><i class="fas fa-xmark"></i></button>
 </header>
 {{#unless folded}}
+{{#if acts.length}}<div class="mf-hud-acts">{{#each acts}}<button type="button" data-hud="act" data-act="{{key}}" class="{{#if main}}main{{/if}}{{#if late}} late{{/if}}" title="{{title}}" {{#if off}}disabled{{/if}}><i class="fas {{icon}}"></i> {{label}}</button>{{/each}}</div>{{/if}}
 <div class="mf-hud-row">
   <div class="mf-hud-doll" title="Around each location: its armor. Inside: its structure">{{{unit.front}}}{{#if unit.rear}}<div class="mf-hud-rear">{{{unit.rear}}}<small>rear</small></div>{{/if}}</div>
   <div class="mf-hud-gauges">
@@ -33,7 +36,7 @@
   </div>
   <div class="mf-hud-foe {{#unless foe}}none{{/unless}}">
     {{#if foe}}
-    <div class="mf-hud-foe-text"><small>Target{{#if more}} (+{{more}} more){{/if}}</small><strong>{{foe.name}}</strong><span>{{foe.far}}</span>{{#if foe.moved}}<span>{{foe.moved}}</span>{{/if}}{{#if foe.ground}}<span>{{foe.ground}}</span>{{/if}}{{#each foe.states}}<span class="bad">{{this}}</span>{{/each}}{{#each foe.worst}}<span class="bad">{{this}}</span>{{/each}}</div>
+    <div class="mf-hud-foe-text"><small>Target{{#if more}} (+{{more}} more){{/if}}</small><strong>{{foe.name}}</strong><span>{{foe.far}}</span>{{#if foe.aim}}<span class="mf-hud-aim" title="Called shots: pick the location under Aimed shot in the Fire window ({{foe.aim}})"><i class="fas fa-bullseye"></i> Called shots possible</span>{{/if}}{{#if foe.moved}}<span>{{foe.moved}}</span>{{/if}}{{#if foe.ground}}<span>{{foe.ground}}</span>{{/if}}{{#each foe.states}}<span class="bad">{{this}}</span>{{/each}}{{#each foe.worst}}<span class="bad">{{this}}</span>{{/each}}</div>
     {{#if foe.unread}}<p>No sensor data</p>{{else}}{{{foe.front}}}{{#if foe.rear}}<div class="mf-hud-rear">{{{foe.rear}}}<small>rear</small></div>{{/if}}{{/if}}
     {{else}}<p>No target.<br />{{#if craft}}Pick one on the {{#if space}}space{{else}}air{{/if}} map.{{else}}Point at a unit and press T.{{/if}}</p>{{/if}}
   </div>

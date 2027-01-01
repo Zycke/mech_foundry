@@ -8,7 +8,7 @@
  *
  * Exits non-zero on failure.
  */
-import { parseUnitFile, findWeapon, findAmmo, mechInternalStructure } from '../module/helpers/megamek-import.mjs';
+import { parseBlk, parseUnitFile, findWeapon, findAmmo, mechInternalStructure } from '../module/helpers/megamek-import.mjs';
 
 let failed = 0;
 const ok = (cond, msg) => {
@@ -293,7 +293,7 @@ InfantrySRM
 `;
 const inf = parseUnitFile(INF, 'Test Platoon.blk');
 ok(inf.type === 'infantry' && inf.system.troopers.value === 21 && inf.system.platoonType === 'jump' && inf.system.weaponType === 'srm', 'platoon: 3 × 7 troopers, jump, SRM (secondary weapon)');
-ok(eq(inf.system.movement, { ground: 1, jump: 2 }), 'MP from the generic platoon table');
+ok(eq(inf.system.movement, { ground: 1, jump: 2, vtol: 0, umu: 0 }), 'its MP, 1 less of jumping for two SRMs a squad');
 
 /* ---- Regressions -------------------------------------------------------- */
 const variant = (base, ...pairs) => pairs.reduce((t, [from, to]) => { if (!t.includes(from)) throw new Error(`test unit has no "${from}"`); return t.replace(from, to); }, base);
@@ -559,6 +559,30 @@ ok(/Unsupported unit type/.test(threw || ''), 'gun emplacements are refused with
     'IS Ammo SRM-6 Tandem-Charge': ['ISSRM6', 'tandemAmmo', 15], 'IS Ammo SRM-6 Acid': ['ISSRM6', 'acidAmmo', 15], 'IS Ammo SRM-6 Fragmentation': ['ISSRM6', 'fragAmmo', 15], 'IS Ammo SRM-6 Smoke': ['ISSRM6', 'smokeAmmo', 15],
     'IS Ammo LRM-15 Swarm-I': ['ISLRM15', 'swarmAmmo', 8], 'IS Ammo LRM-15 Smoke': ['ISLRM15', 'smokeAmmo', 8] };
   for (const [name, [gun, field, shots]] of Object.entries(rounds)) { const [w, warn] = load(gun, name); ok(w?.[field] === shots && !w.ammo && !warn.length, `${name} is counted by itself`, JSON.stringify([w?.[field], w?.ammo, warn])); }
+}
+
+/* ---- Battle armor and infantry against MegaMek's own figures ------------ */
+{
+  const { infantryMP, stealthRow, concealmentMods } = await import('../module/helpers/tw-infantry.mjs'), { unitGear } = await import('../module/helpers/tw-gear.mjs'), { findSprite, spriteIndex } = await import('../module/helpers/unit-sprites.mjs'), { SPRITE_LINES } = await import('../module/data/unit-sprites.mjs'), index = spriteIndex(SPRITE_LINES);
+  const suit = (name, model, { weight = 2, walk = 1, jump = 0, gear = [], type = 'IS Level 2' } = {}) => parseBlk(`<UnitType>\nBattleArmor\n</UnitType>\n<Name>\n${name}\n</Name>\n<Model>\n${model}\n</Model>\n<type>\n${type}\n</type>\n<year>\n3060\n</year>\n<motion_type>\n${jump ? 'Jump' : 'Leg'}\n</motion_type>\n<cruiseMP>\n${walk}\n</cruiseMP>\n<jumpingMP>\n${jump}\n</jumpingMP>\n<Trooper Count>\n4\n</Trooper Count>\n<weightclass>\n${weight}\n</weightclass>\n<armor>\n7\n</armor>\n<armor_type>\n28\n</armor_type>\n<chassis>\nbiped\n</chassis>\n<Squad Equipment>\n${gear.join('\n')}\n</Squad Equipment>\n`);
+  const mp = (o) => { const u = suit('X', '(Sqd4)', o), m = infantryMP({ type: 'battle_armor', system: u.system }); return [m.ground, m.jump, u.warnings.length]; };
+  ok(eq([mp({ jump: 3, gear: ['BAJumpBooster:Body'] }), mp({ jump: 2, gear: ['BAPartialWing:Body'] }), mp({ gear: ['BAMechanicalJumpBooster:Body'] }), mp({ gear: ['BAPartialWing:Body'] })], [[1, 4, 0], [1, 3, 0], [2, 1, 0], [1, 0, 0]]), 'battle armor: jump boosters and partial wings count');
+  ok(eq([mp({ weight: 1, walk: 3, gear: ['CLBAMyomerBooster:Body'] }), mp({ weight: 3, walk: 2, gear: ['CLBAMyomerBooster:Body'] })], [[5, 0, 0], [3, 0, 0]]), 'battle armor: myomer boosters, 2 for the lighter suits and 1 for the heavy');
+  const wired = suit('X', '', { gear: ['IS BA ECM:Body', 'ISImprovedSensors:Body', 'BattleArmorC3:Body', 'IS BA Reactive (Blazer):Body'] }), g = unitGear({ type: 'battle_armor', system: wired.system }), angel = unitGear({ type: 'battle_armor', system: suit('X', '', { gear: ['BAISAngelECMSuite:Body', 'ISBC3i:Body', 'ISBALightActiveProbe:Body'] }).system });
+  ok(eq([g.ecm.range, g.ecm.name, g.probe.range, g.c3.role, wired.warnings], [0, 'BA ECM', 2, 'slave', []]) && eq([angel.ecm.range, angel.c3.role, angel.probe.range], [2, 'c3i', 4]), 'battle armor: ECM, sensors and C3; armor slots are no odd equipment');
+  const tube = suit('Centaur Battle Armor', '(Sqd4)', { weight: 3, walk: 2, gear: ['ISBATubeArtillery:DWP', 'ISBATubeArtilleryAmmo:DWP:Shots4#', 'ISBATubeArtilleryAmmo:DWP:Shots4#'] });
+  ok(eq(tube.system.weapons.map(w => [w.name, w.ammo, !!w.dwp]), [['BA Tube Artillery', 8, true]]) && infantryMP({ type: 'battle_armor', system: tube.system }).ground === 1, 'battle armor: tube artillery in a weapon pack');
+
+  const platoon = (name, motion, o = {}) => parseBlk(`<UnitType>\nInfantry\n</UnitType>\n<Name>\n${name}\n</Name>\n<type>\n${o.type ?? 'IS Level 3'}\n</type>\n<year>\n3050\n</year>\n<motion_type>\n${motion}\n</motion_type>\n<squad_size>\n7\n</squad_size>\n<squadn>\n4\n</squadn>\n<Primary>\nInfantryAssaultRifle\n</Primary>\n${o.second ? `<Secondary>\n${o.second}\n</Secondary>\n<secondn>\n${o.n ?? 2}\n</secondn>\n` : ''}${o.kit ? `<Troopers Equipment>\n${o.kit}\n</Troopers Equipment>\n` : ''}${o.guns ? `<Field Guns Equipment>\n${o.guns}\n</Field Guns Equipment>\n` : ''}${o.more ?? ''}`);
+  const on = (motion, o) => { const m = platoon('P', motion, o).system.movement; return [m.ground, m.jump]; }, LRM = { second: 'InfantryLRM' }, heavy = { more: '<encumberingarmor>\ntrue\n</encumberingarmor>\n' };
+  ok(eq(['Leg', 'Motorized', 'Jump', 'Tracked', 'Wheeled', 'Hover'].map(m => on(m)), [[1, 0], [3, 0], [1, 3], [3, 0], [4, 0], [5, 0]]), 'platoons: MP by how they move');
+  ok(eq(['Leg', 'Motorized', 'Jump', 'Tracked', 'Wheeled', 'Hover'].map(m => on(m, LRM)), [[0, 0], [2, 0], [1, 2], [3, 0], [3, 0], [4, 0]]) && eq(on('Wheeled', { ...LRM, n: 1 }), [4, 0]), 'two support weapons a squad slow them, one doesn\'t');
+  ok(eq([on('Leg', heavy), on('Motorized', heavy), on('Hover', { ...LRM, ...heavy }), on('Wheeled', { guns: 'ISThumper\nISThumperAmmo' })], [[1, 0], [2, 0], [3, 0], [1, 0]]), 'so do encumbering armor and field artillery');
+  const spy = platoon('P', 'Leg', { more: '<sneakcamo>\ntrue\n</sneakcamo>\n<sneakir>\ntrue\n</sneakir>\n<specialization>\n512\n</specialization>\n<augmentation>\ndermal_armor\n</augmentation>\n' }), them = { type: 'infantry', system: spy.system };
+  ok(eq([stealthRow(them, { type: 'mech' }), stealthRow(them, { type: 'battle_armor' }), [0, 1, 2, 3].map(h => concealmentMods(them, h).reduce((t, m) => t + m.value, 0)), spy.system.kit.divisor], [[1, 1, 2], [0, 0, 0], [3, 2, 1, 0], 2]), 'sneak suits hide a platoon, and dermal armor protects it');
+  ok(spy.warnings.length === 1 && /No automated effect: paratroops\./.test(spy.warnings[0]), 'training without rules here is told');
+  const pic = (u) => findSprite(u.sprite, index).path;
+  ok(eq([pic(suit('Achileus Light Battle Armor', '[David](Sqd4)')), pic(tube), pic(platoon('Jump Platoon (AFFS)', 'Jump')), pic(platoon('Nobody Knows Them', 'Leg'))].map(x => x.split('/')[0]), ['battle armor', 'battle armor', 'Infantry', 'defaults']), 'pictures: their own, or the default platoon', [pic(tube), pic(platoon('Nobody Knows Them', 'Leg'))]);
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll MegaMek import checks passed.');

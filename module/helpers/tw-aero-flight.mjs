@@ -18,7 +18,7 @@ import { currentTurnKey } from "./tw-turn.mjs";
 import { linkedCrew, pilotUnconscious } from "./tw-movement.mjs";
 import { pendingPSR, queuePSR, warriorDamage, psrRolled } from "./tw-psr.mjs";
 import { aeroSinks, aeroTurnState, burnFuel, engineGone, flies, fuelFor, isAero, safeThrust, conventional, vstol } from "./tw-aero.mjs";
-import { firedThisTurn } from "./tw-combat.mjs";
+import { firedThisTurn, heatResolvedThisTurn } from "./tw-combat.mjs";
 import { heatCard, rollCard, rollSummary, roundLabel, summaryContext, withSummary } from "./tw-cards.mjs";
 import { EXTERNAL_HEAT_CAP, MUNITIONS, ammoPools, externalHeat } from "./tw-weapons.mjs";
 import { pilotingMods } from "./tw-skills.mjs";
@@ -179,6 +179,12 @@ const perShot = (w) => num(w.damage) * Math.max(1, num(w.clusterSize));
 const ammoCarried = (w) => ammoPools(w).filter(p => p.shots > 0).map(({ field, key, shots }) =>
   ({ weapon: w, field, shots, label: key ? `${w.ammoType} (${key === 'cluster' ? 'cluster' : MUNITIONS[key].label})` : w.ammoType }));
 
+/** What a fighter or small craft has made of heat so far this turn, and what its sinks take: { weapons, engine, external, stealth, sinks, made }. */
+export function aeroTurnHeat(actor) {
+  const sys = actor.system, weapons = Object.values(firedThisTurn(actor)).reduce((t, h) => t + num(h), 0), engine = 2 * num(sys.crits?.engine) + faultHeat(actor), external = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey())), stealth = stealthOn(actor) ? STEALTH_HEAT : 0;
+  return { move: 0, weapons, engine, external, stealth, sinks: aeroSinks(sys), water: 0, made: heatResolvedThisTurn(actor) ? 0 : weapons + engine + external + stealth };
+}
+
 /**
  * End-of-turn heat for an aerospace fighter or small craft: weapons fired,
  * +2 per engine hit, heat-causing weapons, minus heat sinks (no movement heat).
@@ -193,14 +199,9 @@ export async function resolveAeroHeat(actor, preset = null, { quiet = false } = 
   if (conventional(actor)) { if (num(actor.system.heat?.value)) await writeDoc(actor, { 'system.heat.value': 0 }); return null; }
   const sys = actor.system;
   const current = num(sys.heat?.value);
-  const dissipation = aeroSinks(sys);
-  const fired = firedThisTurn(actor);
-  const weaponsHeat = Object.values(fired).reduce((t, h) => t + num(h), 0);
-  const engineHeat = 2 * num(sys.crits?.engine) + faultHeat(actor);
+  const fired = firedThisTurn(actor), { sinks: dissipation, weapons: weaponsHeat, engine: engineHeat, external: extHeat, stealth: stealthHeat } = aeroTurnHeat(actor);
 
   // preset === true: resolve with the defaults (the Heat Phase does this for every unit).
-  const extHeat = Math.min(EXTERNAL_HEAT_CAP, externalHeat(actor, currentTurnKey()));
-  const stealthHeat = stealthOn(actor) ? STEALTH_HEAT : 0;
   let r = preset === true ? { weapons: weaponsHeat, engine: engineHeat, external: extHeat, stealth: stealthHeat, sinks: dissipation } : preset;
   if (!r) {
     r = await DialogV2.wait({

@@ -431,7 +431,7 @@ export function registerMovementTracking() {
     return inOrder(actor, async () => { await askJump(actor, move); return charge(actor, move); }).then(t => t && afterMove(actor, t, move, doc));
   });
 
-  // Turning in place (Q / E, the HUD or the rotation handle). A torso twist leaves the legs, so it costs nothing.
+  // Turning in place (A / D, the HUD or the rotation handle). A torso twist leaves the legs, so it costs nothing.
   Hooks.on("updateToken", (doc, changes, options, userId) => {
     const start = options.mfMove?.[doc.id];
     if (userId !== game.user.id || options.mfSystem || !start?.turnOnly || !('rotation' in changes)) return;
@@ -840,6 +840,7 @@ export function linkedCrew(actor) {
 
 /** Is the unit's warrior unconscious (sheet pilot, or the linked character)? */
 export function pilotUnconscious(actor) {
+  if (isInfantry(actor)) return false; // (the others fight on without their leader)
   const crew = actor?.system?.pilot || actor?.system?.crew || {};
   const linked = linkedCrew(actor);
   if (linked) return !!linked.system?.unconscious;

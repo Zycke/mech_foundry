@@ -64,7 +64,9 @@ export const CREW_DAMAGE = {
   overheat25:     { ap: 0,  bd: 4,  type: 'e', ignoresArmor: true,  label: "Overheat 25+ (Life Support Damage)" },
   vehicleCrewHit: { ap: 5,  bd: 4,  type: 'b', ignoresArmor: false, label: "Commander / Driver Hit" },
   vehicleStunned: { ap: 0,  bd: 5,  type: 'm', ignoresArmor: true,  subduing: true, label: "Crew Stunned" },
-  vehicleKilled:  { ap: 5,  bd: 10, type: 'b', ignoresArmor: false, label: "Crew Killed" }
+  vehicleKilled:  { ap: 5,  bd: 10, type: 'b', ignoresArmor: false, label: "Crew Killed" },
+  // (house rule: the last trooper of a unit is the character who leads it, tw-leader.mjs)
+  leaderHit:      { ap: 5,  bd: 10, type: 'b', ignoresArmor: false, label: "Leader Hit" }
 };
 
 /**

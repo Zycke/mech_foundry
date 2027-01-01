@@ -16,6 +16,7 @@
  *    columns); anti-personnel weapons use the Rifle, Ballistic column of the
  *    Generic Conventional Infantry Damage Table. Each hit rolls its own location.
  */
+import { afterLosses, inLine, leaderSuit, takesHit } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { armorTracker, fireResistant, stealthActive } from "./tw-armor.mjs";
 import { currentTurnKey } from "./tw-turn.mjs";
@@ -116,8 +117,8 @@ export const vibroBonus = (actor) => manipulatorCount(actor, 'vibroClaw');
 /*  Damage against battle armor                                         */
 /* ------------------------------------------------------------------ */
 
-/** Roll 1D6 until it names a live trooper; returns { index, dice } or null. */
-export async function rollRandomTrooper(troopers, rolls) {
+/** Roll 1D6 until it names a live trooper (`spare`: the leader, not while there are others); returns { index, dice } or null. */
+export async function rollRandomTrooper(troopers, rolls, spare = -1) {
   if (!troopers.some(t => t.alive)) return null;
   const dice = [];
   for (let guard = 0; guard < 40; guard++) {
@@ -125,10 +126,10 @@ export async function rollRandomTrooper(troopers, rolls) {
     rolls.push(r);
     dice.push(r.total);
     const t = troopers[r.total - 1];
-    if (t?.alive) return { index: r.total - 1, dice };
+    if (t?.alive && inLine(troopers, r.total - 1, spare)) return { index: r.total - 1, dice };
   }
   // Pathological dice: take the first live trooper rather than loop forever.
-  return { index: troopers.findIndex(t => t.alive), dice };
+  return { index: troopers.findIndex((t, i) => t.alive && inLine(troopers, i, spare)), dice };
 }
 
 /** Put damage on one trooper; returns { dealt, wasted, killed }. */
@@ -151,6 +152,7 @@ export function damageTrooper(trooper, amount) {
 export async function resolveBattleArmorDamage(target, groupSizes, rolls, { areaEffect = false, kind = areaEffect ? 'area' : '', pierce = false } = {}) {
   target = unitNow(target);
   const troopers = baTroopers(target);
+  const spare = leaderSuit(target, troopers), told = [];
   const tracker = armorTracker('battle_armor', target.system, kind);
   const fireproof = fireResistant(target.system);
   /** Damage on one trooper: its suit's armor first, whatever that stops, then the soldier. */
@@ -169,13 +171,13 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
   const groups = [];
   if (areaEffect) {
     const total = groupSizes.reduce((a, b) => a + num(b), 0);
-    for (const t of troopers.filter(x => x.alive)) {
+    for (const t of troopers.filter((x, i) => inLine(troopers, i, spare))) {
       const r = strike(t, total);
       groups.push({ damage: total, trooper: t.n, dice: [], ...r, area: true });
     }
   } else {
     for (const g of groupSizes) {
-      const pick = await rollRandomTrooper(troopers, rolls);
+      const pick = await rollRandomTrooper(troopers, rolls, spare);
       if (!pick) { groups.push({ damage: g, trooper: null, dice: [], dealt: 0, wasted: g, killed: false }); continue; }
       const t = troopers[pick.index];
       const res = strike(t, g);
@@ -188,7 +190,9 @@ export async function resolveBattleArmorDamage(target, groupSizes, rolls, { area
       groups.push({ damage: g, trooper: t.n, dice: pick.dice, ...res });
     }
   }
-  const applied = await writeUnit(target, { 'system.troopers': troopersForWrite(troopers) });
+  const end = await afterLosses(target, troopersForWrite(troopers), { capacity: troopers[0]?.capacity ?? 1, lines: told });
+  if (end.stood) { const t = troopers[end.suit], g = groups.findLast(x => x.trooper === t.n); Object.assign(t, { alive: true, damage: t.capacity - 1, armor: 0 }); if (g) { g.killed = false; g.notes = [...(g.notes ?? []), ...told]; } } else if (told.length && groups.length) groups.at(-1).notes = [...(groups.at(-1).notes ?? []), ...told];
+  const applied = await writeUnit(target, { 'system.troopers': end.troopers });
   const remaining = troopers.filter(t => t.alive).length;
   const locChanges = troopers.filter((t, i) => t.damage !== before[i].damage).map(t => ({
     code: `#${t.n}`, label: `Trooper #${t.n}`, armor: [before[t.n - 1].armor, t.armor],
@@ -313,6 +317,24 @@ export function platoonProfile(sys) {
   const rows = [...BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.round(lead.range)))]];
   rows[0] += (either('p') ? 1 : 0) + (either('e') ? 1 : 0) - (burst ? 1 : 0);
   return { name: second ? `${first.name} + ${n} × ${second.name} a squad` : first.name, per, rows, range: num(lead.range), burst, nonPen: has('n'), aa: either('a') || first.flags.includes('a'), flame: either('f') || first.flags.includes('f') };
+}
+
+/**
+ * A platoon's weapons line by line, for its sheet: [{ kind, name, known, per (carried by so many of a squad), count (in the platoon now), damage (a trooper's), total, reach (hexes at
+ * +0 or better / +2 / longest), traits, leads (its range is the platoon's) }]. They still fire as one attack (TechManual): platoonProfile adds them up.
+ */
+export function armsLines(sys, troopers = num(sys?.troopers?.value)) {
+  const a = sys?.arms ?? {};
+  if (!String(a.primary ?? '').trim()) return [];
+  const squad = Math.max(1, num(a.squadSize) || 7), n = Math.min(squad, Math.max(0, num(a.perSquad))), second = n ? infantryWeapon(a.secondary) : null, known = infantryWeapon(a.primary), first = known ?? { name: a.primary, damage: num(a.damage), range: num(a.range), flags: '' };
+  const line = (kind, w, each, cap) => {
+    const rows = BASE_RANGE_ROWS[Math.max(0, Math.min(7, Math.round(w.range)))], share = Math.round(troopers * each / squad), damage = cap ? Math.min(PRIMARY_CAP, w.damage) : w.damage, r2 = (x) => Math.round(x * 100) / 100, far = (mod) => rows.findLastIndex(r => r <= mod);
+    const traits = [w.flags.includes('b') && 'burst fire', w.flags.includes('p') && 'point blank +1', w.flags.includes('e') && 'encumbering +1', w.flags.includes('n') && 'nothing against armor', w.flags.includes('a') && 'anti-air', w.flags.includes('f') && 'flame'].filter(Boolean);
+    return { kind, name: w.name, per: each, count: share, damage: r2(damage), total: r2(damage * share), reach: `${far(0)} / ${far(2)} / ${rows.length - 1}`, traits: traits.join(', ') };
+  };
+  const out = [{ ...line('Primary', first, squad - (second ? n : 0), true), known: !!known, leads: !(second && n > 1) }];
+  if (second) out.push({ ...line('Support', second, n, false), known: true, leads: n > 1 });
+  return out;
 }
 
 /** Detachable weapon packs a battle armor unit still carries. */
@@ -451,7 +473,11 @@ export function stealthAt(row, bracket) {
 export function stealthRow(targetActor, attacker) {
   if (attacker?.type === 'infantry') return [0, 0, 0];
   if (stealthActive(targetActor)) return [0, 1, 2];
-  if (!isBattleArmor(targetActor)) return [0, 0, 0];
+  if (!isBattleArmor(targetActor)) {
+    // A platoon's sneak suits against infrared, or DEST suits: not against other infantry.
+    const eq = targetActor?.type === 'infantry' ? targetActor.system?.equipment ?? {} : {};
+    return (eq.sneakIR || eq.dest) && !isBattleArmor(attacker) ? [1, 1, 2] : [0, 0, 0];
+  }
   return (STEALTH_TYPES[targetActor.system?.equipment?.stealth] || STEALTH_TYPES.none).mods;
 }
 
@@ -461,6 +487,8 @@ export function concealmentMods(targetActor, hexesMoved) {
   const h = Math.max(0, num(hexesMoved));
   const mods = [];
   if (eq.mimetic && h <= 2) mods.push({ key: 'mimetic', label: 'Mimetic armor', value: 3 - h, hint: `target moved ${h}` });
+  if (eq.sneakCamo && h <= 2) mods.push({ key: 'mimetic', label: 'Camouflage sneak suits', value: 3 - h, hint: `target moved ${h}` });
+  if (eq.dest && !h) mods.push({ key: 'camo', label: 'DEST suits', value: 1, hint: 'target didn\'t move' });
   if (eq.camo && h <= 1) mods.push({ key: 'camo', label: 'Camo system', value: 2 - h, hint: `target moved ${h}` });
   return mods;
 }
@@ -547,9 +575,9 @@ export async function applyPlatoonDamage(actor, points) {
   const pts = Math.max(0, num(points)) + carried;
   const killed = Math.min(before, mech ? Math.floor(pts / 2) : pts);
   const after = before - killed;
-  const upd = { 'system.troopers': { ...(sys.troopers || {}), value: after, wound: mech && after > 0 ? pts % 2 : 0 } };
-  const applied = await writeUnit(actor, upd);
-  return { platoon: true, damage: num(points), killed, before, remaining: after, destroyed: after <= 0, applied, hasTarget: true, targetId: actor.uuid, targetName: actor.name };
+  const told = [], end = await afterLosses(actor, { ...(sys.troopers || {}), value: after, wound: mech && after > 0 ? pts % 2 : 0 }, { lines: told }), left = num(end.troopers.value);
+  const applied = await writeUnit(actor, { 'system.troopers': end.troopers });
+  return { platoon: true, damage: num(points), killed: before - left, before, remaining: left, destroyed: left <= 0, told, applied, hasTarget: true, targetId: actor.uuid, targetName: actor.name };
 }
 
 /** Detach an infantry unit from its carrier. */
@@ -625,10 +653,10 @@ export async function absorbInto(u, amount, rolls, cache, lines, prefix, platoon
   }
   let idx = trooperIndex;
   if (idx === null) {
-    const pick = await rollRandomTrooper(entry.troopers, rolls);
+    const pick = await rollRandomTrooper(entry.troopers, rolls, entry.spare);
     if (!pick) return amount;
     idx = pick.index;
-  }
+  } else idx = takesHit(entry.troopers, idx, entry.spare);
   const t = entry.troopers[idx];
   if (!t?.alive) return amount;
   const res = damageTrooper(t, amount);
@@ -638,7 +666,7 @@ export async function absorbInto(u, amount, rolls, cache, lines, prefix, platoon
 }
 
 function cacheEntry(cache, u) {
-  if (!cache.units.has(u.uuid)) cache.units.set(u.uuid, { actor: u, troopers: u.type === 'battle_armor' ? baTroopers(u) : null, platoonPoints: 0, dirty: false });
+  if (!cache.units.has(u.uuid)) { const troopers = u.type === 'battle_armor' ? baTroopers(u) : null; cache.units.set(u.uuid, { actor: u, troopers, spare: troopers ? leaderSuit(u, troopers) : -1, platoonPoints: 0, dirty: false }); }
   return cache.units.get(u.uuid);
 }
 
@@ -649,11 +677,11 @@ export function interceptCache(carrier) {
 }
 
 /** Save the infantry changes an attack caused (damage, then units that came off). */
-export async function flushIntercepts(cache) {
+export async function flushIntercepts(cache, lines = null) {
   for (const { actor, troopers, platoonPoints, dirty } of cache.units.values()) {
     if (!dirty) continue;
-    if (troopers) await writeUnit(actor, { 'system.troopers': troopersForWrite(troopers) });
-    if (platoonPoints > 0) await applyPlatoonDamage(actor, platoonPoints);
+    if (troopers) await writeUnit(actor, { 'system.troopers': (await afterLosses(actor, troopersForWrite(troopers), { capacity: troopers[0]?.capacity ?? 1, lines })).troopers });
+    if (platoonPoints > 0) lines?.push(...((await applyPlatoonDamage(actor, platoonPoints)).told ?? []));
   }
   for (const u of cache.detach) await detach(u);
 }
@@ -680,6 +708,7 @@ export function killRidersOn(locs, cache, lines) {
     (entry.troopers || []).forEach((t, i) => {
       const p = TRANSPORT_POSITIONS[i];
       if (!t.alive || !p || !locs.includes(p.mech)) return;
+      t = entry.troopers[takesHit(entry.troopers, i, entry.spare)]; // (somebody else for the leader)
       t.damage = t.capacity; t.alive = false; entry.dirty = true;
       lines.push(`${u.name} trooper #${t.n}, riding on the destroyed ${TORSO_WORD[p.mech]}, is killed`);
     });
@@ -981,8 +1010,9 @@ async function killPlatoonTroopers(actor, n) {
   const before = Math.max(0, num(sys.troopers?.value));
   const killed = Math.min(before, Math.max(0, n));
   const after = before - killed;
-  const applied = await writeUnit(actor, { 'system.troopers': { ...(sys.troopers || {}), value: after, wound: after > 0 ? num(sys.troopers?.wound) : 0 } });
-  return { killed, before, remaining: after, destroyed: after <= 0, applied };
+  const told = [], end = await afterLosses(actor, { ...(sys.troopers || {}), value: after, wound: after > 0 ? num(sys.troopers?.wound) : 0 }, { lines: told }), left = num(end.troopers.value);
+  const applied = await writeUnit(actor, { 'system.troopers': end.troopers });
+  return { killed: before - left, before, remaining: left, destroyed: left <= 0, told, applied };
 }
 
 /** Damage past the platoon's armor kit: divided by its damage divisor, rounded up. */
@@ -1043,6 +1073,7 @@ export async function resolvePlatoonHit(target, { infantryDamage = null, burst =
     res = await killPlatoonTroopers(target, n);
     lines.push(`${res.killed} trooper${res.killed === 1 ? '' : 's'} eliminated`);
   }
+  lines.push(...(res.told ?? []));
   const locChanges = res.killed > 0 ? [{ code: 'Troopers', label: 'Troopers', count: [res.before, res.remaining], destroyed: res.destroyed }] : [];
   return { platoon: true, lines, ...res, locChanges, hasTarget: true, targetId: target.uuid, targetName: target.name };
 }

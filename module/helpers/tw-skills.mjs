@@ -9,6 +9,7 @@
  * used to either system, and turn the linked character's A Time of War injury
  * and fatigue modifiers into Total Warfare target-number modifiers.
  */
+import { leaderOf, leaderOut } from "./tw-leader.mjs";
 import { isShip, shipSkill } from "./tw-ship.mjs";
 import { spiritRolls } from "./spirit.mjs";
 import { faultMods } from "./tw-workshop.mjs";
@@ -29,8 +30,9 @@ function crewOf(actor) {
 
 /** The linked A Time of War character, if any. */
 export function linkedCharacter(actor) {
-  const id = crewOf(actor).actorId;
-  return id ? globalThis.game?.actors?.get(id) ?? null : null;
+  const id = crewOf(actor).actorId, c = id ? globalThis.game?.actors?.get(id) ?? null : null;
+  // A squad or platoon whose leader is out fights on with its own skills.
+  return c && leaderOf(actor) && leaderOut(c) ? null : c;
 }
 
 /** Skill names (most specific first), Base TN and sheet field for a unit type and kind. */

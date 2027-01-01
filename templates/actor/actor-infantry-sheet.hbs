@@ -80,6 +80,7 @@
 
       <div class="mf-panel">
         <h4>Leader{{#if vetText}} <span class="hint" title="The skills of the unit on the MTOE. Type in others and they stay">{{vetText}}</span>{{/if}}</h4>
+        {{#if leaderNote}}<p class="{{#if leaderNote.out}}penalty-line dmg{{else}}hint mf-leader-note{{/if}}" title="Alone, hits on them go to their own sheet">{{#if leaderNote.out}}▸ {{/if}}{{leaderNote.text}}</p>{{/if}}
         <div class="pilot">
           <div class="pic">{{#if crewLinked}}<img src="{{crewLinked.img}}" alt="" />{{else}}<i class="fas fa-user"></i>{{/if}}</div>
           <div class="info">
@@ -113,6 +114,15 @@
 
     <div class="mf-panel">
       <h4>Attack {{#if editable}}{{#unless attached}}<span class="mf-h4-actions"><button type="button" class="platoon-attack" title="{{#if attackToHit}}{{attackToHit.title}}{{else}}Attack the targeted unit{{/if}}"><i class="fas fa-crosshairs"></i> Attack{{#if attackToHit}} {{attackToHit.text}}{{/if}}</button> {{#if platoon.flame}}<button type="button" class="set-fire" title="Fire at a hex on the map to set it alight (woods, jungle, fields, buildings, industrial zones)"><i class="fas fa-fire"></i> Set fire</button>{{/if}} <button type="button" class="anti-mech-attack" {{#if antiMechBlock}}disabled title="{{antiMechBlock}}"{{else}}title="Leg or swarm attack against the targeted unit in the same hex (instead of weapon attacks)"{{/if}}><i class="fas fa-person-rifle"></i> Anti-'Mech</button> <button type="button" class="clear-mines" title="Clear the minefield the platoon stands in: takes its whole turn (10+; 5 or less sets it off)"><i class="fas fa-broom"></i> Clear mines</button></span>{{/unless}}{{/if}}</h4>
+      {{#if platoon.lines.length}}
+      <table class="wt ci-arms">
+        <thead><tr><th>Weapon</th><th>Carried by</th><th title="By each trooper who carries it">Dmg each</th><th title="Hexes: easy / +2 / farthest">Range</th><th title="With every trooper up hitting">Dmg, all hit</th></tr></thead>
+        <tbody>
+          {{#each platoon.lines}}<tr><td><b>{{name}}</b> <small>{{kind}}{{#if traits}} · {{traits}}{{/if}}</small></td><td>{{count}} <small>({{per}} a squad)</small></td><td>{{damage}}</td><td>{{reach}}{{#if leads}} <i class="fas fa-check" title="This is the range the platoon fires at"></i>{{/if}}</td><td>{{total}}</td></tr>{{/each}}
+          <tr class="sum"><td><b>Platoon's attack</b> <small>one roll for all of them together</small></td><td>{{platoon.value}}</td><td></td><td>{{platoon.reach}}</td><td><b>{{platoon.damage}}</b>{{#if platoon.burst}} <small title="Against conventional infantry">+1D6</small>{{/if}}</td></tr>
+        </tbody>
+      </table>
+      {{/if}}
       <table class="wt ci-range">
         <thead><tr><th>Range (hexes)</th>{{#each platoon.ranges}}<th>{{d}}</th>{{/each}}</tr></thead>
         <tbody><tr><td>To hit</td>{{#each platoon.ranges}}<td>{{text}}</td>{{/each}}</tr></tbody>
@@ -131,6 +141,9 @@
         <label class="mf-stat a4"><span class="k">Armor kit</span><input type="text" class="kit-name" name="system.kit.name" value="{{system.kit.name}}" list="mf-inf-kits-{{actor.id}}" placeholder="none" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat" title="Damage to the platoon is divided by this, rounded up"><span class="k">Damage ÷</span><input type="number" min="0.5" step="0.5" name="system.kit.divisor" value="{{system.kit.divisor}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat chk-stat" title="No anti-'Mech attacks (its MP cost is already in the MP above)"><span class="k">Encumbers</span><input type="checkbox" name="system.kit.encumbering" {{checked system.kit.encumbering}} {{#unless editable}}disabled{{/unless}}></label>
+        <label class="mf-stat chk-stat" title="Sneak suits: +3 / +2 / +1 to be hit when the platoon moved 0 / 1 / 2 hexes"><span class="k">Camo suits</span><input type="checkbox" name="system.equipment.sneakCamo" {{checked system.equipment.sneakCamo}} {{#unless editable}}disabled{{/unless}}></label>
+        <label class="mf-stat chk-stat" title="Sneak suits against infrared: +1 to be hit, +2 at long range; not by other infantry"><span class="k">IR suits</span><input type="checkbox" name="system.equipment.sneakIR" {{checked system.equipment.sneakIR}} {{#unless editable}}disabled{{/unless}}></label>
+        <label class="mf-stat chk-stat" title="As IR suits, and 1 harder to hit when it stood still"><span class="k">DEST suits</span><input type="checkbox" name="system.equipment.dest" {{checked system.equipment.dest}} {{#unless editable}}disabled{{/unless}}></label>
         {{#if platoon.unlisted}}
         <label class="mf-stat" title="This weapon isn't in the list: enter its figures"><span class="k">Dmg / trooper</span><input type="number" min="0" step="0.01" name="system.arms.damage" value="{{system.arms.damage}}" {{#unless editable}}disabled{{/unless}} /></label>
         <label class="mf-stat"><span class="k">Base range</span><input type="number" min="0" max="7" name="system.arms.range" value="{{system.arms.range}}" {{#unless editable}}disabled{{/unless}} /></label>

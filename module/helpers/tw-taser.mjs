@@ -10,6 +10,7 @@
  * - Reactive, hardened and ferro-lamellor armor stop the effect, reflective
  *   adds 2, impact-resistant 1, and ablative takes 2 off.
  */
+import { afterLosses } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { armorTypeOf } from "./armor-types.mjs";
 import { baTroopers, damageTrooper, troopersForWrite } from "./tw-infantry.mjs";
@@ -41,8 +42,9 @@ export async function taserEffect(target, { suit = false, troopers = [], rolls, 
     const all = baTroopers(target), hit = all.find(t => t.alive && troopers.includes(t.n));
     if (!hit) return;
     damageTrooper(hit, hit.capacity);
-    await writeUnit(target, { 'system.troopers': troopersForWrite(all) });
-    notes.push(`The taser kills trooper #${hit.n}${suit ? ` (${text}, 9+)` : ''}.`);
+    const told = [], end = await afterLosses(target, troopersForWrite(all), { capacity: hit.capacity, lines: told });
+    await writeUnit(target, { 'system.troopers': end.troopers });
+    notes.push(end.stood ? `The taser goes through the suit${suit ? ` (${text}, 9+)` : ''}. ${told.join(' ')}.` : `The taser kills trooper #${hit.n}${suit ? ` (${text}, 9+)` : ''}.${told.length ? ` ${told.join(' ')}.` : ''}`);
     return;
   }
   const mech = type === 'mech', tough = mech || type === 'aerospace_fighter' || type === 'small_craft';

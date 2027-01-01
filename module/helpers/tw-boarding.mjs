@@ -8,6 +8,7 @@
  * On the ship that is boarded: flag `boarding` { by, side, aim ('' take her, 'wreck', or a system), party: [{ kind, label, n, each, uuid }], guard: [same],
  * a, d (points left), a0, d0, hold (foothold), out (withdrawing), round }.
  */
+import { afterLosses, leaderSuit } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { airBattle, airState, airUnits } from "./tw-air.mjs";
 import { beginRecording, writeDoc } from "./gm-relay.mjs";
@@ -100,8 +101,8 @@ async function settleLosses(ship, list, share) {
   for (const p of list) {
     const lost = Math.min(p.n, Math.floor(p.n * share + 1e-9)), a = p.uuid ? await fromUuid(p.uuid) : null;
     if (!lost) continue;
-    if (p.kind === 'platoon' && a) await writeDoc(a, { 'system.troopers': { ...a.system.troopers, value: Math.max(0, num(a.system.troopers?.value) - lost) } });
-    else if (p.kind === 'squad' && a) { let left = lost; await writeDoc(a, { 'system.troopers': troopersForWrite(baTroopers(a).map(t => t.alive && left > 0 ? (left--, { damage: 99 }) : t)) }); }
+    if (p.kind === 'platoon' && a) await writeDoc(a, { 'system.troopers': (await afterLosses(a, { ...a.system.troopers, value: Math.max(0, num(a.system.troopers?.value) - lost) })).troopers });
+    else if (p.kind === 'squad' && a) { let left = lost; const all = baTroopers(a), own = leaderSuit(a, all), fall = (t) => t.alive && left > 0 ? (left--, { damage: t.capacity }) : t, next = all.map((t, i) => i === own ? t : fall(t)); if (own >= 0) next[own] = fall(all[own]); await writeDoc(a, { 'system.troopers': (await afterLosses(a, troopersForWrite(next), { capacity: all[0]?.capacity ?? 1 })).troopers }); }
     else if (['marines', 'battleArmor', 'passengers'].includes(p.kind)) c[p.kind] = Math.max(0, num(ship.system.complement?.[p.kind]) - lost);
   }
   if (Object.keys(c).length) await writeDoc(ship, { 'system.complement': { ...ship.system.complement, ...c } });

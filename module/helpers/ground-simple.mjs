@@ -7,6 +7,7 @@
  *   lower the number that destroys it.
  * - Infantry and battle armor just lose troopers.
  */
+import { isLed } from "./tw-leader.mjs";
 import { rolled } from "./dice.mjs";
 import { ciDamage, liveTroopers } from "./tw-infantry.mjs";
 import { groundNumber, movementHeat, resolveDamageAgainst, sharedMods } from "./tw-combat.mjs";
@@ -51,7 +52,8 @@ export function wearOff(c, points) {
   if (c.type === 'infantry') { const per = s.platoonType === 'mechanized' ? 2 : 1; s.troopers = { ...s.troopers, value: Math.max(0, num(s.troopers?.value) - Math.floor(points / per)) }; return; }
   if (c.type === 'battle_armor') {
     const cap = num(s.armorValue) + 1, n = num(s.squadSize) || (s.troopers ?? []).length || 4, list = Array.from({ length: n }, (_, i) => ({ damage: num(s.troopers?.[i]?.damage) }));
-    for (let left = points; left > 0; left--) { const up = list.filter(t => t.damage < cap); if (!up.length) break; up[left % up.length].damage++; }
+    const own = isLed(c) ? list.find(t => t.damage < cap) : null; // (the leader comes last)
+    for (let left = points; left > 0; left--) { const all = list.filter(t => t.damage < cap), up = all.length > 1 ? all.filter(t => t !== own) : all; if (!up.length) break; up[left % up.length].damage++; }
     s.troopers = list;
     return;
   }
