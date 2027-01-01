@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { askHome } from "../helpers/tw-homecoming.mjs";
 import { byVectors, courseOf, driftOf, vectorsOf, vectorsOn } from "../helpers/tw-vectors.mjs";
 import { ROCKS, rockLeft, rocksOf, rockName, rockUnits, scatter } from "../helpers/tw-rocks.mjs";
 import { askShed, wingsText } from "../helpers/tw-shed.mjs";
@@ -384,6 +385,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async #stop() {
     if (!await foundry.applications.api.DialogV2.confirm({ window: { title: 'End the air battle' }, content: '<p>Take every fighter off the air map?</p>', rejectClose: false })) return;
+    await askHome(game.combat);
     await removeWings(game.combat);
     await this.#battle({ on: false, wings: Object.fromEntries(Object.entries(game.combat.flags?.['mech-foundry']?.air?.wings ?? {}).map(([id, w]) => [id, { ...w, uuid: '' }])) });
     for (const u of airUnits()) if (u.actor.flags?.['mech-foundry']?.air?.combat) await u.actor.update({ 'flags.mech-foundry.air': { combat: '' } });

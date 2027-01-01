@@ -638,6 +638,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
 - [x] **Momentum and asteroids in space battles** (0.10.159, `helpers/tw-vectors.mjs`, `helpers/tw-rocks.mjs`, `tests/vectors.test.mjs`): Strategic Operations pp. 52-54 and 36-37. A switch for the GM, in open space and
       flown by hex only; the quick battle ignores it. Tele-operated missiles fly as before. Decided: who flies into an asteroid is struck on the side it leads with (the book's words would have the tail hit). Not in: rotational vectors,
       Advanced Initiative for the field, fighters' single guns at asteroids.
+- [x] **Fighters come home** (0.10.161, `helpers/tw-homecoming.mjs`, `tests/homecoming.test.mjs`): when a space battle ends the GM is asked where each fighter still out goes: its own ship, another of its side in
+      the battle with an empty cubicle (suggested when its own is destroyed or has left), by itself, or lost. Before the casualties are told. Out of control ends; damage, ammo and fuel stay. A cubicle on a
+      ship goes before where the unit is based; a unit whose craft all move is based on the new ship. No Control Rolls for it (house rule).
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

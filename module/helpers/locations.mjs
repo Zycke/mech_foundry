@@ -137,7 +137,7 @@ export function fuelStores(actor) {
   const companies = game.actors.filter(c => c.type === 'company' && ((c.system.mtoe || []).some(b => (b.units || []).some(u => u.actorId === actor.id)) || (c.system.locations || []).some(l => l.actorId === actor.id)));
   const boxes = companies.flatMap(c => c.system.mtoe || []).filter(b => !boxAnchor(b) && (b.units || []).some(u => u.actorId === actor.id));
   const berth = game.actors.filter(a => a !== actor && isLocation(a) && bayList(a).some(b => (b.components || []).some(c => c.unitId === actor.id)))[0];
-  const base = boxes.map(b => game.actors.get(boxBase(b))).find(isLocation) ?? berth ?? null;
+  const base = (berth?.type === 'naval_ship' ? berth : null) ?? boxes.map(b => game.actors.get(boxBase(b))).find(isLocation) ?? berth ?? null; // (a cubicle on a ship goes before where its unit is based)
   // A ship fills up from her own holds, or at another place of her company.
   if (actor.type === 'naval_ship') return { base: null, places: [...new Set([actor, ...companies.flatMap(companyLocations)])] };
   return { base, places: base ? [base] : [...new Set(companies.flatMap(companyLocations))] };

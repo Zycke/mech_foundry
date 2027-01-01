@@ -25,7 +25,7 @@ import { currentTurnKey } from "./tw-turn.mjs";
 
 const num = (v) => Number(v) || 0;
 export const SAFE_LAUNCHES = 2, RECOVERY_TURNS = 5;
-const HANGAR = { aerospace_fighter: 'aeroCubicle', small_craft: 'smallCraftCubicle' };
+export const HANGAR = { aerospace_fighter: 'aeroCubicle', small_craft: 'smallCraftCubicle' };
 
 /** The working doors of a ship's fighter and small craft bays: as entered or imported (`doors`, or in the bay's name), one if nobody says. */
 export function hangarDoors(ship) {
@@ -34,9 +34,11 @@ export function hangarDoors(ship) {
 }
 /** Room in her bays for this kind of craft. */
 const cubicles = (ship, type) => bayList(ship).flatMap(b => b.components ?? []).filter(c => c.type === HANGAR[type]).length;
-/** Fighters and small craft aboard: based there on an MTOE, or put into a bay. Not those in the battle already. */
+/** The ship in whose cubicle a craft was put by hand, or null. */
+export const berthOf = (actor) => [...game.actors].find(s => isShip(s) && bayList(s).some(b => (b.components ?? []).some(c => c.unitId === actor.id))) ?? null;
+/** Fighters and small craft aboard: based there on an MTOE (unless they have a cubicle on another ship), or put into a bay. Not those in the battle already. */
 export function aboard(ship) {
-  const ids = new Set([...(mtoeVehiclesAtShip(ship.id).aerospace_fighter ?? []).map(u => u.id ?? u.actorId), ...bayList(ship).flatMap(b => b.components ?? []).map(c => c.unitId)].filter(Boolean)), out = new Set(airUnits().filter(u => u.state).map(u => u.actor.uuid));
+  const ids = new Set([...(mtoeVehiclesAtShip(ship.id).aerospace_fighter ?? []).map(u => u.actorId).filter(id => { const b = berthOf({ id }); return !b || b === ship; }), ...bayList(ship).flatMap(b => b.components ?? []).map(c => c.unitId)].filter(Boolean)), out = new Set(airUnits().filter(u => u.state).map(u => u.actor.uuid));
   return [...ids].map(id => game.actors.get(id)).filter(a => isAero(a) && !unitDestroyed(a) && !out.has(a.uuid));
 }
 const hangar = (ship) => { const f = ship.flags?.['mech-foundry']?.hangar ?? {}, key = currentTurnKey(), round = num(game.combat?.round); return { key, round, out: key && f.key === key ? num(f.out) : 0, back: (f.combat === game.combat?.id ? f.back ?? [] : []).filter(r => round - r < RECOVERY_TURNS) }; };

@@ -79,10 +79,13 @@ export async function tellCasualties(combat, { ask = true } = {}) {
   return sides;
 }
 
+/** Fighters still out in space come home first: those written off count as lost. */
+const homeFirst = async (combat) => { if (game.users?.activeGM?.isSelf) await (await import("./tw-homecoming.mjs")).askHome(combat).catch(e => console.error("Mech Foundry | fighters come home", e)); };
+
 export function registerCasualties() {
   const roll = (combat) => { rolling = rolling.then(() => takeRoll(combat)).catch(e => console.error("Mech Foundry | casualties", e)); };
   let rolling = Promise.resolve();
   Hooks.on('updateCombat', (combat) => roll(combat));
   Hooks.on('createCombatant', (combatant) => roll(combatant.combat ?? combatant.parent));
-  Hooks.on('deleteCombat', (combat) => tellCasualties(combat).catch(e => console.error("Mech Foundry | casualties", e)));
+  Hooks.on('deleteCombat', (combat) => homeFirst(combat).then(() => tellCasualties(combat)).catch(e => console.error("Mech Foundry | casualties", e)));
 }
