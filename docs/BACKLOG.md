@@ -613,6 +613,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       down; three or more altitudes in a turn take a Control Roll, as much harder (fighters too, before it was no harder). Round ships hang on their drive. DropShips
       over the battle map have a ghost token and can be shot at from altitude 8 down, by fighters and from the ground (never by infantry), and fire back or strike.
       They land from altitude 1, and lift off onto the air map. House rule: at altitude 1 she shows the very spot, and lands there in her next turn.
+- [x] **Armor of ships could not be typed in** (0.10.147): the Combat tab had a second field of the same name, so every save stored a list. One field now; ships saved that way are mended when read
+      (`mendArmor` in `documents/actor.mjs`), whole where the number was lost.
 - [x] **Dice from a seed, and battles as files** (0.10.145, `helpers/dice.mjs`, `helpers/battle-file.mjs`, `tools/fight.mjs`, `tests/battle-file.test.mjs`): every roll of the rules goes through
       `rolled()`. Ground battles get theirs from a seed, shown in the report; the last fight can be saved and fought again outside of Foundry, or many times over to see how even it is. Not in: seeds for the quick air battle on its own.
 - [x] **The window of a ground battle** (0.10.143): panels for space, the air and the ground, cards that open and close with the order in their line, a page for the report (the last ten

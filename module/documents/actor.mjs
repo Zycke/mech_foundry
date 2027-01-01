@@ -13,6 +13,18 @@ import { ATTRIBUTE_KEYS } from '../helpers/character-builder.mjs';
 import { BARRIERS, LIGHT, barrierOf, hasGuidance, lightMod, misfires, throughBarrier } from '../helpers/personal-shots.mjs';
 
 /**
+ * Up to 0.10.146 a ship's sheet saved armor and Structural Integrity as a list of two (one field on each of two tabs). The larger number of the list is the one typed in; where none
+ * is left, what was there is lost and the location counts as whole. The next save of the sheet stores it as a number again.
+ */
+export function mendArmor(system) {
+  for (const slot of [...Object.values(system.armor ?? {}), system.structuralIntegrity, system.kfDrive, system.sail]) {
+    if (!slot || !Array.isArray(slot.value)) continue;
+    const typed = slot.value.map(Number).filter(n => n > 0);
+    slot.value = typed.length ? Math.max(...typed) : Number(slot.max) || 0;
+  }
+}
+
+/**
  * Extend the base Actor document for Mech Foundry system
  * Based on A Time of War mechanics
  * @extends {Actor}
@@ -26,6 +38,7 @@ export class MechFoundryActor extends Actor {
 
   /** @override */
   prepareBaseData() {
+    if (this.type === 'naval_ship') mendArmor(this.system);
     // Every character / NPC has all eight attributes, whatever its stored data
     // holds: actors made before template.json nested them under `attributes`
     // have none, and derived data and rolls read them unconditionally.

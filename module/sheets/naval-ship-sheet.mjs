@@ -305,6 +305,8 @@ export class MechFoundryNavalShipSheet extends LocationSheetMixin(ScrollKeeperMi
     html.on('click', '.ship-map', (ev) => { ev.preventDefault(); openAirMap(this.actor); });
     this._activateLocationListeners(html);
     if (!this.isEditable) return;
+    // (the Combat tab shows armor that the Vessel tab has the field of: two fields of one name would be saved as a list, so this one only fills in the other)
+    html.on('input', '[data-same-as]', (ev) => { const field = html.find('[name]').toArray().find(f => f.name === ev.currentTarget.dataset.sameAs); if (field) field.value = ev.currentTarget.value; });
     html.on('click', '.ship-up', (ev) => { ev.preventDefault(); askUpFire(this.actor); });
     html.on('click', '.ship-drop', (ev) => { ev.preventDefault(); askDrop(this.actor); });
     html.on('click', '.ship-land', (ev) => { ev.preventDefault(); landShip(this.actor, { turn: true }); });
