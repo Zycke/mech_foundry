@@ -66,12 +66,13 @@ export function casualtiesOf(combat) {
   return [...sides.values()].map(g => ({ ...g, people: g.people.sort((a, b) => !a.kia - !b.kia), none: !g.units.length && !g.people.length && !g.troops.length })).sort((a, b) => a.order - b.order);
 }
 
-/** Tell the casualties of a battle that is over. */
-export async function tellCasualties(combat) {
+/** Tell the casualties of a battle that is over; then `ask` how it ended for the companies in it. */
+export async function tellCasualties(combat, { ask = true } = {}) {
   if (!game.users?.activeGM?.isSelf || !((Number(combat?.round) || 0) >= 1)) return null;
   const sides = casualtiesOf(combat), search = sides.some(s => s.own && (s.troops.length || s.people.some(p => p.open)));
   const content = await foundry.applications.handlebars.renderTemplate("systems/mech-foundry/templates/chat/casualties.hbs", { sides, none: !sides.some(s => !s.none), search, rounds: some(num(combat.round), 'round') });
   await ChatMessage.create({ speaker: { alias: 'After the battle' }, content });
+  if (!ask) return sides;
   // How it ended for the companies that fought.
   const { debrief } = await import("../apps/debrief.mjs");
   for (const s of sides.filter(x => x.company && x.fought.size)) { const list = [...s.fought.values()]; await debrief(s.company, { losses: list.reduce((t, x) => t + x.gone, 0) / list.length, boxes: [...new Set(list.map(x => x.box).filter(Boolean))], rounds: num(combat.round) }); }

@@ -7450,3 +7450,26 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mech-foundry .mtoe-box .mt-commander { color: #8fd0ff; }
 .mf-air-ground > select { width: 100%; height: 26px; margin: 4px 0; }
 .mf-air-ground .row button { white-space: nowrap; }
+
+/* The ground battle (apps/ground-battle.mjs), in the clothes of the air map. */
+.mf-ground-window .window-content { padding: 0; background: #0f1318; overflow: hidden; }
+.mfg-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.mfg-field { display: flex; flex-direction: column; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.mfg-lane { display: grid; grid-template-columns: 118px minmax(0, 1fr); border-top: 1px solid rgba(0, 0, 0, 0.5); background: #4b5937; }
+.mfg-lane.hills { background: #5c5638; } .mfg-lane.woods { background: #2c4630; } .mfg-lane.city { background: #474b52; } .mfg-lane.rough { background: #5a4a3a; }
+.mfg-where { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 5px 8px; background: rgba(8, 12, 16, 0.72); }
+.mfg-where select { flex: none; width: 100%; }
+.mfg-where small { color: #b9cac8; }
+.mfg-strip { position: relative; background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 16.6667%); }
+.mf-air .mfg-chip { position: absolute; display: flex; align-items: center; gap: 5px; width: 23%; min-height: 24px; height: 24px; padding: 0 6px; border-color: #7db8ff; background: #10233a; font-weight: 600; font-size: 12px; text-align: left; }
+.mf-air .mfg-chip.foe { border-color: #ff8d7c; background: #3a1713; }
+.mf-air .mfg-chip.on { box-shadow: 0 0 0 2px #ffa62b; }
+.mfg-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mfg-chip i { font-size: 11px; opacity: 0.85; }
+.mfg-gap { position: absolute; bottom: 3px; height: 14px; border: 1px solid rgba(255, 207, 135, 0.75); border-top: none; }
+.mfg-gap span { position: absolute; left: 50%; bottom: 1px; transform: translateX(-50%); padding: 0 6px; background: rgba(10, 14, 18, 0.85); border-radius: 3px; color: #ffcf87; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.mfg-held { position: absolute; right: 10px; bottom: 4px; color: #ffcf87; font-size: 12px; }
+.mf-air-entry.on { box-shadow: inset 0 0 0 1px #ffa62b; }
+.mf-ground .mf-air-entry .top > i:first-child { color: #ffcf87; font-size: 12px; }
+.mf-ground .members .bad { color: #ff9a8c; }
+.mfg-end ul { margin: 2px 0 8px; } .mfg-end h4 { margin: 4px 0 0; } .mfg-end .chk { display: flex; gap: 6px; align-items: center; margin: 4px 0; }

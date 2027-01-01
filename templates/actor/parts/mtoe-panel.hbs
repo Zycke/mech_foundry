@@ -10,6 +10,7 @@
     <input type="text" class="mtoe-box-name" data-box-id="{{d.id}}" value="{{d.name}}" placeholder="Unit name" aria-label="Unit name" {{#unless editable}}disabled{{/unless}} />
     <input type="text" class="mtoe-callsign" data-box-id="{{d.id}}" value="{{d.callsign}}" placeholder="Callsign" aria-label="Callsign" {{#unless editable}}disabled{{/unless}} />
     {{#if d.canDeploy}}<button type="button" class="deploy-mtoe-box" data-box-id="{{d.id}}" title="Put it, with its sub-units, on the map you are viewing"><i class="fas fa-location-dot"></i> Deploy</button>{{/if}}
+    {{#if d.canFight}}<button type="button" class="fight-mtoe-box" data-box-id="{{d.id}}" title="Into the ground battle that is being fought, with its sub-units"><i class="fas fa-chess-rook"></i> Into battle</button>{{/if}}
     {{#if editable}}
     <button type="button" class="mtoe-roll" data-box-id="{{d.id}}" title="Roll a unit task"><i class="fas fa-dice"></i> Roll</button>
     <button type="button" class="add-subunit" data-parent-id="{{d.id}}"><i class="fas fa-plus"></i> Sub-unit</button>

@@ -130,10 +130,10 @@ export function pendingRolls(actor) {
 }
 
 /** Roll every Piloting Skill Roll queued on a 'Mech, in order; the first failure falls. */
-export async function rollPendingPSR(actor) {
+export async function rollPendingPSR(actor, { quiet = false } = {}) {
   const p = pendingPSR(actor);
-  if (!p) { ui.notifications.info(`${actor.name} has no Piloting Skill Roll pending.`); return; }
-  beginRecording();
+  if (!p) { if (!quiet) ui.notifications.info(`${actor.name} has no Piloting Skill Roll pending.`); return; }
+  if (!quiet) beginRecording();
   const rolls = [], results = [];
   const prone = !!actor.system.conditions?.prone;
   let fell = null;
@@ -152,7 +152,7 @@ export async function rollPendingPSR(actor) {
 
   await writeDoc(actor, { 'flags.mech-foundry.psr': psrRolled(actor) });
   const fall = fell ? await resolveFall(actor, { levels: num(fell.levels), rolls }) : null;
-  await postCard(actor, 'Piloting Skill Roll', { notes: prone ? [] : ['To avoid falling.'], results, fall, stays: !fell && !prone }, rolls);
+  if (!quiet) await postCard(actor, 'Piloting Skill Roll', { notes: prone ? [] : ['To avoid falling.'], results, fall, stays: !fell && !prone }, rolls);
   return { results, fall };
 }
 
