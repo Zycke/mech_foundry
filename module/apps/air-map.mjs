@@ -6,7 +6,7 @@
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
 import { MOST, bestKinds, follows, formSquad, inSixes, joinSquad, launchSquad, leadOf, leadsOf, leaveSquad, splitSquad, squadBlock, squadGuns, squadGunnery, squadHeat, squadName, squadOf, squadsNear, fireSquad } from "../helpers/tw-squad.mjs";
-import { ORDERS, carryOn, giveOrder, onHold, orderOf, orderText } from "../helpers/tw-orders.mjs";
+import { ORDERS, carryOn, giveOrder, holdOrders, onHold, orderOf, orderText } from "../helpers/tw-orders.mjs";
 import { askHome } from "../helpers/tw-homecoming.mjs";
 import { byVectors, courseOf, driftOf, vectorsOf, vectorsOn } from "../helpers/tw-vectors.mjs";
 import { ROCKS, rockLeft, rocksOf, rockName, rockUnits, scatter } from "../helpers/tw-rocks.mjs";
@@ -118,7 +118,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
       carryon: async function () { const a = this.actor; if (a) { await carryOn(a); this.render(); } },
       order: async function (_e, el) { const a = this.actor; if (a) { await giveOrder(a, el.dataset.kind ?? ''); this.render(); } },
       allorders: function () { return this.#allOrders(); },
-      holdorders: function () { return this.#battle({ hold: !onHold() }); },
+      holdorders: function () { return holdOrders(!onHold()); },
       ram: async function (_e, el) { const a = this.actor, t = this.#find(el.dataset.uuid)?.actor; if (a && t && await inPhase(a, 'Weapon Attack') && await foundry.applications.api.DialogV2.confirm({ window: { title: 'Ram' }, content: `<p>${esc(el.title)}</p><p>First they need the nerve: 11+ on 2D6. Then ${esc(a.name)} can't fire, and rams as the phase ends.</p>`, rejectClose: false })) { await declareRam(a, t); this.render(); } },
       refuel: async function (_e, el) { const a = this.actor, s = this.#find(el.dataset.uuid)?.actor; if (a && s) { await askRefuel(a, s); this.render(); } },
       shed: async function () { const a = this.actor; if (a) { await askShed(a); this.render(); } },

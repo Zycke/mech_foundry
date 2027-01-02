@@ -5,10 +5,11 @@
  * in return, then fires at the best target its order names (or whoever else it can reach) with what its heat sinks carry away.
  * - It stops and asks when it is crippled, low on fuel, or has nobody left to go for; its turn then waits for its player.
  * - Whoever is out of control or unconscious drifts on as the rules say.
- * - The turns are played on the active GM's client. The GM can hold all orders (`air.hold` of the encounter).
+ * - The turns are played on the active GM's client, those of units on the ground too (tw-ground-orders.mjs). The GM can hold all orders (flag `ordersHeld` of the encounter).
  *
  * In the craft's `air` flag (tw-air.mjs): `order` { kind, to (uuid), at (hold: { q, r }), asks, why, ok: [what it was told to carry on with] }.
  */
+import { automated, giveUp, mayPlay, playGround } from "./tw-ground-orders.mjs";
 import { writeDoc } from "./gm-relay.mjs";
 import { airBattle, airDistance, airPoint, airShot, airState, airUnits, altitudeOf, coast, drifter, fieldHexes, flightPlan, flyPlan, hasFlown, hexAhead, hovers, inSpace, sameMap, turned, zoneOf } from "./tw-air.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroSinks, flies, isAero } from "./tw-aero.mjs";
@@ -61,7 +62,8 @@ export const carryOn = (actor) => errand("carry", everyoneIn(actor), {}, carryNo
 async function carryNow([actor]) { const o = orderOf(actor); if (o) for (const a of everyoneIn(actor)) await writeDoc(a, { "flags.mech-foundry.air": { ...airState(a), order: { ...o, kind: o.why === "nobody" ? "any" : o.kind, asks: "", why: "", ok: [...(o.ok ?? []), o.why] } } }); }
 const everyoneIn = (actor) => { const l = squadOf(actor); return l.length ? l : [actor]; };
 /** Are all orders on hold? */
-export const onHold = (combat = globalThis.game?.combat) => !!combat?.flags?.["mech-foundry"]?.air?.hold;
+export const onHold = (combat = globalThis.game?.combat) => !!combat?.flags?.["mech-foundry"]?.ordersHeld;
+export const holdOrders = (on) => game.user.isGM && game.combat ? game.combat.update({ "flags.mech-foundry.ordersHeld": !!on }) : null;
 
 /* ---------------- Who is there ---------------- */
 
@@ -314,7 +316,13 @@ export function nudge() { clearTimeout(timer); timer = setTimeout(() => run().ca
 /** Whose turn is to be played now, or null. */
 function due(combat) {
   const b = airBattle(combat), phase = combat?.phaseName, key = `${combat?.id}|${combat?.round}|${phase}`;
-  if (!combat?.started || !b.on || b.mode !== "fly" || onHold(combat) || !["Movement", "Weapon Attack"].includes(phase)) return null;
+  if (!combat?.started || onHold(combat) || !["Movement", "Weapon Attack", "Physical Attack"].includes(phase)) return null;
+  // On the ground. (The map has to be open here: the code that moves and fires works on it.)
+  const away = oneAtATime() && automated(combat.combatant?.actor) && combat.combatant.token?.parent !== globalThis.canvas?.scene ? combat.combatant : null;
+  if (away && !turnsDone.has(`${key}|away`)) { turnsDone.add(`${key}|away`); ui.notifications.warn(`${away.name} plays by itself, but its map isn't open here: open ${away.token?.parent?.name ?? "it"}, and it goes on.`); }
+  const walks = (oneAtATime() ? [combat.combatant] : [...combat.combatants]).find(c => c && mayPlay(c) && !turnsDone.has(`${key}|${c.id}`));
+  if (walks) return { combatant: walks, actor: walks.actor, phase, key: `${key}|${walks.id}` };
+  if (!b.on || b.mode !== "fly" || phase === "Physical Attack") return null;
   const list = oneAtATime() ? [combat.combatant?.actor] : leadsOf(airUnits(combat)).filter(u => !u.lost).map(u => u.actor);
   const actor = list.find(a => a && flies(a) && airState(a, combat) && !airState(a, combat).docked && !landed(a) && !unitDestroyed(a) && leadOf(a) === a && orderOf(a) && !orderOf(a).asks && !turnsDone.has(`${key}|${a.uuid}`) && !(phase === "Movement" && hasFlown(a) && !isUp(a)));
   return actor ? { actor, phase, key: `${key}|${actor.uuid}` } : null;
@@ -326,12 +334,13 @@ export async function run() {
   busy = true;
   let over = false;
   try {
-    over = await playTurn(now.actor, now.phase);
+    over = now.combatant ? await playGround(now.combatant, now.phase) : await playTurn(now.actor, now.phase);
     if (over) turnsDone.add(now.key);
-    else if (orderOf(now.actor) && !orderOf(now.actor).asks) await ask(now.actor, orderOf(now.actor), ["stuck", "it can't fly any way its order asks for"]);
+    else if (!now.combatant) if (orderOf(now.actor) && !orderOf(now.actor).asks) await ask(now.actor, orderOf(now.actor), ["stuck", "it can't fly any way its order asks for"]);
   } catch (e) {
     console.error("Mech Foundry | standing orders", e);
-    const o = orderOf(now.actor);
+    const o = now.combatant ? null : orderOf(now.actor);
+    if (now.combatant) await giveUp(now.combatant);
     if (o) await ask(now.actor, o, ["error", "something went wrong; fly this turn by hand"]);
   } finally { busy = false; }
   if (over && game.combat?.phaseName === now.phase && isUp(now.actor)) await endTurn(now.actor);
@@ -353,6 +362,7 @@ export async function joinUps(combat) {
 export function registerOrders() {
   runsErrand("order", orderNow); runsErrand("carry", carryNow); registerSquadRuns();
   for (const name of ["updateCombat", "combatStart", "updateCombatant"]) Hooks.on(name, nudge);
-  onUnitUpdate((actor, changes) => { if (actor && flies(actor) && changes?.flags?.["mech-foundry"]?.air) nudge(); });
+  onUnitUpdate((actor, changes) => { const f = changes?.flags?.["mech-foundry"]; if (actor && ((flies(actor) && f?.air) || f?.order)) nudge(); });
+  Hooks.on("canvasReady", nudge);
   Hooks.once("ready", nudge);
 }

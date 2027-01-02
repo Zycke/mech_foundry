@@ -79,6 +79,8 @@ export function movementWarning(actor) {
   const mv = movedThisTurn(actor);
   const lim = movementLimit(actor, mv.mode);
   if (!lim) return null;
+  // However dear the ground, a unit that can walk at all can always go one hex (tw-range.mjs).
+  if (mv.hexes === 1 && !mv.turns && !mv.stand && mv.mode !== 'jumped' && num(lim.walk) > 0) return null;
   const spent = mv.mp === mv.hexes ? `${mpBreakdown(mv)} (${mv.hexes * GROUND_HEX_M} m)` : mpBreakdown(mv);
   // Units can't run (flank) while backing up.
   if (mv.backward > 0 && mv.mode === 'ran' && mv.mp > lim.walk && ['mech', 'ground_vehicle'].includes(actor.type)) {
