@@ -2,6 +2,7 @@
  * A ship's Fire window: one target, and every weapon bay with what it needs to hit it, what it does and what heat it makes (helpers/tw-ship.mjs).
  * What bears on the target, the range and the side it shows come from the map when both have tokens there, and can be set by hand.
  */
+import { animateAir, animateVolley, firedOf } from "../helpers/tw-animate.mjs";
 import { leadsOf, squadName, squadOf } from "../helpers/tw-squad.mjs";
 import { rockUnits } from "../helpers/tw-rocks.mjs";
 import { rolled } from "../helpers/dice.mjs";
@@ -13,7 +14,9 @@ import { aeroAngleMod, aeroAttackMods, aeroFireBlock, aeroRangeBracket, aeroTurn
 import { hitChance, measureHexes, resolveDamageAgainst } from "../helpers/tw-combat.mjs";
 import { autoAttackMods } from "../helpers/tw-movement.mjs";
 import { arcZone, attackSideFromAngle, inArc, relativeAngle, tokenFacing, weaponArc } from "../helpers/tw-facing.mjs";
-import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, isTele, landed, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf } from "../helpers/tw-ship.mjs";
+import { arcLabel, asWeapon, bayBlock, isCapitalMissile, isDefensive, isTele, landed, firesMissiles, pointDefense, pointDefenseUpdate, shipSinks, shipTurn, volleyDamage, volleyOf, weaponsOf } from "../helpers/tw-ship.mjs";
+import { groundToken } from "../helpers/tw-air-runs.mjs";
+import { lookOf } from "../helpers/fx-library.mjs";
 import { shipArcs } from "../helpers/ship-arcs.mjs";
 import { skillMod } from "../helpers/tw-skills.mjs";
 import { beginRecording, endRecording } from "../helpers/gm-relay.mjs";
@@ -137,6 +140,8 @@ export async function fireBays(actor, target, ids, o) {
       });
     }
   } finally { endUnsaved(); recorded = endRecording(); }
+  // (every kind of weapon in a bay by itself, as many as there are)
+  await animateAir(actor, target.actor, picked.flatMap((r, i) => weaponsOf(r.bay).map(w => { const look = lookOf(w), count = w.count * (look === 'missile' ? 4 : 1); return { look, shot: { fx: { count, hits: shots[i].hit ? count : 0 } } }; })));
   const card = volleyCard({
     title: shots.length === 1 ? 'Weapon Bay' : 'Weapon Bays', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shared, shots, heat,
     ctxLine: [o.range !== '' && o.range != null ? `Range ${num(o.range)}` : '', SIDES.find(s => s[0] === o.side)?.[1], turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '),
@@ -170,6 +175,7 @@ export async function fireLanded(actor, target, ids, { other = 0, type = 'strike
   let shots = [], recorded = {};
   beginUnsaved(beginRecording());
   try { if (!again) await spendBays(actor, picked); shots = await shootGround(actor, target, picked, g, rolls); } finally { endUnsaved(); recorded = endRecording(); }
+  await animateVolley((strike ? groundToken(actor) : landedToken(actor))?.object, target.token ?? target, firedOf(shots));
   const card = volleyCard({ title: strike ? type === 'strafe' ? 'Strafing Run' : 'Strike' : 'From the ground', icon: 'fa-crosshairs', attackerName: actor.name, targetName: target.name, round: roundLabel(), baseMods: shots[0]?.baseMods ?? [], shots, heat, ctxLine: [strike ? `From altitude ${altitudeOf(actor)}` : `Range ${g.view.range}`, turn.key ? `heat ${turn.heat + heat} of ${shipSinks(actor)}` : ''].filter(Boolean).join(' · '), footer: '' });
   await ChatMessage.create({
     flags: { 'mech-foundry': withSummary(recorded, volleySummary(card, { ...summaryContext(), kind: 'fire', attacker: actor, target: target.actor })) }, speaker: ChatMessage.getSpeaker({ actor }), flavor: card.title,

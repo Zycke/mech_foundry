@@ -17,6 +17,7 @@
  * never pushed. A prone 'Mech attacks no other 'Mech. Without terrain regions
  * both units are taken to stand at the same level.
  */
+import { animateVolley } from "./tw-animate.mjs";
 import { rolled } from "./dice.mjs";
 import { landed } from "./tw-ship.mjs";
 import { PHYSICAL_WEAPONS, carriedMelee, hasClaw, hasTalons } from "./tw-melee.mjs";
@@ -385,6 +386,9 @@ export function physicalOptions(actor, target) {
     return { r, label: k.label ?? PHYSICAL_TYPES[k.type].label, tn, damage: physicalDamage(actor, k.type, { weaponKey: r.weaponKey, hexes: 0, halvings: act.halvings }) };
   }).filter(x => x.tn <= 12 && x.damage > 0);
 }
+
+/** How a blow is drawn (fx-library.mjs). */
+const blowLook = (type, key) => ['charge', 'dfa', 'push'].includes(type) ? 'ram' : type === 'weapon' && !/mace|flail|wrecking|ball/i.test(key ?? '') ? 'blade' : 'blow';
 
 /** Open the physical attack dialog for a unit, roll, and resolve both sides. */
 export async function physicalAttack(actor) {
@@ -764,6 +768,8 @@ export async function resolvePhysicalAttack(actor, target, r) {
   if (target?.building) shownNotes.unshift(`${target.name}: automatic hit (adjacent building)`);
   if (reachWaived) shownNotes.push(`${far} The GM allowed it.`);
   if (arc && !arc.ok) shownNotes.push(`Made outside its ${arc.label} (${arc.why}) — allowed by the player / GM.`);
+  // What it looks like (visual only).
+  await animateVolley(actorToken(actor).token, target, [{ weapon: { name: shot.weaponName }, shot, look: blowLook(type, weaponKey) }]);
   const card = volleyCard({
     alerts: [shielded?.alert, hitBuilding?.alert].filter(Boolean),
     title: spec.label, icon: 'fa-hand-fist',

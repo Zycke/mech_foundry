@@ -654,6 +654,9 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       (+1 on all but the primary target) and make aimed shots where the rules allow them (0.10.168, `helpers/tw-fire-plan.mjs`: an immobile target, or a targeting computer), when that is worth more. Not by order: artillery, mines, charges, death from above, mounting, buildings.
 - [x] **Automated units one at a time** (0.10.169, `apps/auto-step.mjs`, `helpers/tw-orders.mjs`; world setting `orderPace`, switch in the combat tracker): after each the turn stays with it until the GM presses Next
       (or passes the turn on in the tracker). On the ground, in the air and in space. Those with nothing to show for their turn are passed over.
+- [x] **Weapon animations for everybody** (0.10.170, `helpers/fx-library.mjs`, `helpers/tw-animate.mjs`, `apps/air-fx.mjs`, `tests/weapon-fx.test.mjs`; world setting `weaponFx`): JB2A's clips by what each weapon is,
+      on battle maps by Sequencer, and on the air and space map by a canvas of our own over it (that map is no scene). Hits strike, misses go by. Clips are picked by hexes, not by the grid. Blows and blasts too.
+      Not: the quick air battle, and characters' own weapons, which still need a path on the item.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

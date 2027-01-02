@@ -25,6 +25,7 @@
  *   IV missiles set their hex and the six around it on fire: 10 heat to whoever
  *   is there.
  */
+import { animateBlast } from "./tw-animate.mjs";
 import { rolled } from "./dice.mjs";
 import { isShip, landed } from "./tw-ship.mjs";
 import { autoAttackMods, terrainMods } from "./tw-movement.mjs";
@@ -136,6 +137,7 @@ const airborne = (actor, doc) => !!doc?.flags?.['mech-foundry']?.falling || !lan
  * @param {string} [o.skip]   uuid of a unit already dealt with
  */
 export async function blast(scene, p, kind, { rolls, notes, frags, skip = '' }) {
+  void animateBlast(scene, p, num(kind.radius));
   const px = sceneHexPixels(scene), regions = terrainRegions(scene), collapses = [], hit = [];
   const at = (d) => { const ring = Math.max(0, Math.ceil(d / px - 0.5)); if (kind.table) return kind.table[ring] ?? 0; return ring > kind.radius ? 0 : Math.max(0, Math.round(kind.damage - kind.falloff * ring)); };
   // Buildings first: they shelter whoever is inside with the CF they had.

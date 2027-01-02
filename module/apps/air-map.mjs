@@ -50,7 +50,8 @@ const num = (v) => Number(v) || 0;
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
 const WAYS = ['north', 'northeast', 'southeast', 'south', 'southwest', 'northwest'];
-const U = 42; // drawing units from one hex to the next
+export const MAP_UNIT = 42; // drawing units from one hex to the next
+const U = MAP_UNIT;
 const SIDE_TEXT = { front: 'its nose', rear: 'its tail', left: 'its left side', right: 'its right side' }, SIDE_OWN = { front: 'ahead of you', rear: 'on your tail', left: 'on your left', right: 'on your right' };
 
 /** Out of phase a player is told no and the GM asked. */

@@ -10,6 +10,7 @@
  *
  * On their way: combat flag `air.upshots` [{ id, name, from, by, target (uuid), damage, tn (missile crit), way, gunnery, reach (weapon as asWeapon), lands }].
  */
+import { animateAir } from "./tw-animate.mjs";
 import { rolled } from "./dice.mjs";
 import { airBattle, airPoint, airState, airUnits, siteOf, siteRange, zoneOf } from "./tw-air.mjs";
 import { aeroAngleMod, aeroAttackMods, aeroRangeBracket, aeroWeaponMods } from "./tw-aero.mjs";
@@ -123,6 +124,7 @@ export async function arriveUp(shot) {
   if (pd.bays.length) { notes.push(`Point defense (${pd.bays.map(b => b.name).join(', ')}) ${gone ? 'shoots it down' : `makes it ${points} harder`}.`); if (points) n.mods.push({ label: 'Point defense', value: points }); }
   const tn = n.tn + points, roll = await rolled("2d6"), hit = !gone && roll.total >= tn;
   rolls.push(roll);
+  if (hit) await animateAir(null, target, [{ weapon: { name: shot.name }, shot: { hit } }]);
   if (hit) frags.push({ title: `${target.name}: ${shot.damage} damage`, ...await resolveDamageAgainst(target, n.view.side, [num(shot.damage)], rolls, target.name, { kind: shot.way === 'missile' ? 'missile' : '', air: { capital: true, missileCrit: num(shot.crit), lucky: roll.total === 12, by: shot.by || shot.from } }) });
   await postCard(target, shot.name, { who, results: [{ label: 'From the ground', mods: n.mods, tn, total: roll.total, dice: roll.dice[0]?.results?.map(r => r.result) ?? [], success: hit }], notes, frags, icon: 'fa-arrow-up' }, rolls);
   return { hit };

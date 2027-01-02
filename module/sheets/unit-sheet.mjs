@@ -11,7 +11,8 @@ import { MOVE_MODES, askResetMovement, lastTurns, movedThisTurn, mpBreakdown, se
 import { setTorsoTwist, twistText, unitToken } from "../helpers/tw-facing-ui.mjs";
 import { twistOf } from "../helpers/tw-facing.mjs";
 import { c3Network, ecmMode, enemyECM, sideOf } from "../helpers/tw-ecm.mjs";
-import { automatedAnimationsActive, sequencerActive } from "../helpers/tw-animate.mjs";
+import { automatedAnimationsActive, fxMode, sequencerActive } from "../helpers/tw-animate.mjs";
+import { libraryThere, lookName } from "../helpers/fx-library.mjs";
 import { POD_KINDS, damageByRange, EXTERNAL_HEAT_CAP, MUNITIONS, externalHeat, guidable, hasAnyAmmo, munitionKeys, munitionShots, narcPods, taggedThisTurn, weaponKind } from "../helpers/tw-weapons.mjs";
 import { holdToPhases } from "../helpers/tw-phase-lock.mjs";
 import { aeroMaxBracket, aeroTurnState, isAero, setAeroTurn } from "../helpers/tw-aero.mjs";
@@ -135,6 +136,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
       open: this.#openWeapons.has(w.id),
       rangeText: [w.rangeS, w.rangeM, w.rangeL].some(Number) ? `${Number(w.rangeMin) > 0 ? `(${w.rangeMin}) ` : ''}${[w.rangeS, w.rangeM, w.rangeL].map(r => Number(r) || 0).join('/')}` : '—',
       animDelay: w.animationDelay === undefined || w.animationDelay === '' ? 50 : w.animationDelay,
+      animLook: lookName(w),
       animDuration: Number(w.animationDuration) || 0,
       animShots: Number(w.animationShots) > 0 ? Number(w.animationShots) : -1,
       animSize: Number(w.animationSize) > 0 ? Number(w.animationSize) : 1
@@ -144,7 +146,7 @@ export class MechFoundryUnitSheet extends MechFoundryActorSheetV2 {
     markers.any = !!(markers.narc.length || markers.tagged || markers.extHeat);
     context.weaponMarkers = markers;
     // Weapon-fire animations (tw-animate.mjs): which animation modules are running.
-    context.animStatus = { sequencer: sequencerActive(), aa: automatedAnimationsActive() };
+    context.animStatus = { sequencer: sequencerActive(), library: libraryThere(), aa: automatedAnimationsActive(), off: fxMode() === 'off', byName: automatedAnimationsActive() && (fxMode() === 'aa' || !libraryThere()) };
     // This turn's movement (ground units, during combat): hexes accumulate from
     // token moves; the mode is inferred unless picked here (jumping must be picked).
     if (currentTurnKey() && ['mech', 'protomech', 'ground_vehicle', 'battle_armor', 'infantry'].includes(this.actor.type)) {

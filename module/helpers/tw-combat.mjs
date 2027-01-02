@@ -29,7 +29,7 @@ import {
 import { ammoMunition } from "./megamek-import.mjs";
 import { electronicWarfare, opposed } from "./tw-ecm.mjs";
 import { unitDestroyed } from "./tw-status.mjs";
-import { animateVolley } from "./tw-animate.mjs";
+import { animateAir, animateVolley } from "./tw-animate.mjs";
 import { unitGear } from "./tw-gear.mjs";
 import { formOf } from "./form-dialog.mjs";
 import { airBattle, airShot, airState, airTarget, airborne } from "./tw-air.mjs";
@@ -2833,8 +2833,8 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
     recorded = endRecording();
   }
   if (!shots.length) return;
-  // Weapon-fire animations (Sequencer path per weapon, else Automated Animations by name); visual only.
-  if (!shot) await animateVolley(attackerToken, target, fired);
+  // Weapon-fire animations, on the scene or on the air and space map; visual only.
+  if (shot) await animateAir(actor, targetActor, fired); else await animateVolley(attackerToken, target, fired);
   // One condensed card for the whole volley (tw-cards.mjs / tw-volley.hbs).
   const dir = dirList.find(d => d.key === result.direction)?.label;
   const tracksHeat = buildsHeat(actor);

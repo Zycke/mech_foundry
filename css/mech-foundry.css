@@ -7610,3 +7610,4 @@ body.mf-hud-on #hotbar { display: none !important; }
 .mf-plays { margin-left: 5px; font-size: 0.85em; color: #ffa62b; }
 .tw-auto-pace { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 8px; margin-bottom: 4px; background: var(--mf-panel, #1c232a); border: 1px solid var(--mf-line, #313b44); border-radius: 3px; color: var(--mf-ink-dim, #8b98a3); font-size: 0.82em; } .tw-auto-pace div { display: inline-flex; border: 1px solid var(--mf-steel, #4d5b68); border-radius: 3px; overflow: hidden; }
 .tw-auto-pace button { width: auto; height: 22px; padding: 0 8px; border: 0; border-radius: 0; background: var(--mf-bg, #14181c); color: #d5dde3; font-size: 12px; white-space: nowrap; } .tw-auto-pace button.on { background: #ffa62b; color: #14181d; font-weight: 700; }
+.mf-air-fx { position: absolute; z-index: 3; pointer-events: none; }
