@@ -10,6 +10,7 @@
  */
 
 // Import document classes
+import { registerWrecks } from "./apps/wrecks.mjs";
 import { registerAirFx } from "./apps/air-fx.mjs";
 import { registerAutoStep } from "./apps/auto-step.mjs";
 import { registerGroundOrders } from "./apps/ground-orders.mjs";
@@ -285,6 +286,7 @@ Hooks.once('ready', async function() {
   SocketHandler.initialize();
   initGMRelay();
   registerAirFx();
+  registerWrecks();
   ShopApplication.initSocket();
 
   // Add the built-in items this world hasn't been given yet (active GM only; never

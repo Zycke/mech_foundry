@@ -20,7 +20,7 @@ import { buildingAround } from "./tw-buildings.mjs";
 import { TERRAIN_BEHAVIOR } from "./tw-terrain.mjs";
 import { stealthActive } from "./tw-armor.mjs";
 
-const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
+export const UNIT_TYPES = new Set(['mech', 'ground_vehicle', 'aerospace_fighter', 'small_craft', 'protomech', 'battle_armor', 'infantry', 'naval_ship']);
 
 /** Status effects added to CONFIG.statusEffects. */
 export const UNIT_STATUSES = [

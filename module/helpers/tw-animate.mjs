@@ -5,10 +5,10 @@
  * - A weapon on a unit sheet can name an animation of its own (a JB2A path such as "jb2a.lasershot.red", with a hit, a delay between projectiles, a travel time, a number of shots and a size).
  * - The module Automated Animations can have the rest instead (world setting `weaponFx`), or when there is no JB2A: it goes by the weapons' names. It doesn't know which shots of a volley hit.
  *
- * What flies: one projectile per missile, pellet, or Ultra or Rotary shot (the Cluster Hits Table says how many land), else one, or a short burst for what fires bursts. Hits strike the target;
+ * What flies: one projectile per missile (of long-range missiles, half of them), pellet, or Ultra or Rotary shot (the Cluster Hits Table says how many land), else one, or a short burst for what fires bursts. Hits strike the target;
  * misses go by it, or fall short. Shots out of range, jammed, or of a Streak without a lock aren't drawn.
  */
-import { flightClip, libraryThere, lookOf, LOOKS, shotLook } from "./fx-library.mjs";
+import { clipUrl, flightClip, libraryThere, lookOf, LOOKS, shotLook } from "./fx-library.mjs";
 
 const num = (v) => Number(v) || 0;
 
@@ -36,6 +36,11 @@ export function automatedAnimationsActive() {
  * weapon didn't fire (out of range, jammed, a Streak without a lock).
  */
 export function shotProjectiles(weapon, shot) {
+  const all = countProjectiles(weapon, shot);
+  // Long-range missiles come by the dozen, and each costs a clip: half of them are drawn, and half of the hits.
+  return all && !shot.fx && all.count > 1 && /\bLR[MT]\b/i.test(weapon?.name ?? '') ? plannedProjectiles(all, Math.ceil(all.count / 2)) : all;
+}
+function countProjectiles(weapon, shot) {
   if (!shot || shot.outOfRange || shot.jammed) return null;
   if (shot.fx) return shot.fx;
   if (weapon?.streak && !shot.hit) return null;
@@ -216,13 +221,13 @@ export function planShots({ from, to, radius, hex }, fired, { most = MAX_PROJECT
 }
 const pause = (ms) => new Promise(res => setTimeout(res, ms));
 /** Play planned shots on the scene in view, for everybody. */
-function playOnScene(shots, source = null) {
+function playOnScene(shots, source = null, { local = false } = {}) {
   const seq = new globalThis.Sequence();
   for (const s of shots) {
     if (s.url) { const fx = seq.effect().file(s.url).template({ gridSize: 200, startPoint: s.start, endPoint: s.end }).atLocation(isToken(source) ? source : s.a).stretchTo(s.b).delay(s.delay); if (s.cut) fx.duration(s.cut).fadeOut(250); }
-    if (s.hit) seq.effect().file(s.hit.url).atLocation(s.hit.p).size({ width: s.hit.size, height: s.hit.size }).delay(s.hit.at);
+    if (s.hit) { const fx = seq.effect().file(s.hit.url).atLocation(s.hit.p).size({ width: s.hit.size, height: s.hit.size }).delay(s.hit.at); if (s.hit.rate) fx.playbackRate(s.hit.rate); if (s.hit.cut) fx.duration(s.hit.cut).fadeOut(900); if (s.hit.under) fx.belowTokens(); }
   }
-  Promise.resolve(seq.play()).catch(e => console.warn('mech-foundry | weapon animation failed', e));
+  Promise.resolve(seq.play(local ? { local: true } : undefined)).catch(e => console.warn('mech-foundry | weapon animation failed', e));
 }
 
 /**
@@ -280,6 +285,31 @@ export async function animateBlast(scene, p, radius = 0) {
     const hex = 30 * await pxPerMeter(), { shots } = planShots({ from: null, to: p, radius: 0, hex: hex * (radius ? (2 * radius + 1) * 0.8 : 1) }, [{ weapon: { name: '' }, shot: { hit: true }, look: 'blast' }]);
     if (shots.length) playOnScene(shots);
   } catch (e) { console.warn('mech-foundry | explosion failed', e); }
+}
+
+const TROOPS = new Set(['infantry', 'battle_armor']);
+/**
+ * A unit blows up at `c`: { shots, over } like planShots, and `main`: when the fireball comes. A few bursts across it, the fireball, more bursts, and smoke over cracked ground. `size`: how wide the fireball is; foot soldiers get less of it.
+ */
+export function planBoom(c, actor, size, { space = false, rand = Math.random } = {}) {
+  const small = TROOPS.has(actor?.type), big = actor?.type === 'naval_ship', shots = [], put = (paths, at, width, more = {}) => { const url = clipUrl(paths); if (url) shots.push({ url: null, hit: { url, p: more.p ?? c, at, size: width, ...more } }); };
+  const around = () => { const a = rand() * 2 * Math.PI, d = size * 0.2 * Math.sqrt(rand()); return { x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d }; }, burst = (at, k) => put(['jb2a.explosion.01.orange', 'jb2a.explosion.01'], at, size * k, { p: around() });
+  if (small) { for (let i = 0; i < 3; i++) burst(i * 140, 0.6); return { shots, over: 900, main: 250 }; }
+  const before = big ? 7 : 3, main = before * 150 + 100;
+  for (let i = 0; i < before; i++) burst(i * 150, 0.35);
+  if (!space) put(['jb2a.impact.ground_crack.orange.02', 'jb2a.impact.ground_crack.orange'], main, size * 1.05, { under: true });
+  put(['jb2a.explosion.03.blueyellow', 'jb2a.explosion.03'], main - 60, size * 0.9);
+  put(['jb2a.fireball.explosion.orange', 'jb2a.fireball.explosion', 'jb2a.explosion.01.orange'], main, size * 1.15, { rate: 2.2 }); // (it burns for four seconds otherwise)
+  for (let i = 0; i < (big ? 5 : 2); i++) burst(main + 750 + i * 190, 0.35);
+  if (!space) put(['jb2a.smoke.plumes.01.grey', 'jb2a.smoke.plumes'], main + 900, size * 0.8, { cut: 5000 });
+  return { shots, over: main + 1800, main };
+}
+const calm = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+/** A token's unit blows up, on this client's screen alone: each of them sees to it (apps/wrecks.mjs). */
+export async function boomOnScene(token, actor) {
+  if (fxMode() === 'off' || calm() || !sequencerActive() || !token?.center) return;
+  const hex = 30 * await pxPerMeter(), wide = TROOPS.has(actor?.type) ? 1.8 : 2.6 + Math.min(1.4, num(actor?.system?.tonnage) / 90), { shots } = planBoom(token.center, actor, Math.max(wide * hex, targetRadius(token) * 2.6));
+  if (shots.length) playOnScene(shots, null, { local: true });
 }
 
 /** What is sent to the others, and what they answer to (apps/air-fx.mjs). */
