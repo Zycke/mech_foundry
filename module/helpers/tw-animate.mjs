@@ -5,7 +5,7 @@
  * - A weapon on a unit sheet can name an animation of its own (a JB2A path such as "jb2a.lasershot.red", with a hit, a delay between projectiles, a travel time, a number of shots and a size).
  * - The module Automated Animations can have the rest instead (world setting `weaponFx`), or when there is no JB2A: it goes by the weapons' names. It doesn't know which shots of a volley hit.
  *
- * What flies: one projectile per missile (of long-range missiles, half of them), pellet, or Ultra or Rotary shot (the Cluster Hits Table says how many land), else one, or a short burst for what fires bursts. Hits strike the target;
+ * What flies: one projectile per missile (but see drawnVolley: half of them, and ten at most), pellet, or Ultra or Rotary shot (the Cluster Hits Table says how many land), else one, or a short burst for what fires bursts. Hits strike the target;
  * misses go by it, or fall short. Shots out of range, jammed, or of a Streak without a lock aren't drawn.
  */
 import { clipUrl, flightClip, libraryThere, lookOf, LOOKS, shotLook } from "./fx-library.mjs";
@@ -36,19 +36,15 @@ export function automatedAnimationsActive() {
  * weapon didn't fire (out of range, jammed, a Streak without a lock).
  */
 export function shotProjectiles(weapon, shot) {
-  const all = countProjectiles(weapon, shot);
-  // Long-range missiles come by the dozen, and each costs a clip: half of them are drawn, and half of the hits.
-  return all && !shot.fx && all.count > 1 && /\bLR[MT]\b/i.test(weapon?.name ?? '') ? plannedProjectiles(all, Math.ceil(all.count / 2)) : all;
-}
-function countProjectiles(weapon, shot) {
   if (!shot || shot.outOfRange || shot.jammed) return null;
   if (shot.fx) return shot.fx;
   if (weapon?.streak && !shot.hit) return null;
   const hr = shot.hitResult;
   const ci = hr?.clusterInfo;
   if (ci) {
-    const count = Math.min(MAX_PROJECTILES, num(ci.size) || 1);
-    return { count, hits: Math.min(count, num(ci.missiles)) };
+    // (of more than are ever drawn, the same share hits)
+    const size = num(ci.size) || 1, all = { count: size, hits: Math.min(size, num(ci.missiles)) };
+    return size > MAX_PROJECTILES ? plannedProjectiles(all, MAX_PROJECTILES) : all;
   }
   if (hr?.baFire) {
     const b = hr.baFire;
@@ -120,6 +116,22 @@ export function plannedProjectiles(proj, shotsSetting) {
   const count = Math.min(MAX_SETTING_SHOTS, n);
   if (!proj.hits) return { count, hits: 0 };
   return { count, hits: Math.min(count, Math.max(1, Math.round(count * proj.hits / proj.count))) };
+}
+
+/** Most missiles drawn for everything a unit fires at once. */
+export const MOST_MISSILES = 10;
+/**
+ * What is drawn of a volley: for each of `fired` ({ weapon, shot, look? }) its { count, hits }, or null. Every missile is a clip of its own, and a pair of MRM 40s would bring a game to its knees: of a launcher's
+ * missiles half are drawn, rounded up, and of all launchers together MOST_MISSILES, shared out by size with one for each at least. As many of them hit as in the attack. A number of shots set on the sheet stands.
+ */
+export function drawnVolley(fired) {
+  const out = fired.map(f => plannedProjectiles(shotProjectiles(f.weapon, f.shot), f.weapon?.animationShots)), set = (f) => Math.trunc(num(f.weapon?.animationShots)) > 0;
+  const racks = fired.map((f, i) => ({ i, all: out[i], want: Math.ceil((out[i]?.count ?? 0) / 2) })).filter(({ i, all }) => all && !set(fired[i]) && (fired[i].look ?? lookOf(fired[i].weapon)) === 'missile');
+  const total = racks.reduce((t, r) => t + r.want, 0), share = Math.min(1, MOST_MISSILES / Math.max(1, total));
+  for (const r of racks) r.n = Math.max(1, Math.floor(r.want * share));
+  for (const r of [...racks].sort((a, b) => (b.want * share - b.n) - (a.want * share - a.n))) if (r.n < r.want && racks.reduce((t, x) => t + x.n, 0) < MOST_MISSILES) r.n++;
+  for (const r of racks) out[r.i] = plannedProjectiles(r.all, r.n);
+  return out;
 }
 
 /** The weapon's animation size multiplier (1 = as drawn). */
@@ -245,15 +257,16 @@ export async function animateVolley(attackerToken, target, fired = [], { limit =
   const ppm = await pxPerMeter();
   const jobs = [], ours = [];
   let slot = 0;
-  for (const { weapon, shot, look } of fired) {
-    const proj = plannedProjectiles(shotProjectiles(weapon, shot), weapon.animationShots);
+  const drawn = drawnVolley(fired);
+  for (const [i, { weapon, shot, look }] of fired.entries()) {
+    const proj = drawn[i];
     if (!proj) continue;
     const startDelay = slot++ * WEAPON_STAGGER;
     try {
       if (seq && String(weapon.animation ?? '').trim()) {
         jobs.push(playSequencer(attackerToken, target, weapon, shot, proj, startDelay, ppm).catch(e => console.warn('mech-foundry | weapon animation failed', e)));
       } else if (seq && !(aa && isToken(target) && !look)) {
-        ours.push({ weapon, shot, look });
+        ours.push({ weapon, shot: { ...shot, fx: proj }, look });
       } else if (aa && isToken(target)) {
         // A-A needs real target tokens (not a building's wall point).
         const item = { name: weapon.name, flags: {} };
@@ -321,7 +334,7 @@ export const AIR_FX = 'airFx';
 export async function animateAir(attacker, target, fired = []) {
   if (fxMode() === 'off' || !target?.uuid || !libraryThere()) return;
   try {
-    const list = fired.map(f => ({ look: f.look ?? lookOf(f.weapon), fx: shotProjectiles(f.weapon, f.shot) })).filter(f => f.fx);
+    const drawn = drawnVolley(fired), list = fired.map((f, i) => ({ look: f.look ?? lookOf(f.weapon), fx: drawn[i] })).filter(f => f.fx);
     if (!list.length) return;
     const data = { from: attacker?.uuid ?? '', to: target.uuid, fired: list };
     globalThis.game.socket?.emit?.("system.mech-foundry", { eventType: AIR_FX, ...data });

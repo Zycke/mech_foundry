@@ -658,7 +658,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       on battle maps by Sequencer, and on the air and space map by a canvas of our own over it (that map is no scene). Hits strike, misses go by. Clips are picked by hexes, not by the grid. Blows and blasts too.
       Not: the quick air battle, and characters' own weapons, which still need a path on the item.
 - [x] **Explosions, and fewer missiles** (0.10.171, `apps/wrecks.mjs`, `tw-animate.mjs` planBoom): a unit that is destroyed (not one whose warrior or crew is dead) blows up on every client's own screen, once the card of the attack is there;
-      a craft stays on the air map until then. Of long-range missiles half are drawn, rounded up; the damage is as it was.
+      a craft stays on the air map until then. Of all missiles half are drawn, rounded up, and ten at most for everything a unit fires at once (0.10.172); the damage is as it was.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.
