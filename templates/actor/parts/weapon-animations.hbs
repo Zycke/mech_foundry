@@ -14,7 +14,7 @@
       <th>Weapon</th>
       <th title="Sequencer / JB2A database path of the projectile, e.g. jb2a.lasershot.red. Blank: chosen by what the weapon is.">Projectile path</th>
       <th title="Effect played on the target for each projectile that hits, e.g. jb2a.explosion.01.orange. Blank: none.">Impact path</th>
-      <th title="Projectiles to draw. -1: the rules count (one per missile, pellet or Ultra / Rotary shot; one otherwise). The same share of them hits as in the attack.">Shots</th>
+      <th title="Projectiles to draw. -1: the rules count (one per pellet or Ultra / Rotary shot, half of a launcher's missiles and ten at most for all launchers; one otherwise). The same share of them hits as in the attack.">Shots</th>
       <th title="Size multiplier for the projectile and the impact (1 = as drawn; the impact is sized to the target token)">Size</th>
       <th title="Delay between projectiles, ms">Delay</th>
       <th title="Projectile travel time, ms (0 = the animation's own)">Travel</th>
@@ -33,6 +33,6 @@
       {{/each}}
     </tbody>
   </table>
-  <p class="hint">By default one projectile flies per missile, pellet or Ultra / Rotary shot, and the Cluster Hits Table decides how many reach the target; misses go by it. Impact, Shots and Size apply to Sequencer paths (Automated Animations uses its own settings). Visual only — nothing here changes a roll.</p>
+  <p class="hint">By default one projectile flies per pellet or Ultra / Rotary shot, and one for two missiles, ten at most for everything fired at once. The Cluster Hits Table decides how many reach the target; misses go by it. Impact, Shots and Size apply to Sequencer paths (Automated Animations uses its own settings). Visual only — nothing here changes a roll.</p>
 </details>
 {{/if}}
