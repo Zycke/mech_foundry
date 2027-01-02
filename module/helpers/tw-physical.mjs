@@ -368,6 +368,24 @@ export function physicalMods(actor, targetActor, r) {
   return { mods, act };
 }
 
+/**
+ * What a unit could do to a target next to it with its fists, feet or the physical weapon it carries, without asking: [{ r (for resolvePhysicalAttack), label, tn, damage }], the best first.
+ * (Charges, death from above and pushes are for players to decide.)
+ */
+export function physicalOptions(actor, target) {
+  const targetActor = target?.actor, { token } = actorToken(actor);
+  if (!token?.center || !target?.center || !targetActor || reachBlock(actor, target)) return [];
+  const map = mapAttackTerrain(actor, targetActor, token.center, target.center, { attackerElevation: unitElevation(actor, token.document), targetElevation: unitElevation(targetActor, target.document) }), levelDiff = map ? map.levelDiff : null;
+  const facing = facingContext(actor, token, target, targetActor), arcCtx = facing && actor.type === 'mech' ? { from: facing.from, to: facing.to, facing: facing.attackerFacing, twist: facing.twist } : null;
+  const auto = autoAttackMods(actor, null, targetActor).filter(m => ['crewInjury', 'crewFatigue', 'attackerMove', 'attackerProne', 'attackerSkid', 'targetMove', 'immobile', 'battleArmor', 'targetSkid', 'targetStuck', 'largeTarget'].includes(m.key)).map(x => ({ label: x.label, value: x.value }));
+  const kinds = actor.type === 'protomech' ? [{ type: 'frenzy' }] : actor.type === 'mech' ? [...carriedMelee(actor).map(m => ({ type: 'weapon', weaponKey: m.key, arm: m.loc, label: m.label })), { type: 'kick' }, { type: 'punchL' }, { type: 'punchR' }, ...(clubHeld(actor) ? [{ type: 'club' }] : [])] : [];
+  return kinds.filter(k => !physicalBlock(actor, k.type, { arm: k.arm, weaponKey: k.weaponKey, target: targetActor, levelDiff }) && (!arcCtx || physicalArcCheck({ type: k.type, arm: k.arm, forward: !!PHYSICAL_WEAPONS[k.weaponKey]?.forward, ...arcCtx }).ok)).map(k => {
+    const r = { type: k.type, weaponKey: k.weaponKey ?? null, arm: k.arm ?? null, piloting: pilotingFor(actor), auto, table: '', blade: false, spikes: false, hexes: 0, terrain: { lightWoods: 0, heavyWoods: 0, targetWoods: map?.targetWoods ?? 'none', partialCover: !!map?.partialCover }, other: 0, direction: facing?.side ?? 'front', levelDiff, arcCtx, ignoreArc: false, ignoreReach: false };
+    const { mods, act } = physicalMods(actor, targetActor, r), tn = sum(mods);
+    return { r, label: k.label ?? PHYSICAL_TYPES[k.type].label, tn, damage: physicalDamage(actor, k.type, { weaponKey: r.weaponKey, hexes: 0, halvings: act.halvings }) };
+  }).filter(x => x.tn <= 12 && x.damage > 0);
+}
+
 /** Open the physical attack dialog for a unit, roll, and resolve both sides. */
 export async function physicalAttack(actor) {
   if (!actor) return;

@@ -21,6 +21,7 @@ import { measureMeters } from "../helpers/tw-scale.mjs";
 import { describeHex, hexAt, terrainRegions, tokenCenter } from "../helpers/tw-terrain.mjs";
 import { aeroTurnHeat } from "../helpers/tw-aero-flight.mjs";
 import { panelsLeft } from "./side-panels.mjs";
+import { orderRow, orderAct, askGroundOrders } from "./ground-orders.mjs";
 import { barActions } from "./bar-actions.mjs";
 import { ranges, registerOverlayKeys, registerOverlays, terrainView } from "./map-overlays.mjs";
 import { onUnitUpdate } from "../helpers/unit-updates.mjs";
@@ -251,7 +252,7 @@ class CombatHud {
       move: moveGauge(actor), heat: heatGauge(actor, heat), weapons, picked: picked.length, adding: heat, physical: ['mech', 'ground_vehicle', 'protomech'].includes(actor.type), foe, air: inAir || (flies(actor) && !landed(actor)),
       // Held to the phases like the buttons on the sheet: players can't, the GM is asked.
       fireWhy: phaseBlock(actor, 'Weapon Attack'), hitWhy: phaseBlock(actor, 'Physical Attack'), held: !game.user.isGM,
-      acts: barActions(actor, token), ranges: ranges.on, terrain: terrainView.on,
+      acts: barActions(actor, token), order: orderRow(actor, token), ranges: ranges.on, terrain: terrainView.on,
       more: Math.max(0, (game.user.targets?.size ?? 0) - 1), cards: cardMode() === 'on', cardTip: game.user.isGM ? 'Cards over the units you select, and over the one you point at' : cardMode() === 'on' ? 'Cards over your own units: on. Click to see them only while pointing at a unit' : 'Cards over your own units: only while you point at them. Click to keep them up', pinned: get("hudPinned", false), folded: get("hudFolded", false)
     };
   }
@@ -261,6 +262,7 @@ class CombatHud {
     el.addEventListener('change', (ev) => {
       const { hud, id } = ev.target.dataset;
       if (hud === 'unit') { this.#unit = ev.target.value; ev.target.blur(); const t = this.units().find(x => x.document.id === this.#unit); if (t?.air) { if (AirMap.open) AirMap.instance.pick(t.actor); } else if (!get("hudPinned", false)) t?.control?.({ releaseOthers: true }); this.refresh(); }
+      if (hud === 'order' || hud === 'whom') { ev.target.blur(); const t = this.token(); if (t) orderAct(t, hud, ev.target.value).then(() => this.refresh()); return; }
       if (hud === 'weapon') { choices()[ev.target.checked ? 'add' : 'delete'](id); this.refresh(); }
     });
     // The weapon the mouse is over, for its range on the map.
@@ -275,6 +277,8 @@ class CombatHud {
         case 'ranges': ranges.toggle(); break;
         case 'terrain': terrainView.toggle(); break;
         case 'act': { const act = barActions(actor, token).find(x => x.key === b.dataset.act); if (!act || (act.phase && !await inPhase(actor, act.phase))) break; if (act.why) { ui.notifications.warn(act.why); break; } await act.run(); break; }
+        case 'manual': case 'automated': case 'place': case 'carryon': await orderAct(token, b.dataset.hud); break;
+        case 'orders': await askGroundOrders(); break;
         case 'pin': await set("hudPinned", !get("hudPinned", false)); break;
         case 'fold': await set("hudFolded", !get("hudFolded", false)); break;
         case 'close': this.toggle(); ui.notifications.info("Command bar off. Bring it back with the gauge button in the token controls, or Shift+B."); return;

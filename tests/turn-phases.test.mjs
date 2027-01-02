@@ -255,7 +255,7 @@ console.log('What flies');
     // By orders alone: the turns play themselves, and the phase goes on.
     const O = await import('../module/helpers/tw-orders.mjs'); O.watch.pace = 0; for (const a of [foe, own]) Object.assign(a.flags['mech-foundry'].air, { order: { kind: 'hold', at: { q: 0, r: 0 }, ok: ['crippled'] } }); foe.prototypeToken = { disposition: -1 }; own.prototypeToken = { disposition: 1 }; asked.length = 0;
     c = set(new MechFoundryCombat([{ actor: foe }, { actor: own }], { round: 3, phase: 1 }), { on: true, mode: 'fly', space: true }); game.users.activeGM.isSelf = true; for (let i = 0; i < 4; i++) { await O.run(); await wait(20); } eq([c.round, ['Physical Attack', 'Weapon Attack'].includes(c.phaseName), foe.flags['mech-foundry'].air.done, own.flags['mech-foundry'].air.done, asked.length], [3, true, 'C:3', 'C:3', 0], 'two ships with orders play their turns, one after the other');
-    c.flags['mech-foundry'].phase = 1; c.turn = 0; c.round = 4; c.flags['mech-foundry'].air.hold = true; await O.run(); eq(up(c) + foe.flags['mech-foundry'].air.done, 'FoeC:3', 'not while the GM holds them'); c.flags['mech-foundry'].air = { on: false }; game.settings.get = was; foundry.applications.api.DialogV2.wait = wait0;
+    c.flags['mech-foundry'].phase = 1; c.turn = 0; c.round = 4; c.flags['mech-foundry'].ordersHeld = true; await O.run(); eq(up(c) + foe.flags['mech-foundry'].air.done, 'FoeC:3', 'not while the GM holds them'); c.flags['mech-foundry'].air = { on: false }; game.settings.get = was; foundry.applications.api.DialogV2.wait = wait0;
   }
   // A squadron has one turn.
   {

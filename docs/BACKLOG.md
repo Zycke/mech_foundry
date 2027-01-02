@@ -646,6 +646,10 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       enough to join is 6 hexes, at the End Phase (house rule). Launched from a ship "as squadrons" or "one by one", likewise when a company's unit is added to the battle. Against the ground each makes the same attack.
 - [x] **Standing orders** (0.10.162, `helpers/tw-orders.mjs`): intercept, attack ships / anybody / one target / the ground, escort, hold, return and land, for craft, ships and squadrons. They play their turns by the
       rules on the active GM's client, and stop to ask when crippled, low on fuel or without anybody left. Not in: bombing and strafing by order, tele-operated missiles, orders for ground units.
+- [x] **Units on the battle map that play themselves** (0.10.164, `helpers/tw-ground-plan.mjs`, `helpers/tw-ground-orders.mjs`, `apps/ground-orders.mjs`, `tests/ground-orders.test.mjs`): 'Mechs, vehicles, ProtoMechs,
+      infantry and battle armor, each Manual or Automated (command bar, or Orders… for all), with an order: advance, assault, flank, hold, support, one target, go to a place, escort, fall back. They play on the active
+      GM's client, which has the scene open, by the same code and dice as a player; they know only what their side sees, and stop to ask when crippled, their target is gone or there is no way. A rule of the planner:
+      places 30 m apart along the unit's facing, MP by `pathTerrain`; a fast look at all, a careful one at the best 34. Not by order: artillery, mines, aimed shots, charges, death from above, mounting, buildings.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

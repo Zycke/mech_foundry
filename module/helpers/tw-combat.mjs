@@ -2386,8 +2386,9 @@ export function actorToken(actor) {
  * weapon rows on the sheet: { weaponId: {text, title, oor} }. Terrain comes
  * from the map's terrain regions when the scene has them (else open ground).
  */
-export function weaponToHitPreview(actor) {
-  const picked = [...(game.user?.targets ?? [])][0] || null, shot = airShot(actor, airTarget(actor) ?? picked?.actor); // (on the air map)
+/** `at`: a token to look at in place of the user's target. */
+export function weaponToHitPreview(actor, at = null) {
+  const picked = at ?? ([...(game.user?.targets ?? [])][0] || null), shot = at ? null : airShot(actor, airTarget(actor) ?? picked?.actor); // (on the air map)
   const target = shot?.to ?? picked, targetActor = target?.actor || null;
   if (!targetActor || targetActor === actor || targetBlock(actor, targetActor)) return {};
   const { token: attackerToken, ambiguous } = shot ? { token: shot.from } : actorToken(actor);
@@ -2428,7 +2429,7 @@ export function weaponToHitPreview(actor) {
     parts.push(range == null ? 'range unknown (no token on the map)' : `Range ${range} (${p.bracket})`);
     out[w.id] = p.oor
       ? { text: 'OOR', oor: true, title: `Out of range vs ${target.name} (${range} hexes)` }
-      : { text: `${p.tn}+`, oor: false, title: `vs ${target.name}: needs ${p.tn}+ (${p.chance}%) · ${parts.join(' · ')} · ${map ? 'terrain from the map' : 'terrain not included'}` };
+      : { text: `${p.tn}+`, oor: false, tn: p.tn, title: `vs ${target.name}: needs ${p.tn}+ (${p.chance}%) · ${parts.join(' · ')} · ${map ? 'terrain from the map' : 'terrain not included'}` };
   }
   return out;
 }
@@ -2505,7 +2506,8 @@ export async function weaponAttack(actor, weapon) {
  * @param {object} [opts.run]  a fighter's attack on the ground (tw-air-runs.mjs): { type, from (where it comes from), auto (no
  *   dialog: fire what is preselected), repeat (the same shots at the next target: no more heat or ammunition) }
  */
-export async function fireWeapons(actor, preselect = [], { target: at = null, run = null } = {}) {
+/** `auto`: these weapons at the target given, without the window (a unit that plays itself: tw-ground-orders.mjs). */
+export async function fireWeapons(actor, preselect = [], { target: at = null, run = null, auto = false } = {}) {
   if (!actor) return;
   // A squadron fires as one, whoever of it was asked: these weapons and their like, or whatever its sinks allow.
   if (!at && !run && squadOf(actor).length && airState(actor)) {
@@ -2751,7 +2753,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
     keepFolds(form);
   };
 
-  const result = run?.auto ? read(formOf(content)) : await DialogV2.wait({
+  const result = run?.auto || auto ? read(formOf(content)) : await DialogV2.wait({
     window: { title: `Fire Weapons — ${actor.name}`, icon: "fa-solid fa-crosshairs", resizable: true, minimizable: true },
     position: { width: 560 },
     content,
@@ -2762,7 +2764,7 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
     ],
     rejectClose: false
   });
-  if (!run?.auto) Hooks.callAll("mechFoundryAim", actor, null, 0);
+  if (!run?.auto && !auto) Hooks.callAll("mechFoundryAim", actor, null, 0);
   if (!result || result === "cancel") return;
   const ids = result.ids ?? preselect;
   if (!ids.length) { ui.notifications.info("No weapons checked."); return; }
