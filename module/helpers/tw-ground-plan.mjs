@@ -180,7 +180,7 @@ export const hexesBetween = (a, b, px) => { const m = apart(a, b) / px * METERS;
 /* ---------------- What a place is worth ---------------- */
 
 const SIDES = { rear: 1.7, left: 1.15, right: 1.15, front: 1 };
-/** Somebody to shoot at, or who shoots: { doc, actor, p, f, guns, stance (how firmly it stands), mods (to hit it, whoever fires), moved }. */
+/** Somebody to shoot at, or who shoots: { doc, actor, p, f, guns, stance (how firmly it stands), appeal (how much more than others it is worth a shot), mods (to hit it, whoever fires), moved }. */
 export function opponent(doc, me) {
   const actor = doc.actor, mv = movedThisTurn(actor), still = isImmobile(actor);
   return { doc, actor, p: tokenCenter(doc), f: tokenFacing(doc), twist: twistOf(doc), guns: gunList(actor), stance: footing(actor), moved: mv.mp > 0 || mv.modeSet, still, elevation: unitElevation(actor, doc),
@@ -233,7 +233,7 @@ export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHea
       const r = hexesBetween(e.p, f.p, px), to = full && regions.length ? mapAttackTerrain(actor, f.actor, e.p, f.p, { regions, attackerElevation: mine, targetElevation: f.elevation }) : null, out = !to?.line || !(to.line.heightBlocked || to.line.woodsBlocked), want = !mark || f === mark ? 1 : 0.3;
       if (out) {
         const extra = f.mods + own(e) + (to ? terrainMods(to).reduce((t, m) => t + m.value, 0) : 0), angle = legs ? relativeAngle(e.p, e.f, f.p) : null, side = SIDES[attackSide(f.actor, f.f, f.p, e.p)] ?? 1;
-        for (const t of actor.type === "mech" && !actor.system.conditions?.prone ? [0, -1, 1] : [0]) { const w = volleyWorth(guns, r, extra, { angle, twist: t, room: heat, stance: f.stance }) * want * (o.kind === "flank" ? side ** 1.5 : Math.sqrt(side)); if (w > deal * (t ? 1.05 : 1)) { deal = w; at = f; twist = t; } }
+        for (const t of actor.type === "mech" && !actor.system.conditions?.prone ? [0, -1, 1] : [0]) { const w = volleyWorth(guns, r, extra, { angle, twist: t, room: heat, stance: f.stance }) * want * (f.appeal ?? 1) * (o.kind === "flank" ? side ** 1.5 : Math.sqrt(side)); if (w > deal * (t ? 1.05 : 1)) { deal = w; at = f; twist = t; } }
         if (r <= 1 && o.kind !== "support" && o.kind !== "fallback" && angle !== null && inArc("forward", angle) && ["mech", "ground_vehicle"].includes(f.actor.type)) deal += boot(actor) * (o.kind === "assault" ? 0.6 : 0.2) * want;
       }
       const back = full && regions.length ? mapAttackTerrain(f.actor, actor, f.p, e.p, { regions, attackerElevation: f.elevation, targetElevation: mine }) : null;
