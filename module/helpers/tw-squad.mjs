@@ -11,6 +11,7 @@
  *
  * In the fighter's `air` flag (tw-air.mjs): `sq` { id, name, n (its place; the first who is fit leads) }.
  */
+import { animateAir } from "./tw-animate.mjs";
 import { rolled } from "./dice.mjs";
 import { beginRecording, endRecording, registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { airDistance, airShot, airState, airUnits, altitudeOf, hasFlown, missileUnits, sameMap } from "./tw-air.mjs";
@@ -190,7 +191,7 @@ export async function fireSquad(lead, target, keys) { return errand("fire", squa
 async function fireNow([lead], { target: at0, keys: list }) {
   const target = missileOrRock(at0) ?? globalThis.fromUuidSync?.(String(at0)), keys = new Set(list);
   if (!target || !squadOf(lead).length || leadOf(lead) !== lead) return [];
-  const { shot, kinds, auto, heat, gunnery } = squadGuns(lead, target), pick = kinds.filter(k => keys.has(k.key) && !k.why), rolls = [], shots = [], name = squadName(lead), at = squadOf(target).length ? squadName(target) : target.name;
+  const { shot, kinds, auto, heat, gunnery } = squadGuns(lead, target), pick = kinds.filter(k => keys.has(k.key) && !k.why), rolls = [], shots = [], fired = [], name = squadName(lead), at = squadOf(target).length ? squadName(target) : target.name;
   if (!shot || shot.why || !pick.length) { ui.notifications.warn(shot?.why || "None of those weapons can fire at it."); return []; }
   const o = { mode: "aero", auto, gunnery, heat, range: shot.range, direction: shot.side, terrain: {}, other: 0, modes: {}, ew: {} };
   let recorded = {};
@@ -203,7 +204,7 @@ async function fireNow([lead], { target: at0, keys: list }) {
       let good = 1, count = null;
       for (const [i, { m, w }] of rows.entries()) {
         const one = await squadShot(m, w, target, { ...o, given, plain: i > 0, astray: i >= good }, rolls);
-        made.push(one);
+        made.push(one); fired.push({ weapon: w, shot: one });
         if (!i && one.hit && rows.length > 1) { count = await rolled("2d6"); rolls.push(count); good = clusterHits(rows.length, count.total); }
       }
       const hits = made.filter(s => s.hit), frags = hits.map(s => s.hitResult).filter(Boolean);
@@ -212,20 +213,21 @@ async function fireNow([lead], { target: at0, keys: list }) {
         notes: [...(count ? [`${hits.length} of ${rows.length} hit (rolled ${count.total}).`] : []), ...new Set(made.flatMap(s => s.notes ?? []))] });
     }
   } finally { recorded = endRecording(); }
-  await postVolley(lead, target, shots, { title: "Squadron attack", icon: "fa-jet-fighter", name, at, shot, rolls, recorded });
+  await postVolley(lead, target, shots, { title: "Squadron attack", icon: "fa-jet-fighter", name, at, shot, rolls, recorded, fired });
   return shots;
 }
 /** One fighter fires these weapons at another, as its Fire window would without asking. Returns the shots. */
 export async function fireLone(actor, target, ids) {
-  const shot = airShot(actor, target), rolls = [], shots = [], at = squadOf(target).length ? squadName(target) : target.name;
+  const shot = airShot(actor, target), rolls = [], shots = [], fired = [], at = squadOf(target).length ? squadName(target) : target.name;
   if (!shot || shot.why) return shots;
   let recorded = {};
   beginRecording();
-  try { for (const id of ids) { const w = unitWeapons(actor).find(x => x.id === id); if (w && !weaponBlock(actor, w)) shots.push({ ...await aeroShot(actor, w, target, { range: shot.range, side: shot.side, rolls }), targetName: at }); } } finally { recorded = endRecording(); }
-  if (shots.length) await postVolley(actor, target, shots, { title: shots.length > 1 ? "Weapons Fire" : `${shots[0].weaponName} Attack`, icon: "fa-crosshairs", name: actor.name, at, shot, rolls, recorded });
+  try { for (const id of ids) { const w = unitWeapons(actor).find(x => x.id === id); if (w && !weaponBlock(actor, w)) { shots.push({ ...await aeroShot(actor, w, target, { range: shot.range, side: shot.side, rolls }), targetName: at }); fired.push({ weapon: w, shot: shots.at(-1) }); } } } finally { recorded = endRecording(); }
+  if (shots.length) await postVolley(actor, target, shots, { title: shots.length > 1 ? "Weapons Fire" : `${shots[0].weaponName} Attack`, icon: "fa-crosshairs", name: actor.name, at, shot, rolls, recorded, fired });
   return shots;
 }
-async function postVolley(actor, target, shots, { title, icon, name, at, shot, rolls, recorded }) {
+async function postVolley(actor, target, shots, { title, icon, name, at, shot, rolls, recorded, fired = [] }) {
+  await animateAir(actor, target, fired);
   const card = volleyCard({
     title, icon, attackerName: name, targetName: at, round: roundLabel(), baseMods: shots[0].baseMods, shots, heat: null,
     ctxLine: [`Range ${shot.range}`, { front: "Nose", left: "Left side", right: "Right side", rear: "Aft" }[shot.side]].filter(Boolean).join(" · "), alerts: downed(target, shots)

@@ -10,6 +10,7 @@
  */
 
 // Import document classes
+import { registerAirFx } from "./apps/air-fx.mjs";
 import { registerAutoStep } from "./apps/auto-step.mjs";
 import { registerGroundOrders } from "./apps/ground-orders.mjs";
 import { registerOrders } from "./helpers/tw-orders.mjs";
@@ -283,6 +284,7 @@ Hooks.once('ready', async function() {
   // Sockets first: other clients may already need this one (damage relay, defence prompts, shop approval).
   SocketHandler.initialize();
   initGMRelay();
+  registerAirFx();
   ShopApplication.initSocket();
 
   // Add the built-in items this world hasn't been given yet (active GM only; never
@@ -598,6 +600,10 @@ function _registerSystemSettings() {
     config: true,
     type: Boolean,
     default: true
+  });
+  game.settings.register("mech-foundry", "weaponFx", {
+    name: "MECHFOUNDRY.SettingWeaponFx", hint: "MECHFOUNDRY.SettingWeaponFxHint", scope: "world", config: true, type: String, default: "builtin",
+    choices: { builtin: "MECHFOUNDRY.SettingWeaponFxBuiltin", aa: "MECHFOUNDRY.SettingWeaponFxAA", off: "MECHFOUNDRY.SettingWeaponFxOff" }
   });
   game.settings.register("mech-foundry", "weaponFires", {
     name: "MECHFOUNDRY.SettingWeaponFires",
