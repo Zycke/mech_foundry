@@ -19,6 +19,7 @@ import { fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, weaponB
 import { physicalOptions, resolvePhysicalAttack } from "./tw-physical.mjs";
 import { rollPendingPSR, standUp } from "./tw-falls.mjs";
 import { gyroState, pendingPSR } from "./tw-psr.mjs";
+import { footing, knockWorth } from "./tw-knockdown.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
 import { facingRotation, tokenFacing, twistOf } from "./tw-facing.mjs";
 import { setTorsoTwist } from "./tw-facing-ui.mjs";
@@ -216,17 +217,19 @@ const played = (actor) => [...(game.users ?? [])].some(u => !u.isGM && maySpeakF
 
 /* ---------------- Attacking ---------------- */
 
-/** What it would fire at a target, within its heat: { ids, worth }. */
+/** What it would fire at a target, within its heat: { ids, worth (the damage it may expect, and what it is worth that the target may fall) }. */
 function volley(actor, target) {
   const hit = weaponToHitPreview(actor, target), mech = actor.type === "mech", t = mech ? turnHeat(actor) : null, prone = mech && !!actor.system.conditions?.prone;
-  let guns = unitWeapons(actor).filter(w => hit[w.id] && !hit[w.id].oor && !weaponBlock(actor, w) && hit[w.id].tn <= (usesAmmo(w) ? 10 : 11)).map(w => ({ w, heat: mech ? num(w.heat) : 0, worth: (actor.type === "infantry" && !w.fieldGun ? 5 : Math.max(0.5, punch(w))) * P(hit[w.id].tn) })).filter(g => g.worth > 0);
+  let guns = unitWeapons(actor).filter(w => hit[w.id] && !hit[w.id].oor && !weaponBlock(actor, w) && hit[w.id].tn <= (usesAmmo(w) ? 10 : 11)).map(w => ({ w, heat: mech ? num(w.heat) : 0, damage: actor.type === "infantry" && !w.fieldGun ? 5 : Math.max(0.5, punch(w)), p: P(hit[w.id].tn) })).map(g => ({ ...g, worth: g.damage * g.p })).filter(g => g.worth > 0);
   // On the ground one arm props it up: the better one fires.
   if (prone) { const arm = (a) => guns.filter(g => weaponArm(g.w) === a).reduce((s, g) => s + g.worth, 0), less = arm("la") > arm("ra") ? "ra" : "la"; guns = guns.filter(g => weaponArm(g.w) !== less); }
   // A platoon fires its own weapons or its field guns.
   if (actor.type === "infantry") { const field = guns.filter(g => g.w.fieldGun), its = guns.filter(g => !g.w.fieldGun), of = (l) => l.reduce((s, g) => s + g.worth, 0); guns = of(field) > of(its) ? field : its; }
-  let room = mech ? t.sinks + num(t.water) - num(actor.system.heat?.value) - num(t.made) + 4 : Infinity, ap = false;
-  const on = guns.sort((a, b) => b.worth / (b.heat + 1) - a.worth / (a.heat + 1)).filter(g => { if (g.heat && g.heat > room) return false; if (g.w.ap) { if (ap) return false; ap = true; } room -= g.heat; return true; });
-  return { ids: on.map(g => g.w.id), worth: on.reduce((s, g) => s + g.worth, 0) };
+  const most = mech ? t.sinks + num(t.water) - num(actor.system.heat?.value) - num(t.made) + 4 : Infinity, stance = footing(target.actor);
+  const pick = (by) => { let room = most, ap = false; const on = [...guns].sort((a, b) => by(b) - by(a)).filter(g => { if (g.heat && g.heat > room) return false; if (g.w.ap) { if (ap) return false; ap = true; } room -= g.heat; return true; }); return { ids: on.map(g => g.w.id), worth: on.reduce((s, g) => s + g.worth, 0) + knockWorth(stance, on) }; };
+  // The most for its heat, or the most at once: that may be what brings it down.
+  const [cool, hard] = [pick(g => g.worth / (g.heat + 1)), pick(g => g.worth)];
+  return hard.worth > cool.worth * 1.05 ? hard : cool;
 }
 async function shoot(doc, o) {
   const actor = doc.actor, mode = attachment(actor)?.mode;
@@ -250,8 +253,9 @@ async function strike(doc, o) {
   if (actor.type === "mech" && swarmersOf(actor).length && !actor.system.conditions?.prone) { const arms = ["la", "ra"].filter(a => !armRemovalBlock(actor, a)); if (arms.length) { await removeSwarmers(actor, { arms }); return true; } }
   const all = inSight(doc).map(objectOf).filter(t => measureHexes(objectOf(doc), t) <= 1).flatMap(t => physicalOptions(actor, t).map(x => ({ ...x, t })));
   // A kick that misses can throw it: only with fair odds, unless it was told to close in.
-  const worth = (x) => x.damage * P(x.tn) * (x.r.type === "kick" && P(x.tn) < 0.55 && o.kind !== "assault" ? 0.3 : 1), fists = (t) => ["punchL", "punchR"].map(k => all.find(x => x.t === t && x.r.type === k)).filter(Boolean);
-  const single = all.filter(x => !/^punch/.test(x.r.type)).sort((a, b) => worth(b) - worth(a))[0], targets = [...new Set(all.map(x => x.t))], both = targets.map(t => ({ t, l: fists(t) })).map(x => ({ ...x, worth: x.l.reduce((s, y) => s + worth(y), 0) })).sort((a, b) => b.worth - a.worth)[0];
+  const stance = new Map([...new Set(all.map(x => x.t))].map(t => [t, footing(t.actor)])), falls = (x) => knockWorth(stance.get(x.t), [{ damage: x.damage, p: P(x.tn) }], { roll: ["kick", "club"].includes(x.r.type) });
+  const worth = (x) => (x.damage * P(x.tn) + falls(x)) * (x.r.type === "kick" && P(x.tn) < 0.55 && o.kind !== "assault" ? 0.3 : 1), fists = (t) => ["punchL", "punchR"].map(k => all.find(x => x.t === t && x.r.type === k)).filter(Boolean);
+  const single = all.filter(x => !/^punch/.test(x.r.type)).sort((a, b) => worth(b) - worth(a))[0], targets = [...new Set(all.map(x => x.t))], both = targets.map(t => ({ t, l: fists(t) })).map(x => ({ ...x, worth: x.l.reduce((s, y) => s + y.damage * P(y.tn), 0) + knockWorth(stance.get(x.t), x.l.map(y => ({ damage: y.damage, p: P(y.tn) }))) })).sort((a, b) => b.worth - a.worth)[0];
   if (both?.worth > (single ? worth(single) : 0)) { for (const x of both.l) if (!unitDestroyed(x.t.actor)) await resolvePhysicalAttack(actor, x.t, x.r); } else if (single && worth(single) > 0.5) await resolvePhysicalAttack(actor, single.t, single.r);
   return true;
 }
