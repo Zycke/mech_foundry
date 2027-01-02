@@ -15,6 +15,7 @@ import { hexAt, hexCost, infantryRide, mapAttackTerrain, motiveOf, pathTerrain, 
 import { onMap } from "./tw-displace.mjs";
 import { sceneHexPixels } from "./tw-scale.mjs";
 import { liveTroopers } from "./tw-infantry.mjs";
+import { footing, knockWorth } from "./tw-knockdown.mjs";
 
 const num = (v) => Number(v) || 0, TROOPS = ["infantry", "battle_armor"];
 /** The six steps of the grid, by facing (0 up the map, clockwise), and which way they go. */
@@ -158,16 +159,17 @@ export function gunList(actor, { ready = false } = {}) {
     return { id: w.id, damage, heat: actor.type === "mech" ? num(w.heat) : 0, arc: arc.arc, twists: arc.twists, tn: Array.from({ length: 41 }, (_, r) => { const x = groundNumber(actor, w, null, { range: r, extra: 0 }); return x.oor ? null : x.tn; }) };
   }).filter(g => g.damage > 0);
 }
-/** What they do on average: at this range, with these modifiers, at something `angle` from the legs' facing (null: wherever it is), with the torso turned `twist`. */
-export function volleyWorth(guns, range, extra, { angle = null, twist = 0, room = Infinity } = {}) {
+/** What they do on average: at this range, with these modifiers, at something `angle` from the legs' facing (null: wherever it is), with the torso turned `twist`. `stance` (tw-knockdown.mjs footing): and what it is worth that it may fall. */
+export function volleyWorth(guns, range, extra, { angle = null, twist = 0, room = Infinity, stance = null } = {}) {
   let sum = 0, heat = 0;
+  const shots = [];
   for (const g of guns) {
     const tn = g.tn[Math.min(40, range)];
     if (tn === null || (angle !== null && g.arc !== "all" && !inArc(g.arc, angle - (g.twists ? twist * 60 : 0)))) continue;
-    const w = g.damage * P(tn + extra);
-    if (w > 0) { sum += w; heat += g.heat; }
+    const p = P(tn + extra), w = g.damage * p;
+    if (w > 0) { sum += w; heat += g.heat; if (stance && heat <= room) shots.push({ damage: g.damage, p }); }
   }
-  return heat > room ? sum * Math.max(0.15, room / heat) : sum;
+  return (heat > room ? sum * Math.max(0.15, room / heat) : sum) + (stance ? knockWorth(stance, shots) : 0);
 }
 /** How far off it may stay and still do nearly all it can. */
 export function bestReach(guns) { const all = Array.from({ length: 24 }, (_, r) => volleyWorth(guns, r + 1, 3)), most = Math.max(...all); return most > 0 ? all.findLastIndex(v => v >= most * 0.9) + 1 : 3; }
@@ -178,10 +180,10 @@ export const hexesBetween = (a, b, px) => { const m = apart(a, b) / px * METERS;
 /* ---------------- What a place is worth ---------------- */
 
 const SIDES = { rear: 1.7, left: 1.15, right: 1.15, front: 1 };
-/** Somebody to shoot at, or who shoots: { doc, actor, p, f, guns, mods (to hit it, whoever fires), moved }. */
+/** Somebody to shoot at, or who shoots: { doc, actor, p, f, guns, stance (how firmly it stands), appeal (how much more than others it is worth a shot), mods (to hit it, whoever fires), moved }. */
 export function opponent(doc, me) {
   const actor = doc.actor, mv = movedThisTurn(actor), still = isImmobile(actor);
-  return { doc, actor, p: tokenCenter(doc), f: tokenFacing(doc), twist: twistOf(doc), guns: gunList(actor), moved: mv.mp > 0 || mv.modeSet, still, elevation: unitElevation(actor, doc),
+  return { doc, actor, p: tokenCenter(doc), f: tokenFacing(doc), twist: twistOf(doc), guns: gunList(actor), stance: footing(actor), moved: mv.mp > 0 || mv.modeSet, still, elevation: unitElevation(actor, doc),
     // (one that has yet to move will probably be harder to hit than it is now)
     mods: autoAttackMods(me, null, actor).filter(m => !["attackerMove", "attackerProne", "attackerSkid"].includes(m.key)).reduce((t, m) => t + num(m.value), 0) + (mv.mp || still ? 0 : 1) };
 }
@@ -231,7 +233,7 @@ export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHea
       const r = hexesBetween(e.p, f.p, px), to = full && regions.length ? mapAttackTerrain(actor, f.actor, e.p, f.p, { regions, attackerElevation: mine, targetElevation: f.elevation }) : null, out = !to?.line || !(to.line.heightBlocked || to.line.woodsBlocked), want = !mark || f === mark ? 1 : 0.3;
       if (out) {
         const extra = f.mods + own(e) + (to ? terrainMods(to).reduce((t, m) => t + m.value, 0) : 0), angle = legs ? relativeAngle(e.p, e.f, f.p) : null, side = SIDES[attackSide(f.actor, f.f, f.p, e.p)] ?? 1;
-        for (const t of actor.type === "mech" && !actor.system.conditions?.prone ? [0, -1, 1] : [0]) { const w = volleyWorth(guns, r, extra, { angle, twist: t, room: heat }) * want * (o.kind === "flank" ? side ** 1.5 : Math.sqrt(side)); if (w > deal * (t ? 1.05 : 1)) { deal = w; at = f; twist = t; } }
+        for (const t of actor.type === "mech" && !actor.system.conditions?.prone ? [0, -1, 1] : [0]) { const w = volleyWorth(guns, r, extra, { angle, twist: t, room: heat, stance: f.stance }) * want * (f.appeal ?? 1) * (o.kind === "flank" ? side ** 1.5 : Math.sqrt(side)); if (w > deal * (t ? 1.05 : 1)) { deal = w; at = f; twist = t; } }
         if (r <= 1 && o.kind !== "support" && o.kind !== "fallback" && angle !== null && inArc("forward", angle) && ["mech", "ground_vehicle"].includes(f.actor.type)) deal += boot(actor) * (o.kind === "assault" ? 0.6 : 0.2) * want;
       }
       const back = full && regions.length ? mapAttackTerrain(f.actor, actor, f.p, e.p, { regions, attackerElevation: f.elevation, targetElevation: mine }) : null;
