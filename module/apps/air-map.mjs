@@ -5,6 +5,7 @@
  * Whoever owns a fighter flies it; the GM opens and ends the air battle, and can settle it
  * by jobs and a few rolls instead (tw-air-quick.mjs), switching from one to the other between rounds.
  */
+import { stillSeen } from "./wrecks.mjs";
 import { MOST, bestKinds, follows, formSquad, inSixes, joinSquad, launchSquad, leadOf, leadsOf, leaveSquad, splitSquad, squadBlock, squadGuns, squadGunnery, squadHeat, squadName, squadOf, squadsNear, fireSquad } from "../helpers/tw-squad.mjs";
 import { ORDERS, carryOn, giveOrder, holdOrders, onHold, orderOf, orderText } from "../helpers/tw-orders.mjs";
 import { askHome } from "../helpers/tw-homecoming.mjs";
@@ -684,7 +685,7 @@ export class AirMap extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** The map: hexes, the battle map, everyone's flight and, for the fighter in the panel, its arc and plan. */
   #svg(units, actor, flight, space = false) {
-    const at = (h) => { const p = airPoint(h); return { x: p.x * U, y: p.y * U }; }, field = space ? [] : fieldHexes(), here = units.filter(u => u.state && !u.lost);
+    const at = (h) => { const p = airPoint(h); return { x: p.x * U, y: p.y * U }; }, field = space ? [] : fieldHexes(), here = units.filter(u => u.state && (!u.lost || stillSeen(u.actor.uuid))); // (one destroyed is there until it blows up)
     const spots = [...field, ...here.flatMap(u => [u.state, ...(u.state.trail ?? []).map(([q, r]) => ({ q, r }))]), ...(flight?.path ?? []), ...(space && airBattle().planet !== null ? [{ q: 0, r: airBattle().planet + 4 }] : [])].map(at);
     if (!this.#view) {
       const xs = spots.map(p => p.x), ys = spots.map(p => p.y), pad = U * 2.2, x0 = Math.min(-U * 7, ...xs) - pad, x1 = Math.max(U * 7, ...xs) + pad, y0 = Math.min(-U * 5, ...ys) - pad, y1 = Math.max(U * 5, ...ys) + pad;

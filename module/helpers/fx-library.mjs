@@ -102,6 +102,8 @@ export function clipOf(path) {
 }
 const firstOf = (paths) => { for (const p of paths ?? []) { const c = clipOf(p); if (c) return c; } return null; };
 const any = (v) => Array.isArray(v) ? v[Math.floor(Math.random() * v.length)] : v;
+/** The first of these clips there is, as a url, or null. */
+export const clipUrl = (paths) => { const c = firstOf(paths); return c ? any(typeof c.file === "string" || Array.isArray(c.file) ? c.file : Object.values(c.file)[0]) : null; };
 /** Is there a library to play from? */
 export const libraryThere = () => !!firstOf(LOOKS.laserMedium.fly) || !!firstOf(LOOKS.missile.fly);
 
@@ -116,7 +118,7 @@ export function flightClip(source, hexes, { thick = 1, pad = null } = {}) {
 }
 /** Everything about a weapon's shot over so many hexes: { kind, url, start, end, land, cut, hitUrl, hitSize, burst, gap }. `url` is null for what has no flight; null when the library has nothing of it. */
 export function shotLook(weapon, hexes, kind = lookOf(weapon)) {
-  const look = LOOKS[kind] ?? LOOKS.cannon, clip = look.fly.length ? flightClip(firstOf(look.fly), hexes, look) : null, hit = firstOf(look.hit);
-  if (!clip && (look.fly.length || !hit)) return null;
-  return { kind, url: clip?.url ?? null, start: clip?.start ?? 0, end: clip?.end ?? 0, land: Array.isArray(look.land) ? look.land[clip?.at ?? 2] : look.land, cut: look.cut ?? 0, hitUrl: hit ? any(typeof hit.file === "string" || Array.isArray(hit.file) ? hit.file : Object.values(hit.file)[0]) : null, hitSize: look.hitSize ?? 1, burst: look.burst ?? 1, gap: look.gap ?? 60 };
+  const look = LOOKS[kind] ?? LOOKS.cannon, clip = look.fly.length ? flightClip(firstOf(look.fly), hexes, look) : null, hitUrl = clipUrl(look.hit);
+  if (!clip && (look.fly.length || !hitUrl)) return null;
+  return { kind, url: clip?.url ?? null, start: clip?.start ?? 0, end: clip?.end ?? 0, land: Array.isArray(look.land) ? look.land[clip?.at ?? 2] : look.land, cut: look.cut ?? 0, hitUrl, hitSize: look.hitSize ?? 1, burst: look.burst ?? 1, gap: look.gap ?? 60 };
 }
