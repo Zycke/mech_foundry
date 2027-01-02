@@ -3,7 +3,7 @@
  *
  * Every unit is played by hand or by its order, and can be switched at any time; what it has moved and fired this turn stays done. With an order it does in its turn what a player
  * could: it moves (tw-ground-plan.mjs picks the place), turns and twists, fires within what its heat sinks carry away, and strikes what is next to it, by the same code and dice.
- * - It knows what its side can see: nobody hidden, in ambush or out of everybody's sight.
+ * - It knows what its side can see: nobody hidden, in ambush or out of everybody's sight. With nobody in sight it goes to where its side saw one last, or else across the map, away from where its side began.
  * - It stops and asks when it is crippled, its target is gone, or there is no way to where it was sent. Its turn then waits for its player.
  * - Not by order: artillery, mines, aimed shots, charges, death from above, getting in and out of carriers and buildings.
  * - The turns are played on the active GM's client, which has to have the scene open (tw-orders.mjs runs them).
@@ -89,6 +89,27 @@ export function inSight(doc) {
   const scene = doc.parent, all = tokensOn(scene), regions = terrainRegions(scene), friends = all.filter(t => !foeOf(t, doc) && Math.sign(num(t.disposition)) === Math.sign(num(doc.disposition)) && !t.hidden && !attachment(t.actor) && !pilotUnconscious(t.actor));
   return all.filter(t => foeOf(t, doc) && !t.hidden && !attachment(t.actor)).filter(t => sees(doc, t, regions) || friends.some(f => f !== doc && sees(f, t, regions)));
 }
+/** Where each side saw its enemies last (on this client): by encounter and side, { uuid: { p, round } }. */
+const memory = new Map(), began = new Map();
+function remember(doc, seen) {
+  const key = `${game.combat?.id}|${Math.sign(num(doc.disposition))}`, mind = memory.get(key) ?? {}, px = sceneHexPixels(doc.parent), round = num(game.combat?.round);
+  for (const t of seen) mind[t.uuid] = { p: tokenCenter(t), round };
+  // Forgotten: those shot down, what is old, and a place where somebody of its side stands and sees nobody.
+  const friends = tokensOn(doc.parent).filter(t => num(t.disposition) * num(doc.disposition) > 0);
+  for (const [uuid, m] of Object.entries(mind)) { const t = docOf(uuid); if (!t?.actor || unitDestroyed(t.actor) || round - m.round > 8 || round < m.round || (!seen.some(x => x.uuid === uuid) && friends.some(f => { const c = tokenCenter(f); return Math.hypot(c.x - m.p.x, c.y - m.p.y) < 3.5 * px; }))) delete mind[uuid]; }
+  memory.set(key, mind);
+  if (!began.has(key) && friends.length) began.set(key, { x: friends.reduce((t, f) => t + tokenCenter(f).x, 0) / friends.length, y: friends.reduce((t, f) => t + tokenCenter(f).y, 0) / friends.length });
+  return mind;
+}
+/** Where to look for the enemy with nobody in sight: { p, known }, or null when there is nowhere left to go. */
+function lookFor(doc, o, mind) {
+  const c = tokenCenter(doc), px = sceneHexPixels(doc.parent), d = (p) => Math.hypot(p.x - c.x, p.y - c.y), known = Object.entries(mind).filter(([uuid]) => o.kind !== "target" || !mind[o.to] || uuid === o.to).map(([, m]) => m.p).sort((a, b) => d(a) - d(b))[0];
+  if (known) return { p: known, known: true };
+  const r = doc.parent?.dimensions?.sceneRect ?? doc.parent?.dimensions, mid = num(r?.width) > 0 ? { x: num(r.x) + r.width / 2, y: num(r.y) + r.height / 2 } : null;
+  // Across the map: as far beyond its middle as its side began on this side of it.
+  const home = began.get(`${game.combat?.id}|${Math.sign(num(doc.disposition))}`), far = mid && home ? { x: 2 * mid.x - home.x, y: 2 * mid.y - home.y } : mid;
+  return far && d(far) > 3 * px ? { p: far, known: false } : null;
+}
 /** As the code that fires sees a token. */
 const objectOf = (doc) => doc.object ?? { id: doc.id, name: doc.name, actor: doc.actor, center: tokenCenter(doc), document: doc };
 
@@ -161,17 +182,20 @@ async function move(doc, o) {
   if (unitDestroyed(actor) || pilotUnconscious(actor)) return true;
   const scene = doc.parent, seen = inSight(doc), foes = seen.map(t => opponent(t, actor)), px = sceneHexPixels(scene);
   const taken = tokensOn(scene).filter(t => t !== doc && !attachment(t.actor)).map(t => ({ p: tokenCenter(t), foe: foeOf(t, doc), small: isInfantry(t.actor) || !!t.actor.system.conditions?.prone })).filter(t => !t.foe || seen.some(x => tokenCenter(x).x === t.p.x && tokenCenter(x).y === t.p.y));
-  // Nobody to be seen: it stays, unless it has somewhere to be.
-  if (!foes.length && !["goto", "escort", "hold"].includes(o.kind)) { await tell(actor, `<b>${name}</b> sees no enemy, and waits.`, { icon: "fa-binoculars" }); return true; }
+  // Nobody to be seen: it goes looking, unless it has somewhere to be.
+  const mind = remember(doc, seen), idle = !foes.length && !["goto", "escort", "hold"].includes(o.kind), search = idle && o.kind !== "fallback" ? lookFor(doc, o, mind) : null;
+  if (idle && !search) { await tell(actor, `<b>${name}</b> sees no enemy, and waits.`, { icon: "fa-binoculars" }); return true; }
   const ward = o.kind === "escort" ? docOf(o.to) : null, t = actor.type === "mech" ? turnHeat(actor) : null, room = t ? t.sinks + num(t.water) - num(actor.system.heat?.value) - num(t.made) + num(t.move) + 4 : Infinity;
-  const top = choosePlace(doc, { kind: o.kind, at: o.at, ward: ward ? tokenCenter(ward) : null, mark: o.kind === "target" ? docOf(o.to)?.actor?.uuid ?? "" : "" }, foes, { taken, room, moveHeat: (mode, hexes) => t ? movementHeat(actor.system, mode, mode === "jumped" ? hexes : 0) : 0, unsound: actor.type === "mech" && lameLegs(actor) });
+  const top = choosePlace(doc, { kind: search ? "seek" : o.kind, at: search?.p ?? o.at, ward: ward ? tokenCenter(ward) : null, mark: o.kind === "target" ? docOf(o.to)?.actor?.uuid ?? "" : "" }, foes, { taken, room, moveHeat: (mode, hexes) => t ? movementHeat(actor.system, mode, mode === "jumped" ? hexes : 0) : 0, unsound: actor.type === "mech" && lameLegs(actor) });
   if (!top) return true;
   if (o.kind === "goto" && top.left > 55 && !new Set(o.ok ?? []).has("noway")) { await ask(doc, o, ["noway", "it finds no way to where it was sent"]); return false; }
   const went = await follow(doc, top);
+  // (somebody may have come into sight on the way)
+  if (!seen.length) remember(doc, inSight(doc));
   if (went && o.kind === "assault" && isInfantry(actor)) await closeIn(doc, seen);
   if (actor.type === "mech" && !actor.system.conditions?.prone && twistOf(doc) !== top.twist) await setTorsoTwist(doc, top.twist - 0);
   const mv = movedThisTurn(actor), far = mv.hexes - mode0.hexes, spoken = !foeSide(doc) || played(actor);
-  if (far > 0 || (doc.actor.system.conditions?.prone && !went)) await tell(actor, `<b>${name}</b>${spoken ? ` · ${esc(groundOrderText(o))}` : ""}: ${MODES[mv.mode] ?? "moves"} ${far} hex${far === 1 ? "" : "es"}${went ? "" : ", and comes to a stop on the way"}.`);
+  if (far > 0 || (doc.actor.system.conditions?.prone && !went)) await tell(actor, `<b>${name}</b>${spoken ? ` · ${esc(groundOrderText(o))}` : ""}: ${MODES[mv.mode] ?? "moves"} ${far} hex${far === 1 ? "" : "es"}${search ? search.known ? ", to where the enemy was seen last" : ", looking for the enemy" : ""}${went ? "" : ", and comes to a stop on the way"}.`);
   // There: it holds the place.
   if (o.kind === "goto" && o.at && Math.hypot(tokenCenter(doc).x - o.at.x, tokenCenter(doc).y - o.at.y) <= 1.1 * px) await actor.update({ "flags.mech-foundry.order": { ...o, kind: "hold", at: o.at } });
   await wait(300);

@@ -648,7 +648,7 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       rules on the active GM's client, and stop to ask when crippled, low on fuel or without anybody left. Not in: bombing and strafing by order, tele-operated missiles, orders for ground units.
 - [x] **Units on the battle map that play themselves** (0.10.164, `helpers/tw-ground-plan.mjs`, `helpers/tw-ground-orders.mjs`, `apps/ground-orders.mjs`, `tests/ground-orders.test.mjs`): 'Mechs, vehicles, ProtoMechs,
       infantry and battle armor, each Manual or Automated (command bar, or Orders… for all), with an order: advance, assault, flank, hold, support, one target, go to a place, escort, fall back. They play on the active
-      GM's client, which has the scene open, by the same code and dice as a player; they know only what their side sees, and stop to ask when crippled, their target is gone or there is no way. A rule of the planner:
+      GM's client, which has the scene open, by the same code and dice as a player; they know only what their side sees (with nobody in sight they go to where one was seen last, else across the map), and stop to ask when crippled, their target is gone or there is no way. A rule of the planner:
       places 30 m apart along the unit's facing, MP by `pathTerrain`; a fast look at all, a careful one at the best 34. Not by order: artillery, mines, aimed shots, charges, death from above, mounting, buildings.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /

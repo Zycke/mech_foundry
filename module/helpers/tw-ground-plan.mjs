@@ -192,15 +192,17 @@ const boot = (actor) => actor.type === "mech" && !actor.system.conditions?.prone
 
 /**
  * The best place for an order: { end, twist, deal, take, best (the opponent it would fire at), left (MP to its goal) }, or null without any.
- * `o`: { kind, at (point), ward (point), mark (the uuid of a target) }; `foes`: opponents its side can see; `room`: heat it may still make before it moves.
+ * `o`: { kind (an order, or 'seek': to a point, on the lookout), at (point), ward (point), mark (the uuid of a target) }; `foes`: opponents its side can see; `room`: heat it may still make before it moves.
  */
 export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHeat = () => 0, unsound = false } = {}) {
   const actor = doc.actor, reach = reachOf(doc, { taken }), { grid, ends } = reach, { px, regions } = grid, guns = gunList(actor, { ready: true }), legs = ["mech", "ground_vehicle", "protomech"].includes(actor.type), mine = unitElevation(actor, doc);
   if (!ends.length) return null;
   const mark = o.mark ? foes.find(f => f.actor.uuid === o.mark) : null, prey = mark ? [mark] : foes, fire = guns.reduce((t, g) => t + g.damage, 0), K = 0.4 + fire * 0.05, far = (p, f) => apart(p, f.p) / px;
   const nearest = [...prey].sort((a, b) => far(grid.from, a) - far(grid.from, b))[0] ?? null, ideal = ["flank", "assault"].includes(o.kind) ? o.kind === "flank" ? 3 : 1 : bestReach(guns), reachOfGuns = Math.max(3, ...guns.map(g => g.tn.reduce((m, tn, r) => tn !== null && tn <= 9 ? r : m, 0)));
-  const goal = o.kind === "goto" ? o.at : o.kind === "escort" ? o.ward : ["advance", "assault", "flank", "target"].includes(o.kind) && nearest ? nearest.p : null, cells = [...new Set(ends.map(e => e.cell))], left = goal ? wayLeft(grid, goal, cells) : null;
+  const goal = ["goto", "seek"].includes(o.kind) ? o.at : o.kind === "escort" ? o.ward : ["advance", "assault", "flank", "target"].includes(o.kind) && nearest ? nearest.p : null, cells = [...new Set(ends.map(e => e.cell))], left = goal ? wayLeft(grid, goal, cells) : null;
   const weigh = { advance: 0.5, target: 0.45, assault: 0.25, flank: 0.4, hold: 0.8, support: 0.8, goto: 0.45, escort: 0.55, fallback: 0.9 }[o.kind] ?? 0.5;
+  // (who attacks wants to hit, and not only to be hard to hit)
+  const keen = ["advance", "target", "assault", "flank", "support"].includes(o.kind) ? 1.5 : 1;
   /** What its order has to say about a place. */
   const suits = (e) => {
     const d = prey.length ? Math.min(...prey.map(f => far(e.p, f))) : 99, go = left ? left(e.cell) : 0;
@@ -208,9 +210,11 @@ export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHea
     if (["advance", "target"].includes(o.kind) && nearest) s -= K * (go > ideal ? 1.3 * (go - ideal) : 0.3 * (ideal - go) + (go < 2.2 && ideal > 1 ? 3 : 0));
     if (o.kind === "assault" && nearest) s -= K * 2.4 * Math.max(0, go - 1);
     if (o.kind === "flank" && nearest) { s -= K * (go > ideal ? 1.2 * (go - ideal) : 0.3 * (ideal - go)); s += { rear: 5, left: 2.5, right: 2.5, front: 0 }[attackSide(nearest.actor, nearest.f, nearest.p, e.p)] * K * (d <= 9 ? 1 : 0.4); }
-    if (o.kind === "hold" && o.at) s -= K * 3 * Math.max(0, apart(e.p, o.at) / px - 2);
+    if (o.kind === "hold" && o.at) s -= K * (3 * Math.max(0, apart(e.p, o.at) / px - 2) + 0.5 * (e.hexes - reach.ends[0].hexes)); // (it stands, rather than run about for a harder shot)
     if (o.kind === "support" && nearest) s -= K * (1.5 * Math.max(0, Math.min(reachOfGuns, 15) * 0.7 - d) + 0.8 * Math.max(0, d - reachOfGuns));
     if (o.kind === "goto") s -= K * 3.2 * go;
+    // Looking for them: no faster than it can shoot from, and with something to stand behind.
+    if (o.kind === "seek") s -= K * 1.5 * go + (e.mode === "ran" ? K * 1.2 : 0) - (e.cell.hex.woods ? K : 0);
     if (o.kind === "escort") s -= K * 2.2 * Math.max(0, go - 2);
     if (o.kind === "fallback" && foes.length) s += K * 1.8 * Math.min(30, Math.min(...foes.map(f => far(e.p, f))));
     // The risks of getting there, and standing about for nothing.
@@ -237,7 +241,7 @@ export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHea
     }
     return { deal, take, at, twist };
   };
-  const rough = ends.map(e => { const s = suits(e), v = look(e, false); return { e, s, v, score: s + v.deal - weigh * v.take }; }).sort((a, b) => b.score - a.score);
+  const rough = ends.map(e => { const s = suits(e), v = look(e, false); return { e, s, v, score: s + keen * v.deal - weigh * v.take }; }).sort((a, b) => b.score - a.score);
   if (!regions.length || !foes.length) { const top = rough[0]; return { end: top.e, twist: top.v.twist, deal: top.v.deal, take: top.v.take, best: top.v.at, left: left ? left(top.e.cell) : 0, reach }; }
   // The best places again, two facings of each at most, with what lies between.
   const count = new Map(), again = [];
@@ -245,7 +249,7 @@ export function choosePlace(doc, o, foes, { taken = [], room = Infinity, moveHea
   const stay = rough.find(x => x.e.cell === grid.cell(0, 0) && x.e.f === reach.f0 && x.e.mode === "stationary");
   if (stay && !again.includes(stay)) again.push(stay);
   let top = null;
-  for (const x of again) { const v = look(x.e, true), score = x.s + v.deal - weigh * v.take; if (!top || score > top.score) top = { e: x.e, v, score }; }
+  for (const x of again) { const v = look(x.e, true), score = x.s + keen * v.deal - weigh * v.take; if (!top || score > top.score) top = { e: x.e, v, score }; }
   return { end: top.e, twist: top.v.twist, deal: top.v.deal, take: top.v.take, best: top.v.at, left: left ? left(top.e.cell) : 0, reach };
 }
 /** Hexsides from one facing to another (for who reads a plan). */
