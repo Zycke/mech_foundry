@@ -652,6 +652,8 @@ Rules detail for what *is* automated lives in `docs/unit-sheet-design.md`.
       places 30 m apart along the unit's facing, MP by `pathTerrain`; a fast look at all, a careful one at the best 34. They weigh the chance of bringing a 'Mech down (0.10.166, `helpers/tw-knockdown.mjs`: 20 damage in a phase with what others did, kicks, clubs, a hurt warrior) with plain damage, and prefer the weak,
       then the dangerous, by order (0.10.167, `helpers/tw-prey.mjs`, which says how the weights were found). They head for the nearest enemy all the same. They split their fire
       (+1 on all but the primary target) and make aimed shots where the rules allow them (0.10.168, `helpers/tw-fire-plan.mjs`: an immobile target, or a targeting computer), when that is worth more. Not by order: artillery, mines, charges, death from above, mounting, buildings.
+- [x] **Automated units one at a time** (0.10.169, `apps/auto-step.mjs`, `helpers/tw-orders.mjs`; world setting `orderPace`, switch in the combat tracker): after each the turn stays with it until the GM presses Next
+      (or passes the turn on in the tracker). On the ground, in the air and in space. Those with nothing to show for their turn are passed over.
 - [ ] System map: jumps to another system by the calendar's journeys.
 - [x] **Combat tracker and chat: sidebar, beside it, or a browser window** (0.10.156, `apps/side-panels.mjs`): a switch at the top of either. The window uses Foundry 14's own `detachWindow` /
       `attachWindow`; it isn't reopened after a reload (browsers open windows only on a click). Check in the app: that the window takes the system's styles, and closing it.

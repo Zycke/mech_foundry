@@ -10,6 +10,7 @@
  */
 
 // Import document classes
+import { registerAutoStep } from "./apps/auto-step.mjs";
 import { registerGroundOrders } from "./apps/ground-orders.mjs";
 import { registerOrders } from "./helpers/tw-orders.mjs";
 import { registerStarMap } from "./apps/star-map.mjs";
@@ -559,6 +560,7 @@ function _registerSystemSettings() {
   registerFacingKeys();
   registerHudSettings();
   registerTurnPrompt();
+  registerAutoStep();
   registerSidePanels();
   registerStarTraffic();
   registerStarMap();

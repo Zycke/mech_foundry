@@ -5,7 +5,8 @@
  * in return, then fires at the best target its order names (or whoever else it can reach) with what its heat sinks carry away.
  * - It stops and asks when it is crippled, low on fuel, or has nobody left to go for; its turn then waits for its player.
  * - Whoever is out of control or unconscious drifts on as the rules say.
- * - The turns are played on the active GM's client, those of units on the ground too (tw-ground-orders.mjs). The GM can hold all orders (flag `ordersHeld` of the encounter).
+ * - The turns are played on the active GM's client, those of units on the ground too (tw-ground-orders.mjs). The GM can hold all orders (flag `ordersHeld` of the encounter),
+ *   or have them wait after each unit (setting `orderPace`): it keeps its turn until the GM says Next (flag `ordersWait`; apps/auto-step.mjs).
  *
  * In the craft's `air` flag (tw-air.mjs): `order` { kind, to (uuid), at (hold: { q, r }), asks, why, ok: [what it was told to carry on with] }.
  */
@@ -64,6 +65,21 @@ const everyoneIn = (actor) => { const l = squadOf(actor); return l.length ? l : 
 /** Are all orders on hold? */
 export const onHold = (combat = globalThis.game?.combat) => !!combat?.flags?.["mech-foundry"]?.ordersHeld;
 export const holdOrders = (on) => game.user.isGM && game.combat ? game.combat.update({ "flags.mech-foundry.ordersHeld": !!on }) : null;
+
+/** Do units that play themselves wait for the GM after each of them? */
+export const stepping = () => { try { return game.settings.get("mech-foundry", "orderPace") === "step"; } catch { return false; } };
+const waitKey = (combat) => `${combat.id}|${combat.round}|${combat.phaseName}|${oneAtATime() ? combat.combatant?.id ?? "" : ""}`;
+/** The unit that has just played its turn, while the next one waits for the GM: { key, name, uuid }, or null. Whoever passes the turn on ends the wait. */
+export const waitingOn = (combat = globalThis.game?.combat) => { const w = combat?.started ? combat.flags?.["mech-foundry"]?.ordersWait : null; return w?.key && w.key === waitKey(combat) ? w : null; };
+let passing = false;
+/** On to the next (GM). */
+export async function nextOrder() {
+  const combat = game.combat;
+  if (passing || !game.user.isGM || !waitingOn(combat)) return false;
+  passing = true;
+  try { if (oneAtATime()) await combat.nextTurn(); else await combat.update({ "flags.mech-foundry.ordersWait": null }); } finally { passing = false; }
+  return true;
+}
 
 /* ---------------- Who is there ---------------- */
 
@@ -209,7 +225,7 @@ export function choosePlan(actor, o = orderOf(actor)) {
 /* ---------------- Doing it ---------------- */
 
 /** How long the others get to watch a flight (0 in tests). */
-export const watch = { pace: 1 };
+export const watch = { pace: 1, seen: 0 }; // (`seen`: chat messages so far; a turn without one had nothing to show)
 const wait = (ms) => watch.pace ? new Promise(r => setTimeout(r, ms * watch.pace)) : null;
 const tell = (actor, text, { icon = "fa-plane", whisper = null } = {}) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), ...(whisper ? { whisper } : {}), content: `<div class="mech-foundry tw-phase-psr"><i class="fas ${icon}"></i> ${text}</div>` });
 const played = (actor) => everyoneIn(actor).some(a => [...(game.users ?? [])].some(u => !u.isGM && a.testUserPermission?.(u, "OWNER")));
@@ -329,7 +345,9 @@ function due(combat) {
 }
 export async function run() {
   if (busy || !game.users?.activeGM?.isSelf) return;
-  const now = due(game.combat);
+  // The last one's turn is still to be looked at.
+  if (waitingOn()) { if (!stepping()) await nextOrder(); return; }
+  const now = due(game.combat), seen = watch.seen;
   if (!now) return;
   busy = true;
   let over = false;
@@ -343,7 +361,9 @@ export async function run() {
     if (now.combatant) await giveUp(now.combatant);
     if (o) await ask(now.actor, o, ["error", "something went wrong; fly this turn by hand"]);
   } finally { busy = false; }
-  if (over && game.combat?.phaseName === now.phase && isUp(now.actor)) await endTurn(now.actor);
+  const same = over && game.combat?.phaseName === now.phase;
+  if (same && stepping() && watch.seen > seen && (isUp(now.actor) || !oneAtATime())) { await game.combat.update({ "flags.mech-foundry.ordersWait": { key: waitKey(game.combat), name: now.combatant?.name ?? squadName(now.actor), uuid: now.actor.uuid } }); return; }
+  if (same && isUp(now.actor)) await endTurn(now.actor);
   nudge();
 }
 
@@ -363,6 +383,7 @@ export function registerOrders() {
   runsErrand("order", orderNow); runsErrand("carry", carryNow); registerSquadRuns();
   for (const name of ["updateCombat", "combatStart", "updateCombatant"]) Hooks.on(name, nudge);
   onUnitUpdate((actor, changes) => { const f = changes?.flags?.["mech-foundry"]; if (actor && ((flies(actor) && f?.air) || f?.order)) nudge(); });
+  Hooks.on("createChatMessage", () => { watch.seen++; });
   Hooks.on("canvasReady", nudge);
   Hooks.once("ready", nudge);
 }
