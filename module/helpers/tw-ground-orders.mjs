@@ -14,17 +14,21 @@ import { registerRelayHandler, relayRequest, writeDoc } from "./gm-relay.mjs";
 import { crippled, gunsOf, punch } from "./ground-sheets.mjs";
 import { choosePlace, gunList, hexesBetween, opponent, P, volleyWorth, wayTo } from "./tw-ground-plan.mjs";
 import { ableTo, appeals, troopersHit } from "./tw-prey.mjs";
+import { aimGain, places, shareFire } from "./tw-fire-plan.mjs";
+import { canAim, targetingMods } from "./tw-weapons.mjs";
+import { unitGear } from "./tw-gear.mjs";
+import { stealthActive } from "./tw-armor.mjs";
 import { antiMechBlock, antiMechMods, armRemovalBlock, removeSwarmers, resolveAntiMech, swarmAttack, swarmDamageBlock } from "./tw-antimech.mjs";
 import { attachment, isInfantry, swarmersOf } from "./tw-infantry.mjs";
-import { fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, weaponBlock, weaponToHitPreview } from "./tw-combat.mjs";
+import { aimsAt, fireWeapons, measureHexes, movementHeat, turnHeat, unitWeapons, weaponBlock, weaponToHitPreview } from "./tw-combat.mjs";
 import { physicalOptions, resolvePhysicalAttack } from "./tw-physical.mjs";
 import { rollPendingPSR, standUp } from "./tw-falls.mjs";
 import { gyroState, pendingPSR } from "./tw-psr.mjs";
 import { footing, knockWorth } from "./tw-knockdown.mjs";
 import { locationGone } from "./tw-mech-locations.mjs";
-import { facingRotation, tokenFacing, twistOf } from "./tw-facing.mjs";
+import { attackSide, facingRotation, inArc, relativeAngle, tokenFacing, twistOf } from "./tw-facing.mjs";
 import { setTorsoTwist } from "./tw-facing-ui.mjs";
-import { lameLegs, legDamage, movedThisTurn, pilotUnconscious, setMovement, weaponArm } from "./tw-movement.mjs";
+import { isImmobile, lameLegs, legDamage, movedThisTurn, pilotUnconscious, setMovement, weaponArm } from "./tw-movement.mjs";
 import { maySpeakFor } from "./tw-join.mjs";
 import { moveBlockReason, movementLimit } from "./tw-phase.mjs";
 import { usesAmmo } from "./tw-combat.mjs";
@@ -44,7 +48,7 @@ export const GROUND_ORDERS = {
   flank: { label: "Flank", hint: "Works its way around the enemy for shots at the side and rear" },
   hold: { label: "Hold", hint: "Stays around where it is now, in cover if there is some, and fires at whoever it sees" },
   support: { label: "Support", hint: "Keeps to long range" },
-  target: { label: "Attack one target…", hint: "Stays on one enemy", needs: "foe" },
+  target: { label: "Attack one target…", hint: "Stays on one enemy; guns that can't reach it may fire at others", needs: "foe" },
   goto: { label: "Go to a place…", hint: "Moves to a point on the map, fighting on the way, and holds there", needs: "point" },
   escort: { label: "Escort…", hint: "Stays close to a friend", needs: "friend" },
   fallback: { label: "Fall back", hint: "Gives ground while it fires" }
@@ -226,19 +230,26 @@ function threatOf(foe, doc, guns = gunList(foe.actor)) {
   const near = Math.min(...tokensOn(doc.parent).filter(x => !foeOf(x, doc) && num(x.disposition) * num(doc.disposition) > 0 && !x.hidden).map(x => hexesBetween(c, tokenCenter(x), px)));
   return able && guns.length ? able * volleyWorth(guns, Math.max(1, Math.min(40, near)), 2, { room: t ? t.sinks + 4 : Infinity }) : 0;
 }
-/** What it would fire at a target, within its heat: { ids, worth (the damage it may expect, and what it is worth that the target may fall) }. */
-function volley(actor, target) {
-  const hit = weaponToHitPreview(actor, target), mech = actor.type === "mech", t = mech ? turnHeat(actor) : null, prone = mech && !!actor.system.conditions?.prone, foot = target.actor.type === "infantry";
-  let guns = unitWeapons(actor).filter(w => hit[w.id] && !hit[w.id].oor && !weaponBlock(actor, w) && hit[w.id].tn <= (usesAmmo(w) ? 10 : 11)).map(w => ({ w, heat: mech ? num(w.heat) : 0, damage: actor.type === "infantry" && !w.fieldGun ? 5 : Math.max(0.5, punch(w)), p: P(hit[w.id].tn) })).map(g => foot && (actor.type !== "infantry" || g.w.fieldGun) ? { ...g, damage: troopersHit(g.w, actor, g.damage) } : g).map(g => ({ ...g, worth: g.damage * g.p })).filter(g => g.worth > 0);
-  // On the ground one arm props it up: the better one fires.
-  if (prone) { const arm = (a) => guns.filter(g => weaponArm(g.w) === a).reduce((s, g) => s + g.worth, 0), less = arm("la") > arm("ra") ? "ra" : "la"; guns = guns.filter(g => weaponArm(g.w) !== less); }
-  // A platoon fires its own weapons or its field guns.
-  if (actor.type === "infantry") { const field = guns.filter(g => g.w.fieldGun), its = guns.filter(g => !g.w.fieldGun), of = (l) => l.reduce((s, g) => s + g.worth, 0); guns = of(field) > of(its) ? field : its; }
-  const most = mech ? t.sinks + num(t.water) - num(actor.system.heat?.value) - num(t.made) + 4 : Infinity, stance = footing(target.actor);
-  const pick = (by) => { let room = most, ap = false; const on = [...guns].sort((a, b) => by(b) - by(a)).filter(g => { if (g.heat && g.heat > room) return false; if (g.w.ap) { if (ap) return false; ap = true; } room -= g.heat; return true; }); return { ids: on.map(g => g.w.id), worth: on.reduce((s, g) => s + g.worth, 0) + knockWorth(stance, on) }; };
-  // The most for its heat, or the most at once: that may be what brings it down.
-  const [cool, hard] = [pick(g => g.worth / (g.heat + 1)), pick(g => g.worth)];
-  return hard.worth > cool.worth * 1.05 ? hard : cool;
+/**
+ * What each of its guns can do to a target: Map of weapon id → [as the primary target, as a secondary one (+1)], each { tn, p, damage, gain, aim } or null. `gain`: how much more a hit is worth for being aimed.
+ * Only with fair odds: 11 at most, 10 when it costs ammunition.
+ */
+export function shotsAt(actor, doc, target, guns) {
+  const hit = weaponToHitPreview(actor, target), out = new Map(), t = target.actor, foot = t.type === "infantry", still = isImmobile(t), computer = ["mech", "ground_vehicle"].includes(actor.type) && !!unitGear(actor).tc?.working;
+  const spots = ["mech", "ground_vehicle"].includes(actor.type) && aimsAt(actor, t) ? places(t, attackSide(t, tokenFacing(target.document), tokenCenter(target.document), tokenCenter(doc))) : null;
+  for (const w of guns) {
+    const row = hit[w.id];
+    if (!row || row.oor) continue;
+    const own = actor.type === "infantry" && !w.fieldGun, raw = own ? 5 : Math.max(0.5, punch(w)), damage = foot && !own ? troopersHit(w, actor, raw) : raw, most = usesAmmo(w) ? 10 : 11, ways = [{ aim: "", tn: row.tn, gain: 1 }];
+    if (spots && canAim(w, row.mode, still)) {
+      const extra = (aim) => targetingMods(w, row.mode, { computer, aim, immobile: still }).reduce((s, m) => s + num(m.value), 0);
+      // (at a 'Mech behind cover it picks a place above it)
+      for (const aim of spots.keys()) if ((aim !== "head" || (still && !computer)) && !(row.cover && ["ll", "rl"].includes(aim))) ways.push({ aim, tn: row.tn + extra(aim) - extra("") - (row.cover && t.type === "mech" ? 1 : 0), gain: aimGain(spots, aim, damage) });
+    }
+    const best = (more) => ways.map(x => ({ ...x, tn: x.tn + more, p: P(x.tn + more), damage })).filter(x => x.tn <= most && x.p > 0).sort((a, b) => b.p * b.gain - a.p * a.gain)[0] ?? null, two = [best(0), best(1)];
+    if (two[0]) out.set(w.id, two);
+  }
+  return out;
 }
 async function shoot(doc, o) {
   const actor = doc.actor, mode = attachment(actor)?.mode;
@@ -251,9 +262,24 @@ async function shoot(doc, o) {
     if (on) { await resolveAntiMech(actor, objectOf(on.t), { type: on.type }); return true; }
   }
   const over = [...(scene.tokens ?? [])].filter(t => t.flags?.["mech-foundry"]?.overflight && t.actor && foeOf(t, doc) && !t.hidden && !unitDestroyed(t.actor));
-  const seen = [...inSight(doc), ...over], lure = appeals(seen.map(t => ({ actor: t.actor, threat: threatOf(t, doc) })), o.kind);
-  const best = seen.map((t, i) => { const v = volley(actor, objectOf(t)); return { t, ...v, worth: v.worth * lure[i] }; }).filter(x => x.ids.length).sort((a, b) => b.worth * (b.t === mark ? 4 : 1) - a.worth * (a.t === mark ? 4 : 1))[0];
-  if (best) { await fireWeapons(actor, best.ids, { target: objectOf(best.t), auto: true }); await wait(400); }
+  const seen = [...inSight(doc), ...over], lure = appeals(seen.map(t => ({ actor: t.actor, threat: threatOf(t, doc) })), o.kind), mech = actor.type === "mech", t = mech ? turnHeat(actor) : null, arcs = mech || actor.type === "ground_vehicle";
+  let ready = unitWeapons(actor).filter(w => !weaponBlock(actor, w));
+  const turret = actor.type === "ground_vehicle" ? ready.filter(w => /turret/i.test(w.location ?? "")).map(w => w.id) : [], prey = seen.map((x, i) => {
+    const shots = shotsAt(actor, doc, objectOf(x), ready), angle = relativeAngle(tokenCenter(doc), tokenFacing(doc), tokenCenter(x)) - 60 * twistOf(doc);
+    return { shots, appeal: lure[i] * (x === mark ? 4 : 1), stance: footing(x.actor), front: !arcs || inArc("forward", angle) || turret.some(id => shots.has(id)), alone: over.includes(x), hides: stealthActive(x.actor) };
+  });
+  // On the ground one arm props it up: the better one fires.
+  if (mech && actor.system.conditions?.prone) { const arm = (a) => ready.filter(w => weaponArm(w) === a).reduce((s, w) => s + Math.max(0, ...prey.map(x => x.shots.get(w.id)?.[0]).filter(Boolean).map(y => y.p * y.damage)), 0), less = arm("la") > arm("ra") ? "ra" : "la"; ready = ready.filter(w => weaponArm(w) !== less); }
+  const room = mech ? t.sinks + num(t.water) - num(actor.system.heat?.value) - num(t.made) + 4 : Infinity, foot = actor.type === "infantry";
+  const share = (list) => shareFire(prey, list.map(w => ({ id: w.id, heat: mech ? num(w.heat) : 0, ap: !!w.ap })), { room, split: !foot });
+  // A platoon fires its own weapons or its field guns.
+  const plan = foot ? [share(ready.filter(w => !w.fieldGun)), share(ready.filter(w => w.fieldGun))].sort((a, b) => b.worth - a.worth)[0] : share(ready);
+  for (const v of plan.volleys) {
+    const at = seen[v.target];
+    if (unitDestroyed(at.actor)) continue;
+    await fireWeapons(actor, v.ids, { target: objectOf(at), auto: { aim: v.aim, secondary: v.secondary } });
+    await wait(400);
+  }
   return true;
 }
 /** The Physical Attack Phase: what swarms it comes off first, else the best blow at somebody next to it. */

@@ -161,7 +161,7 @@ export const ATTACK_DIRECTIONS = [
 ];
 
 /** 'Mech Hit Location Table (biped), by die roll and attack side. */
-const MECH_HIT_LOCATION = {
+export const MECH_HIT_LOCATION = {
   left:  { 2: 'lt', 3: 'll', 4: 'la', 5: 'la', 6: 'll', 7: 'lt', 8: 'ct', 9: 'rt', 10: 'ra', 11: 'rl', 12: 'head' },
   front: { 2: 'ct', 3: 'ra', 4: 'ra', 5: 'rl', 6: 'rt', 7: 'ct', 8: 'lt', 9: 'll', 10: 'la', 11: 'la', 12: 'head' },
   right: { 2: 'rt', 3: 'rl', 4: 'ra', 5: 'ra', 6: 'rl', 7: 'rt', 8: 'ct', 9: 'lt', 10: 'la', 11: 'll', 12: 'head' }
@@ -564,7 +564,7 @@ export async function rollMechLocation(direction) {
 
 // Ground Combat Vehicle Hit Location Table. Tokens: front/rear/turret literal;
 // 'side' = the side actually attacked; left/right = literal sides.
-const VEHICLE_HIT_LOCATION = {
+export const VEHICLE_HIT_LOCATION = {
   front: { 2: ['front', 'C'], 3: ['front', 'M'], 4: ['front', 'M'], 5: ['right', 'M'], 6: ['front'], 7: ['front'], 8: ['front'], 9: ['left', 'M'], 10: ['turret'], 11: ['turret'], 12: ['turret', 'C'] },
   rear:  { 2: ['rear', 'C'], 3: ['rear', 'M'], 4: ['rear', 'M'], 5: ['left', 'M'], 6: ['rear'], 7: ['rear'], 8: ['rear'], 9: ['right', 'M'], 10: ['turret'], 11: ['turret'], 12: ['turret', 'C'] },
   side:  { 2: ['side', 'C'], 3: ['side', 'M'], 4: ['side', 'M'], 5: ['front', 'M'], 6: ['side'], 7: ['side'], 8: ['side', 'C'], 9: ['rear', 'M'], 10: ['turret'], 11: ['turret'], 12: ['turret', 'C'] }
@@ -572,7 +572,7 @@ const VEHICLE_HIT_LOCATION = {
 
 // VTOL Combat Vehicle Hit Location Table (TW p.196). Flags: C = critical,
 // M = motive-system roll, R = rotor hit (damage ÷ 10 rounded up, −1 Cruise MP).
-const VTOL_HIT_LOCATION = {
+export const VTOL_HIT_LOCATION = {
   front: { 2: ['front', 'C'], 3: ['rotor', 'R'], 4: ['rotor', 'R'], 5: ['right'], 6: ['front'], 7: ['front'], 8: ['front'], 9: ['left'], 10: ['rotor', 'R'], 11: ['rotor', 'R'], 12: ['rotor', 'RC'] },
   rear:  { 2: ['rear', 'C'], 3: ['rotor', 'R'], 4: ['rotor', 'R'], 5: ['left'], 6: ['rear'], 7: ['rear'], 8: ['rear'], 9: ['right'], 10: ['rotor', 'R'], 11: ['rotor', 'R'], 12: ['rotor', 'RC'] },
   side:  { 2: ['side', 'C'], 3: ['rotor', 'R'], 4: ['rotor', 'R'], 5: ['front'], 6: ['side'], 7: ['side'], 8: ['side', 'C'], 9: ['rear'], 10: ['rotor', 'R'], 11: ['rotor', 'R'], 12: ['rotor', 'RC'] }
@@ -2429,7 +2429,7 @@ export function weaponToHitPreview(actor, at = null) {
     parts.push(range == null ? 'range unknown (no token on the map)' : `Range ${range} (${p.bracket})`);
     out[w.id] = p.oor
       ? { text: 'OOR', oor: true, title: `Out of range vs ${target.name} (${range} hexes)` }
-      : { text: `${p.tn}+`, oor: false, tn: p.tn, title: `vs ${target.name}: needs ${p.tn}+ (${p.chance}%) · ${parts.join(' · ')} · ${map ? 'terrain from the map' : 'terrain not included'}` };
+      : { text: `${p.tn}+`, oor: false, tn: p.tn, mode: mode0, cover: !!map?.partialCover, title: `vs ${target.name}: needs ${p.tn}+ (${p.chance}%) · ${parts.join(' · ')} · ${map ? 'terrain from the map' : 'terrain not included'}` };
   }
   return out;
 }
@@ -2506,7 +2506,7 @@ export async function weaponAttack(actor, weapon) {
  * @param {object} [opts.run]  a fighter's attack on the ground (tw-air-runs.mjs): { type, from (where it comes from), auto (no
  *   dialog: fire what is preselected), repeat (the same shots at the next target: no more heat or ammunition) }
  */
-/** `auto`: these weapons at the target given, without the window (a unit that plays itself: tw-ground-orders.mjs). */
+/** `auto`: these weapons at the target given, without the window (a unit that plays itself: tw-ground-orders.mjs); or { aim (a location), secondary (not its primary target) }. */
 export async function fireWeapons(actor, preselect = [], { target: at = null, run = null, auto = false } = {}) {
   if (!actor) return;
   // A squadron fires as one, whoever of it was asked: these weapons and their like, or whatever its sinks allow.
@@ -2753,7 +2753,11 @@ export async function fireWeapons(actor, preselect = [], { target: at = null, ru
     keepFolds(form);
   };
 
-  const result = run?.auto || auto ? read(formOf(content)) : await DialogV2.wait({
+  const plain = run?.auto || auto ? read(formOf(content)) : null;
+  // Settled beforehand (tw-fire-plan.mjs): where to aim, and whether it is a secondary target.
+  if (plain && auto?.secondary) plain.terrain.secondary = 'front';
+  if (plain && auto?.aim && aimLocs.some(([k]) => k === auto.aim) && !(plain.terrain.partialCover && ['ll', 'rl'].includes(auto.aim))) plain.aim = auto.aim;
+  const result = plain ?? await DialogV2.wait({
     window: { title: `Fire Weapons — ${actor.name}`, icon: "fa-solid fa-crosshairs", resizable: true, minimizable: true },
     position: { width: 560 },
     content,
